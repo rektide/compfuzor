@@ -196,7 +196,7 @@ def test_ini_upsert():
     })
     check("ini output honors dir", recipe["output"], "/home/user/.config/filelightrc")
     names = [item["name"] for item in plan["bins"]]
-    check("ini reducer deployed", "config/ini.py" in names, True)
+    check("ini reducer deployed", "config/ini.ts" in names, True)
     check("env reducer withheld", "config/env.py" in names, False)
     check("ini trampoline emitted", "config/processors/ini-upsert" in names, True)
     leaf = next(item for item in plan["bins"] if item["name"] == "internal/config/filelightrc")

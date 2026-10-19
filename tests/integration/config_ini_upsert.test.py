@@ -23,7 +23,7 @@ def stage(root: Path, recipes: dict, dropins: dict[str, str]):
     (root / "bin/config/processors").mkdir(parents=True)
     (root / "bin/internal/config").mkdir(parents=True)
     (root / "etc").mkdir()
-    for source, name in (("config-run.sh", "run.sh"), ("config-processor.sh", "processor.sh"), ("config-ini.py", "ini.py")):
+    for source, name in (("config-run.sh", "run.sh"), ("config-processor.sh", "processor.sh"), ("config-ini.ts", "ini.ts")):
         destination = root / "bin/config" / name
         shutil.copy(ROOT / "files" / source, destination)
         destination.chmod(0o755)

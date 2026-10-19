@@ -30,7 +30,7 @@ case "$processor" in
   ini-upsert)
     output=$(jq -r --arg config "$config" '.configs[$config].output' "$spec")
     if [ -f "$output" ]; then cp "$output" "$CONFIG_CANDIDATE"; else : > "$CONFIG_CANDIDATE"; fi
-    exec python3 "$DIR/bin/config/ini.py" "$(jq -c --arg config "$config" '.configs[$config].ini // {}' "$spec")"
+    exec node "$DIR/bin/config/ini.ts" --spec "$spec" --config "$config"
     ;;
   concat)
     : > "$CONFIG_CANDIDATE"

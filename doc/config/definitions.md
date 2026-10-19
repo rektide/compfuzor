@@ -221,8 +221,10 @@ assembly rewrites an attribution marker directly above the key
 declarations; treat it as tracking for a future prune, not a lease. Everything
 else in the file is preserved byte-for-byte, and assembly runs through the
 ordinary CONFIG transaction (check/stdout/apply, rollback on failure).
-`config/ini.py` deploys only when ini-upsert is selected; those definitions
-contribute python3. First consumer: `filelight.etc.pb`.
+`config/ini.ts` is a self-contained TypeScript worker (no local imports,
+deployed raw like the archive bundle, node parses its arguments with
+`parseArgs`); it deploys only when ini-upsert is selected and those
+definitions contribute nodejs. First consumer: `filelight.etc.pb`.
 
 ## Execution context and consumers
 

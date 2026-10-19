@@ -184,7 +184,7 @@ def config_runtime_bins(env=False, ini=False):
     if env:
         bins.append({"name": "config/env.py", "src": "../config-env.py", "raw": True, "helpers": False, "compose": False, "bypass": False, "basedir": False})
     if ini:
-        bins.append({"name": "config/ini.py", "src": "../config-ini.py", "raw": True, "helpers": False, "compose": False, "bypass": False, "basedir": False})
+        bins.append({"name": "config/ini.ts", "src": "../config-ini.ts", "raw": True, "helpers": False, "compose": False, "bypass": False, "basedir": False})
     for processor in sorted(_PROCESSORS if env else _PROCESSORS - {"env", "env-export", "env-zsh"}):
         bins.append({"name": "config/processors/" + processor, "basedir": False, "helpers": False, "bypass": False, "content": 'exec "$(dirname "$(readlink -f "$0")")/../processor.sh" {} "$@"'.format(processor)})
     return bins

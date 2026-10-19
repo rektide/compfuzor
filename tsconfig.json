@@ -29,6 +29,7 @@
     "files/opencode/backup.ts",
     "files/config-remote/**/*.ts",
     "files/config-remote.ts",
+    "files/config-ini.ts",
     "archive/src/**/*.ts",
     "script/repo-jj-archive.ts",
     "script/apt-tunnel-mirrors.ts",

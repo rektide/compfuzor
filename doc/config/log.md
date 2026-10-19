@@ -12,9 +12,10 @@ The key's bracket suffix form (`skipList[$e]`) is preserved on rewrite and used
 from `flags` when creating a missing key. Each assembly records an attribution
 marker above the key (`# compfuzor ini-upsert [group]/key contributed=...`)
 tracking the current declarations; removal is a known hole, not inferred from
-disappearing drop-ins. `config/ini.py` deploys alongside `config/env.py`
-(selective, contributes python3). First consumer: `filelight.etc.pb` upserting
-the Filelight skipList.
+disappearing drop-ins. `config/ini.ts` deploys alongside `config/env.py`
+(selective, self-contained TypeScript run by node with parseArgs;
+contributes nodejs). First consumer: `filelight.etc.pb` upserting the
+Filelight skipList.
 
 ## 2026-10-07
 
