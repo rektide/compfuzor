@@ -360,6 +360,18 @@ tree's `.config` and apply the hotfix explicitly before running the recipe.
 The package identity is `7.3.0~rc5+git20260929.551c722f4080-1`, sorting before
 the eventual final 7.3 release.
 
+`DEBPLUS_PIN=<tag|ref|hash>` builds a different verified base without editing
+the recipe; `DEBPLUS_PKGVERSION=<version>` sets the package identity
+explicitly. An override is a declaration, not a relaxation: the resolved
+commit must still be exactly what the git tree has checked out (or what an
+export's marker declares), and the tree's kernelversion is checked against
+the override commit's own Makefile. Timestamps and the package version
+derive from the override — `<version>-1` for a final release,
+`~rc…+gitYYYYMMDD.<hash>-1` for a pre-release — while baked-pin
+cross-checks that no longer apply warn instead of failing. For example,
+against a tree checked out at `v7.3`: `DEBPLUS_PIN=v7.3 MAKE.sh` derives
+`KDEB_PKGVERSION=7.3.0-1`.
+
 [Package-recipe guard tests](tests/package-recipe/make-sh-guards.sh) exercise
 revision, source-root, marker, and expected-hotfix checks with recording
 Git/Make stubs. They do not compile a kernel.
