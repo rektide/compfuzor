@@ -117,6 +117,20 @@ function must(result: CmdResult, what: string): string {
   return result.stdout;
 }
 
+/**
+ * The verified source form: the effective pin (baked or declared override),
+ * whether an override is in play, and the reproducibility timestamps the
+ * form could derive. Produced by verifyGitCheckout / verifyPlainExport and
+ * consumed by the later phases.
+ */
+interface VerifiedSource {
+  pinCommit: string;
+  override: boolean;
+  isGit: boolean;
+  sourceDateEpoch: string;
+  kbuildBuildTimestamp: string;
+}
+
 /** kernelversion for a Makefile body: VERSION.PATCHLEVEL.SUBLEVEL+EXTRAVERSION. */
 function kernelVersionOfMakefile(content: string): string {
   const fields = new Map<string, string>();
@@ -164,9 +178,9 @@ function reportTime(
   process.stderr.write(`MAKE.ts: sys ${formatDuration(Math.max(0, after.sys - before.sys))}\n`);
 }
 
-function main(argv: string[]): number {
+/** Parse the optional SOURCE-TREE positional and resolve it to a real path. */
+function parseCommandLine(argv: string[]): string {
   const prog = basename(process.argv[1] ?? "MAKE.ts");
-
   let positionals: string[];
   try {
     ({ positionals } = parseArgs({ args: argv, allowPositionals: true }));
@@ -176,107 +190,117 @@ function main(argv: string[]): number {
   if (positionals.length > 1) {
     die(`usage: ${prog} [SOURCE-TREE] (got ${positionals.length} arguments)`);
   }
-
-  let src: string;
+  const requested = positionals[0] ?? DEFAULT_SOURCE_TREE;
   try {
-    src = realpathSync(positionals[0] ?? DEFAULT_SOURCE_TREE);
+    return realpathSync(requested);
   } catch (error) {
-    die(`cannot resolve SOURCE-TREE '${positionals[0]}': ${error instanceof Error ? error.message : error}`);
+    die(`cannot resolve SOURCE-TREE '${requested}': ${error instanceof Error ? error.message : error}`);
   }
+}
 
-  const debplusPin = process.env.DEBPLUS_PIN ?? "";
-  const debplusPkgversion = process.env.DEBPLUS_PKGVERSION ?? "";
-  const hotfixAllow = new RegExp(process.env.HOTFIX_ALLOW || DEFAULT_HOTFIX_ALLOW);
+/** Resolve DEBPLUS_PIN in a git checkout; dies if it does not resolve. */
+function resolveOverridePin(src: string, debplusPin: string): { pinCommit: string; override: boolean } {
+  const resolvedRun = git(src, ["rev-parse", `${debplusPin}^{commit}`]);
+  if (resolvedRun.status !== 0) {
+    die(`DEBPLUS_PIN '${debplusPin}' does not resolve to a commit in ${src}`);
+  }
+  const resolved = resolvedRun.stdout.trim();
+  const override = resolved !== PIN_COMMIT;
+  if (override) {
+    warn(`DEBPLUS_PIN '${debplusPin}' resolves to ${resolved}; baked pin ${PIN_COMMIT} (${PIN_TAG} + fixes) and its constants are not used`);
+  }
+  return { pinCommit: resolved, override };
+}
+
+/**
+ * Expected uncommitted hotfix files are allowed but declared; anything
+ * else refuses rather than being silently built in or dropped. A git
+ * status failure refuses too: never assume a pristine tree.
+ */
+function checkUncommittedHotfix(src: string, hotfixAllow: RegExp, pinCommit: string): void {
+  const status = git(src, ["status", "--porcelain"]);
+  if (status.status !== 0) die(`${src}: git status failed; refusing to assume a pristine tree`);
+  const paths = status.stdout.split("\n").filter((line) => line !== "").map((line) => line.slice(3));
+  if (paths.length === 0) return;
+  const other = paths.filter((path) => !hotfixAllow.test(path));
+  if (other.length > 0) {
+    process.stderr.write(`MAKE.ts: ${src} has uncommitted changes outside the hotfix allowance:\n`);
+    for (const path of other) process.stderr.write(`${path}\n`);
+    die("commit, stash, or remove them; they will not be silently built in or dropped");
+  }
+  const allowedCount = paths.filter((path) => hotfixAllow.test(path)).length;
+  note(`${src} is base pin ${pinCommit} plus ${allowedCount} uncommitted hotfix file(s) (HOTFIX_ALLOW); artifact is NOT pristine/reproducible`);
+}
+
+/**
+ * Guard the git-checkout form: physical toplevel, the effective pin (baked
+ * or declared override), exact HEAD, the hotfix-shaped dirty allowance,
+ * and timestamps derived from the pin commit.
+ */
+function verifyGitCheckout(src: string, debplusPin: string, hotfixAllow: RegExp): VerifiedSource {
+  const toplevel = must(git(src, ["rev-parse", "--show-toplevel"]), `${src}: toplevel discovery failed`).trim();
+  if (toplevel !== src) die(`${src} is not the physical root of its git checkout`);
 
   let pinCommit = PIN_COMMIT;
   let override = false;
-  let sourceDateEpoch = "";
-  let kbuildBuildTimestamp = "";
-
-  if (existsSync(`${src}/.git`)) {
-    const toplevel = must(git(src, ["rev-parse", "--show-toplevel"]), `${src}: toplevel discovery failed`).trim();
-    if (toplevel !== src) die(`${src} is not the physical root of its git checkout`);
-
-    if (debplusPin !== "") {
-      const resolvedRun = git(src, ["rev-parse", `${debplusPin}^{commit}`]);
-      if (resolvedRun.status !== 0) {
-        die(`DEBPLUS_PIN '${debplusPin}' does not resolve to a commit in ${src}`);
-      }
-      const resolved = resolvedRun.stdout.trim();
-      if (resolved !== pinCommit) {
-        override = true;
-        warn(`DEBPLUS_PIN '${debplusPin}' resolves to ${resolved}; baked pin ${pinCommit} (${PIN_TAG} + fixes) and its constants are not used`);
-      }
-      pinCommit = resolved;
-    }
-
-    if (git(src, ["cat-file", "-e", `${pinCommit}^{commit}`]).status !== 0) {
-      die(`${src} lacks pinned commit ${pinCommit}`);
-    }
-
-    const head = must(git(src, ["rev-parse", "HEAD"]), `${src}: rev-parse HEAD failed`).trim();
-    if (head !== pinCommit) {
-      if (debplusPin !== "") {
-        die(`${src} HEAD is not pinned snapshot ${pinCommit} (DEBPLUS_PIN '${debplusPin}')`);
-      }
-      die(`${src} HEAD is not pinned snapshot ${pinCommit} (${PIN_TAG} + fixes); run against a clean verified-pin export instead, or declare DEBPLUS_PIN=<tag|ref|hash>`);
-    }
-
-    // Expected uncommitted hotfix files are allowed but declared; anything
-    // else refuses rather than being silently built in or dropped. A git
-    // status failure refuses too: never assume a pristine tree.
-    const status = git(src, ["status", "--porcelain"]);
-    if (status.status !== 0) die(`${src}: git status failed; refusing to assume a pristine tree`);
-    const paths = status.stdout.split("\n").filter((line) => line !== "").map((line) => line.slice(3));
-    if (paths.length > 0) {
-      const other = paths.filter((path) => !hotfixAllow.test(path));
-      if (other.length > 0) {
-        process.stderr.write(`MAKE.ts: ${src} has uncommitted changes outside the hotfix allowance:\n`);
-        for (const path of other) process.stderr.write(`${path}\n`);
-        die("commit, stash, or remove them; they will not be silently built in or dropped");
-      }
-      const allowedCount = paths.filter((path) => hotfixAllow.test(path)).length;
-      note(`${src} is base pin ${pinCommit} plus ${allowedCount} uncommitted hotfix file(s) (HOTFIX_ALLOW); artifact is NOT pristine/reproducible`);
-    }
-
-    sourceDateEpoch = must(git(src, ["show", "-s", "--format=%ct", pinCommit]), `cannot read commit time of ${pinCommit}`).trim();
-    kbuildBuildTimestamp = must(git(src, ["show", "-s", "--format=%cI", pinCommit]), `cannot read commit date of ${pinCommit}`).trim();
-    if (!override && sourceDateEpoch !== PIN_EPOCH) {
-      die(`pin date constants stale for ${pinCommit}`);
-    }
-  } else {
-    const markerPath = `${src}/.debplus-source-revision`;
-    if (!existsSync(markerPath)) {
-      die(`unmarked export: plain exports need .debplus-source-revision == ${PIN_COMMIT}; create it only when exporting a verified pin (see header)`);
-    }
-    const declared = readFileSync(markerPath, "utf8").replace(/[ \t\n\r]/g, "");
-    if (debplusPin !== "" && debplusPin !== PIN_COMMIT) {
-      override = true;
-      warn(`export with DEBPLUS_PIN '${debplusPin}': refs cannot be resolved without a git repository; the export marker must match it verbatim`);
-      if (declared !== debplusPin) {
-        die(`export declares base revision '${declared}', but DEBPLUS_PIN is '${debplusPin}'`);
-      }
-      pinCommit = debplusPin;
-      warn("SOURCE_DATE_EPOCH/KBUILD_BUILD_TIMESTAMP cannot be derived from an export override; the build will not be timestamp-reproducible");
-    } else {
-      if (declared !== PIN_COMMIT) {
-        die(`export declares base revision '${declared}', not pinned ${PIN_COMMIT}`);
-      }
-      sourceDateEpoch = PIN_EPOCH;
-      kbuildBuildTimestamp = PIN_ISO;
-    }
+  if (debplusPin !== "") {
+    ({ pinCommit, override } = resolveOverridePin(src, debplusPin));
   }
 
+  if (git(src, ["cat-file", "-e", `${pinCommit}^{commit}`]).status !== 0) {
+    die(`${src} lacks pinned commit ${pinCommit}`);
+  }
+
+  const head = must(git(src, ["rev-parse", "HEAD"]), `${src}: rev-parse HEAD failed`).trim();
+  if (head !== pinCommit) {
+    if (debplusPin !== "") {
+      die(`${src} HEAD is not pinned snapshot ${pinCommit} (DEBPLUS_PIN '${debplusPin}')`);
+    }
+    die(`${src} HEAD is not pinned snapshot ${pinCommit} (${PIN_TAG} + fixes); run against a clean verified-pin export instead, or declare DEBPLUS_PIN=<tag|ref|hash>`);
+  }
+
+  checkUncommittedHotfix(src, hotfixAllow, pinCommit);
+
+  const sourceDateEpoch = must(git(src, ["show", "-s", "--format=%ct", pinCommit]), `cannot read commit time of ${pinCommit}`).trim();
+  const kbuildBuildTimestamp = must(git(src, ["show", "-s", "--format=%cI", pinCommit]), `cannot read commit date of ${pinCommit}`).trim();
+  if (!override && sourceDateEpoch !== PIN_EPOCH) {
+    die(`pin date constants stale for ${pinCommit}`);
+  }
+  return { pinCommit, override, isGit: true, sourceDateEpoch, kbuildBuildTimestamp };
+}
+
+/** Guard the plain-export form against its .debplus-source-revision marker. */
+function verifyPlainExport(src: string, debplusPin: string): VerifiedSource {
+  const markerPath = `${src}/.debplus-source-revision`;
+  if (!existsSync(markerPath)) {
+    die(`unmarked export: plain exports need .debplus-source-revision == ${PIN_COMMIT}; create it only when exporting a verified pin (see header)`);
+  }
+  const declared = readFileSync(markerPath, "utf8").replace(/[ \t\n\r]/g, "");
+  if (debplusPin !== "" && debplusPin !== PIN_COMMIT) {
+    warn(`export with DEBPLUS_PIN '${debplusPin}': refs cannot be resolved without a git repository; the export marker must match it verbatim`);
+    if (declared !== debplusPin) {
+      die(`export declares base revision '${declared}', but DEBPLUS_PIN is '${debplusPin}'`);
+    }
+    warn("SOURCE_DATE_EPOCH/KBUILD_BUILD_TIMESTAMP cannot be derived from an export override; the build will not be timestamp-reproducible");
+    return { pinCommit: debplusPin, override: true, isGit: false, sourceDateEpoch: "", kbuildBuildTimestamp: "" };
+  }
+  if (declared !== PIN_COMMIT) {
+    die(`export declares base revision '${declared}', not pinned ${PIN_COMMIT}`);
+  }
+  return { pinCommit: PIN_COMMIT, override: false, isGit: false, sourceDateEpoch: PIN_EPOCH, kbuildBuildTimestamp: PIN_ISO };
+}
+
+/** The tree's kernelversion, guarded against the effective pin. */
+function checkKernelVersion(src: string, source: VerifiedSource): string {
   const kernelversionRun = run("make", ["-s", "-C", src, "kernelversion"]);
   if (kernelversionRun.status !== 0) die(`make kernelversion failed for ${src}`);
   const treeKv = kernelversionRun.stdout.trim();
-
-  if (override) {
-    if (existsSync(`${src}/.git`)) {
-      const makefile = must(git(src, ["show", `${pinCommit}:Makefile`]), `cannot read Makefile of ${pinCommit}`);
+  if (source.override) {
+    if (source.isGit) {
+      const makefile = must(git(src, ["show", `${source.pinCommit}:Makefile`]), `cannot read Makefile of ${source.pinCommit}`);
       const pinKv = kernelVersionOfMakefile(makefile);
       if (treeKv !== pinKv) {
-        die(`${src} kernelversion '${treeKv}' does not match DEBPLUS_PIN commit ${pinCommit} ('${pinKv}')`);
+        die(`${src} kernelversion '${treeKv}' does not match DEBPLUS_PIN commit ${source.pinCommit} ('${pinKv}')`);
       }
     } else {
       warn(`kernelversion '${treeKv}' cannot be verified against DEBPLUS_PIN in an export; trusting the tree`);
@@ -284,37 +308,47 @@ function main(argv: string[]): number {
   } else if (treeKv !== PIN_KERNELVERSION) {
     die(`${src} is not kernel ${PIN_KERNELVERSION} (pin mismatch)`);
   }
+  return treeKv;
+}
 
-  let pkgversion: string;
+/** Package identity: explicit, baked, or derived from the declared override. */
+function derivePackageVersion(src: string, source: VerifiedSource, treeKv: string, debplusPkgversion: string): string {
   if (debplusPkgversion !== "") {
-    if (!override) warn("DEBPLUS_PKGVERSION overrides the baked package identity without changing the pin");
-    pkgversion = debplusPkgversion;
-  } else if (!override) {
-    pkgversion = PIN_PKGVERSION;
-  } else if (!treeKv.includes("-rc")) {
+    if (!source.override) warn("DEBPLUS_PKGVERSION overrides the baked package identity without changing the pin");
+    return debplusPkgversion;
+  }
+  if (!source.override) return PIN_PKGVERSION;
+  let pkgversion: string;
+  if (!treeKv.includes("-rc")) {
     pkgversion = `${treeKv}-1`;
   } else {
-    if (sourceDateEpoch === "") {
+    if (source.sourceDateEpoch === "") {
       die(`pre-release '${treeKv}' needs commit metadata for '+git' identity; set DEBPLUS_PKGVERSION explicitly`);
     }
-    const short = must(git(src, ["rev-parse", "--short=12", pinCommit]), `cannot abbreviate ${pinCommit}`).trim();
-    const day = new Date(Number(sourceDateEpoch) * 1000).toISOString().slice(0, 10).replaceAll("-", "");
+    const short = must(git(src, ["rev-parse", "--short=12", source.pinCommit]), `cannot abbreviate ${source.pinCommit}`).trim();
+    const day = new Date(Number(source.sourceDateEpoch) * 1000).toISOString().slice(0, 10).replaceAll("-", "");
     pkgversion = `${treeKv.replace("-rc", "~rc")}+git${day}.${short}-1`;
   }
-  if (override && debplusPkgversion === "") {
-    warn(`derived KDEB_PKGVERSION=${pkgversion} from DEBPLUS_PIN (an override build is a separate package identity; do not present it as the baked pin)`);
-  }
+  warn(`derived KDEB_PKGVERSION=${pkgversion} from DEBPLUS_PIN (an override build is a separate package identity; do not present it as the baked pin)`);
+  return pkgversion;
+}
 
+/** Reproducibility and packaging variables for the build invocation. */
+function buildEnvironment(source: VerifiedSource): Record<string, string | undefined> {
   const buildEnv = { ...process.env } as Record<string, string | undefined>;
-  if (sourceDateEpoch !== "") buildEnv.SOURCE_DATE_EPOCH = sourceDateEpoch;
-  if (kbuildBuildTimestamp !== "") buildEnv.KBUILD_BUILD_TIMESTAMP = kbuildBuildTimestamp;
+  if (source.sourceDateEpoch !== "") buildEnv.SOURCE_DATE_EPOCH = source.sourceDateEpoch;
+  if (source.kbuildBuildTimestamp !== "") buildEnv.KBUILD_BUILD_TIMESTAMP = source.kbuildBuildTimestamp;
   buildEnv.KBUILD_BUILD_USER = "rektide";
   buildEnv.KBUILD_BUILD_HOST = "workhorse";
   buildEnv.DPKG_DEB_COMPRESSOR_TYPE = "xz";
   buildEnv.DPKG_DEB_COMPRESSOR_LEVEL = "9";
   buildEnv.DPKG_DEB_THREADS_MAX = "12";
   buildEnv.KDEB_CHANGELOG_DIST = "unstable";
+  return buildEnv;
+}
 
+/** Run the package build, then report a `time`-like summary. */
+function runBuild(src: string, pkgversion: string, buildEnv: Record<string, string | undefined>): number {
   const buildArgs = [
     "-j12",
     "LLVM=1",
@@ -332,6 +366,23 @@ function main(argv: string[]): number {
   if (build.error) die(`failed to execute make: ${build.error.message}`);
   reportTime(realSeconds, cpuAfter, cpuBefore);
   return build.status ?? 1;
+}
+
+function main(argv: string[]): number {
+  const src = parseCommandLine(argv);
+  const debplusPin = process.env.DEBPLUS_PIN ?? "";
+  const debplusPkgversion = process.env.DEBPLUS_PKGVERSION ?? "";
+  const hotfixAllow = new RegExp(process.env.HOTFIX_ALLOW || DEFAULT_HOTFIX_ALLOW);
+
+  // Guard the source form: pin, HEAD or export marker, hotfix allowance,
+  // and the timestamps the form can derive.
+  const source: VerifiedSource = existsSync(`${src}/.git`)
+    ? verifyGitCheckout(src, debplusPin, hotfixAllow)
+    : verifyPlainExport(src, debplusPin);
+
+  const treeKv = checkKernelVersion(src, source);
+  const pkgversion = derivePackageVersion(src, source, treeKv, debplusPkgversion);
+  return runBuild(src, pkgversion, buildEnvironment(source));
 }
 
 // Run only when executed directly. The realpath comparison resolves symlinks
