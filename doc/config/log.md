@@ -1,5 +1,21 @@
 # Configuration deployment log
 
+## 2026-10-19
+
+### ini-upsert processor
+
+New built-in processor for foreign INI files: merges declared drop-in entries
+into one existing key instead of rebuilding the file. With `separator` the key
+is a list (existing entries are preserved, declared entries are appended,
+order-stable); without it the key takes the reduced value (last drop-in wins).
+The key's bracket suffix form (`skipList[$e]`) is preserved on rewrite and used
+from `flags` when creating a missing key. Each assembly records an attribution
+marker above the key (`# compfuzor ini-upsert [group]/key contributed=...`)
+tracking the current declarations; removal is a known hole, not inferred from
+disappearing drop-ins. `config/ini.py` deploys alongside `config/env.py`
+(selective, contributes python3). First consumer: `filelight.etc.pb` upserting
+the Filelight skipList.
+
 ## 2026-10-07
 
 ### Advertised native registry cutover — isolated repository verification only

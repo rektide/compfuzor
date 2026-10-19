@@ -202,6 +202,28 @@ selected; those definitions contribute python3. Normalization stays controller-s
 Candidate production/validation/publication uses the existing CONFIG transaction;
 failed ENV assembly preserves prior valid aggregates.
 
+## INI key upsert
+
+`ini-upsert` modifies one key of an existing foreign INI file instead of
+rebuilding it. `ini` settings select the target: `group` (bracket interior
+exactly as written, absent for top-level), `key` (required), `separator`, and
+`flags` (a bracketed key suffix like `[$e]`, used only when creating a missing
+key; rewrites reuse the form found in the file, KConfig-style). Inputs are
+drop-in files of one entry per line with `#` comments.
+
+With `separator`, the value is a list: existing entries (including foreign
+ones) keep their order and declared entries append when absent. Without
+`separator`, the key takes the reduced value and the last contributing drop-in
+wins; a value drop-in contributes at most one line. Disappearing drop-ins never
+remove merged entries — removal is deliberate and currently manual. Each
+assembly rewrites an attribution marker directly above the key
+(`# compfuzor ini-upsert [group]/key contributed=...`) recording the current
+declarations; treat it as tracking for a future prune, not a lease. Everything
+else in the file is preserved byte-for-byte, and assembly runs through the
+ordinary CONFIG transaction (check/stdout/apply, rollback on failure).
+`config/ini.py` deploys only when ini-upsert is selected; those definitions
+contribute python3. First consumer: `filelight.etc.pb`.
+
 ## Execution context and consumers
 
 env/env.export contain authored application values only. env.context separately

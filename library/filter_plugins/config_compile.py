@@ -15,7 +15,7 @@ from runtime_bundles import runtime_alias_bin
 
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
-_PROCESSORS = {"concat", "json-deep-merge", "block-in-file", "env", "env-export", "env-zsh"}
+_PROCESSORS = {"concat", "json-deep-merge", "block-in-file", "env", "env-export", "env-zsh", "ini-upsert"}
 _PLACEMENTS = ("before", "after")
 
 
@@ -107,6 +107,33 @@ def _block(value, label, inherited=None):
     return block
 
 
+def _ini(value, label):
+    declaration = _mapping(value, label)
+    unknown = set(declaration) - {"group", "key", "separator", "flags"}
+    if unknown:
+        _error("{} has unknown settings: {}".format(label, ", ".join(sorted(unknown))))
+    if "key" not in declaration:
+        _error("{}.key is required".format(label))
+    result = {}
+    for setting in ("key", "group", "separator"):
+        if setting not in declaration:
+            continue
+        text = declaration[setting]
+        if not isinstance(text, str) or not text or text.strip() != text or any(c in text for c in "\0\r\n\t"):
+            _error("{}.{} must be a non-empty single-line string without surrounding whitespace".format(label, setting))
+        if setting == "key" and any(c in text for c in "=[]"):
+            _error("{}.key must not contain '=', '[', or ']'".format(label))
+        if setting == "group" and (text.startswith("[") or text.endswith("]")):
+            _error("{}.group must be the bracket interior exactly as written".format(label))
+        result[setting] = text
+    flags = declaration.get("flags")
+    if flags is not None:
+        if not isinstance(flags, str) or not re.fullmatch(r"\[[^\]]*\]", flags):
+            _error("{}.flags must be a bracketed key suffix like '[$e]'".format(label))
+        result["flags"] = flags
+    return result
+
+
 def _json_input_settings(item, label, processor):
     """Validate optional JSON-only input transformations without guessing types."""
     if "place" not in item and "envsubst" not in item:
@@ -148,7 +175,7 @@ def _json_input_settings(item, label, processor):
     return result
 
 
-def config_runtime_bins(env=False):
+def config_runtime_bins(env=False, ini=False):
     """Stock candidate runner and built-in leaves, also reused by domain hosts."""
     bins = [
         {"name": "config/run.sh", "src": "../config-run.sh", "raw": True, "compose": False, "bypass": False, "basedir": False, "run": True, "requires_fs": True},
@@ -156,6 +183,8 @@ def config_runtime_bins(env=False):
     ]
     if env:
         bins.append({"name": "config/env.py", "src": "../config-env.py", "raw": True, "helpers": False, "compose": False, "bypass": False, "basedir": False})
+    if ini:
+        bins.append({"name": "config/ini.py", "src": "../config-ini.py", "raw": True, "helpers": False, "compose": False, "bypass": False, "basedir": False})
     for processor in sorted(_PROCESSORS if env else _PROCESSORS - {"env", "env-export", "env-zsh"}):
         bins.append({"name": "config/processors/" + processor, "basedir": False, "helpers": False, "bypass": False, "content": 'exec "$(dirname "$(readlink -f "$0")")/../processor.sh" {} "$@"'.format(processor)})
     return bins
@@ -180,7 +209,10 @@ def compile_config(configs, etc, bins_dir=None, disabled_suffix=".disabled", tra
     statuses = []
 
     if configs:
-        bins.extend(config_runtime_bins(any(isinstance(raw, collections.abc.Mapping) and raw.get("processor") in ("env", "env-export", "env-zsh") for raw in configs.values())))
+        bins.extend(config_runtime_bins(
+            any(isinstance(raw, collections.abc.Mapping) and raw.get("processor") in ("env", "env-export", "env-zsh") for raw in configs.values()),
+            any(isinstance(raw, collections.abc.Mapping) and raw.get("processor") == "ini-upsert" for raw in configs.values()),
+        ))
 
     output_owners = {}
     for output_key, raw in configs.items():
@@ -211,6 +243,11 @@ def compile_config(configs, etc, bins_dir=None, disabled_suffix=".disabled", tra
             block["namespace"] = name
         elif "block" in raw:
             _error("block settings require the block-in-file processor")
+        ini = None
+        if processor == "ini-upsert":
+            ini = _ini(raw.get("ini"), "CONFIGS.{}.ini".format(output_key))
+        elif "ini" in raw:
+            _error("ini settings require the ini-upsert processor")
 
         config_suffix = raw.get("disabled_suffix", disabled_suffix)
         if config_suffix is False:
@@ -324,6 +361,8 @@ def compile_config(configs, etc, bins_dir=None, disabled_suffix=".disabled", tra
         }
         if block is not None:
             normalized[name]["block"] = block
+        if ini is not None:
+            normalized[name]["ini"] = ini
         if link is not None:
             normalized[name]["link"] = posixpath.normpath(link)
         output_dir = posixpath.dirname(output)

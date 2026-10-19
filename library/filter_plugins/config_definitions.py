@@ -58,7 +58,7 @@ def compile_definitions(definitions, etc, bins_dir, legacy=None, defaults=None, 
             declaration.get("context", "user"), declaration.get("install_owner", "config"),
             declaration.get("audiences", defaults.get("audiences")), declaration.get("action_contexts"), None if single_legacy else bound_identity)
         spec = compiled["spec"]
-        if any(recipe["processor"] in ("env", "env-export", "env-zsh") for recipe in spec["configs"].values()):
+        if any(recipe["processor"] in ("env", "env-export", "env-zsh", "ini-upsert") for recipe in spec["configs"].values()):
             if "python3" not in contrib["PKGS"]:
                 contrib["PKGS"].append("python3")
         spec["identity"] = identity

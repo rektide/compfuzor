@@ -27,6 +27,11 @@ case "$processor" in
   env|env-export|env-zsh)
     exec python3 "$DIR/bin/config/env.py" "$processor"
     ;;
+  ini-upsert)
+    output=$(jq -r --arg config "$config" '.configs[$config].output' "$spec")
+    if [ -f "$output" ]; then cp "$output" "$CONFIG_CANDIDATE"; else : > "$CONFIG_CANDIDATE"; fi
+    exec python3 "$DIR/bin/config/ini.py" "$(jq -c --arg config "$config" '.configs[$config].ini // {}' "$spec")"
+    ;;
   concat)
     : > "$CONFIG_CANDIDATE"
     while IFS=$'\t' read -r _kind _identity path _block; do cat "$path" >> "$CONFIG_CANDIDATE"; done < "$CONFIG_INPUTS_FILE"

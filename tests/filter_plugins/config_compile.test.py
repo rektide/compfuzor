@@ -183,8 +183,49 @@ def test_commit_and_block_seams():
         check_raises("invalid commit/block settings", lambda configs=configs: compile_config(configs, "/etc"), message)
 
 
+def test_ini_upsert():
+    plan = compile_config({"filelightrc": {
+        "dir": "/home/user/.config",
+        "processor": "ini-upsert",
+        "ini": {"group": "filelight_part", "key": "skipList", "separator": ",", "flags": "[$e]"},
+        "inputs": [{"glob": "filelightrc.d/skipList/*.conf", "dir": "/etc/opt/filelight/etc"}],
+    }}, "/etc/opt/filelight/etc", "/etc/opt/filelight/bin")
+    recipe = plan["spec"]["configs"]["filelightrc"]
+    check("ini settings compiled", recipe["ini"], {
+        "group": "filelight_part", "key": "skipList", "separator": ",", "flags": "[$e]",
+    })
+    check("ini output honors dir", recipe["output"], "/home/user/.config/filelightrc")
+    names = [item["name"] for item in plan["bins"]]
+    check("ini reducer deployed", "config/ini.py" in names, True)
+    check("env reducer withheld", "config/env.py" in names, False)
+    check("ini trampoline emitted", "config/processors/ini-upsert" in names, True)
+    leaf = next(item for item in plan["bins"] if item["name"] == "internal/config/filelightrc")
+    check("ini leaf link", leaf["link"], "config/processors/ini-upsert")
+    check("ini drop-in directory contributed", "/etc/opt/filelight/etc/filelightrc.d/skipList" in plan["dirs"], True)
+
+    value_plan = compile_config({"x.conf": {"processor": "ini-upsert", "ini": {"group": "g", "key": "k"}}}, "/etc")
+    check("value mode without separator", value_plan["spec"]["configs"]["x"]["ini"], {"group": "g", "key": "k"})
+
+    for bad, message in [
+        ({}, "key is required"),
+        ({"key": "a=b"}, "must not contain"),
+        ({"key": " skipList"}, "surrounding whitespace"),
+        ({"key": "k", "group": "[g]"}, "bracket interior"),
+        ({"key": "k", "separator": ""}, "non-empty"),
+        ({"key": "k", "flags": "$e"}, "bracketed key suffix"),
+        ({"key": "k", "extra": True}, "unknown settings"),
+    ]:
+        check_raises("invalid ini settings", lambda bad=bad: compile_config({
+            "x.conf": {"processor": "ini-upsert", "ini": bad}
+        }, "/etc"), message)
+    check_raises("ini requires its processor", lambda: compile_config({
+        "x.conf": {"processor": "concat", "ini": {"key": "k"}}
+    }, "/etc"), "require the ini-upsert processor")
+
+
 if __name__ == "__main__":
     test_compile()
     test_validation()
     test_external_processor()
     test_commit_and_block_seams()
+    test_ini_upsert()
