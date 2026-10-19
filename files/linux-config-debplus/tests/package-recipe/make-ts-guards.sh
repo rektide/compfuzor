@@ -1,12 +1,12 @@
 #!/bin/sh
-# Guard matrix for the MAKE.sh package recipe: pin, toplevel, hotfix
+# Guard matrix for the MAKE.ts package recipe: pin, toplevel, hotfix
 # allowance, status failure, argument count, and DEBPLUS_PIN/DEBPLUS_PKGVERSION
-# overrides. Self-contained — generates recording git+make stubs into a
-# tempdir; no kernel tree, no kernel build.
+# overrides. Self-contained — invokes the recipe with node and generates
+# recording git+make stubs into a tempdir; no kernel tree, no kernel build.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
-MAKE_SH="$HERE/../../MAKE.sh"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/debplus-make-sh-guards.XXXXXX")"
+MAKE_TS="$HERE/../../MAKE.ts"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/debplus-make-ts-guards.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 mkdir "$WORK/bin"
 BIN="$WORK/bin"
@@ -113,13 +113,13 @@ mk_git() { # case name
 	SRC="$WORK/$1"; mkdir -p "$SRC/.git"
 }
 
-run() { # case name (SRC already created); TST_PIN/TST_PKGVER feed MAKE.sh env
+run() { # case name (SRC already created); TST_PIN/TST_PKGVER feed MAKE.ts env
 	name="$1"; shift
 	: > "$WORK/err"
 	rc=0
 	PATH="$BIN:$PATH" TST_LOG="$WORK/log" TST_MAKE_OUT="$WORK/make.out" \
 		TST_SRC="$SRC" DEBPLUS_PIN="${TST_PIN:-}" DEBPLUS_PKGVERSION="${TST_PKGVER:-}" \
-		sh "$MAKE_SH" "$SRC" "$@" > "$WORK/out" 2> "$WORK/err" || rc=$?
+		node "$MAKE_TS" "$SRC" "$@" > "$WORK/out" 2> "$WORK/err" || rc=$?
 }
 
 # 1. unmarked plain export
@@ -189,7 +189,7 @@ expect_reject statusfail "$rc" "git status failed"
 # 13. extra positional arguments -> usage refusal
 mk_git extraargs
 TST_HEAD="$PIN" TST_TOPLEVEL="$SRC" run extraargs /some/other/tree
-expect_reject extraargs "$rc" "usage: MAKE.sh"
+expect_reject extraargs "$rc" "usage: MAKE.ts"
 
 # Override matrix (DEBPLUS_PIN / DEBPLUS_PKGVERSION). The git stub answers:
 #   TST_RESOLVE for 'rev-parse <DEBPLUS_PIN>^{commit}', TST_MAKEFILE for

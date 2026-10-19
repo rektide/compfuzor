@@ -9,7 +9,7 @@
 # /usr/local/src/linux, its build output, and its jj/git metadata are NOT
 # owned here: no REPO, no KERNEL_PARAMS, no bins, no packages, and no
 # readme synthesis. hotfixes/amdgpu-power.sh stays an explicit
-# --check/apply script run by a human; MAKE.sh remains an explicit package
+# --check/apply script run by a human; MAKE.ts remains an explicit package
 # build recipe, not an automatically executed deployment step.
 #
 # FILES rows use copyDir:true — an odd name, but it routes the copy
@@ -50,7 +50,7 @@
     - name: overrides.gcc
       copyDir: True
       mode: "0644"
-    - name: MAKE.sh
+    - name: MAKE.ts
       copyDir: True
       mode: "0755"
     - name: hotfixes/amdgpu-power.sh
@@ -68,7 +68,7 @@
     - name: tests/amdgpu-power/assertions.c
       copyDir: True
       mode: "0644"
-    - name: tests/package-recipe/make-sh-guards.sh
+    - name: tests/package-recipe/make-ts-guards.sh
       copyDir: True
       mode: "0755"
     # Maintenance tools promoted from the gitignored 2026-10-01 verification

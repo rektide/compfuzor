@@ -64,6 +64,8 @@ otherwise. Nothing here installs, removes, or prefers either.
   configuration that apply to every compiler.
 - `overrides.llvm` selects the current Clang/LLVM optimization policy.
 - `overrides.gcc` selects the GCC/binutils fallback policy.
+- `MAKE.ts` is the versioned package build recipe; it runs directly on the
+  bundle's node runtime like the other maintenance tools.
 - [DEBIAN.md](DEBIAN.md) documents configuration, packaging, installation,
   symbols, reproducibility, and alternate build flows.
 - `hotfixes/amdgpu-power.sh` reapplies the AMDGPU minimum-power-cap source
@@ -346,12 +348,12 @@ GPU firmware acceptance.
 ## Build and installation
 
 Configuration, patching, compilation, package installation, and boot selection
-remain explicit operator decisions. Review the versioned `MAKE.sh` recipe and
+remain explicit operator decisions. Review the versioned `MAKE.ts` recipe and
 [DEBIAN.md](DEBIAN.md) before building; do not reuse a package identity for a
 different source or patch. Keep matching debug symbols and a bootable previous
 kernel. No 7.3 kernel is built or installed by deploying this bundle.
 
-`MAKE.sh [SOURCE-TREE]` works from any directory and checks the pinned base
+`MAKE.ts [SOURCE-TREE]` works from any directory and checks the pinned base
 revision. Its default `/usr/local/src/linux` is still user-managed; the recipe
 refuses an older Git HEAD. Plain exports must contain the
 `.debplus-source-revision` marker shown above. That marker records the declared
@@ -369,7 +371,7 @@ the override commit's own Makefile. Timestamps and the package version
 derive from the override — `<version>-1` for a final release,
 `~rc…+gitYYYYMMDD.<hash>-1` for a pre-release — while baked-pin
 cross-checks that no longer apply warn instead of failing. For example,
-against a tree checked out at `v7.3`: `DEBPLUS_PIN=v7.3 MAKE.sh` derives
+against a tree checked out at `v7.3`: `DEBPLUS_PIN=v7.3 MAKE.ts` derives
 `KDEB_PKGVERSION=7.3.0-1`.
 
 [Package-recipe guard tests](tests/package-recipe/make-sh-guards.sh) exercise

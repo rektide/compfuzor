@@ -13,7 +13,7 @@ The maintained entry point is [README.md](README.md). The target checked on
 is migrated from the saved Debian-plus seed rather than a new Debian base;
 the AMDGPU hotfix is ported to the per-power-source PPT-limit API.
 
-Use the current `MAKE.sh` for the pinned baseline package recipe. This detailed
+Use the current `MAKE.ts` for the pinned baseline package recipe. This detailed
 guide retains the **historical Linux 7.1 worked examples and 2026-08 host
 measurements** below. Their filenames, package versions, tool availability,
 storage headroom, and source line references are not current 7.3 instructions.
