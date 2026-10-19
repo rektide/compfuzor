@@ -1,7 +1,7 @@
 ---
 - hosts: all
   vars:
-    TYPE: steamdeck-packman
+    TYPE: steamdeck-pacman
     INSTANCE: main
     ETC_FILES:
       - name: packages.txt
