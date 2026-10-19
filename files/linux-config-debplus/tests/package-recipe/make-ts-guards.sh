@@ -161,6 +161,9 @@ expect_reject nopin "$rc" "lacks pinned commit"
 mk_git cleanpin
 TST_HEAD="$PIN" TST_TOPLEVEL="$SRC" run cleanpin
 expect_pass cleanpin "$rc"
+grep -q '^MAKE.ts: real ' "$WORK/err" || { echo "FAIL cleanpin: missing time report"; fail=$((fail+1)); }
+grep -q '^MAKE.ts: user ' "$WORK/err" || { echo "FAIL cleanpin: missing user time"; fail=$((fail+1)); }
+grep -q '^MAKE.ts: sys ' "$WORK/err" || { echo "FAIL cleanpin: missing sys time"; fail=$((fail+1)); }
 
 # 9. dirty = exactly the 4 allowed AMD patch files -> passes, count is 4
 mk_git hotfixdirty

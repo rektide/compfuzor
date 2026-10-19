@@ -61,6 +61,12 @@
 //
 // Runtime: node (the bundle's maintenance-tool runtime, standard library
 // only) plus the git and make it drives.
+//
+// After the build, a `time`-like summary goes to stderr: wall-clock real
+// time plus user/sys CPU consumed by reaped children (make, its jobserver
+// children, and the compilers), measured as a delta of /proc/self/stat's
+// cutime/cstime counters around the build because Node does not expose
+// getrusage(RUSAGE_CHILDREN).
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -120,6 +126,42 @@ function kernelVersionOfMakefile(content: string): string {
   }
   const get = (key: string): string => fields.get(key) ?? "";
   return `${get("VERSION")}.${get("PATCHLEVEL")}.${get("SUBLEVEL")}${get("EXTRAVERSION")}`;
+}
+
+/** Bash `time`-style duration: minutes plus fractional seconds. */
+function formatDuration(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m${(seconds - minutes * 60).toFixed(2)}s`;
+}
+
+/**
+ * Reaped-children CPU time from /proc/self/stat's cutime/cstime fields
+ * (clock ticks; 100/s on Linux x86_64). Node does not expose
+ * getrusage(RUSAGE_CHILDREN), and these counters are exactly what a
+ * shell's `time` keyword reports for a subprocess. Returns null where
+ * /proc is unavailable.
+ */
+function childrenCpuSeconds(): { user: number; sys: number } | null {
+  try {
+    const stat = readFileSync("/proc/self/stat", "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const ticks = (index: number): number => Number(fields[index]) / 100;
+    return { user: ticks(13), sys: ticks(14) };
+  } catch {
+    return null;
+  }
+}
+
+/** `time`-like summary on stderr; children CPU is a pre/post delta. */
+function reportTime(
+  real: number,
+  after: { user: number; sys: number } | null,
+  before: { user: number; sys: number } | null,
+): void {
+  process.stderr.write(`MAKE.ts: real ${formatDuration(real)}\n`);
+  if (after === null || before === null) return;
+  process.stderr.write(`MAKE.ts: user ${formatDuration(Math.max(0, after.user - before.user))}\n`);
+  process.stderr.write(`MAKE.ts: sys ${formatDuration(Math.max(0, after.sys - before.sys))}\n`);
 }
 
 function main(argv: string[]): number {
@@ -273,7 +315,7 @@ function main(argv: string[]): number {
   buildEnv.DPKG_DEB_THREADS_MAX = "12";
   buildEnv.KDEB_CHANGELOG_DIST = "unstable";
 
-  const build = spawnSync("make", [
+  const buildArgs = [
     "-j12",
     "LLVM=1",
     "LOCALVERSION=-debplus.1",
@@ -281,8 +323,14 @@ function main(argv: string[]): number {
     `KDEB_PKGVERSION=${pkgversion}`,
     "KDEB_CHANGELOG_DIST=unstable",
     "bindeb-pkg",
-  ], { cwd: src, stdio: "inherit", env: buildEnv });
+  ];
+  const startedAt = process.hrtime.bigint();
+  const cpuBefore = childrenCpuSeconds();
+  const build = spawnSync("make", buildArgs, { cwd: src, stdio: "inherit", env: buildEnv });
+  const cpuAfter = childrenCpuSeconds();
+  const realSeconds = Number(process.hrtime.bigint() - startedAt) / 1e9;
   if (build.error) die(`failed to execute make: ${build.error.message}`);
+  reportTime(realSeconds, cpuAfter, cpuBefore);
   return build.status ?? 1;
 }
 
