@@ -192,7 +192,7 @@ def test_ini_upsert():
     }}, "/etc/opt/filelight/etc", "/etc/opt/filelight/bin")
     recipe = plan["spec"]["configs"]["filelightrc"]
     check("ini settings compiled", recipe["ini"], {
-        "group": "filelight_part", "key": "skipList", "separator": ",", "flags": "[$e]",
+        "group": "filelight_part", "targets": {"skipList": {"separator": ",", "flags": "[$e]"}},
     })
     check("ini output honors dir", recipe["output"], "/home/user/.config/filelightrc")
     names = [item["name"] for item in plan["bins"]]
@@ -204,7 +204,16 @@ def test_ini_upsert():
     check("ini drop-in directory contributed", "/etc/opt/filelight/etc/filelightrc.d/skipList" in plan["dirs"], True)
 
     value_plan = compile_config({"x.conf": {"processor": "ini-upsert", "ini": {"group": "g", "key": "k"}}}, "/etc")
-    check("value mode without separator", value_plan["spec"]["configs"]["x"]["ini"], {"group": "g", "key": "k"})
+    check("value mode without separator", value_plan["spec"]["configs"]["x"]["ini"], {"group": "g", "targets": {"k": {}}})
+
+    multi = compile_config({"app.conf": {
+        "processor": "ini-upsert",
+        "ini": {"group": "g", "targets": {"skipList": {"separator": ",", "flags": "[$e]"}, "scanAcrossMounts": {}}},
+        "inputs": [{"glob": "app.d/skipList/*.conf"}, {"glob": "app.d/scanAcrossMounts/*.conf"}],
+    }}, "/etc")
+    check("multi targets compiled", multi["spec"]["configs"]["app"]["ini"]["targets"], {
+        "skipList": {"separator": ",", "flags": "[$e]"}, "scanAcrossMounts": {},
+    })
 
     for bad, message in [
         ({}, "key is required"),
@@ -214,6 +223,10 @@ def test_ini_upsert():
         ({"key": "k", "separator": ""}, "non-empty"),
         ({"key": "k", "flags": "$e"}, "bracketed key suffix"),
         ({"key": "k", "extra": True}, "unknown settings"),
+        ({"key": "k", "targets": {"k": {}}}, "cannot combine"),
+        ({"targets": {}}, "cannot be empty"),
+        ({"targets": {"a=b": {}}}, "must not contain"),
+        ({"targets": {"a": {"sep": 1}}}, "unknown setting"),
     ]:
         check_raises("invalid ini settings", lambda bad=bad: compile_config({
             "x.conf": {"processor": "ini-upsert", "ini": bad}
@@ -221,6 +234,22 @@ def test_ini_upsert():
     check_raises("ini requires its processor", lambda: compile_config({
         "x.conf": {"processor": "concat", "ini": {"key": "k"}}
     }, "/etc"), "require the ini-upsert processor")
+    check_raises(
+        "routed input names a target",
+        lambda: compile_config({"x.conf": {
+            "processor": "ini-upsert",
+            "ini": {"targets": {"a": {}, "b": {}}},
+            "inputs": [{"glob": "x.d/c/*.conf"}],
+        }}, "/etc"), "does not name a declared target",
+    )
+    check_raises(
+        "routed input requires globs",
+        lambda: compile_config({"x.conf": {
+            "processor": "ini-upsert",
+            "ini": {"targets": {"a": {}, "b": {}}},
+            "inputs": [{"file": "one"}],
+        }}, "/etc"), "requires per-key glob inputs",
+    )
 
 
 if __name__ == "__main__":

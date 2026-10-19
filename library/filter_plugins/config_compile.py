@@ -107,30 +107,70 @@ def _block(value, label, inherited=None):
     return block
 
 
+def _ini_key(name, label):
+    if not isinstance(name, str) or not name or name.strip() != name or any(c in name for c in "\0\r\n\t"):
+        _error("{} must be a non-empty single-line string without surrounding whitespace".format(label))
+    if any(c in name for c in "=[]"):
+        _error("{} must not contain '=', '[', or ']'".format(label))
+    return name
+
+
+def _ini_group(value, label):
+    if not isinstance(value, str) or not value or value.strip() != value or any(c in value for c in "\0\r\n\t"):
+        _error("{}.{} must be a non-empty single-line string without surrounding whitespace".format(label, "group"))
+    if value.startswith("[") or value.endswith("]"):
+        _error("{}.group must be the bracket interior exactly as written".format(label))
+    return value
+
+
+def _ini_value_settings(setting, label):
+    result = {}
+    unknown = set(setting) - {"separator", "flags"}
+    if unknown:
+        _error("{} has unknown settings: {}".format(label, ", ".join(sorted(unknown))))
+    if "separator" in setting:
+        separator = setting["separator"]
+        if not isinstance(separator, str) or not separator or separator.strip() != separator or any(c in separator for c in "\0\r\n\t"):
+            _error("{}.separator must be a non-empty single-line string without surrounding whitespace".format(label))
+        result["separator"] = separator
+    flags = setting.get("flags")
+    if flags is not None:
+        if not isinstance(flags, str) or not re.fullmatch(r"\[[^\]]*\]", flags):
+            _error("{}.flags must be a bracketed key suffix like '[$e]'".format(label))
+        result["flags"] = flags
+    return result
+
+
 def _ini(value, label):
     declaration = _mapping(value, label)
+    if "targets" in declaration:
+        unknown = set(declaration) - {"group", "targets"}
+        if unknown:
+            _error("{} cannot combine targets with {}".format(label, ", ".join(sorted(unknown))))
+        targets_raw = _mapping(declaration["targets"], "{}.targets".format(label))
+        if not targets_raw:
+            _error("{}.targets cannot be empty".format(label))
+        targets = {}
+        for name, setting in targets_raw.items():
+            _ini_key(name, "{}.targets names".format(label))
+            targets[name] = _ini_value_settings(_mapping(setting, "{}.targets.{}".format(label, name)), "{}.targets.{}".format(label, name))
+        result = {"targets": targets}
+        if "group" in declaration:
+            result["group"] = _ini_group(declaration["group"], label)
+        return result
     unknown = set(declaration) - {"group", "key", "separator", "flags"}
     if unknown:
         _error("{} has unknown settings: {}".format(label, ", ".join(sorted(unknown))))
     if "key" not in declaration:
         _error("{}.key is required".format(label))
-    result = {}
-    for setting in ("key", "group", "separator"):
-        if setting not in declaration:
-            continue
-        text = declaration[setting]
-        if not isinstance(text, str) or not text or text.strip() != text or any(c in text for c in "\0\r\n\t"):
-            _error("{}.{} must be a non-empty single-line string without surrounding whitespace".format(label, setting))
-        if setting == "key" and any(c in text for c in "=[]"):
-            _error("{}.key must not contain '=', '[', or ']'".format(label))
-        if setting == "group" and (text.startswith("[") or text.endswith("]")):
-            _error("{}.group must be the bracket interior exactly as written".format(label))
-        result[setting] = text
-    flags = declaration.get("flags")
-    if flags is not None:
-        if not isinstance(flags, str) or not re.fullmatch(r"\[[^\]]*\]", flags):
-            _error("{}.flags must be a bracketed key suffix like '[$e]'".format(label))
-        result["flags"] = flags
+    target = {}
+    if "separator" in declaration:
+        target.update(_ini_value_settings({"separator": declaration["separator"]}, label))
+    if "flags" in declaration:
+        target.update(_ini_value_settings({"flags": declaration["flags"]}, label))
+    result = {"targets": {_ini_key(declaration["key"], "{}.key".format(label)): target}}
+    if "group" in declaration:
+        result["group"] = _ini_group(declaration["group"], label)
     return result
 
 
@@ -328,6 +368,14 @@ def compile_config(configs, etc, bins_dir=None, disabled_suffix=".disabled", tra
         block_ids = [item["block"]["id"] for item in inputs if "id" in item.get("block", {})]
         if len(block_ids) != len(set(block_ids)):
             _error("duplicate block.id in config {!r}".format(name))
+
+        if ini is not None and len(ini["targets"]) > 1:
+            for item in inputs:
+                if "file" in item:
+                    _error("CONFIGS.{}: routed ini-upsert requires per-key glob inputs".format(output_key))
+                basename = posixpath.basename(item["directory"])
+                if basename not in ini["targets"]:
+                    _error("CONFIGS.{}: input directory '{}' does not name a declared target".format(output_key, basename))
 
         if raw.get("remote", False):
             if not glob_indices:

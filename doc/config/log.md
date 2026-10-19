@@ -1,5 +1,18 @@
 # Configuration deployment log
 
+## 2026-10-19 (later)
+
+### Multi-target ini-upsert
+
+One recipe can now maintain several keys of the same INI output:
+`targets: {key: {separator, flags}}` replaces the single `key` sugar
+(which still compiles into it). Routed recipes (more than one target)
+resolve each drop-in through its input glob's directory basename naming
+the target; the compiler rejects unroutable inputs, and each key gets
+its own attribution marker and list/value semantics. `filelight.etc.pb`
+now also sets `scanAcrossMounts=true` — safe with `/mnt` on the skip
+list — beside the skipList union.
+
 ## 2026-10-19
 
 ### ini-upsert processor

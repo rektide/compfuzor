@@ -150,6 +150,47 @@ def test_value_upsert_last_dropin_wins():
         print("ok: value upsert replaces one key, last drop-in wins, neighbors kept")
 
 
+def test_multiple_targets_one_file():
+    with tempfile.TemporaryDirectory(prefix="ini-multi-", dir=SCRATCH) as tmp:
+        root = Path(tmp)
+        output = root / "home/.config/filelightrc"
+        output.parent.mkdir(parents=True)
+        output.write_text("[filelight_part]\nskipList[$e]=/dev,/chrome-apt\n")
+        stage(root, {"filelightrc": {
+            "dir": str(output.parent),
+            "processor": "ini-upsert",
+            "ini": {
+                "group": "filelight_part",
+                "targets": {"skipList": {"separator": ",", "flags": "[$e]"}, "scanAcrossMounts": {}},
+            },
+            "inputs": [
+                {"glob": "filelightrc.d/skipList/*.conf", "dir": str(root / "etc")},
+                {"glob": "filelightrc.d/scanAcrossMounts/*.conf", "dir": str(root / "etc")},
+            ],
+        }}, {
+            "filelightrc.d/skipList/10-mnt.conf": "/mnt\n",
+            "filelightrc.d/scanAcrossMounts/10-cross.conf": "true\n",
+        })
+        run = runner(root)
+        result = run()
+        assert result.returncode == 0, result
+        assert output.read_text() == (
+            "[filelight_part]\n"
+            "# compfuzor ini-upsert [filelight_part]/skipList contributed=/mnt\n"
+            "skipList[$e]=/dev,/chrome-apt,/mnt\n"
+            "# compfuzor ini-upsert [filelight_part]/scanAcrossMounts contributed=true\n"
+            "scanAcrossMounts=true\n"
+        ), output.read_text()
+        assert run("--check", "--quiet").returncode == 0
+        (root / "etc/filelightrc.d/scanAcrossMounts/10-cross.conf").write_text("false\n")
+        assert run().returncode == 0
+        body = output.read_text()
+        assert "contributed=false\n" in body
+        assert "scanAcrossMounts=false\n" in body
+        assert "skipList[$e]=/dev,/chrome-apt,/mnt\n" in body
+        print("ok: routed targets upsert distinct keys in one output file")
+
+
 def test_failure_preserves_output():
     with tempfile.TemporaryDirectory(prefix="ini-failure-", dir=SCRATCH) as tmp:
         root = Path(tmp)
@@ -199,5 +240,6 @@ if __name__ == "__main__":
     test_union_preserves_foreign_entries()
     test_creates_missing_output_and_group()
     test_value_upsert_last_dropin_wins()
+    test_multiple_targets_one_file()
     test_failure_preserves_output()
     test_stdout_projection()
