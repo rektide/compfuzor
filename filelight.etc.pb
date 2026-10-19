@@ -4,14 +4,16 @@
     TYPE: filelight
     INSTANCE: main
     ETC_FILES:
-      - name: filelightrc.d/skipList/10-mnt.conf
+      - name: filelightrc.d/skipList/10-mnt.conf.disabled
         content: |
-          # All network mounts (smb-*, nfs-*, bitblaster, exkay, src) live under /mnt.
+          # Turned off 2026-10-19: /mnt no longer excluded (operator call).
+          # Rename back to 10-mnt.conf to re-enable the network-drive skip.
           /mnt
       - name: filelightrc.d/scanAcrossMounts/10-cross-local-mounts.conf
         content: |
           # With /mnt on the skip list, crossing filesystem boundaries is safe and
           # counts local mounts (btrfs subvolumes, /boot, ...) when scanning /.
+          # /mnt is no longer skipped; revisit if network scans get slow again.
           true
     CONFIGS:
       filelightrc:

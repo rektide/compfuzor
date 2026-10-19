@@ -1,5 +1,17 @@
 # Configuration deployment log
 
+## 2026-10-19 (evening)
+
+### Quiet off-state for list targets
+
+A list target whose drop-ins are all gone (or disabled) now goes fully
+quiet: the key line is untouched and its attribution marker is removed,
+instead of writing an empty `contributed=` marker. Previously merged
+entries still stay (the removal hole is unchanged). This is the manual
+"off" flow: strip the entry from the output, disable the drop-in
+(`*.disabled`), and assembly converges with nothing to say. Exercised
+by turning Filelight's /mnt skip back off by hand.
+
 ## 2026-10-19 (later)
 
 ### Multi-target ini-upsert

@@ -97,6 +97,14 @@ def test_union_preserves_foreign_entries():
         assert "/media," in body and "/run/user/1000/gvfs," in body
         assert "contributed=/mnt,/run\n" in body
         assert "/chrome-apt," in body
+        for remaining in root.glob("etc/filelightrc.d/skipList/*.conf"):
+            remaining.unlink()
+        run()
+        body = output.read_text()
+        # With every drop-in gone the target goes quiet: line untouched, no marker.
+        assert "compfuzor ini-upsert" not in body
+        assert "skipList[$e]=/dev,/proc,/sys,/root,/chrome-apt,/mnt,/media,/run/user/1000/gvfs,/run\n" in body
+        assert run("--check", "--quiet").returncode == 0
         print("ok: union preserves foreign entries, marker tracks contributions")
 
 

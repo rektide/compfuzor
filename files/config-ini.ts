@@ -150,14 +150,16 @@ function applyTarget(
   const newValue =
     separator === undefined
       ? value
-      : (() => {
-          const existing = (targetValue ?? "")
-            .split(separator)
-            .map((entry) => entry.trim())
-            .filter(Boolean);
-          const merged = [...existing, ...declared.filter((entry) => !existing.includes(entry))];
-          return merged.join(separator);
-        })();
+      : declared.length === 0
+        ? null
+        : (() => {
+            const existing = (targetValue ?? "")
+              .split(separator)
+              .map((entry) => entry.trim())
+              .filter(Boolean);
+            const merged = [...existing, ...declared.filter((entry) => !existing.includes(entry))];
+            return merged.join(separator);
+          })();
 
   const output: string[] = [];
   let wrote = false;
