@@ -125,17 +125,15 @@
       `{{NAME}}-watch-usage.{service,timer}` (added 2026-10-19, after the
       ~165G reclamation found the fs at 100%): every hour, one line —
       ISO timestamp + `df -m /` (1MiB blocks: source,size,used,avail,
-      use%,mount) — appended to
-      `${XDG_STATE_HOME:-~/.local/state}/disk-cleanup/usage.log` and
-      echoed to the journal. Timestamps use `TZ={{DISK_WATCH_TZ}}` pinned
+      use%,mount) — to stdout; the service journal is the only record
+      (no usage.log state file — deliberately redundant-free).
+      Timestamps use `TZ={{DISK_WATCH_TZ}}` pinned
       on the unit (render-time var): this host's system-local zone is UTC,
       which would otherwise log disjoint from operator-shell journalctl
       rendering. Read-only, no `--apply`, no deletion path.
-      The log self-rotates at 10 MiB keeping one `.1` generation.
       Persistent=true catches up missed hours after downtime.
 
           systemctl --user enable --now disk-cleanup-main-watch-usage.timer
-          tail -n 5 ~/.local/state/disk-cleanup/usage.log
           journalctl --user -u disk-cleanup-main-watch-usage.service
 
       ## etc/journald.conf.d/ — journald disk caps (LIVE since 2026-10-01)
