@@ -97,9 +97,6 @@
         moving path; failures keep the source intact and leave a
         resumable dest (re-extraction replaces in place). Batch use:
         `--list <file>` + `--concurrency 3`.
-      - `watch-usage.sh` — the hourly timer's sampler (see below); not
-        much of an interactive tool, but `bin/watch-usage.sh` works
-        ad-hoc too.
       - `lib.ts` — shared helpers (imported by the bins; not a command).
 
       Status: `bin/status.sh` (subsystem) and, for the scheduled clean,
@@ -123,14 +120,16 @@
       ## Hourly / free-space sampler (systemd --user)
 
       `{{NAME}}-watch-usage.{service,timer}` (added 2026-10-19, after the
-      ~165G reclamation found the fs at 100%): every hour, one line —
-      ISO timestamp + `df -m /` (1MiB blocks: source,size,used,avail,
-      use%,mount) — to stdout; the service journal is the only record
-      (no usage.log state file — deliberately redundant-free).
-      Timestamps use `TZ={{DISK_WATCH_TZ}}` pinned
-      on the unit (render-time var): this host's system-local zone is UTC,
-      which would otherwise log disjoint from operator-shell journalctl
-      rendering. Read-only, no `--apply`, no deletion path.
+      ~165G reclamation found the fs at 100%): every hour, `df -m /`
+      (1MiB blocks) straight into the service journal — the ExecStart is
+      literally `/usr/bin/df -m /`, no bin, no shell, no state file.
+      The journal is the only record: journald timestamps each entry
+      natively (rendered per the reading shell's TZ — this host's
+      system-local zone is UTC while operator shells run Eastern).
+      Two lines land per fire (header + row): df's header is the price
+      of running it as the direct main process, because piped stages
+      (`sh -c "... | tail"`) emit journal lines `journalctl -u` cannot
+      match by unit. Read-only, no `--apply`, no deletion path.
       Persistent=true catches up missed hours after downtime.
 
           systemctl --user enable --now disk-cleanup-main-watch-usage.timer
@@ -239,11 +238,12 @@
     # ---- hourly / free-space sampler: systemd USER units ----
     # Read-only observability (operator ask 2026-10-19, day of the ~165G
     # reclamation): one df -m sample an hour to catch the next creep early.
-    # This host's system-local timezone is UTC (/etc/localtime -> UTC)
-    # while the operator's shells run TZ=America/New_York — bare services
-    # would log UTC, disjoint from how the operator reads journalctl.
-    # Render-time TZ pin, not a shell dependency.
-    DISK_WATCH_TZ: America/New_York
+    # Deliberately bin-less and shell-less (operator call): journald
+    # timestamps every record natively, and `df` as the direct ExecStart
+    # keeps stdout unit-attributed — pipeline stages (sh -c "... | tail")
+    # emit journal lines that `journalctl -u` cannot match, which cost an
+    # hour of debugging to learn. The header line rides along per sample
+    # as the price of attribution; grep the rows or read them raw.
     watchUsageService:
       SYSTEMD_SERVICE: "{{NAME}}-watch-usage"
       SYSTEMD_ENABLE: false
@@ -251,8 +251,7 @@
         Description: "{{NAME}} hourly / free-space sample"
       SYSTEMD_SERVICES:
         Type: oneshot
-        Environment: "TZ={{DISK_WATCH_TZ}}"
-        ExecStart: "{{DIR}}/bin/watch-usage.sh"
+        ExecStart: /usr/bin/df -m /
     watchUsageTimer:
       SYSTEMD_TIMER: "{{NAME}}-watch-usage"
       SYSTEMD_UNITS:
@@ -292,9 +291,6 @@
         raw: True
       - name: archive-move.ts
         src: archive-move.ts
-        raw: True
-      - name: watch-usage.sh
-        src: watch-usage.sh
         raw: True
 
     # All bins are operator tools that dry-run by default (the pnpm-prune
