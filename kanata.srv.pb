@@ -220,6 +220,7 @@
 
       Main alone passes keys through. Select independent contributors such as
       kanata-caps.etc.pb, then run their `bin/install-kanata.sh {{DIR}}` explicitly.
+      Use receiver write permission (normally sudo for a system deployment).
       Receiver `kanata/base` accepts key/action pairs inside the shared base
       deflayermap; `kanata/forms` accepts complete aliases or extra named layers.
       Inputs sort by filename. Do not redefine defcfg, defsrc, or the base layer.

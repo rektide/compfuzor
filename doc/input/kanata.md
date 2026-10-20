@@ -107,8 +107,10 @@ deployments normally need the shown `sudo`; user-owned scratch deployments do
 not. Contributor installers do not elevate themselves. Their source paths are
 bound/quoted at rendering, not read from an undeclared runtime `$ETC` variable.
 
-Registration only updates configuration. Service installation/restart stays
-deliberate; parser success does not verify physical tap-hold feel. The `_kanata`
+Registration updates the on-disk configuration; these installers do not request
+a live reload or restart. Choose an explicit Kanata reload or service restart
+when ready (device-policy changes require restart). Parser success does not
+verify physical tap-hold feel. The `_kanata`
 daemon reads the aggregate, not the producer tree: the initial output is seeded
 once with mode 0644, which subsequent CONFIG publication preserves.
 
