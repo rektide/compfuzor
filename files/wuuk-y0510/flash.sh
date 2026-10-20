@@ -16,7 +16,10 @@ fi
 for file in "$backup" "$image"; do
   [ -f "$file" ] && [ "$(stat -c %s -- "$file")" -eq 16777216 ] || { echo "Missing or incomplete 16 MiB file: $file" >&2; exit 1; }
   # Check the intended file, not arbitrary paths named in an edited checksum sidecar.
-  read -r digest ignored < "$file.sha256"
+  if [ ! -s "$file.sha256" ] || ! read -r digest _ < "$file.sha256"; then
+    echo "Missing or unreadable checksum: $file.sha256" >&2
+    exit 1
+  fi
   [[ "$digest" =~ ^[[:xdigit:]]{64}$ ]] || { echo "Invalid checksum: $file.sha256" >&2; exit 1; }
   printf '%s  %s\n' "$digest" "$file" | sha256sum --check --status
 done

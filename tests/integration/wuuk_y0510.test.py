@@ -80,6 +80,24 @@ if "-r" in sys.argv:
     digest = hashlib.sha256(image.read_bytes()).hexdigest()
     backup = tmp / "private stock.bin"
 
+    # Exercise HTTPS staging without a network dependency or a TLS test server.
+    stubs = tmp / "stubs"
+    stubs.mkdir()
+    curl = stubs / "curl"
+    curl.write_text('''#!/usr/bin/env python3
+import json, os, shutil, sys
+from pathlib import Path
+args = sys.argv[1:]
+Path(os.environ["CURL_LOG"]).write_text(json.dumps(args))
+shutil.copyfile(os.environ["CURL_IMAGE"], args[args.index("--output") + 1])
+''')
+    curl.chmod(0o755)
+    curl_log = tmp / "curl.json"
+    environment.update({
+        "PATH": f"{stubs}:{os.environ['PATH']}",
+        "CURL_LOG": str(curl_log), "CURL_IMAGE": str(image),
+    })
+
     run("prepare-image.sh", "unknown", image, digest, success=False)
     run("prepare-image.sh", "sc401ai", image, "bad", success=False)
     run(
@@ -93,7 +111,20 @@ if "-r" in sys.argv:
         "prepare-image.sh", "sc401ai", small,
         hashlib.sha256(small.read_bytes()).hexdigest(), success=False,
     )
+    run("prepare-image.sh", "sc401ai", "https://example.test/image", digest)
+    curl_args = json.loads(curl_log.read_text())
+    assert curl_args[curl_args.index("--max-filesize") + 1] == str(FLASH_SIZE)
+    assert curl_args[curl_args.index("--proto") + 1] == "=https"
+    assert curl_args[curl_args.index("--proto-redir") + 1] == "=https"
+    assert curl_args[-1] == "https://example.test/image"
     assert calls() == [], "preparation must not access any USB device"
+
+    reserved = tmp / "checksum-only.bin"
+    reserved_checksum = Path(str(reserved) + ".sha256")
+    reserved_checksum.write_text("preserve me")
+    run("backup.sh", reserved, success=False)
+    assert reserved_checksum.read_text() == "preserve me"
+    assert not reserved.exists() and not calls()
 
     run("backup.sh", backup, success=False, DFU_SIZE="1024")
     assert not backup.exists()
@@ -123,6 +154,17 @@ if "-r" in sys.argv:
             "flash.sh", sensor, tmp / "missing.bin", "--confirm-wuuk-y0510",
             success=False,
         )
+        sidecar = Path(str(staged) + ".sha256")
+        checksum = sidecar.read_text()
+        sidecar.unlink()
+        assert "Missing or unreadable checksum" in run(
+            "flash.sh", sensor, backup, "--confirm-wuuk-y0510", success=False
+        ).stderr
+        sidecar.write_text("")
+        assert "Missing or unreadable checksum" in run(
+            "flash.sh", sensor, backup, "--confirm-wuuk-y0510", success=False
+        ).stderr
+        sidecar.write_text(checksum)
         run("flash.sh", sensor, backup, "--confirm-wuuk-y0510")
         assert calls()[-1] == ["-i", "2", "-w", str(staged), "--verify"]
         count += 1

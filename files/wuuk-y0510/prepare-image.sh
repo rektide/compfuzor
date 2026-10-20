@@ -15,7 +15,7 @@ image="$DIR/images/thingino-$profile.bin"
 temporary="$(mktemp "$DIR/images/.$profile.XXXXXX")"
 trap 'rm -f -- "$temporary"' EXIT
 case "$source_image" in
-  https://*) curl --fail --location --proto '=https' --proto-redir '=https' --output "$temporary" -- "$source_image" ;;
+  https://*) curl --fail --location --proto '=https' --proto-redir '=https' --max-filesize 16777216 --output "$temporary" -- "$source_image" ;;
   *://*) echo "Only local paths and HTTPS image URLs are accepted." >&2; exit 2 ;;
   *) cp -- "$source_image" "$temporary" ;;
 esac

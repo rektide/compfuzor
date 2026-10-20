@@ -12,6 +12,12 @@ sources:
     title: Implemented and hardware-free checked sensor-explicit Wuuk Aperto preparation, with separate DFU toolkit, ISP checkouts, and optional self-hosted web flasher
   - resource: opencode://ses_ea83b3649ffeBumNEKZgcU9War
     title: Delegated source inspection of OpenIPC T31 sensor and wireless components, plus checkout-only ISP playbooks
+  - resource: opencode://ses_ea8384b12ffenXCpLR5ME5jf4N
+    title: Independent rendered-helper safety review and hardware-free integration verification
+  - resource: https://github.com/thingino/thingino-dfu-rs/blob/v2.1.1/crates/tdfu-cli/src/images.rs
+    title: Pinned CLI read-output semantics permit a pre-created private temporary backup file
+  - resource: https://github.com/thingino/thingino-dfu-rs/blob/v2.1.1/crates/tdfu-cli/src/cli.rs
+    title: Pinned CLI device-index, read/write and verification argument contract
   - resource: https://github.com/themactep/thingino-firmware/blob/aperto/configs/cameras/wuuk_y0510_t31x_sc401ai_ssv6158/wuuk_y0510_t31x_sc401ai_ssv6158_defconfig
     title: Y0510 SC401AI profile with T31X, SSV6158, and 16 MiB flash
   - resource: https://github.com/themactep/thingino-firmware/blob/aperto/configs/cameras/wuuk_y0510_t31x_sc4336p_ssv6158/wuuk_y0510_t31x_sc4336p_ssv6158_defconfig
@@ -130,6 +136,15 @@ backup and staged-image digests, requires the confirmation flag, then calls
 automatically. A staged image (or a hard link to it) cannot double as the stock
 backup. The helper cannot prove that the backup belongs to the attached camera;
 that association remains the operator's responsibility. Keep recovery access.
+Do not modify or re-stage an image while a flash is in progress; the helper's
+checksum check and the toolkit's file open are separate operations.
+
+If interrupted, a hidden `.wuuk-backup.*` or `.wuuk_y0510_*` temporary file
+can remain in the chosen backup directory or `images/`. These are not accepted
+as completed backups/images; inspect and remove them deliberately. Restoring
+a stock dump is a separate manual full-flash write using the native toolkit;
+first verify the dump's checksum and camera identity, and keep the original
+backup untouched.
 
 ## Self-hosting the browser flasher
 
@@ -176,6 +191,8 @@ a fake DFU executable for both sensors, incomplete/corrupt files, backup
 permissions, overwrite refusal, distinct backup/image files, inherited deployment
 identity and explicit write/readback arguments. This
 does not establish real USB, sensor, ISP, motor or Wi-Fi operation.
+HTTPS staging is exercised with a stubbed `curl`, including protocol and
+size-cap arguments; this is not a live TLS/network integration test.
 
 ## Related sources
 
