@@ -26,7 +26,9 @@
         content: |
           # thingino-dfu-rs v{{THINGINO_DFU_VERSION}}: raw USB access for
           # Ingenic camera bootrom and U-Boot DFU gadget.
-          # 0660 + uaccess (restricted form; upstream README shows 0666).
+          # Restricted form: MODE 0660 + uaccess (logind grants the seated
+          # session user; headless hosts stay root-only). Do not widen to
+          # world-writable access.
           SUBSYSTEM=="usb", ATTR{idVendor}=="a108", MODE="0660", TAG+="uaccess"
           SUBSYSTEM=="usb", ATTR{idVendor}=="601a", MODE="0660", TAG+="uaccess"
 
