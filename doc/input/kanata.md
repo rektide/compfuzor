@@ -89,7 +89,8 @@ sudo "$host/bin/config-remote.mjs" put kanata/forms /producer/etc/30-extra-layer
 ```
 
 Install referenced aliases/layers before their base mappings. Each `put` is its
-own transaction; multi-file registration is not atomic. CONFIG validates the
+own transaction; multi-file registration is not atomic. Disable dependent base
+mappings before disabling their supporting forms. CONFIG validates the
 whole candidate with `KANATA_BIN --check --cfg "$CONFIG_CANDIDATE"` and retains
 the prior aggregate and input link if validation fails. The receiver is explicit,
 not machine-wide discovery. Reinstalling a contributor retains its disabled state:
@@ -99,7 +100,7 @@ host=/srv/kanata-main
 sudo "$host/bin/config-remote.mjs" disable kanata/base 10-caps.kbd
 sudo "$host/bin/config-remote.mjs" enable kanata/base 10-caps.kbd
 sudo "$host/bin/config-assemble.sh" --definition kanata --context canonical main
-"$host/bin/config-status.sh" --definition kanata --context canonical main
+sudo "$host/bin/config-status.sh" --definition kanata --context canonical main
 ```
 
 These operations need write access to the receiver and its aggregate: system
@@ -161,8 +162,13 @@ ansible-playbook -i 'localhost,' -c local kanata-blueturn.srv.pb \
 This prepares durable material; it does not install or start new units. Review and invoke the selected generated install lanes deliberately. Do not run kinata's live deployment merely because its declaration exists. Old undeclared leaves are not automatically pruned; current generated installation compositions omit the Debian apt lane.
 
 **Adopting an existing main:** first preserve its live config while rendering the
-receiver; inspect its intended device exclusions and register all desired mapping
-contributors before explicitly selecting the assembled replacement. A default
+receiver and inspect its intended device exclusions. **Each contributor registration
+immediately replaces the on-disk aggregate**, even with the preservation flag;
+it is not a deferred enrollment step. Stage a multi-contribution migration under
+separate `SRVS_DIR`/`ETCS_DIR` roots, register and validate the complete selection,
+then deliberately hand off the service/config path. For a Caps-only replacement,
+the first Caps registration supplies that behavior; match the existing device
+policy explicitly before registering. A default
 main render without registered Caps is intentionally pass-through, **not** a
 byte-preserving refresh of the old inline Caps configuration. Input links remain
 across rerenders; undeclared contributions are not automatically removed.
