@@ -9,7 +9,7 @@ generated:
   at: 2026-10-20
 sources:
   - resource: opencode://ses_ea83bc584ffeiy6zkqTjGR4neC
-    title: Implemented and hardware-free checked sensor-explicit Wuuk Aperto preparation, with separate DFU toolkit, ISP checkouts, and optional self-hosted web flasher
+    title: Implemented and hardware-free checked the Wuuk Aperto and DFU workflow, then connected the Raptor streaming source checkout
   - resource: opencode://ses_ea83b3649ffeBumNEKZgcU9War
     title: Delegated source inspection of OpenIPC T31 sensor and wireless components, plus checkout-only ISP playbooks
   - resource: opencode://ses_ea8384b12ffenXCpLR5ME5jf4N
@@ -34,6 +34,8 @@ sources:
     title: OpenIMP release branch, T31 status, and Thingino integration
   - resource: https://github.com/opensensor/open-tx-isp/blob/aperto/README.md
     title: Companion open ISP driver and matching branch guidance
+  - resource: https://github.com/gtxaspec/raptor/blob/main/README.md
+    title: Raptor camera streaming services, distinct from firmware and ISP driver sources
 ---
 
 # Wuuk Y0510: Thingino Aperto over USB
@@ -62,8 +64,12 @@ both images as a detection method.
 | [openimp.src.pb](../../openimp.src.pb) | OpenIMP userspace checkout on `aperto`; no build |
 | [open-tx-isp.src.pb](../../open-tx-isp.src.pb) | Companion kernel ISP checkout on `aperto`; no build |
 | [openipc.src.pb](../../openipc.src.pb) | Independent OpenIPC firmware sources; not a ready-made Wuuk image |
+| [raptor.src.pb](../../raptor.src.pb) | Raptor camera-streaming services on `main`; checkout only |
 | [thingino-dfu-rs.src.pb](../../thingino-dfu-rs.src.pb) | Optional Rust toolkit source checkout; no build |
 | [thingino-webflash.srv.pb](../../thingino-webflash.srv.pb) | Optional prebuilt standalone browser flasher, locally served |
+
+Raptor is the camera's streaming application layer, not a firmware image or
+an ISP driver. Its source playbook neither builds nor installs it on a camera.
 
 Run playbooks with the local connector, for example:
 
