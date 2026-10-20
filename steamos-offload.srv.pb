@@ -37,16 +37,27 @@
     #   backing_dirs           paths that must pre-exist deck-writable:
     #                          bootstrapped once with sudo, re-ensured by
     #                          recover.sh after updates
-    STEAMOS_OFFLOAD_STRATEGY: offload-masters-links
+    STEAMOS_OFFLOAD_STRATEGY: srv-masters-copy
 
     STEAMOS_OFFLOAD_VARSETS:
+      srv-masters-copy:
+        # the subsystem lives under /srv (Valve-offloaded: always
+        # addressable, never shadowed by our own binds). Units are COPIED
+        # into /etc/systemd/system — a symlink whose target sits behind
+        # Valve's /srv bind can dangle during early-boot unit discovery, so
+        # copy is the safe exposure; recover.sh re-copies after updates.
+        dir: "{{SRVS_DIR}}/{{NAME}}"
+        etc: "{{DIR}}/etc"
+        systemd_install_strategy: copy
+        backing_dirs:
+          - "{{SRVS_DIR}}/{{NAME}}/etc"
+          - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt"
+          - "{{STEAMOS_OFFLOAD_ROOT}}/usr/local"
       offload-masters-links:
-        # the WHOLE subsystem lives in the normal etc/opt layout on the
-        # offload tree: DIR relocates there, unit masters at DIR/etc. Same
-        # content the bind exposes at /etc/opt/<NAME>; reachable via the
-        # offload path before the bind exists (home partition) —
-        # bootstrap-safe. After activation, the bind path
-        # /etc/opt/<NAME>/bin/... is the friendly address.
+        # masters in the etc/opt backing tree; /etc/systemd/system exposure
+        # by full-path symlinks (targets on the home partition resolve
+        # before holo-offload activation). Post-bind the friendly address is
+        # /etc/opt/<NAME>. Flip the pointer to re-home the subsystem.
         dir: "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt/{{NAME}}"
         etc: "{{DIR}}/etc"
         systemd_install_strategy: link
@@ -54,13 +65,6 @@
           - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt/{{NAME}}"
           - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt"
           - "{{STEAMOS_OFFLOAD_ROOT}}/usr/local"
-      # srv-masters-copy:
-      #   dir: "{{SRVS_DIR}}/{{NAME}}"
-      #   etc: "{{DIR}}/etc"
-      #   systemd_install_strategy: copy
-      #   backing_dirs:
-      #     - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt"
-      #     - "{{STEAMOS_OFFLOAD_ROOT}}/usr/local"
       # etc-opt-symlink:            # unbuilt idea: /etc/opt itself becomes a
       #   dir: "{{SRVS_DIR}}/{{NAME}}"   # symlink to the offload tree (no
       #   etc: "{{DIR}}/etc"        # etc-opt bind, one less unit). Needs
