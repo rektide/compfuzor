@@ -133,6 +133,8 @@
           echo "recover.sh: restoring wheel group-write on compfuzor base dirs"
           chgrp wheel /srv {{_steamos_offload_varset.backing_dirs|join(' ')}}
           chmod g+w /srv {{_steamos_offload_varset.backing_dirs|join(' ')}}
+          echo "recover.sh: masters dir deck-owned (generation chmods its parents)"
+          chown deck:deck {{_steamos_offload_varset.etc}}
           if $prep_only; then
             echo "recover.sh: prep done; next: real generation, install-replicate.sh once, then recover.sh in full"
             exit 0
