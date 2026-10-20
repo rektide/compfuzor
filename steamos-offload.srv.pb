@@ -173,7 +173,10 @@
               continue
             fi
             echo "install-replicate.sh: /$rel -> $root/$rel"
-            rsync -aHAXx --numeric-ids --backup --backup-dir="$root/.seed-backup/$ts" "/$rel/" "$root/$rel/"
+            # btrfs.* xattrs cannot land on the ext4 backing (lsetxattr
+          # EOPNOTSUPP aborts the whole script); skip that namespace, keep
+          # the rest (security.capability, ...). rsync >= 3.1 for -x filters.
+          rsync -aHAXx --numeric-ids --filter='-x btrfs.*' --backup --backup-dir="$root/.seed-backup/$ts" "/$rel/" "$root/$rel/"
           done
           echo "install-replicate.sh: done; replaced files (if any) archived under $root/.seed-backup/$ts"
   tasks:
