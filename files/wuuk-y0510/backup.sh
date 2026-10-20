@@ -13,6 +13,6 @@ trap 'rm -f -- "$temporary"' EXIT
 "$tool" -i "${WUUK_DFU_DEVICE:-0}" -r "$temporary"
 [ "$(stat -c %s -- "$temporary")" -eq 16777216 ] || { echo "Backup is not 16 MiB; not accepting it as a complete Y0510 backup." >&2; exit 1; }
 # Hard-link publication fails rather than replacing a concurrently created backup.
-ln -- "$temporary" "$backup"
+ln -T -- "$temporary" "$backup"
 (set -o noclobber; sha256sum -- "$backup" > "$backup.sha256")
 printf 'Saved %s and its checksum. Keep both private and off-device.\n' "$backup"

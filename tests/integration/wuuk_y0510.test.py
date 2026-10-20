@@ -96,6 +96,14 @@ if "-r" in sys.argv:
         staged = deploy / f"images/thingino-wuuk_y0510_t31x_{sensor}_ssv6158.bin"
         assert staged.stat().st_size == FLASH_SIZE
         assert len(calls()) == count
+        assert "backup must be separate" in run(
+            "flash.sh", sensor, staged, "--confirm-wuuk-y0510", success=False
+        ).stderr
+        linked_image = tmp / f"{sensor}-not-a-backup.bin"
+        linked_image.hardlink_to(staged)
+        assert "backup must be separate" in run(
+            "flash.sh", sensor, linked_image, "--confirm-wuuk-y0510", success=False
+        ).stderr
         run("flash.sh", sensor, backup, success=False)
         run("flash.sh", sensor, tmp / "missing.bin", "--confirm-wuuk-y0510", success=False)
         run("flash.sh", sensor, backup, "--confirm-wuuk-y0510")

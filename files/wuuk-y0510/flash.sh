@@ -9,6 +9,10 @@ tool="${WUUK_DFU_BIN:-}"
 [ -n "$tool" ] || tool={{ WUUK_DFU_BIN | quote }}
 backup="$(realpath -e -- "$2")"
 image="$DIR/images/thingino-wuuk_y0510_t31x_${sensor}_ssv6158.bin"
+if [ "$backup" -ef "$image" ]; then
+  echo "The stock backup must be separate from the image being flashed." >&2
+  exit 1
+fi
 for file in "$backup" "$image"; do
   [ -f "$file" ] && [ "$(stat -c %s -- "$file")" -eq 16777216 ] || { echo "Missing or incomplete 16 MiB file: $file" >&2; exit 1; }
   # Check the intended file, not arbitrary paths named in an edited checksum sidecar.
