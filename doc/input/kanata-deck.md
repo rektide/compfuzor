@@ -12,6 +12,8 @@ sources:
     title: g implementation and remote staging of the bounded wheel directory helper
   - resource: opencode://ses_ea499f988ffed9JlenvhSeEf9q
     title: g staging of compatible Kanata binary, host wrapper, Caps registration, and manual activation helper
+  - resource: opencode://ses_ea473219fffev3kXI1SEFwe9ox
+    title: g correction of controller-side write-once/parent guards with divergent-filesystem tests and an unchanged real-deck rerender
   - resource: /kanata-deck.srv.pb
     title: Main host-wrapper declarations and symlink plan
   - resource: /vars/kanata-deck.yaml
@@ -122,13 +124,17 @@ copies.
 
 # Re-rendering
 
-**Remote write-once guard issue found during staging:** the shared filesystem
-writer used the controller's `exists` test for target files. A bypassed remote
-rerender briefly replaced the published keymap with its bootstrap; the Caps
-installer immediately restored the original validated aggregate. The target-side
-guard correction is in progress. Until that correction is verified, avoid remote
-main rerenders; the staged activation helper does not render and uses the valid
-published selection.
+**Remote write-once guard issue found and fixed during staging:** the shared
+filesystem writer used the controller's `exists` test for target files. A bypassed
+remote rerender briefly replaced the published keymap with its bootstrap; the
+Caps installer immediately restored the original validated aggregate.
+[The writer](/tasks/compfuzor/fs_hierarchy.tasks) now uses target-side `stat` for
+both destination and parent guards, retaining existing once-file bytes and
+metadata. Divergent-filesystem regressions and a real remote scratch test passed.
+One subsequent deck main rerender completed with `changed=0`, no Caps installer
+or restore, and an identical full master-tree fingerprint. The published config
+remained mode 0644 with SHA-256
+`f12aeb997343848123a10c7b08f9a7f6808fa869acd73d6f27085a9b434206c9`.
 
 Use the wrapper plus its typed scalar profile for main:
 
@@ -165,3 +171,9 @@ cover the exact directory set, safe argument handling, unchanged descendants,
 and decoupling from the package/root-unlock installer. Real deck staging also
 validated the binary, dependencies, and published Caps keymap. None of this
 claims actual root activation or a successful reboot.
+
+[Remote file-guard coverage](/tests/integration/fs_hierarchy_once_guard.test.py)
+also proves both divergence directions (controller absent/target present and the
+inverse), preservation of existing parent modes and dangling once symlinks, and
+unchanged authoritative/lineinfile behavior. Related Kanata, links, container,
+and offload suites passed after the correction.
