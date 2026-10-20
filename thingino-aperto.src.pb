@@ -21,7 +21,7 @@
       The separate `wuuk-y0510.opt.pb` stages and manually flashes a supplied
       full image using `thingino-dfu-rs.opt.pb`.
 
-      See [the camera workflow](https://github.com/rektide/compfuzor/blob/master/doc/cameras/wuuk-y0510.md)
+      See [the camera workflow](https://github.com/rektide/compfuzor/blob/main/doc/cameras/wuuk-y0510.md)
       and [upstream Aperto](https://github.com/themactep/thingino-firmware/tree/aperto).
   tasks:
     - import_tasks: tasks/compfuzor.includes

@@ -5,6 +5,8 @@
     NAME: wuuk-y0510
     # Override for a toolkit installed elsewhere, including a user-mode install.
     WUUK_DFU_BIN: "{{OPTS_DIR}}/thingino-dfu-rs/bin/thingino-dfu"
+    PKGS:
+      - curl
     DIRS:
       - images
     BINS:
@@ -51,6 +53,6 @@
       The helper cannot prove that a backup belongs to the currently attached camera.
       No SD card is prepared, and nothing is renamed to `v4_all.bin` automatically.
 
-      See [workflow and sources](https://github.com/rektide/compfuzor/blob/master/doc/cameras/wuuk-y0510.md).
+      See [workflow and sources](https://github.com/rektide/compfuzor/blob/main/doc/cameras/wuuk-y0510.md).
   tasks:
     - import_tasks: tasks/compfuzor.includes
