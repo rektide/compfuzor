@@ -112,6 +112,53 @@
       SYSTEMD_INSTALLS:
         WantedBy: holo-offload.target
 
+    # Shipped next to bin/recover.sh; paths render from the active strategy
+    # varset so this never drifts from the deployed layout.
+    ETC_FILES:
+      - name: cleanup.md
+        content: |
+          # cleanup — recovery-era orphans (generated; regenerate, don't edit)
+
+          Active subsystem DIR: `{{DIR}}` (strategy:
+          `{{STEAMOS_OFFLOAD_STRATEGY}}`). Run only after `bin/recover.sh`
+          has both binds verified live:
+
+              findmnt -T /usr/local -o TARGET,SOURCE
+              findmnt -T /etc/opt   -o TARGET,SOURCE
+              # both should show /dev/nvme0n1p8[/.steamos/offload/...] sources
+
+          ## Remove
+
+              # offload-masters-links iteration: superseded tree inside the
+              # etc/opt backing (KEEP offload/etc/opt itself + sibling seeds!)
+              sudo rm -rf {{STEAMOS_OFFLOAD_ROOT}}/etc/opt/{{NAME}}
+              # staged bootstrap copy (pre-activation recover.sh source)
+              rm -rf ~/.cache/steamos-offload-stage
+              # shattered pre-update deployment (2026-10): per-instance dirs
+              sudo rm -rf /srv/steamos-offload-etc-opt /srv/steamos-offload-usr-local \
+                          /srv/steamos-offload-var-lib-k3s \
+                          "/srv/steamos-offload-var-lib-k3s\x2dserver\x2ddecker\x2dvoodoowarez\x2dcom"
+              # ... and their /srv env symlinks (explicit names: the glob would
+              # catch the LIVE steamos-offload-main links)
+              sudo rm -f /srv/env.steamos-offload-etc-opt /srv/env.export.steamos-offload-etc-opt \
+                          /srv/env.steamos-offload-usr-local /srv/env.export.steamos-offload-usr-local \
+                          /srv/env.steamos-offload-var-lib-k3s /srv/env.export.steamos-offload-var-lib-k3s \
+                          "/srv/env.steamos-offload-var-lib-k3s\x2dserver\x2ddecker\x2dvoodoowarez\x2dcom" \
+                          "/srv/env.export.steamos-offload-var-lib-k3s\x2dserver\x2ddecker\x2dvoodoowarez\x2dcom"
+
+          ## Keep
+
+              {{STEAMOS_OFFLOAD_ROOT}}/etc/opt/        # /etc/opt bind backing + seeds
+              {{STEAMOS_OFFLOAD_ROOT}}/usr/local/      # /usr/local bind backing
+              {{STEAMOS_OFFLOAD_ROOT}}/.seed-backup/   # install-replicate safety archive
+              {{DIR}}                                  # this subsystem
+
+          ## Verify after cleanup
+
+              systemctl is-enabled usr-local.mount etc-opt.mount   # enabled x2
+              ls /etc/opt/                                         # seeds only
+              ls /srv/ | grep steamos                              # exactly: steamos-offload-main
+
     # Manual first-activation helper: overlay the image's /usr/local and
     # /etc/opt onto the offload backing trees before the mounts are enabled.
     # Replaced files are archived under .seed-backup/. Run once with sudo.
