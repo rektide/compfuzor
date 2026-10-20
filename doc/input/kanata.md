@@ -204,8 +204,9 @@ The 2026-10-20 modularization passed three isolated suites:
 - [CONFIG end-to-end](/tests/integration/kanata_config.test.py): actual generated
   contributor installers and native Kanata 1.12.1-prerelease-1 validation;
   independent mappings, forms, ordering, rejected/duplicate input rollback,
-  disabled-state retention, explicit registration under preserve, authored-output
-  adoption, and readable 0644 outputs.
+  disabled-state retention, actual automatic-build replacement versus the
+  preserve fence, explicit registration under preserve, authored-output adoption,
+  and readable 0644 outputs.
 - [Source service rendering](/tests/integration/kanata_source_services.test.py):
   canonical unit/identity/permissions, restart policy, bootstrap, helper isolation,
   and compiled preservation settings.
