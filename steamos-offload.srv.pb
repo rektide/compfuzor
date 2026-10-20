@@ -4,10 +4,9 @@
     TYPE: steamos-offload
     INSTANCE: main
 
-    # Bootstrap state must not depend on either mount this deployment creates;
-    # /srv is already a native SteamOS offload mount. Bins/env (the installers,
-    # recover.sh) live under DIR on /srv; unit MASTERS live wherever the active
-    # strategy varset below says.
+    # Bootstrap state must not depend on either mount this deployment creates:
+    # the active strategy keeps the whole subsystem (bins, env, unit masters)
+    # on the home partition's offload tree, reachable before any bind is up.
     ETC_DIR: true
     ETC_LINK_BYPASS: true
     LINKS_BYPASS: true
@@ -23,7 +22,10 @@
     # STEAMOS_OFFLOAD_STRATEGY is the active pointer; every strategy-varying
     # knob resolves through the selected varset (indirection, but each set is
     # explicitly named and switchable). Children:
-    #   etc                    where unit masters live
+    #   dir                    the subsystem DIR — install-unit.sh hardwires
+    #                          unit masters at DIR/etc relative to bin/, so
+    #                          masters and installers must share one DIR
+    #   etc                    unit master location (normally {{DIR}}/etc)
     #   systemd_install_strategy  how /etc/systemd/system is exposed:
     #                          'link' = symlink to masters (masters must sit
     #                          on a path mounted before unit load — the home
@@ -39,33 +41,39 @@
 
     STEAMOS_OFFLOAD_VARSETS:
       offload-masters-links:
-        # masters live in the NORMAL etc/opt layout on the offload tree — the
-        # same content the bind later exposes at /etc/opt/<NAME>. No bespoke
-        # hierarchy: reachable at the offload path even before the bind
-        # exists (home partition), so bootstrap stays self-sufficient.
-        etc: "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt/{{NAME}}"
+        # the WHOLE subsystem lives in the normal etc/opt layout on the
+        # offload tree: DIR relocates there, unit masters at DIR/etc. Same
+        # content the bind exposes at /etc/opt/<NAME>; reachable via the
+        # offload path before the bind exists (home partition) —
+        # bootstrap-safe. After activation, the bind path
+        # /etc/opt/<NAME>/bin/... is the friendly address.
+        dir: "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt/{{NAME}}"
+        etc: "{{DIR}}/etc"
         systemd_install_strategy: link
         backing_dirs:
           - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt/{{NAME}}"
           - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt"
           - "{{STEAMOS_OFFLOAD_ROOT}}/usr/local"
       # srv-masters-copy:
+      #   dir: "{{SRVS_DIR}}/{{NAME}}"
       #   etc: "{{DIR}}/etc"
       #   systemd_install_strategy: copy
       #   backing_dirs:
       #     - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt"
       #     - "{{STEAMOS_OFFLOAD_ROOT}}/usr/local"
       # etc-opt-symlink:            # unbuilt idea: /etc/opt itself becomes a
-      #   etc: "{{DIR}}/etc"        # symlink to the offload tree (no etc-opt
+      #   dir: "{{SRVS_DIR}}/{{NAME}}"   # symlink to the offload tree (no
+      #   etc: "{{DIR}}/etc"        # etc-opt bind, one less unit). Needs
       #   systemd_install_strategy: copy
-      #   etc_opt_symlink: true     # bind, one less unit). Needs exposure
-      #   backing_dirs:             # machinery + a recover.sh drift check
-      #     - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt"   # ("is /etc/opt still our
-      #     - "{{STEAMOS_OFFLOAD_ROOT}}/usr/local" #  symlink?"); usr-local
-      #                              # stays a bind regardless (immutable root).
+      #   etc_opt_symlink: true     # exposure machinery + a recover.sh drift
+      #   backing_dirs:             # check ("is /etc/opt still our
+      #     - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt"   # symlink?"); usr-local
+      #     - "{{STEAMOS_OFFLOAD_ROOT}}/usr/local" # stays a bind regardless
+      #                              # (immutable root).
 
     _steamos_offload_varset: "{{STEAMOS_OFFLOAD_VARSETS[STEAMOS_OFFLOAD_STRATEGY]}}"
 
+    DIR: "{{_steamos_offload_varset.dir}}"
     ETC: "{{_steamos_offload_varset.etc}}"
     SYSTEMD_INSTALL_STRATEGY: "{{_steamos_offload_varset.systemd_install_strategy}}"
 
@@ -134,7 +142,7 @@
           chgrp wheel /srv {{_steamos_offload_varset.backing_dirs|join(' ')}}
           chmod g+w /srv {{_steamos_offload_varset.backing_dirs|join(' ')}}
           echo "recover.sh: masters dir deck-owned (generation chmods its parents)"
-          chown deck:deck {{_steamos_offload_varset.etc}}
+          chown deck:deck {{_steamos_offload_varset.dir}}
           if $prep_only; then
             echo "recover.sh: prep done; next: real generation, install-replicate.sh once, then recover.sh in full"
             exit 0
