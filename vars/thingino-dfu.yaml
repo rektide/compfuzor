@@ -1,0 +1,23 @@
+---
+# Shared thingino-dfu-rs defaults: upstream identity, pinned release, and the
+# release's published SHA256SUMS. Loaded by thingino-dfu-rs.opt.pb,
+# thingino-dfu-rs.src.pb, and thingino-webflash.srv.pb via include_defaults,
+# which only fills undefined vars: playbook vars and -e overrides win.
+#
+# Upstream: https://github.com/thingino/thingino-dfu-rs (default branch main).
+# Release v2.1.1 assets were checked against upstream's SHA256SUMS on
+# 2026-10-20; bump THINGINO_DFU_VERSION and this table together.
+THINGINO_DFU_VERSION: "2.1.1"
+THINGINO_DFU_REPO: https://github.com/thingino/thingino-dfu-rs
+THINGINO_DFU_RELEASE_URL: "{{THINGINO_DFU_REPO}}/releases/download/v{{THINGINO_DFU_VERSION}}"
+# Native archives are named after `uname -m` on Linux: x86_64 and aarch64.
+THINGINO_DFU_ASSET_ARCH: "{{ARCH}}"
+THINGINO_DFU_NATIVE_ASSET: thingino-dfu-linux-{{THINGINO_DFU_ASSET_ARCH}}.tar.gz
+THINGINO_DFU_WEB_ASSET: thingino-dfu-web.tar.gz
+# thingino-dfu-rs publishes SHA256SUMS beside every release archive.
+THINGINO_DFU_SHA256S:
+  thingino-dfu-linux-x86_64.tar.gz: "6ebbe82623ca4b75901c7071489c43e0a5b07bb3d93c978ee27b99f4f88c90e9"
+  thingino-dfu-linux-aarch64.tar.gz: "dce0a1bffe05c10000c51c316c83cd02c48c8d9565c955f892747af1c135574d"
+  thingino-dfu-web.tar.gz: "210614ee7e95f958b265ab8e6dc02f9cd273077ad5ea745b94fdd25006301d8f"
+THINGINO_DFU_NATIVE_ASSET_SHA: "{{THINGINO_DFU_SHA256S[THINGINO_DFU_NATIVE_ASSET]}}"
+THINGINO_DFU_WEB_ASSET_SHA: "{{THINGINO_DFU_SHA256S[THINGINO_DFU_WEB_ASSET]}}"
