@@ -1,4 +1,7 @@
 ---
+# Install packages via pacman. Requires steamdeck-rw.etc.pb to have been run
+# (steamos-readonly disable + pacman-key). Note: SteamOS updates replace /usr
+# wholesale; re-run bin/install-pkgs.sh after each system update.
 - hosts: all
   vars:
     TYPE: steamdeck-pacman
@@ -26,12 +29,6 @@
       - plymouth
       - systemd
     BINS:
-      - name: install.sh
-        content: |
-          sudo steamos-readonly disable
-          sudo pacman-key --init
-          sudo pacman-key --populate archlinux
-          sudo pacman-key --populate holo
       - name: install-pkgs.sh
         content: |
           sudo pacman -S $(cat etc/packages.txt)
