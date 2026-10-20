@@ -127,6 +127,10 @@ Kinesis, dial, relay, or compositor producer is required. Privileged installatio
 needs operator-provided sudo access. This is a deployment selection, not a claim
 that deck has been deployed.
 
+Pass the exclusion list as structured extra vars, for example
+`-e '{"KANATA_DIAL_ENABLED": false, "KANATA_DEV_NAMES_EXCLUDE": []}'`, not as
+the string-valued `-e KANATA_DEV_NAMES_EXCLUDE=[]`.
+
 # Rebuild the binary
 
 Use the local connector when rendering:
