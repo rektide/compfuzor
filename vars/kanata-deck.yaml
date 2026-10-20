@@ -1,0 +1,62 @@
+# kanata-deck — host profile for the SteamOS deck (staging without sudo).
+#
+# Consumed as extra vars:
+#
+#   ansible-playbook -i ~/.ansible/deck kanata-deck.srv.pb -e @vars/kanata-deck.yaml
+#
+# This file carries ONLY set_fact-safe scalar knobs: compfuzor merges
+# framework-generated BINS/LINKS/ETC_FILES entries into those names with
+# set_fact during the vars phase, and set_fact cannot override extra vars —
+# a LINKS/BINS entry passed with -e would silently freeze those merges and
+# ship a deployment without links.mjs, the unit/sysusers link records, or
+# the CONFIG tooling. The declaration-level overrides (LINKS replacement,
+# activate-deck.sh BINS entry, SYSTEMD_UNITS RequiresMountsFor) therefore
+# live in kanata-deck.srv.pb at play-var level; keep both in sync.
+#
+# Feature selection (doc/input/kanata.md minimal deck selection): main
+# service only, no dial publisher, no device exclusions (no BlueTurn or
+# Kinesis instances exist on this target). Caps is rendered separately.
+
+# --- privilege-free staging ----------------------------------------------
+BECOME: false
+DIRMODE: "0755"
+PKGS_BYPASS: true
+APT_BYPASS: true
+BINS_RUN_BYPASS: true
+GLOBAL_BINS_BYPASS: true
+SYSTEMD_THUNK_BYPASS: true
+# Materialization only; the generated install scripts link/enable nothing
+# unless invoked, and activation (activate-deck.sh) is a separate manual
+# root step. enable/start stay off even if install-service.sh is run.
+SYSTEMD_ENABLE: false
+SYSTEMD_START: false
+SYSTEMD_INSTALL_STRATEGY: link
+
+# --- deployment selection --------------------------------------------------
+KANATA_DIAL_ENABLED: false
+KANATA_DEV_NAMES_EXCLUDE: []
+
+# --- deck roots (redirectable for isolated tests) --------------------------
+# ETC masters materialize on the home partition's etc-opt offload backing so
+# unit/sysusers/udev masters are physical files, never symlinks behind the
+# /srv or /etc/opt offload binds. Post-bind the friendly address
+# /etc/opt/kanata-main is the same tree; the daemon reads the config via
+# that path because ProtectHome=true denies the physical /home spelling.
+KANATA_DECK_OFFLOAD_ETC_OPT: /home/.steamos/offload/etc/opt
+KANATA_DECK_ETC_OPT: /etc/opt
+KANATA_DECK_RUNTIME_DIR: /srv/kanata-runtime
+KANATA_DECK_NODE_BIN: /home/deck/.local/share/mise/installs/node/26.8.2/bin/node
+KANATA_DECK_USR_LOCAL_BIN: /usr/local/bin
+
+# Early-boot exposure strategy for the unit/sysusers/udev trio. OPEN
+# DECISION: observed boot order starts systemd-udevd before home is
+# mounted, so link (the current basic-deployment authorization) is not
+# boot-guaranteed for those three; copy would guarantee boot loading but
+# is not yet selected (and the framework sysusers link record currently
+# declares link only). Do not flip without the user's direction.
+KANATA_DECK_EARLY_STRATEGY: link
+
+ETC: "{{KANATA_DECK_OFFLOAD_ETC_OPT}}/kanata-main"
+# Validate/run through the deck-applied srv symlink, not /usr/local/bin
+# (which stays root-owned until the manual activation/rewheel step).
+KANATA_BIN: "{{BINS_DIR}}/kanata"
