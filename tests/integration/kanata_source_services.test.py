@@ -5,7 +5,8 @@ Regression fence for the kanata source migration (design/kanata-source/):
 kanata.srv.pb / kanata-blueturn.srv.pb / kinata.srv.pb must render their
 units, configs, and sysusers fragments into scratch domain roots -- never
 the live deployment -- declare the shared _kanata identity exactly once
-(kanata.srv.pb), carry no Debian kanata package dependency, run the source
+(kanata.srv.pb), carry no Debian kanata package dependency (the CONFIG
+receiver contributes its own runtime dependency jq instead), run the source
 binary at /usr/local/bin/kanata under the unchanged hardening schema, and
 keep the authored config bodies byte-for-byte.
 
@@ -15,8 +16,7 @@ links, systemd thunk). A live fence snapshots the deployed kanata
 artifacts and the _kanata account before/after and fails on any drift --
 the render must not even regenerate the live config, because /etc/kanata/
 config.kbd symlinks at the ETC_FILES target and a live render would
-overwrite it (the authored body carries the not-yet-adopted Kinesis
-exclusion).
+overwrite it.
 
 The uinput udev rule is kanata-owned: a byte-exact copy of the vendor
 /usr/lib/udev/rules.d/50-kanata-uinput.rules, staged in ETC and linked
@@ -26,16 +26,18 @@ here -- that is cutover territory.
 
 The sysusers declaration is deliberately id-less: systemd-sysusers
 leaves the existing _kanata account untouched (ids survive the package
-without pinning), and fresh machines allocate normal system ids. The
-units carry an explicit Restart=no (quoted in YAML -- a bare no is
-False, which the unit template drops) and the packaged unit's empty
-CapabilityBoundingSet= line.
-
-KANATA_CONFIG_PRESERVE exercises the kanata.kbd entries' native once
-flag (fs_hierarchy per-item): with it, a cutover rerender refreshes
-units/sysusers/rule/install composites into durable roots while
-existing config bytes skip write; without it, normal renders stay
-authoritative over the config.
+without pinning), and fresh machines allocate normal system ids. All
+units keep the packaged unit's empty CapabilityBoundingSet= line. Main
+alone restarts on failure (Restart=on-failure, RestartSec=5, adopted
+2026-10-13 after a real typing-burst panic left caps remapping dead for
+two days under the packaged Restart=no); the helpers keep the packaged
+no-op. Canonical CONFIG assembly behavior (recipe apply/preserve, remote
+registration) is owned by tests/integration/kanata_config.test.py; this
+file fences the service-level pieces: main's kanata.kbd is a write-once
+0644 bootstrap and explicit CONFIG assembly owns all later writes, so
+renders never rewrite an existing keymap, while the helpers keep their
+authored bodies authoritative on default renders (write-once only under
+KANATA_CONFIG_PRESERVE).
 """
 
 from __future__ import annotations
@@ -64,6 +66,8 @@ UDEV_DEST = f"/etc/udev/rules.d/{UDEV_RULE_NAME}"
 
 # The retired /usr/lib/systemd/system/kanata.service schema (the helpers
 # already carried it; main adopts it verbatim modulo identity + ExecStart).
+# Restart is deliberately excluded: main restarts on-failure (see below),
+# the helpers keep the packaged no-op.
 HARDENING_LINES = (
     "DeviceAllow=/dev/uinput rw",
     "DeviceAllow=char-input",
@@ -102,7 +106,16 @@ HARDENING_LINES = (
     "MemoryDenyWriteExecute=True",
     "UMask=0077",
     "CapabilityBoundingSet=",
-    "Restart=no",
+)
+HELPER_RESTART = ("Restart=no", "RestartSec=5")
+MAIN_RESTART = ("Restart=on-failure", "RestartSec=5")
+
+# main's write-once bootstrap: only a missing file gets these bytes; every
+# later write belongs to explicit canonical CONFIG assembly (mode stays 0644).
+MAIN_BOOTSTRAP = (
+    "(defcfg process-unmapped-keys yes)\n"
+    "(defsrc)\n"
+    "(deflayermap (base))\n"
 )
 
 LIVE_FENCE_DIRS = (
@@ -211,9 +224,9 @@ def assert_unchanged(before: dict, after: dict, label: str) -> None:
             raise AssertionError(f"{label}: live path created during scratch render: {key}")
 
 
-def assert_identity_consumer(unit_text: str, config: str) -> None:
+def assert_identity_consumer(unit_text: str, config: str, restart: tuple[str, ...]) -> None:
     """Shared shape for all three units: static identity, input access,
-    source binary, package hardening, no alias, no restart policy,
+    source binary, package hardening, no alias, declared restart policy,
     no loosened network sandbox."""
     service = unit_sections(unit_text)["Service"]
     for line in ("User=_kanata", "Group=_kanata", "SupplementaryGroups=input",
@@ -223,8 +236,11 @@ def assert_identity_consumer(unit_text: str, config: str) -> None:
     for line in HARDENING_LINES:
         if line not in service:
             raise AssertionError(f"missing hardening line: {line}\n{unit_text}")
-    if any(line != "Restart=no" and line.startswith("Restart=") for line in service):
-        raise AssertionError(f"restart policy changed from the packaged no-op:\n{unit_text}")
+    restarts = [line for line in service if line.startswith("Restart=")]
+    if tuple(restarts) != (restart[0],):
+        raise AssertionError(f"restart policy drifted: expected {restart[0]}, got {restarts}\n{unit_text}")
+    if restart[1] not in service:
+        raise AssertionError(f"missing restart delay line: {restart[1]}\n{unit_text}")
     if any(line.startswith("Alias=") for line in unit_sections(unit_text).get("Install", [])):
         raise AssertionError(f"alias on a non-canonical unit would fight kanata.service:\n{unit_text}")
     for loosened in ("AF_INET", "AF_UNIX", "ListenStream", "IPAddressAllow"):
@@ -242,6 +258,14 @@ def test_no_debian_package_dependency() -> None:
         for key in ("SYSUSERS", "SYSTEMD_SYSUSER"):
             if name != MAIN and key in variables:
                 raise AssertionError(f"{name}: helper must consume, not declare, _kanata ({key})")
+    # main's package story: no kanata package anywhere; the canonical CONFIG
+    # receiver contributes its own runtime dependency (jq) at compile time.
+    receiver = playbook_vars(ROOT / MAIN).get("CONFIG_DEFINITIONS") or {}
+    if "kanata" not in receiver:
+        raise AssertionError(f"{MAIN}: canonical CONFIG receiver 'kanata' is missing")
+    recipe = receiver["kanata"]["configs"]["kanata.kbd"]
+    if recipe["processor"] != "concat" or recipe["name"] != "main":
+        raise AssertionError(f"{MAIN}: receiver recipe drift: {recipe}")
 
 
 def test_identity_declared_exactly_once() -> None:
@@ -280,10 +304,17 @@ def assert_no_apt_leaves(bin_dir: Path) -> None:
 
 
 def test_config_preserve_rerender(tmp: Path, srv: Path, etc: Path) -> None:
-    """KANATA_CONFIG_PRESERVE: a cutover rerender refreshes declared
-    state (unit, sysusers fragment, udev rule, install composites, link
-    catalog) while existing config bytes skip write; the default render
-    stays authoritative over the config."""
+    """KANATA_CONFIG_PRESERVE across the three playbooks.
+
+    Helpers keep the authored-body semantics: default renders stay
+    authoritative over the config, preserve renders retain existing bytes
+    while refreshing declared state (unit, sysusers fragment, udev rule,
+    install composites, link catalog). Main's bootstrap is write-once
+    unconditionally and explicit CONFIG assembly owns later writes, so a
+    render (default or preserve) never rewrites existing keymap bytes;
+    preserve only flips the compiled recipe's apply flag, which fences the
+    canonical runtime's automatic no-selection build.
+    """
     # current live topology shape: no Kinesis exclusion, keymap intact
     sentinel = (
         "(defcfg\n"
@@ -298,8 +329,8 @@ def test_config_preserve_rerender(tmp: Path, srv: Path, etc: Path) -> None:
         "  (tap-hold 100 100 esc lctl)\n"
         ")\n"
     )
+    # helpers first: authored bodies stay authoritative on default renders
     for playbook, name, unit_file, cfg_arg in (
-        (MAIN, "kanata-main", "kanata.service", "/etc/kanata/config.kbd"),
         ("kanata-blueturn.srv.pb", "kanata-blueturn", "kanata-blueturn.service", "/etc/kanata/blueturn.kbd"),
         ("kinata.srv.pb", "kanata-kinata", "kanata-kinata.service", "/etc/kanata/kinata.kbd"),
     ):
@@ -313,16 +344,42 @@ def test_config_preserve_rerender(tmp: Path, srv: Path, etc: Path) -> None:
             raise AssertionError(f"{playbook}: default render must stay authoritative over the config")
 
         config.write_text(sentinel)
-        if playbook == MAIN:
-            unit.write_text("# corrupted mid-cutover\n")
-            (srv / name / "bin" / "install-service-kanata.sh").unlink()
+        unit.write_text("# corrupted mid-cutover\n")
+        (srv / name / "bin" / "install-service.sh").unlink()
         render(playbook, tmp, extra=("-e", "KANATA_CONFIG_PRESERVE=True"))
         if config.read_text() != sentinel:
             raise AssertionError(f"{playbook}: KANATA_CONFIG_PRESERVE must retain existing config bytes verbatim")
-        assert_identity_consumer(unit.read_text(), cfg_arg)
+        assert_identity_consumer(unit.read_text(), cfg_arg, HELPER_RESTART)
         assert_no_apt_leaves(srv / name / "bin")
-        if playbook == MAIN and not (srv / name / "bin" / "install-service-kanata.sh").is_file():
+        if not (srv / name / "bin" / "install-service.sh").is_file():
             raise AssertionError("preserve rerender did not refresh the install composites")
+
+    # main: bootstrap is once-true regardless of preserve; renders never
+    # rewrite existing bytes; preserve flips the recipe's compiled apply flag
+    main_name = "kanata-main"
+    config = etc / main_name / "kanata.kbd"
+    unit = etc / main_name / "kanata.service"
+
+    config.write_text(sentinel)
+    render(MAIN, tmp)
+    if config.read_text() != sentinel:
+        raise AssertionError("main renders must never rewrite an existing keymap (bootstrap is write-once)")
+
+    render(MAIN, tmp, extra=("-e", "KANATA_CONFIG_PRESERVE=True"))
+    if config.read_text() != sentinel:
+        raise AssertionError("main preserve render must retain existing config bytes verbatim")
+    assert_identity_consumer(unit.read_text(), "/etc/kanata/config.kbd", MAIN_RESTART)
+    assert_no_apt_leaves(srv / main_name / "bin")
+    spec = json.loads((etc / main_name / "config/kanata/spec.json").read_text())
+    if spec["configs"]["main"]["apply"] is not False:
+        raise AssertionError("KANATA_CONFIG_PRESERVE must fence the recipe's automatic assembly (apply=false)")
+
+    render(MAIN, tmp)
+    spec = json.loads((etc / main_name / "config/kanata/spec.json").read_text())
+    if spec["configs"]["main"]["apply"] is not True:
+        raise AssertionError("default main render must re-arm automatic assembly (apply=true)")
+    if config.read_text() != sentinel:
+        raise AssertionError("re-armed render still must not write the keymap; assembly owns writes")
 
 
 def main() -> None:
@@ -346,7 +403,7 @@ def main() -> None:
         if stale.exists():
             raise AssertionError(f"rendered a differently named unit competing with kanata.service: {stale}")
         unit_text = unit.read_text()
-        assert_identity_consumer(unit_text, "/etc/kanata/config.kbd")
+        assert_identity_consumer(unit_text, "/etc/kanata/config.kbd", MAIN_RESTART)
         unit_section = unit_sections(unit_text)
         if "Description=Kanata keyboard remapper" not in unit_section["Unit"]:
             raise AssertionError(f"packaged Description not mirrored:\n{unit_text}")
@@ -398,18 +455,43 @@ def main() -> None:
         if stat_mode(rule) != 0o644:
             raise AssertionError(f"udev rule mode must be 0644, got {oct(stat_mode(rule))}")
 
-        # authored config body unchanged (binding + device bodies)
-        config = (main_etc / "kanata.kbd").read_text()
+        # authored key surface: main is the canonical receiver. Its own
+        # keymap is a write-once 0644 pass-through bootstrap (no Caps/dial
+        # behavior); key behavior arrives only through explicitly registered
+        # remote fragments (see kanata_config.test.py). The header carries
+        # service-policy device excludes; base-end closes the base layer.
+        config_path = main_etc / "kanata.kbd"
+        if config_path.read_text() != MAIN_BOOTSTRAP:
+            raise AssertionError(
+                "main bootstrap must be the pass-through keymap, byte-exact:\n"
+                f"expected: {MAIN_BOOTSTRAP!r}\ngot: {config_path.read_text()!r}"
+            )
+        if stat_mode(config_path) != 0o644:
+            raise AssertionError(f"bootstrap mode must be 0644, got {oct(stat_mode(config_path))}")
+        for needle in ("caps", "tap-hold", "dial-precision", "lsft"):
+            if needle in config_path.read_text():
+                raise AssertionError(f"main must not carry key behavior by itself (found {needle!r})")
+        header = (main_etc / "kanata/header.kbd").read_text()
         for needle in ('linux-dev-names-exclude (',
                        '"iRig BlueTurn Keyboard"',
                        '"Kinesis Freestyle Edge RGB Keyboard"',
-                       "(defsrc",
-                       "caps",
-                       "(tap-hold 100 100 esc lctl)"):
-            if needle not in config:
-                raise AssertionError(f"authored main config body changed (missing {needle!r})")
+                       "(defsrc)",
+                       "(deflayermap (base)"):
+            if needle not in header:
+                raise AssertionError(f"authored main header changed (missing {needle!r})")
+        if (main_etc / "kanata/base-end.kbd").read_text().strip() != ")":
+            raise AssertionError("base-end must close the base layer")
+        for fragment_dir in ("kanata/base.d", "kanata/forms.d"):
+            if not (main_etc / fragment_dir).is_dir():
+                raise AssertionError(f"receiver fragment directory missing: {main_etc / fragment_dir}")
+        spec = json.loads((main_etc / "config/kanata/spec.json").read_text())
+        if set(spec["remotes"]) != {"base", "forms"}:
+            raise AssertionError(f"receiver must expose base+forms remote targets: {sorted(spec['remotes'])}")
+        if spec["configs"]["main"]["validate"] != '/usr/local/bin/kanata --check --cfg "$CONFIG_CANDIDATE"':
+            raise AssertionError(f"receiver validation must run the real source binary: {spec['configs']['main']['validate']}")
+        if not (main_bin / "config-remote.mjs").is_file() or not (main_bin / "config/build-kanata.sh").is_file():
+            raise AssertionError("receiver runtime missing: config-remote.mjs / config/build-kanata.sh")
 
-        helper_keys = service_keys(unit_text)
         for helper, helper_name, config_name, include in (
             ("kanata-blueturn.srv.pb", "kanata-blueturn", "blueturn.kbd", '"iRig BlueTurn Keyboard"'),
             ("kinata.srv.pb", "kanata-kinata", "kinata.kbd", '"Kinesis Freestyle Edge RGB Keyboard"'),
@@ -419,11 +501,15 @@ def main() -> None:
             if not helper_unit.is_file():
                 raise AssertionError(f"helper unit missing: {helper_unit}")
             helper_text = helper_unit.read_text()
-            assert_identity_consumer(helper_text, f"/etc/kanata/{config_name}")
-            if service_keys(helper_text) != helper_keys:
+            assert_identity_consumer(helper_text, f"/etc/kanata/{config_name}", HELPER_RESTART)
+            # hardening schema shared with main, modulo the restart policy:
+            # main restarts on-failure (RestartSec included), helpers do not
+            shared_main = {key for key in service_keys(unit_text) if key not in ("Restart", "RestartSec")}
+            shared_helper = {key for key in service_keys(helper_text) if key not in ("Restart", "RestartSec")}
+            if shared_helper != shared_main:
                 raise AssertionError(
                     f"{helper} hardening schema drifted from main:\n"
-                    f"main:    {sorted(helper_keys)}\n{helper}: {sorted(service_keys(helper_text))}"
+                    f"main:    {sorted(shared_main)}\n{helper}: {sorted(shared_helper)}"
                 )
             helper_bin = srv / helper_name / "bin"
             if not (helper_bin / "install-service.sh").is_file():
@@ -451,8 +537,9 @@ def main() -> None:
         assert_unchanged(fence_before, live_fence_snapshot(), "live fence (preserve rerender)")
 
     print("ok: kanata source services (canonical unit, one identity declarer, "
-          "no Debian dependency, owned uinput rule, configs unchanged, "
-          "config-preserve rerender verified, live deployment untouched)")
+          "no Debian dependency, owned uinput rule, main on-failure restart + "
+          "write-once bootstrap, helper no-op restarts and authored bodies, "
+          "preserve apply fencing verified, live deployment untouched)")
 
 
 if __name__ == "__main__":

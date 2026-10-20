@@ -112,8 +112,12 @@ def main() -> None:
         assert set(actions["actions"]["apply"]["plans"]) == {"user"}
         for installer in material.glob("bin/install-service-*.sh"):
             assert 'UNIT_ENABLE_TARGETS=""' in installer.read_text()
-        # Optional main-owner integration: default body remains byte-exact;
-        # enabled topology can retain live BlueTurn-only exclusion explicitly.
+        # Optional main-owner integration: main is the canonical CONFIG
+        # receiver; by itself it renders only the pass-through bootstrap
+        # (once, 0644) plus header/base-end -- no Caps or dial key behavior.
+        # Enabled topology changes service wiring and the header excludes;
+        # keys arrive only through explicit remote fragment registration
+        # (exercised by tests/integration/kanata_config.test.py).
         main_material = area / "main-payload"
         main_scenario = scenario | {
             "DIR": str(main_material), "ETC": str(main_material), "BINS_DIR": str(main_material / "bin"),
@@ -124,19 +128,23 @@ def main() -> None:
         default = (main_material / "kanata.kbd").read_bytes()
         expected = (ROOT / "tests/kanata-dial/fixtures/main-default.kbd").read_bytes()
         assert default == expected, "".join(difflib.unified_diff(expected.decode().splitlines(True), default.decode().splitlines(True)))
+        assert (main_material / "kanata.kbd").stat().st_mode & 0o777 == 0o644
+        main_spec = json.loads((main_material / "config/kanata/spec.json").read_text())
+        assert main_spec["configs"]["main"]["processor"] == "concat" and main_spec["configs"]["main"]["apply"] is True
+        assert set(main_spec["remotes"]) == {"base", "forms"}
         main_unit = (main_material / "kanata.service").read_text()
         assert "--port" not in main_unit and "JoinsNamespaceOf" not in main_unit
         assert "IPAddressAllow" not in main_unit and "RestrictAddressFamilies=AF_AX25" in main_unit
         main_scenario |= {"KANATA_DIAL_ENABLED": True, "KANATA_DEV_NAMES_EXCLUDE": ["iRig BlueTurn Keyboard"]}
         spec.write_text(json.dumps(main_scenario))
         run("ansible-playbook", "-i", "localhost,", "-c", "local", "kanata.srv.pb", "-e", f"@{spec}", env=env)
-        enabled = (main_material / "kanata.kbd").read_text()
-        excludes = enabled.split("linux-dev-names-exclude (")[1].split(")")[0]
+        assert (main_material / "kanata.kbd").read_bytes() == default
+        for name in ("caps", "dial-precision", "tap-hold", "lsft"):
+            assert name not in (main_material / "kanata.kbd").read_text()
+        excludes = (main_material / "kanata/header.kbd").read_text().split("linux-dev-names-exclude (")[1].split(")")[0]
         assert '"Kinesis Freestyle Edge RGB Keyboard"' not in excludes
         assert '"iRig BlueTurn Keyboard"' in excludes
         assert '"Surface Dial Virtual Keyboard/Mouse"' in excludes and '"kanata-surface-dial"' in excludes
-        assert "(deflayer dial-precision _ _ _)" in enabled and "(tap-hold 100 100 esc lctl)" in enabled
-        assert ";; compfuzor kanata dial publisher enabled" in enabled
         run("/usr/local/bin/kanata", "--check", "--cfg", str(main_material / "kanata.kbd"))
         main_unit = (main_material / "kanata.service").read_text()
         assert "--port 127.0.0.1:5828" in main_unit and "JoinsNamespaceOf=kanata-dial-network.service" in main_unit
@@ -146,12 +154,16 @@ def main() -> None:
         run("/usr/bin/systemd-analyze", "verify", "--man=no",
             *(str(material / name) for name in units), str(main_material / "kanata.service"),
             env=env | {"SYSTEMD_UNIT_PATH": f"{material}:{main_material}:/usr/lib/systemd/system"})
-        # Preserve leaves config bytes unchanged even if render options differ.
-        (main_material / "kanata.kbd").write_bytes(default)
+        # Preserve leaves config bytes unchanged and fences automatic
+        # assembly: the compiled recipe's apply flag is what the canonical
+        # runtime consults for its automatic no-selection build.
         main_scenario["KANATA_CONFIG_PRESERVE"] = True
         spec.write_text(json.dumps(main_scenario))
         run("ansible-playbook", "-i", "localhost,", "-c", "local", "kanata.srv.pb", "-e", f"@{spec}", env=env)
         assert (main_material / "kanata.kbd").read_bytes() == default
+        preserve_spec = json.loads((main_material / "config/kanata/spec.json").read_text())
+        assert preserve_spec["configs"]["main"]["apply"] is False
+        assert set(preserve_spec["remotes"]) == {"base", "forms"}
         assert (material / "bin/install-keybindings.sh").is_file()
         assert "install-offer" in (material / "bin/install-keybindings.sh").read_text()
         assert before == {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in protected}
