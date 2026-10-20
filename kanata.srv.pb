@@ -215,5 +215,24 @@
         mode: "0644"
         content: |
           KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"
+    README: |
+      # Kanata main service and CONFIG receiver
+
+      Main alone passes keys through. Select independent contributors such as
+      kanata-caps.etc.pb, then run their `bin/install-kanata.sh {{DIR}}` explicitly.
+      Receiver `kanata/base` accepts key/action pairs inside the shared base
+      deflayermap; `kanata/forms` accepts complete aliases or extra named layers.
+      Inputs sort by filename. Do not redefine defcfg, defsrc, or the base layer.
+
+      CONFIG validates the whole candidate with {{KANATA_BIN}} before replacing
+      {{ETC}}/kanata.kbd. Registration is configuration-only, not service activation.
+      `bin/config-remote.mjs disable kanata/base 10-caps.kbd` disables Caps;
+      reinstalling the donor retains disabled state. No automatic pruning occurs.
+
+      Preserve an existing live keymap with KANATA_CONFIG_PRESERVE=True during
+      render; an explicit contributor install or named assembly still changes it.
+      Review device exclusions before adopting CONFIG on an existing installation.
+      Dial networking is opt-in and does not itself register the dial mappings.
+      See doc/input/kanata.md in the compfuzor checkout for migration/deployment.
   tasks:
     - import_tasks: tasks/compfuzor.includes

@@ -99,7 +99,7 @@ host=/srv/kanata-main
 "$host/bin/config-remote.mjs" disable kanata/base 10-caps.kbd
 "$host/bin/config-remote.mjs" enable kanata/base 10-caps.kbd
 "$host/bin/config-assemble.sh" --definition kanata --context canonical main
-"$host/bin/config-status.sh" --definition kanata --context canonical
+"$host/bin/config-status.sh" --definition kanata --context canonical main
 ```
 
 Registration only updates configuration. Service installation/restart stays
@@ -110,7 +110,7 @@ once with mode 0644, which subsequent CONFIG publication preserves.
 ## Minimal deck selection
 
 Use `ansible-playbook -i ~/.ansible/deck …`, **not** the local connector, for this
-remote target. Select a compatible binary and prerequisites (the CONFIG runtime
+remote target. Select a binary supporting `deflayermap` and prerequisites (the CONFIG runtime
 uses Node, Bash, and jq), render main with `KANATA_DIAL_ENABLED=false` and
 `KANATA_DEV_NAMES_EXCLUDE=[]`, then render/register only `kanata-caps.etc.pb`.
 Inspect and explicitly apply the generated identity/link/unit installers, reload
