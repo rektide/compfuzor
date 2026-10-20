@@ -120,6 +120,52 @@
     item: "{{ artifact.item }}"
     _become: "{{ artifact.resolved_dest|become_calc(owner=item.owner|def(_vals.prop.owner, OWNER, falsy=True), group=item.group|def(_vals.prop.group, GROUP, falsy=True)) }}"
 
+# Remote existence probes for file entries. A Jinja `is exists` test in a
+# when-clause is controller-side (ansible's os.path.exists test): a rerender
+# from a machine without the deployed tree saw every dest and parent as
+# missing, so once: true bootstrap clobbered remote-published aggregates and
+# existing parents were re-created over (chmod/chown included); a controller
+# that happens to carry the path skipped a needed remote bootstrap instead.
+# stat runs on the target with the same per-path become policy as the
+# writers, so it sees exactly what the copy/file task would see. follow:no
+# counts an existing -- even dangling -- symlink dest as present, keeping it.
+# No when on these tasks: every artifact yields a real result at the same
+# loop index the writers use, so results[idx] mapping stays robust for
+# lineinfile artifacts and a skipped or empty family never leaves a
+# marker-less register behind (the _stat seeding above exists for exactly
+# that skipped-register failure class).
+- name: "Stat {{_upper}} file parents"
+  stat:
+    path: "{{artifact.resolved_dest|dirname}}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  loop: "{{ _vals.files }}"
+  loop_control:
+    loop_var: artifact
+    index_var: idx
+  register: _parent_stat
+  become: "{{ _become.become }}"
+  vars:
+    item: "{{ artifact.item }}"
+    _become: "{{ artifact.resolved_dest|dirname|become_calc(owner=item.owner|def(_vals.prop.owner, OWNER, falsy=True), group=item.group|def(_vals.prop.group, GROUP, falsy=True)) }}"
+
+- name: "Stat {{_upper}} file destinations"
+  stat:
+    path: "{{artifact.resolved_dest}}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  loop: "{{ _vals.files }}"
+  loop_control:
+    loop_var: artifact
+    index_var: idx
+  register: _dest_stat
+  become: "{{ _become.become }}"
+  vars:
+    item: "{{ artifact.item }}"
+    _become: "{{ artifact.resolved_dest|become_calc(owner=item.owner|def(_vals.prop.owner, OWNER, falsy=True), group=item.group|def(_vals.prop.group, GROUP, falsy=True)) }}"
+
 # parent dirs for nested file entries. The template module used to do this
 # implicitly for FILES; copy does not, and nested names (FILES `sub/file`,
 # ETC_FILES `applications/x.desktop`) are legal compiled destinations.
@@ -133,8 +179,9 @@
   loop: "{{ _vals.files }}"
   loop_control:
     loop_var: artifact
+    index_var: idx
   become: "{{ _become.become }}"
-  when: item.line is deffalsy and parent is not exists
+  when: item.line is deffalsy and not _parent_stat.results[idx].stat.exists
   vars:
     item: "{{ artifact.item }}"
     parent: "{{artifact.resolved_dest|dirname}}"
@@ -156,7 +203,7 @@
     loop_var: artifact
     index_var: idx
   become: "{{ _become.become }}"
-  when: item.line is deffalsy and (item.once is deffalsy or dest is not exists)
+  when: item.line is deffalsy and (item.once is deffalsy or not _dest_stat.results[idx].stat.exists)
   vars:
     item: "{{ artifact.item }}"
     srcDir: "files/{{ TYPE }}"
