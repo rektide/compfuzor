@@ -5,18 +5,62 @@
     INSTANCE: main
 
     # Bootstrap state must not depend on either mount this deployment creates;
-    # /srv is already a native SteamOS offload mount.
-    ETC: "{{DIR}}/etc"
+    # /srv is already a native SteamOS offload mount. Bins/env (the installers,
+    # recover.sh) live under DIR on /srv; unit MASTERS live wherever the active
+    # strategy varset below says.
     ETC_DIR: true
     ETC_LINK_BYPASS: true
     LINKS_BYPASS: true
 
     STEAMOS_OFFLOAD_ROOT: /home/.steamos/offload
 
-    # Plain bind mounts, mirroring Valve's own opt.mount/srv.mount. Copy the
-    # units into /etc/systemd/system: a symlink back into /srv may dangle when
-    # systemd first discovers units during early boot.
-    SYSTEMD_INSTALL_STRATEGY: copy
+    # --- persistence strategy varsets --------------------------------------
+    # STEAMOS_OFFLOAD_STRATEGY is the active pointer; every strategy-varying
+    # knob resolves through the selected varset (indirection, but each set is
+    # explicitly named and switchable). Children:
+    #   etc                    where unit masters live
+    #   systemd_install_strategy  how /etc/systemd/system is exposed:
+    #                          'link' = symlink to masters (masters must sit
+    #                          on a path mounted before unit load — the home
+    #                          partition qualifies; a link back into /srv
+    #                          behind its own offload bind can dangle during
+    #                          early-boot unit discovery);
+    #                          'copy' = expendable copies re-created by the
+    #                          installers / recover.sh
+    #   backing_dirs           paths that must pre-exist deck-writable:
+    #                          bootstrapped once with sudo, re-ensured by
+    #                          recover.sh after updates
+    STEAMOS_OFFLOAD_STRATEGY: offload-masters-links
+
+    STEAMOS_OFFLOAD_VARSETS:
+      offload-masters-links:
+        etc: "{{STEAMOS_OFFLOAD_ROOT}}/systemd/{{NAME}}/etc"
+        systemd_install_strategy: link
+        backing_dirs:
+          - "{{STEAMOS_OFFLOAD_ROOT}}/systemd/{{NAME}}/etc"
+          - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt"
+          - "{{STEAMOS_OFFLOAD_ROOT}}/usr/local"
+      # srv-masters-copy:
+      #   etc: "{{DIR}}/etc"
+      #   systemd_install_strategy: copy
+      #   backing_dirs:
+      #     - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt"
+      #     - "{{STEAMOS_OFFLOAD_ROOT}}/usr/local"
+      # etc-opt-symlink:            # unbuilt idea: /etc/opt itself becomes a
+      #   etc: "{{DIR}}/etc"        # symlink to the offload tree (no etc-opt
+      #   systemd_install_strategy: copy
+      #   etc_opt_symlink: true     # bind, one less unit). Needs exposure
+      #   backing_dirs:             # machinery + a recover.sh drift check
+      #     - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt"   # ("is /etc/opt still our
+      #     - "{{STEAMOS_OFFLOAD_ROOT}}/usr/local" #  symlink?"); usr-local
+      #                              # stays a bind regardless (immutable root).
+
+    _steamos_offload_varset: "{{STEAMOS_OFFLOAD_VARSETS[STEAMOS_OFFLOAD_STRATEGY]}}"
+
+    ETC: "{{_steamos_offload_varset.etc}}"
+    SYSTEMD_INSTALL_STRATEGY: "{{_steamos_offload_varset.systemd_install_strategy}}"
+
+    # Plain bind mounts, mirroring Valve's own opt.mount/srv.mount.
     SYSTEMD_ROOTS:
       - STEAMOS_OFFLOAD_USR_LOCAL
       - STEAMOS_OFFLOAD_ETC_OPT
@@ -58,8 +102,8 @@
           # Post-SteamOS-update recovery: restore the offload binds and
           # compfuzor base-dir permissions. Idempotent; run with sudo after
           # any OS update (or whenever the binds look down). Records under
-          # /srv survive updates; dropped /etc/opt trees and /etc/systemd/system
-          # unit copies are re-created from here.
+          # /srv and the offload backing survive updates; dropped /etc/opt
+          # trees and /etc/systemd/system exposures are re-created from here.
           if [ "$(id -u)" -ne 0 ]; then
             echo "recover.sh: run with sudo" >&2
             exit 1
@@ -70,10 +114,10 @@
           [ -e "$sysd/steamos-offload.target" ] || rm -rf "$sysd/steamos-offload.target.wants"
           systemctl daemon-reload
           echo "recover.sh: ensuring offload backing trees"
-          mkdir -p /home/.steamos/offload/etc/opt /home/.steamos/offload/usr/local
+          mkdir -p {{_steamos_offload_varset.backing_dirs|join(' ')}}
           echo "recover.sh: restoring wheel group-write on compfuzor base dirs"
-          chgrp wheel /srv /etc/opt
-          chmod g+w /srv /etc/opt
+          chgrp wheel /srv /etc/opt {{_steamos_offload_varset.backing_dirs|join(' ')}}
+          chmod g+w /srv /etc/opt {{_steamos_offload_varset.backing_dirs|join(' ')}}
           here=$(cd "$(dirname "$0")" && pwd)
           for installer in install-mount-usr-local.sh install-mount-etc-opt.sh; do
             if [ -x "$here/$installer" ]; then
@@ -112,19 +156,14 @@
     - import_tasks: tasks/compfuzor.includes
 
     # Bind sources live on the persistent home partition. usr/local already
-    # holds the pre-update tree; etc/opt is created on first run. The mounts'
+    # holds the pre-update tree; etc/opt and the unit-master tree are created
+    # on first run (bootstrap mkdirs them deck-writable). The mounts'
     # ConditionPathExists keeps boot ordering safe if a source is absent.
-    - name: ensure /usr/local offload backing
+    - name: ensure offload backing trees (per active strategy)
       ansible.builtin.file:
-        path: "{{STEAMOS_OFFLOAD_ROOT}}/usr/local"
+        path: "{{item}}"
         state: directory
+      loop: "{{_steamos_offload_varset.backing_dirs}}"
       become: "{{ _become.become }}"
       vars:
-        _become: "{{ (STEAMOS_OFFLOAD_ROOT ~ '/usr/local')|become_calc }}"
-    - name: ensure /etc/opt offload backing
-      ansible.builtin.file:
-        path: "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt"
-        state: directory
-      become: "{{ _become.become }}"
-      vars:
-        _become: "{{ (STEAMOS_OFFLOAD_ROOT ~ '/etc/opt')|become_calc }}"
+        _become: "{{ item|become_calc }}"
