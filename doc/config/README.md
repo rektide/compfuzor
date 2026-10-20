@@ -4,8 +4,10 @@ title: Configuration
 description: Reading map for shared CONFIG operations, independent definitions, native consumers, and deployment evidence.
 resource: /doc/config/README.md
 status: active
-modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-18}
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20}
 sources:
+  - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
+    title: Connect Kanata's native fragment receiver and independently installed Caps/dial contributions
   - resource: opencode://ses_eaf8225bdffePtIv2dlUZgAGb3
     title: brave-sailor — connect verified Playwright/OpenCode portable-record adoption and literal-environment correction
   - resource: opencode://ses_ed1c4aafeffectZuEW8rySlAgl
@@ -35,6 +37,11 @@ configuration for a selected consumer context.
 - [Tmux plugin receivers](/doc/tmux/README.md) — Ahiru and TPM share a named
   remote CONFIG input; separate Resurrect and Continuum playbooks contribute
   persistence settings with explicit manual restoration.
+- [Kanata native keymap receiver](/doc/input/kanata.md#composable-native-keymaps) —
+  the main daemon owns structural assembly and parser validation; independent
+  Caps/dial playbooks explicitly register mappings and extra forms without
+  installing or restarting the service. Existing live configurations need an
+  explicit migration.
 - [General action audiences](/doc/actions/README.md) — opt-in `.mjs` action
   families with typed CONFIG/keybinding context binding and pre-effects admission;
   material placement and broader domain adoption remain separate decisions.
