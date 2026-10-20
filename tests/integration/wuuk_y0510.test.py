@@ -13,11 +13,16 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 FLASH_SIZE = 16 * 1024 * 1024
 
 
 def test_workflow(tmp: Path) -> None:
+    play = yaml.safe_load((ROOT / "wuuk-y0510.opt.pb").read_text())[0]
+    for action in play["vars"]["BINS"]:
+        assert not any(action.get(key) for key in ("run", "args", "become", "sudo"))
     deploy = tmp / "payload"
     variables = {
         "DIR": str(deploy), "ETC": str(deploy / "etc"),
