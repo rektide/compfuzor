@@ -53,6 +53,10 @@ instance.
 The system unit/config/rule/sysusers-declaration links and global command aliases remain
 unapplied until the operator runs activation. The staging link plan had one
 healthy runtime alias and six missing root-side records, as expected.
+An actual `namei -l` audit confirmed the daemon's config path has no symlink
+through `/home`, its file is 0644, and the binary's `/srv` path has the required
+directory search and executable-file permissions. Those targets need no further
+chmod for `_kanata`; wheel changes are for installing the remaining aliases.
 
 # Operator handoff
 
