@@ -7,7 +7,7 @@ status: active
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20}
 sources:
   - resource: opencode://ses_ea4f8ada0ffewNWIOJfvKurc66
-    title: tidy-tiger — add term-preserver deployment and optional Rust artifact-delivery return points
+    title: tidy-tiger — publish term-preserver and correct its deployment to /opt after the human rejected the user layout
   - resource: opencode://ses_eaf8225bdffePtIv2dlUZgAGb3
     title: brave-sailor — add the maintained Playwright/OpenCode/Firefox return point; prior toolkit account retained
 ---
@@ -40,8 +40,8 @@ filesystems, services, packages, and kernel state.
 
 ## Terminal tools and Rust delivery
 
-- [term-preserver deployment](/doc/term-preserver/README.md): user-scoped source
-  builds here and on Deck, including SteamOS's compiler constraints.
+- [term-preserver deployment](/doc/term-preserver/README.md): `/opt` installation,
+  Deck's final sudo step, and its native source-build compiler constraints.
 - [Optional Rust binary delivery](/design/rust-delivery/seed0.gpt61s.md): a
   proposed artifact-transfer alternative, distinct from local `RUST_COPY` installs.
 
