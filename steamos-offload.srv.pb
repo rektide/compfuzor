@@ -11,6 +11,11 @@
     ETC_DIR: true
     ETC_LINK_BYPASS: true
     LINKS_BYPASS: true
+    # Staged-bootstrap escape: the trailing ensure-backing tasks target
+    # root-owned paths; a staged first generation (DIR/ETC overridden to a
+    # deck-writable path) passes STEAMOS_OFFLOAD_ENSURE_BYPASS=true so the
+    # play renders recover.sh without needing the backing trees yet.
+    STEAMOS_OFFLOAD_ENSURE_BYPASS: false
 
     STEAMOS_OFFLOAD_ROOT: /home/.steamos/offload
 
@@ -99,15 +104,21 @@
         basedir: false
         compose: false
         content: |
-          # Post-SteamOS-update recovery: restore the offload binds and
-          # compfuzor base-dir permissions. Idempotent; run with sudo after
-          # any OS update (or whenever the binds look down). Records under
-          # /srv and the offload backing survive updates; dropped /etc/opt
-          # trees and /etc/systemd/system exposures are re-created from here.
+          # Post-SteamOS-update recovery AND first-boot bootstrap, one script.
+          #   recover.sh              full run: remove dangling unit links,
+          #                           re-ensure backing trees + wheel
+          #                           group-write, re-run the mount
+          #                           installers, wheel-write the freshly
+          #                           bound /etc/opt, report remaining steps.
+          #   recover.sh --prep-only  privileged bootstrap phase alone — safe
+          #                           to run from a staged copy before the
+          #                           real /srv tree exists. Idempotent; sudo.
           if [ "$(id -u)" -ne 0 ]; then
             echo "recover.sh: run with sudo" >&2
             exit 1
           fi
+          prep_only=false
+          if [ "$#" -gt 0 ] && [ "$1" = "--prep-only" ]; then prep_only=true; fi
           sysd=/etc/systemd/system
           echo "recover.sh: removing dangling unit links under $sysd"
           find "$sysd" -maxdepth 2 -xtype l -print -delete
@@ -116,8 +127,12 @@
           echo "recover.sh: ensuring offload backing trees"
           mkdir -p {{_steamos_offload_varset.backing_dirs|join(' ')}}
           echo "recover.sh: restoring wheel group-write on compfuzor base dirs"
-          chgrp wheel /srv /etc/opt {{_steamos_offload_varset.backing_dirs|join(' ')}}
-          chmod g+w /srv /etc/opt {{_steamos_offload_varset.backing_dirs|join(' ')}}
+          chgrp wheel /srv {{_steamos_offload_varset.backing_dirs|join(' ')}}
+          chmod g+w /srv {{_steamos_offload_varset.backing_dirs|join(' ')}}
+          if $prep_only; then
+            echo "recover.sh: prep done; next: real generation, install-replicate.sh once, then recover.sh in full"
+            exit 0
+          fi
           here=$(cd "$(dirname "$0")" && pwd)
           for installer in install-mount-usr-local.sh install-mount-etc-opt.sh; do
             if [ -x "$here/$installer" ]; then
@@ -127,7 +142,10 @@
               exit 1
             fi
           done
-          echo "recover.sh: binds restored. steamos-readonly status:"
+          echo "recover.sh: binds restored; wheel-writing the now-bound /etc/opt"
+          chgrp wheel /etc/opt
+          chmod g+w /etc/opt
+          echo "recover.sh: steamos-readonly status:"
           steamos-readonly status
           echo "recover.sh: remaining post-update steps (manual):"
           echo "  - regenerate etc-type playbooks (steamdeck-rw, steamdeck-pacman, ...) and re-run their bin/install*.sh"
@@ -165,5 +183,6 @@
         state: directory
       loop: "{{_steamos_offload_varset.backing_dirs}}"
       become: "{{ _become.become }}"
+      when: STEAMOS_OFFLOAD_ENSURE_BYPASS is deffalsy
       vars:
         _become: "{{ item|become_calc }}"
