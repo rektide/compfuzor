@@ -21,7 +21,8 @@
       # the seated session user via systemd-logind ACLs; a headless host
       # stays root-only. Both Ingenic vendors: a108 is the bootrom and the
       # U-Boot DFU gadget over one flash cycle, 601a is the X series bootrom.
-      - name: udev/99-thingino-dfu.rules
+      # Must precede 73-seat-late.rules, where the uaccess builtin is queued.
+      - name: udev/70-thingino-dfu.rules
         mode: "0644"
         content: |
           # thingino-dfu-rs v{{THINGINO_DFU_VERSION}}: raw USB access for
@@ -41,6 +42,7 @@
       # extract the release layout whole under dist/. Auto-run: DIR-local
       # only, no system side effects.
       - name: install-dfu.sh
+        deployment_rooted: true
         run: true
         bypass: [INSTALL, DFU]
         content: |
@@ -73,11 +75,13 @@
       # keep firmware/dfu/ beside themselves. THINGINO_DFU_DIST (env or
       # caller) selects another loader tree, e.g. a src checkout build.
       - name: thingino-dfu
+        deployment_rooted: true
         basedir: false
         global: true
         content: |
           exec "${THINGINO_DFU_DIST:-$DIR/dist/thingino-dfu-linux-{{THINGINO_DFU_ASSET_ARCH}}}/thingino-dfu" "$@"
       - name: dfu-remote
+        deployment_rooted: true
         basedir: false
         global: true
         content: |
@@ -86,11 +90,13 @@
       # Deliberate, manual: grants raw USB access on THIS machine. Never
       # auto-run; nothing here installs it.
       - name: install-udev-rule.sh
+        deployment_rooted: true
+        compose: false
         basedir: false
         bypass: [DFU]
         content: |
-          staged="$DIR/etc/udev/99-thingino-dfu.rules"
-          rule="/etc/udev/rules.d/99-thingino-dfu.rules"
+          staged="$DIR/etc/udev/70-thingino-dfu.rules"
+          rule="/etc/udev/rules.d/70-thingino-dfu.rules"
           if [ ! -f "$staged" ]; then
               echo "install-udev-rule: missing staged rule $staged (ETC_BYPASS?)" >&2
               exit 1
@@ -138,7 +144,7 @@
 
       ## USB permissions — deliberate, manual
 
-      `bin/install-udev-rule.sh` installs `/etc/udev/rules.d/99-thingino-dfu.rules`
+      `bin/install-udev-rule.sh` installs `/etc/udev/rules.d/70-thingino-dfu.rules`
       from the staged copy in `etc/udev/`, then reloads and re-triggers
       udev; unplug/replug the camera afterwards. It is never run
       automatically. The staged rule is the restricted form —
@@ -149,6 +155,8 @@
       gadget over one flash cycle, `601a` is the X series bootrom.
       Without the rule the tools report access denied. The browser
       flasher needs the same rule on the machine holding the camera.
+      The rule runs before systemd's `73-seat-late.rules` so its
+      `uaccess` tag is present when the ACL builtin is scheduled.
 
       ## Daemons and exposure
 
@@ -168,6 +176,7 @@
 
       See also `thingino-dfu-rs.src.pb` (checkout for building) and
       `thingino-webflash.srv.pb` (browser flasher site).
+      Workflow: https://github.com/rektide/compfuzor/blob/main/doc/cameras/wuuk-y0510.md
   tasks:
     - include_defaults:
         file: vars/thingino-dfu.yaml

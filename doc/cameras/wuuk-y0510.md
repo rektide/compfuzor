@@ -14,6 +14,8 @@ sources:
     title: Delegated source inspection of OpenIPC T31 sensor and wireless components, plus checkout-only ISP playbooks
   - resource: opencode://ses_ea8384b12ffenXCpLR5ME5jf4N
     title: Independent rendered-helper safety review and hardware-free integration verification
+  - resource: opencode://ses_ea83a38faffeT5ccA7C0piNczY
+    title: Implemented and isolated-tested pinned native DFU releases, source checkout, and standalone static web-flasher hosting
   - resource: https://github.com/thingino/thingino-dfu-rs/blob/v2.1.1/crates/tdfu-cli/src/images.rs
     title: Pinned CLI read-output semantics permit a pre-created private temporary backup file
   - resource: https://github.com/thingino/thingino-dfu-rs/blob/v2.1.1/crates/tdfu-cli/src/cli.rs
@@ -72,6 +74,14 @@ ansible-playbook -i 'localhost,' -c local thingino-aperto.src.pb
 ansible-playbook -i 'localhost,' -c local openimp.src.pb
 ansible-playbook -i 'localhost,' -c local open-tx-isp.src.pb
 ```
+
+The toolkit preserves its release's USB loaders beside the binaries. Its
+USB permission rule is staged only; apply it deliberately with
+`/opt/thingino-dfu-rs/bin/install-udev-rule.sh`, then replug the camera.
+The restricted `0660` + `uaccess` rule runs before systemd's seat rules;
+it grants the active local session, not arbitrary SSH users. On a headless
+host, arrange appropriate access deliberately rather than making USB
+world-writable.
 
 Use `-e USERMODE=True` for a user-scope deployment. System-scope package and
 link installation require passwordless sudo; the repository's
@@ -153,6 +163,15 @@ site from the Rust toolkit releases, including WASM and `firmware/dfu/` USB
 loaders. There is no need to compile the toolkit or deploy a backend for local
 WebUSB use. The optional web playbook stages that archive and a loopback server.
 
+```sh
+ansible-playbook -i 'localhost,' -c local thingino-webflash.srv.pb
+/srv/thingino-webflash/bin/serve.sh
+# Open http://localhost:8080 in Chrome/Edge.
+```
+
+Nothing serves automatically. The optional systemd unit is linked, not enabled
+or started; the foreground helper suffices for local use.
+
 Use Chrome/Edge. WebUSB requires HTTPS except that `http://localhost` counts
 as a secure context. For another host, put the static site behind HTTPS; a
 plain HTTP LAN address will not suffice. USB permissions are needed on the
@@ -184,6 +203,7 @@ The camera workflow has a hardware-free integration check:
 
 ```sh
 python3 tests/integration/wuuk_y0510.test.py
+python3 tests/integration/thingino_dfu.test.py
 ```
 
 It renders the actual Wuuk playbook, syntax-checks generated shell, and uses
@@ -193,6 +213,14 @@ identity and explicit write/readback arguments. This
 does not establish real USB, sensor, ISP, motor or Wi-Fi operation.
 HTTPS staging is exercised with a stubbed `curl`, including protocol and
 size-cap arguments; this is not a live TLS/network integration test.
+
+The DFU installer check uses tiny local fixture archives to verify preserved
+loader layout, checksum refusal, manual-only USB permission installation,
+udev rule ordering, and custom web roots in both system and user scope.
+The delegated installer checks also exercised the real v2.1.1 x86_64 binary
+with `--help` and served the real web archive's page/WASM/loader assets over
+loopback HTTP. The aarch64 binary, actual USB access, udev application and
+service activation were not exercised.
 
 ## Related sources
 

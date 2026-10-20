@@ -26,12 +26,13 @@
       # Verify the staged archive against the pinned SHA256SUMS entry and
       # unpack the static dist under DIR/. Auto-run: DIR-local only.
       - name: install-webflash.sh
+        deployment_rooted: true
         run: true
         bypass: [INSTALL, WEBFLASH]
         content: |
           expected='{{THINGINO_DFU_WEB_ASSET_SHA}}'
           archive="$DIR/src/{{THINGINO_DFU_WEB_ASSET}}"
-          root="{{THINGINO_WEBFLASH_ROOT}}"
+          root={{THINGINO_WEBFLASH_ROOT | quote}}
 
           if [ ! -f "$archive" ]; then
               echo "install-webflash: missing $archive" >&2
@@ -40,7 +41,8 @@
           fi
           echo "install-webflash: verifying {{THINGINO_DFU_WEB_ASSET}} against pinned SHA256SUMS"
           printf '%s  %s\n' "$expected" "$archive" | sha256sum --check -
-          tar -xzf "$archive" -C "$DIR"
+          mkdir -p -- "$root"
+          tar -xzf "$archive" --strip-components=1 -C "$root"
           if [ ! -f "$root/index.html" ] || [ ! -d "$root/wasm" ] || [ ! -d "$root/firmware/dfu" ]; then
               echo "install-webflash: unexpected archive layout under $root" >&2
               exit 1
@@ -51,6 +53,7 @@
       # runtime-tunable bind/port (env.export values, never stomping a
       # caller's exports).
       - name: serve.sh
+        deployment_rooted: true
         basedir: false
         content: |
           bind="${THINGINO_WEBFLASH_BIND:-{{THINGINO_WEBFLASH_BIND}}}"
@@ -77,9 +80,10 @@
       ExecStart: /usr/bin/python3 -m http.server --bind {{THINGINO_WEBFLASH_BIND}} {{THINGINO_WEBFLASH_PORT}}
       NoNewPrivileges: true
       ProtectSystem: strict
-      ProtectHome: true
+      # User-mode document roots live below HOME and must remain readable.
+      ProtectHome: "{{ not (USERMODE | default(false) | bool) }}"
       PrivateTmp: true
-      RestrictAddressFamilies: [AF_UNIX, AF_INET]
+      RestrictAddressFamilies: [AF_UNIX, AF_INET, AF_INET6]
     SYSTEMD_INSTALLS: {}
     SYSTEMD_ENABLE: false
 
@@ -123,7 +127,8 @@
       The page's prebuilt picker only offers upstream `master` and
       `ciao` branch releases (upstream `web/src/releases.js` `BRANCHES`).
       Aperto is not in that picker: flash an Aperto image by supplying a
-      local file — build one with `thingino-aperto.src.pb` and stage it
+      local file. `thingino-aperto.src.pb` only checks out its sources;
+      obtain or build the actual image separately, then stage it
       with `wuuk-y0510.opt.pb`, which flashes a supplied full image via
       `thingino-dfu-rs.opt.pb`. A file the page accepts is not proof of
       branch or hardware fit; verify what you flash.
@@ -132,6 +137,7 @@
       a local device. That daemon speaks plaintext (no TLS; token auth
       only if you pass `--token`) and can read and write camera flash:
       do not expose one. This playbook starts no daemon.
+      Workflow: https://github.com/rektide/compfuzor/blob/main/doc/cameras/wuuk-y0510.md
   tasks:
     - include_defaults:
         file: vars/thingino-dfu.yaml
