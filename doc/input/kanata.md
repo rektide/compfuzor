@@ -75,7 +75,7 @@ Main alone is a pass-through configuration. For Caps, render both playbooks and
 explicitly register the contributor on the managed machine:
 
 ```sh
-/etc/opt/kanata-caps-main/bin/install-kanata.sh /srv/kanata-main
+sudo /etc/opt/kanata-caps-main/bin/install-kanata.sh /srv/kanata-main
 ```
 
 The Caps playbook has no binary build, account, uinput rule, daemon, or dial
@@ -84,8 +84,8 @@ dependency. Its timeouts are `KANATA_CAPS_TAP_TIMEOUT` and
 the same small installer pattern, without editing the main service:
 
 ```sh
-"$host/bin/config-remote.mjs" put kanata/base /producer/etc/30-other.kbd
-"$host/bin/config-remote.mjs" put kanata/forms /producer/etc/30-extra-layer.kbd
+sudo "$host/bin/config-remote.mjs" put kanata/base /producer/etc/30-other.kbd
+sudo "$host/bin/config-remote.mjs" put kanata/forms /producer/etc/30-extra-layer.kbd
 ```
 
 Install referenced aliases/layers before their base mappings. Each `put` is its
@@ -96,11 +96,16 @@ not machine-wide discovery. Reinstalling a contributor retains its disabled stat
 
 ```sh
 host=/srv/kanata-main
-"$host/bin/config-remote.mjs" disable kanata/base 10-caps.kbd
-"$host/bin/config-remote.mjs" enable kanata/base 10-caps.kbd
-"$host/bin/config-assemble.sh" --definition kanata --context canonical main
+sudo "$host/bin/config-remote.mjs" disable kanata/base 10-caps.kbd
+sudo "$host/bin/config-remote.mjs" enable kanata/base 10-caps.kbd
+sudo "$host/bin/config-assemble.sh" --definition kanata --context canonical main
 "$host/bin/config-status.sh" --definition kanata --context canonical main
 ```
+
+These operations need write access to the receiver and its aggregate: system
+deployments normally need the shown `sudo`; user-owned scratch deployments do
+not. Contributor installers do not elevate themselves. Their source paths are
+bound/quoted at rendering, not read from an undeclared runtime `$ETC` variable.
 
 Registration only updates configuration. Service installation/restart stays
 deliberate; parser success does not verify physical tap-hold feel. The `_kanata`

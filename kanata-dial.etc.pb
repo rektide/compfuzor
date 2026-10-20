@@ -170,8 +170,8 @@
           HOST=${1:?usage: install-kanata.sh HOST_DEPLOYMENT_DIR}
           # Publish the referenced layer before the keys which activate it.
           # These are two CONFIG transactions, not an atomic group install.
-          "$HOST/bin/config-remote.mjs" put kanata/forms "$ETC/kanata-dial/20-dial-layer.kbd"
-          exec "$HOST/bin/config-remote.mjs" put kanata/base "$ETC/kanata-dial/20-dial-shifts.kbd"
+          "$HOST/bin/config-remote.mjs" put kanata/forms {{ (ETC ~ '/kanata-dial/20-dial-layer.kbd') | quote }}
+          exec "$HOST/bin/config-remote.mjs" put kanata/base {{ (ETC ~ '/kanata-dial/20-dial-shifts.kbd') | quote }}
       - name: install-dial-runtime-dirs.sh
         action: install
         scope: system
@@ -254,6 +254,8 @@
       `bin/install-kanata.sh /srv/kanata-main`. This calls the existing CONFIG
       receiver twice (layer before mappings), not an atomic group install, and
       does not install/start/restart any service. The default is off.
+      Use sufficient receiver write permissions (normally sudo for system main);
+      the contributor installer does not elevate itself.
       A live BlueTurn-only topology is NOT silently
       replaced with the authored Kinesis exclusion. Config-preserving renders
       retain existing bytes; the dial cannot start without both main's enabled

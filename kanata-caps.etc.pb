@@ -19,12 +19,14 @@
         content: |
           set -eu
           HOST=${1:?usage: install-kanata.sh HOST_DEPLOYMENT_DIR}
-          exec "$HOST/bin/config-remote.mjs" put kanata/base "$ETC/10-caps.kbd"
+          exec "$HOST/bin/config-remote.mjs" put kanata/base {{ (ETC ~ '/10-caps.kbd') | quote }}
     README: |
       # Kanata Caps contribution
 
       Render independently, then explicitly register with a main receiver:
       `bin/install-kanata.sh /srv/kanata-main`.
+      Run with permission to update that receiver (normally `sudo` for a system
+      deployment); this script does not escalate privileges automatically.
       CONFIG validates/reassembles the native keymap, retaining disabled state.
       This does not install a binary, provision input access, or restart a daemon.
       See doc/input/kanata.md in the compfuzor checkout for installation/migration.

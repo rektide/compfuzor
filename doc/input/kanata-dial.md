@@ -36,7 +36,7 @@ The raw dial virtual keyboard is captured separately. Main must exclude it and t
 # Interfaces and boundaries
 
 - `install-user.mjs`: producer registration through the existing receiver-selection mechanism, no service start.
-- `install-kanata.sh HOST_DEPLOYMENT_DIR`: explicit registration with main's `kanata` CONFIG. Installs the complete precision layer (`kanata/forms`) before Shift key/action pairs (`kanata/base`). Each registration validates/reassembles independently; this is not an atomic group install and does not restart services.
+- `install-kanata.sh HOST_DEPLOYMENT_DIR`: explicit registration with main's `kanata` CONFIG. Installs the complete precision layer (`kanata/forms`) before Shift key/action pairs (`kanata/base`). Each registration validates/reassembles independently; this is not an atomic group install and does not restart services. Run with receiver write permission (normally `sudo` for a system deployment); it does not elevate itself.
 - `install-system.mjs`: explicit system runtime/unit copying and daemon reload, no automatic enable/start.
 - `apply-user.mjs on|off`: ordered enhancement control with explicit receiver profiles and an application/readiness hook.
 - `KANATA_DIAL_PRECISION_STEP`: defaults to `0.003`, configurable at render time.
