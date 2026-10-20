@@ -48,13 +48,17 @@ KANATA_DECK_RUNTIME_DIR: /srv/kanata-runtime
 KANATA_DECK_NODE_BIN: /home/deck/.local/share/mise/installs/node/26.8.2/bin/node
 KANATA_DECK_USR_LOCAL_BIN: /usr/local/bin
 
-# Early-boot exposure strategy for the unit/sysusers/udev trio. OPEN
-# DECISION: observed boot order starts systemd-udevd before home is
-# mounted, so link (the current basic-deployment authorization) is not
-# boot-guaranteed for those three; copy would guarantee boot loading but
-# is not yet selected (and the framework sysusers link record currently
-# declares link only). Do not flip without the user's direction.
-KANATA_DECK_EARLY_STRATEGY: link
+# Exposure is operator-selected STRICT SYMLINKS (final for this slice):
+# every managed record — unit, sysusers, udev, config, binary, node — is a
+# symlink into the staged masters. There is deliberately no copy mode.
+# Boot persistence is UNVERIFIED and must not be assumed: systemd-udevd
+# starts before home is mounted on this target, and the unit symlink's
+# target may be unavailable during the initial manager transaction.
+# RequiresMountsFor in kanata-deck.srv.pb orders the daemon start after
+# the binds backing its runtime paths; it cannot make an unavailable unit
+# file discoverable at load time. No boot-repair/reconciliation service
+# exists or is planned; activation reloads udev rules manually for the
+# current session only.
 
 ETC: "{{KANATA_DECK_OFFLOAD_ETC_OPT}}/kanata-main"
 # Validate/run through the deck-applied srv symlink, not /usr/local/bin

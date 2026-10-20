@@ -205,7 +205,7 @@ def test_render(tmp: Path, env: dict[str, str]) -> dict[str, Path]:
     udev = record_by_id(links, "system:/etc/udev/rules.d/50-kanata-uinput.rules")
     assert udev["src"] == str(etc / "50-kanata-uinput.rules")
     assert udev["policy"] == "replace"
-    assert udev["strategies"] == {"available": ["link", "copy"], "default": "link"}
+    assert "strategies" not in udev, "strict symlinks: no copy availability on authored records"
 
     runtime = record_by_id(links, "deck-kanata-runtime")
     assert runtime["src"] == str(tmp / "kanata-runtime" / "kanata")
@@ -292,11 +292,15 @@ def test_helper(tmp: Path, env: dict[str, str], paths: dict[str, Path]) -> None:
 
     # Baked surface: only kanata.service, only uinput, only the declared
     # privileged commands; no package manager, no recursive permission
-    # changes, no prune.
+    # changes, no prune. Strict symlinks is final: no copy strategy and
+    # no strategy knob may appear in the rendered helper or the profile.
     assert "kanata.service" in text
     for forbidden in ("systemctl enable kanata-dial", "systemctl restart kanata-dial",
-                      "apt-get", "pacman", "chmod -R", "rm -rf"):
+                      "apt-get", "pacman", "chmod -R", "rm -rf",
+                      "--strategy copy", "KANATA_DECK_EARLY_STRATEGY"):
         assert forbidden not in text, f"forbidden helper construct: {forbidden}"
+    profile = (ROOT / "vars" / "kanata-deck.yaml").read_text()
+    assert "KANATA_DECK_EARLY_STRATEGY" not in profile, "removed strategy knob resurfaced in the profile"
 
     run("bash", "-n", str(helper), env=env)
 

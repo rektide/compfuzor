@@ -7,17 +7,17 @@
 #
 #   sudo {{DIR}}/bin/activate-deck.sh
 #
-# Early-boot exposure (open decision, do not treat link as boot-guaranteed):
-# with KANATA_DECK_EARLY_STRATEGY=link the unit, sysusers, and udev records
-# are symlinks into {{ETC}} on the home partition. Observed boot order on
-# this target starts systemd-udevd before home is mounted, so a symlinked
-# udev rule (and possibly the unit symlink) can miss the earliest load
-# window; this script's explicit `udevadm control --reload-rules` covers
-# the current session only, and `daemon-reload` re-reads the unit now.
-# If boot-time loading must be guaranteed, rerender with
-# KANATA_DECK_EARLY_STRATEGY=copy in vars/kanata-deck.yaml (the framework
-# sysusers record currently declares link only; flipping that one needs a
-# framework-side strategies addition).
+# Exposure is operator-selected STRICT SYMLINKS (final for this slice):
+# unit, sysusers, udev, config, and binary aliases are all links into the
+# staged masters. Boot persistence is UNVERIFIED and must not be assumed:
+# observed boot order on this target starts systemd-udevd before home is
+# mounted, and the unit symlink's target may be unavailable during the
+# initial manager transaction. The unit's RequiresMountsFor orders the
+# daemon start after the binds backing its RUNTIME paths (ExecStart binary,
+# config) — it cannot make an unavailable unit file discoverable at load
+# time. No boot-repair or reconciliation service exists or is added; the
+# explicit `udevadm control --reload-rules` below covers the current
+# session only, and `daemon-reload` re-reads the unit now.
 #
 # Refuses to run unprivileged; link policy `fail` on the /usr/local/bin
 # aliases preserves any conflicting foreign binaries instead of replacing.
@@ -55,7 +55,6 @@ RUNTIME_BIN={{ (KANATA_DECK_RUNTIME_DIR ~ '/kanata') | quote }}
 KANATA_BIN_MAIN={{ KANATA_BIN | quote }}
 LINKS_CLI="{{ BINS_DIR }}/links.mjs"
 CAPS_INSTALL={{ (KANATA_DECK_ETC_OPT ~ '/kanata-caps-main/bin/install-kanata.sh') | quote }}
-EARLY_STRATEGY={{ KANATA_DECK_EARLY_STRATEGY | quote }}
 CONFIG_DEST=/etc/kanata/config.kbd
 
 # --- staged artifacts must all be present before touching the system -----
@@ -81,10 +80,10 @@ apply_link() {
   "$LINKS_CLI" apply --scope system --sudo never "$@"
 }
 
-# Early-boot trio first, under the (open) early-boot strategy decision.
-apply_link --id 'system:/etc/systemd/system/kanata.service' --strategy "$EARLY_STRATEGY"
-apply_link --id 'system:/etc/sysusers.d/kanata-main.conf' --strategy "$EARLY_STRATEGY"
-apply_link --id 'system:/etc/udev/rules.d/50-kanata-uinput.rules' --strategy "$EARLY_STRATEGY"
+# Early-boot trio first — strict symlinks (operator-selected, final).
+apply_link --id 'system:/etc/systemd/system/kanata.service' --strategy link
+apply_link --id 'system:/etc/sysusers.d/kanata-main.conf' --strategy link
+apply_link --id 'system:/etc/udev/rules.d/50-kanata-uinput.rules' --strategy link
 
 # Runtime aliases: config via the daemon-readable friendly path; binary and
 # node command aliases (policy fail refuses unknown foreign squatters).

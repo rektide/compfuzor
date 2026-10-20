@@ -12,15 +12,22 @@
 # set_fact merge intact (see tests/kanata-deck/render.test.py).
 #
 # Everything scalar (privilege/bypass flags, roots, KANATA_BIN) lives in
-# vars/kanata-deck.yaml so the caps render and tests can reuse it.
+# vars/kanata-deck.yaml for the MAIN render and test redirection — the
+# profile pins ETC to the main tree and derives KANATA_BIN from BINS_DIR,
+# so it must NOT be applied to other playbooks. The Caps render is a
+# separate invocation with plain scalars only: -e '{"BECOME": false}' plus
+# the bypass flags and DIRMODE=0755.
 #
 # Physical layout (see steamos-offload.srv.pb varset rationale): unit and
 # identity masters are physical files on the home partition (ETC is the
 # offload backing, not DIR/etc), so no managed symlink target hides behind
-# the /srv or /etc/opt offload binds. The daemon reads its config through
-# the friendly /etc/opt path (ProtectHome=true) and runs the binary through
-# the deck-owned /srv/kanata-main/bin symlink, allowing staging/validation
-# before any /usr/local/bin access exists.
+# the LATER-mounting custom binds (/srv, /etc/opt, /usr/local) — home
+# itself is what the masters depend on. Exposure is operator-selected
+# STRICT SYMLINKS (final for this slice); boot persistence is unverified
+# and no boot-repair/reconciliation service exists or is added. The daemon
+# reads its config through the friendly /etc/opt path (ProtectHome=true)
+# and runs the binary through the deck-owned /srv/kanata-main/bin symlink,
+# allowing staging/validation before any /usr/local/bin access exists.
 
 - import_playbook: kanata.srv.pb
   vars:
@@ -53,15 +60,13 @@
         dest: /etc/kanata/config.kbd
         scope: system
         policy: replace
-      # udev rule: root consumer, physical master src. Strategies stay
-      # available for the open early-boot copy/link decision.
+      # udev rule: root consumer, physical master src. Link-only like the
+      # rest of the plan — strict symlinks is the operator's final choice
+      # and no copy mode is offered.
       - src: "{{ETC}}/50-kanata-uinput.rules"
         dest: /etc/udev/rules.d/50-kanata-uinput.rules
         scope: system
         policy: replace
-        strategies:
-          available: [link, copy]
-          default: link
       # Deck-writable staging alias: real staged binary -> deployment bin.
       # Applied as deck (no root) before first render/validation.
       - id: deck-kanata-runtime
