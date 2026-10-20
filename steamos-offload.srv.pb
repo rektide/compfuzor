@@ -129,9 +129,6 @@
 
           ## Remove
 
-              # offload-masters-links iteration: superseded tree inside the
-              # etc/opt backing (KEEP offload/etc/opt itself + sibling seeds!)
-              sudo rm -rf {{STEAMOS_OFFLOAD_ROOT}}/etc/opt/{{NAME}}
               # staged bootstrap copy (pre-activation recover.sh source)
               rm -rf ~/.cache/steamos-offload-stage
               # shattered pre-update deployment (2026-10): per-instance dirs
@@ -156,7 +153,8 @@
           ## Verify after cleanup
 
               systemctl is-enabled usr-local.mount etc-opt.mount   # enabled x2
-              ls /etc/opt/                                         # seeds only
+              ls -l /etc/opt/ | tail -3                            # seeds + the
+                                                              # steamos-offload-main -> /srv link
               ls /srv/ | grep steamos                              # exactly: steamos-offload-main
 
     # Manual first-activation helper: overlay the image's /usr/local and
@@ -254,3 +252,25 @@
       when: STEAMOS_OFFLOAD_ENSURE_BYPASS is deffalsy
       vars:
         _become: "{{ item|become_calc }}"
+
+    # Front door: once the etc-opt bind is up, the subsystem is visible at
+    # /etc/opt/<NAME> like everything else. The srv strategy owns this NAME
+    # inside the etc/opt backing as a LINK to the /srv tree (this pair also
+    # retires any superseded tree from the offload-masters strategy).
+    - name: etc/opt backing — clear the name for the front-door link
+      ansible.builtin.file:
+        path: "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt/{{NAME}}"
+        state: absent
+      become: "{{ _become.become }}"
+      when: STEAMOS_OFFLOAD_STRATEGY == 'srv-masters-copy'
+      vars:
+        _become: "{{ (STEAMOS_OFFLOAD_ROOT ~ '/etc/opt/' ~ NAME)|become_calc }}"
+    - name: etc/opt backing — front-door link to the subsystem
+      ansible.builtin.file:
+        src: "{{DIR}}"
+        dest: "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt/{{NAME}}"
+        state: link
+      become: "{{ _become.become }}"
+      when: STEAMOS_OFFLOAD_STRATEGY == 'srv-masters-copy'
+      vars:
+        _become: "{{ (STEAMOS_OFFLOAD_ROOT ~ '/etc/opt/' ~ NAME)|become_calc }}"
