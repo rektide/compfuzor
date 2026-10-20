@@ -16,6 +16,8 @@ sources:
     title: Precedent for a target-only standalone executable copy without production bookmark promotion
   - resource: /doc/rust-storage/README.md
     title: Cache and source-target reclamation are separate from executable delivery
+  - resource: /doc/subsys.md#declared-links-and-shared-link-delivery
+    title: Existing declared link/copy publication, atomic mutation, and status contracts
 ---
 
 # Optional Rust binary delivery
@@ -53,6 +55,13 @@ Keep source builds as the current default. The smallest artifact lane could:
 An explicit controller path is enough to try this. A revision-addressed GitHub
 release download with a pinned digest is another plausible source later; do not
 require a release pipeline just to copy between two personal machines.
+
+Reuse existing publication machinery where it fits:
+[declared LINKS already supports link/copy representations, atomic publication,
+and status](/doc/subsys.md#declared-links-and-shared-link-delivery). The new concern
+is artifact selection and cross-host transport, not inventing another generic
+destination manager. Decide how the staged artifact enters that contract before
+choosing new variables or adding another installer.
 
 ## Compatibility is the main boundary
 

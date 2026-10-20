@@ -4,8 +4,10 @@ title: Compfuzor Toolkit
 description: Toolkit entry point and reading map for host-configuration playbooks and subsystems.
 resource: /README.md
 status: active
-modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-18}
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20}
 sources:
+  - resource: opencode://ses_ea4f8ada0ffewNWIOJfvKurc66
+    title: tidy-tiger — add term-preserver deployment and optional Rust artifact-delivery return points
   - resource: opencode://ses_eaf8225bdffePtIv2dlUZgAGb3
     title: brave-sailor — add the maintained Playwright/OpenCode/Firefox return point; prior toolkit account retained
 ---
@@ -35,6 +37,13 @@ filesystems, services, packages, and kernel state.
 - [Rust cache and age-based reclamation](/doc/rust-storage/README.md): independent
   user-scoped sccache and cargo-sweep deployments, inert rendering, explicit
   tool installation, and approved persistent sweep timers.
+
+## Terminal tools and Rust delivery
+
+- [term-preserver deployment](/doc/term-preserver/README.md): user-scoped source
+  builds here and on Deck, including SteamOS's compiler constraints.
+- [Optional Rust binary delivery](/design/rust-delivery/seed0.gpt61s.md): a
+  proposed artifact-transfer alternative, distinct from local `RUST_COPY` installs.
 
 ## Browser automation
 
