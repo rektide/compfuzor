@@ -9,7 +9,7 @@ generated:
   at: 2026-10-20
 sources:
   - resource: opencode://ses_ea83bc584ffeiy6zkqTjGR4neC
-    title: Commissioned separate DFU toolkit, sensor-explicit Wuuk Aperto preparation, ISP checkouts, and optional self-hosted web flasher
+    title: Implemented and hardware-free checked sensor-explicit Wuuk Aperto preparation, with separate DFU toolkit, ISP checkouts, and optional self-hosted web flasher
   - resource: https://github.com/themactep/thingino-firmware/blob/aperto/configs/cameras/wuuk_y0510_t31x_sc401ai_ssv6158/wuuk_y0510_t31x_sc401ai_ssv6158_defconfig
     title: Y0510 SC401AI profile with T31X, SSV6158, and 16 MiB flash
   - resource: https://github.com/themactep/thingino-firmware/blob/aperto/configs/cameras/wuuk_y0510_t31x_sc4336p_ssv6158/wuuk_y0510_t31x_sc4336p_ssv6158_defconfig
@@ -125,7 +125,8 @@ can bootstrap U-Boot into RAM, but do not write flash.
 Preparation stages separate sensor-specific images. Flashing checks the
 backup and staged-image digests, requires the confirmation flag, then calls
 `thingino-dfu -w ... --verify`. It does not erase separately or reboot
-automatically. It cannot prove that the backup belongs to the attached camera;
+automatically. A staged image (or a hard link to it) cannot double as the stock
+backup. The helper cannot prove that the backup belongs to the attached camera;
 that association remains the operator's responsibility. Keep recovery access.
 
 ## Self-hosting the browser flasher
@@ -166,7 +167,8 @@ python3 tests/integration/wuuk_y0510.test.py
 
 It renders the actual Wuuk playbook, syntax-checks generated shell, and uses
 a fake DFU executable for both sensors, incomplete/corrupt files, backup
-permissions, overwrite refusal and explicit write/readback arguments. This
+permissions, overwrite refusal, distinct backup/image files, inherited deployment
+identity and explicit write/readback arguments. This
 does not establish real USB, sensor, ISP, motor or Wi-Fi operation.
 
 ## Related sources

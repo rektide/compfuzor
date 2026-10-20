@@ -51,11 +51,12 @@ if "-r" in sys.argv:
     tool.chmod(0o755)
     environment = os.environ | {
         # A different deployment's inherited DIR must not redirect image staging.
-        "DIR": str(tmp / "foreign-deployment"), "ENV_BYPASS": "1", "WUUK_DFU_BIN": str(tool),
+        "DIR": str(tmp / "foreign-deployment"), "ENV_BYPASS": "1",
+        "WUUK_DFU_BIN": str(tool),
         "WUUK_DFU_DEVICE": "2", "DFU_LOG": str(log),
     }
 
-    def run(script: str, *args: str, success: bool = True, **extra: str):
+    def run(script: str, *args: str | Path, success: bool = True, **extra: str):
         result = subprocess.run(
             [str(deploy / "bin" / script), *map(str, args)], cwd=tmp,
             env=environment | extra, capture_output=True, text=True,
@@ -64,7 +65,9 @@ if "-r" in sys.argv:
         return result
 
     def calls() -> list[list[str]]:
-        return [json.loads(row) for row in log.read_text().splitlines()] if log.exists() else []
+        if not log.exists():
+            return []
+        return [json.loads(row) for row in log.read_text().splitlines()]
 
     image = tmp / "supplied aperto.bin"
     with image.open("wb") as stream:
@@ -74,11 +77,17 @@ if "-r" in sys.argv:
 
     run("prepare-image.sh", "unknown", image, digest, success=False)
     run("prepare-image.sh", "sc401ai", image, "bad", success=False)
-    run("prepare-image.sh", "sc401ai", "http://example.test/image", digest, success=False)
+    run(
+        "prepare-image.sh", "sc401ai", "http://example.test/image", digest,
+        success=False,
+    )
     run("prepare-image.sh", "sc401ai", image, "1" * 64, success=False)
     small = tmp / "partition.bin"
     small.write_bytes(b"partition, not full firmware")
-    run("prepare-image.sh", "sc401ai", small, hashlib.sha256(small.read_bytes()).hexdigest(), success=False)
+    run(
+        "prepare-image.sh", "sc401ai", small,
+        hashlib.sha256(small.read_bytes()).hexdigest(), success=False,
+    )
     assert calls() == [], "preparation must not access any USB device"
 
     run("backup.sh", backup, success=False, DFU_SIZE="1024")
@@ -105,7 +114,10 @@ if "-r" in sys.argv:
             "flash.sh", sensor, linked_image, "--confirm-wuuk-y0510", success=False
         ).stderr
         run("flash.sh", sensor, backup, success=False)
-        run("flash.sh", sensor, tmp / "missing.bin", "--confirm-wuuk-y0510", success=False)
+        run(
+            "flash.sh", sensor, tmp / "missing.bin", "--confirm-wuuk-y0510",
+            success=False,
+        )
         run("flash.sh", sensor, backup, "--confirm-wuuk-y0510")
         assert calls()[-1] == ["-i", "2", "-w", str(staged), "--verify"]
         count += 1
@@ -126,6 +138,11 @@ if "-r" in sys.argv:
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="wuuk-y0510-", dir="/tmp/opencode") as directory:
+    with tempfile.TemporaryDirectory(
+        prefix="wuuk-y0510-", dir="/tmp/opencode"
+    ) as directory:
         test_workflow(Path(directory))
-    print("ok: real playbook render, both sensors, private backup, checksums, manual DFU write/verify")
+    print(
+        "ok: real playbook render, both sensors, private backup, "
+        "checksums, manual DFU write/verify"
+    )
