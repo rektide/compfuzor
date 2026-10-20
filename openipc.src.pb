@@ -21,13 +21,13 @@
       `t31_ultimate_defconfig` and `t31glibc_lite_defconfig` in
       `br-ext-chip-ingenic/configs/`; vendor kernel from
       github.com/openipc/linux branch `ingenic-t31` (Linux 3.10.14);
-      open kernel modules (ISP, sensors, sinfo, avpu, audio) built by
+      Ingenic modules (ISP, sensors, sinfo, avpu, audio) obtained by
       the `ingenic-opensdk` package from github.com/openipc/openingenic
       with `SOC=t31`.
 
       ## Sensor evidence (SC4336P / SC401AI) — honest status
 
-      - **SC4336(P)**: first-class on T31. Sensor driver
+      - **SC4336**: included in the default T31 build. Sensor driver
         `kernel/sensors/t31/sc4336/` in openingenic, included by the
         default t31 Kbuild (`sensor_sc4336_t31.ko`); ISP params
         `sc4336-t31.bin` and descriptor `sc4336.yaml` (i2c 0x30,
@@ -51,17 +51,22 @@
       branch `ssv615x` into `ssv6155.ko` (SSV6006-family core, SDIO and
       USB support compiled in); the T31 wireless overlay already ships
       an `ssv6155` device profile (iFlytek) in
-      `general/overlay/etc/wireless/usb`. SSV6158 shares that family;
-      the exact USB/SDIO ID of the Y0510's SSV6158 was not verified
-      here.
+      `general/overlay/etc/wireless/usb`. This is a candidate for
+      investigating the Y0510's SSV6158, not verified Wi-Fi support:
+      its exact SDIO ID, board wiring and driver compatibility were
+      not established here.
 
-      ## No ready-to-flash Y0510 image exists
+      ## No ready-to-flash Y0510 image verified here
 
-      Nothing upstream publishes a Wuuk Y0510 image, and this checkout
-      does not create one. Building an image would mean picking a t31
+      This inspection did not establish a published Wuuk Y0510 image,
+      and this checkout does not create one. Building an image would mean picking a t31
       defconfig plus `OPENIPC_SNS_MODEL`, wiring the ssv615x driver and
       board bring-up (GPIO, IR, motor) — none of that is claimed done
       here. See also `openimp.src.pb` / `open-tx-isp.src.pb` for the
-      thingino aperto open-stack alternative checked out alongside.
+      Thingino Aperto open-stack alternative (separate playbooks).
+
+      Sources: https://github.com/OpenIPC/firmware/tree/master
+      and https://github.com/OpenIPC/openingenic/tree/master/kernel/sensors/t31
+      Workflow: https://github.com/rektide/compfuzor/blob/main/doc/cameras/wuuk-y0510.md
   tasks:
     - import_tasks: tasks/compfuzor.includes

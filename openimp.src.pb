@@ -14,7 +14,7 @@
       vendor IMP API, so camera applications link against it unchanged.
       Together with the open ISP kernel driver
       [opensensor/open-tx-isp](https://github.com/opensensor/open-tx-isp)
-      (also checked out here, branch `aperto`) it forms the open camera
+      (available through its separate playbook, branch `aperto`) it forms the open camera
       stack for Ingenic T10-T41 SoCs.
 
       ## Why this matters for the Wuuk Y0510
@@ -33,8 +33,12 @@
       checkout is `{{DIR}}/repo`.
 
       Companion: {{TYPE}} pairs with `open-tx-isp.src.pb` (kernel driver)
-      and, for the vendor-free full-firmware route, `openipc.src.pb`.
+      and `thingino-aperto.src.pb` (firmware integration). `openipc.src.pb`
+      is a separate firmware investigation, not this stack's integration.
       Releases on `aperto` are tagged and the two repos release together;
       use matching tags when building.
+
+      Sources: [OpenIMP](https://github.com/opensensor/openimp/tree/aperto).
+      Workflow: https://github.com/rektide/compfuzor/blob/main/doc/cameras/wuuk-y0510.md
   tasks:
     - import_tasks: tasks/compfuzor.includes

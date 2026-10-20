@@ -10,6 +10,8 @@ generated:
 sources:
   - resource: opencode://ses_ea83bc584ffeiy6zkqTjGR4neC
     title: Implemented and hardware-free checked sensor-explicit Wuuk Aperto preparation, with separate DFU toolkit, ISP checkouts, and optional self-hosted web flasher
+  - resource: opencode://ses_ea83b3649ffeBumNEKZgcU9War
+    title: Delegated source inspection of OpenIPC T31 sensor and wireless components, plus checkout-only ISP playbooks
   - resource: https://github.com/themactep/thingino-firmware/blob/aperto/configs/cameras/wuuk_y0510_t31x_sc401ai_ssv6158/wuuk_y0510_t31x_sc401ai_ssv6158_defconfig
     title: Y0510 SC401AI profile with T31X, SSV6158, and 16 MiB flash
   - resource: https://github.com/themactep/thingino-firmware/blob/aperto/configs/cameras/wuuk_y0510_t31x_sc4336p_ssv6158/wuuk_y0510_t31x_sc4336p_ssv6158_defconfig
@@ -154,6 +156,10 @@ OpenIPC is not another name for OpenIMP or for Thingino Aperto. Its checkout
 is useful for inspecting the Ingenic firmware path, but this work does not
 claim a tested Y0510 board port, motor/GPIO mapping, or Wi-Fi bring-up. See
 `openipc.src.pb`'s generated README for the component-level findings and gaps.
+The default T31 build includes plain `sc4336`, not a verified SC4336P match.
+An SC401AI driver and tuning parameters exist, but its build selection and
+missing descriptor require attention. The `ssv615x-openipc` package is a
+wireless lead, not confirmation of the Y0510's SSV6158 SDIO support.
 Do not feed generic OpenIPC kernel/rootfs partition downloads to the full-image
 Wuuk helper.
 
