@@ -24,8 +24,8 @@
     packages:
       # ghostty/uv: via their own compfuzor playbooks (ghostty.src.pb,
       #   uv.opt.pb), not pacman.
-      # interception-tools: deployed under /srv by interception-tools.srv.pb;
-      #   caps2esc stays as the binary pairing with it.
+      # interception-tools/caps2esc: dropped — the /srv interception-tools
+      #   deployment owns that whole stack.
       # plymouth: dropped — SteamOS base-image component; pacman would just
       #   churn the OS's own copy.
       # systemd: dropped — the remembered reason was SteamOS omitting man
@@ -36,7 +36,6 @@
       - htop
       - neovim
       - vim-ansible
-      - interception-caps2esc
       - ripgrep
       - fd
       - sshpass
