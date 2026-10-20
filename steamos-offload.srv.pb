@@ -131,6 +131,10 @@
 
               # staged bootstrap copy (pre-activation recover.sh source)
               rm -rf ~/.cache/steamos-offload-stage
+              # offload-masters era env-exposure links in the backing root
+              # (the /srv ones are the live set)
+              rm -f {{STEAMOS_OFFLOAD_ROOT}}/etc/opt/env.{{NAME}} \
+                    {{STEAMOS_OFFLOAD_ROOT}}/etc/opt/env.export.{{NAME}}
               # shattered pre-update deployment (2026-10): per-instance dirs
               sudo rm -rf /srv/steamos-offload-etc-opt /srv/steamos-offload-usr-local \
                           /srv/steamos-offload-var-lib-k3s \
