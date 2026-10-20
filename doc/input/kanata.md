@@ -45,7 +45,7 @@ The [2026-10-07 cutover](/design/kanata-source/cutover0.glm53.md) replaced Debia
 
 The main config's authored Kinesis exclusion is not yet the live topology. Do not adopt that exclusion by accident while merely updating the source binary or service artifacts.
 
-On 2026-10-20, local main and BlueTurn were active without TCP listeners; Kinesis and dial services were absent. A read-only inspection through `~/.ansible/deck` found SteamOS 3.9.3, no Kanata binary/account/service, and working persistent `/usr/local`, `/etc/opt`, and `/srv` mounts. Passwordless sudo failed. No deck deployment or local CONFIG cutover was performed by the modularization work.
+On 2026-10-20, local main and BlueTurn were active without TCP listeners; Kinesis and dial services were absent. A read-only inspection through `~/.ansible/deck` found SteamOS 3.9.3, no Kanata binary/account/service, and working persistent `/usr/local`, `/etc/opt`, and `/srv` mounts. Passwordless sudo failed. Bash and jq were available, but `node` was absent from the noninteractive Ansible shell's PATH. No deck deployment or local CONFIG cutover was performed by the modularization work.
 
 # Composable native keymaps
 
