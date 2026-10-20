@@ -39,10 +39,14 @@
 
     STEAMOS_OFFLOAD_VARSETS:
       offload-masters-links:
-        etc: "{{STEAMOS_OFFLOAD_ROOT}}/systemd/{{NAME}}/etc"
+        # masters live in the NORMAL etc/opt layout on the offload tree — the
+        # same content the bind later exposes at /etc/opt/<NAME>. No bespoke
+        # hierarchy: reachable at the offload path even before the bind
+        # exists (home partition), so bootstrap stays self-sufficient.
+        etc: "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt/{{NAME}}"
         systemd_install_strategy: link
         backing_dirs:
-          - "{{STEAMOS_OFFLOAD_ROOT}}/systemd/{{NAME}}/etc"
+          - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt/{{NAME}}"
           - "{{STEAMOS_OFFLOAD_ROOT}}/etc/opt"
           - "{{STEAMOS_OFFLOAD_ROOT}}/usr/local"
       # srv-masters-copy:
