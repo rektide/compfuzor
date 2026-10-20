@@ -22,23 +22,28 @@
         content: |
           {%for package in packages%}{{package}} {%endfor%}
     packages:
-      - ghostty
+      # ghostty/uv: via their own compfuzor playbooks (ghostty.src.pb,
+      #   uv.opt.pb), not pacman.
+      # interception-tools: deployed under /srv by interception-tools.srv.pb;
+      #   caps2esc stays as the binary pairing with it.
+      # plymouth: dropped — SteamOS base-image component; pacman would just
+      #   churn the OS's own copy.
+      # systemd: dropped — the remembered reason was SteamOS omitting man
+      #   pages; reinstalling for docs risks version skew with the holo
+      #   image. Do it as a deliberate one-off from the holo repo if wanted.
       - zsh
       - tmux
       - htop
       - neovim
       - vim-ansible
-      - interception-tools
       - interception-caps2esc
-      - uv
       - ripgrep
       - fd
       - sshpass
       - mise
       - pkgconfig
       - irssi
-      - plymouth
-      - systemd
+      - mosh
     BINS:
       - name: install-pkgs.sh
         content: |
