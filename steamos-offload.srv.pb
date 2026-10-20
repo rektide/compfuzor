@@ -51,6 +51,43 @@
     # /etc/opt onto the offload backing trees before the mounts are enabled.
     # Replaced files are archived under .seed-backup/. Run once with sudo.
     BINS:
+      - name: recover.sh
+        basedir: false
+        compose: false
+        content: |
+          # Post-SteamOS-update recovery: restore the offload binds and
+          # compfuzor base-dir permissions. Idempotent; run with sudo after
+          # any OS update (or whenever the binds look down). Records under
+          # /srv survive updates; dropped /etc/opt trees and /etc/systemd/system
+          # unit copies are re-created from here.
+          if [ "$(id -u)" -ne 0 ]; then
+            echo "recover.sh: run with sudo" >&2
+            exit 1
+          fi
+          sysd=/etc/systemd/system
+          echo "recover.sh: removing dangling unit links under $sysd"
+          find "$sysd" -maxdepth 2 -xtype l -print -delete
+          [ -e "$sysd/steamos-offload.target" ] || rm -rf "$sysd/steamos-offload.target.wants"
+          systemctl daemon-reload
+          echo "recover.sh: ensuring offload backing trees"
+          mkdir -p /home/.steamos/offload/etc/opt /home/.steamos/offload/usr/local
+          echo "recover.sh: restoring wheel group-write on compfuzor base dirs"
+          chgrp wheel /srv /etc/opt
+          chmod g+w /srv /etc/opt
+          here=$(cd "$(dirname "$0")" && pwd)
+          for installer in install-mount-usr-local.sh install-mount-etc-opt.sh; do
+            if [ -x "$here/$installer" ]; then
+              "$here/$installer"
+            else
+              echo "recover.sh: missing $here/$installer (regenerate steamos-offload.srv.pb)" >&2
+              exit 1
+            fi
+          done
+          echo "recover.sh: binds restored. steamos-readonly status:"
+          steamos-readonly status
+          echo "recover.sh: remaining post-update steps (manual):"
+          echo "  - regenerate etc-type playbooks (steamdeck-rw, steamdeck-pacman, ...) and re-run their bin/install*.sh"
+          echo "  - reinstall /usr packages (bin/install-pkgs.sh) -- /usr is replaced by updates"
       - name: install-replicate.sh
         basedir: false
         compose: false
