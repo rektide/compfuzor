@@ -122,6 +122,14 @@ copies.
 
 # Re-rendering
 
+**Remote write-once guard issue found during staging:** the shared filesystem
+writer used the controller's `exists` test for target files. A bypassed remote
+rerender briefly replaced the published keymap with its bootstrap; the Caps
+installer immediately restored the original validated aggregate. The target-side
+guard correction is in progress. Until that correction is verified, avoid remote
+main rerenders; the staged activation helper does not render and uses the valid
+published selection.
+
 Use the wrapper plus its typed scalar profile for main:
 
 ```sh
