@@ -12,12 +12,15 @@
     BINS:
       # Deliberately not build/install actions, and never auto-run.
       - name: prepare-image.sh
+        deployment_rooted: True
         basedir: False
         src: prepare-image.sh
       - name: backup.sh
+        deployment_rooted: True
         basedir: False
         src: backup.sh
       - name: flash.sh
+        deployment_rooted: True
         basedir: False
         src: flash.sh
     README: |

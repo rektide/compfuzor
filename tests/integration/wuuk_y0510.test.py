@@ -50,7 +50,8 @@ if "-r" in sys.argv:
 ''')
     tool.chmod(0o755)
     environment = os.environ | {
-        "DIR": str(deploy), "ENV_BYPASS": "1", "WUUK_DFU_BIN": str(tool),
+        # A different deployment's inherited DIR must not redirect image staging.
+        "DIR": str(tmp / "foreign-deployment"), "ENV_BYPASS": "1", "WUUK_DFU_BIN": str(tool),
         "WUUK_DFU_DEVICE": "2", "DFU_LOG": str(log),
     }
 
