@@ -34,10 +34,12 @@ two days under the packaged Restart=no); the helpers keep the packaged
 no-op. Canonical CONFIG assembly behavior (recipe apply/preserve, remote
 registration) is owned by tests/integration/kanata_config.test.py; this
 file fences the service-level pieces: main's kanata.kbd is a write-once
-0644 bootstrap and explicit CONFIG assembly owns all later writes, so
-renders never rewrite an existing keymap, while the helpers keep their
-authored bodies authoritative on default renders (write-once only under
-KANATA_CONFIG_PRESERVE).
+0644 bootstrap and, under these renders (bin execution bypassed, so the
+automatic CONFIG build never runs), no render rewrites an existing
+keymap -- in a full render the default automatic assembly owns aggregate
+replacement (apply:true), with KANATA_CONFIG_PRESERVE fencing it to
+apply:false. The helpers keep their authored bodies authoritative on
+default renders (write-once only under KANATA_CONFIG_PRESERVE).
 """
 
 from __future__ import annotations
@@ -143,7 +145,9 @@ def playbook_vars(playbook: Path) -> dict:
 
 def render(playbook: str, tmp: Path, extra: tuple[str, ...] = ()) -> tuple[Path, Path]:
     """Render one owned playbook into isolated scratch roots, all
-    side-effecting phases bypassed. Returns (srv_root, etc_root)."""
+    side-effecting phases bypassed. Bin execution is bypassed too, so the
+    automatic CONFIG build never runs: these renders exercise materialization
+    alone. Returns (srv_root, etc_root)."""
     srv, etc = tmp / "srv", tmp / "etc_opt"
     env = os.environ | {"ANSIBLE_CONFIG": str(ROOT / "ansible.cfg")}
     run(
@@ -309,11 +313,14 @@ def test_config_preserve_rerender(tmp: Path, srv: Path, etc: Path) -> None:
     Helpers keep the authored-body semantics: default renders stay
     authoritative over the config, preserve renders retain existing bytes
     while refreshing declared state (unit, sysusers fragment, udev rule,
-    install composites, link catalog). Main's bootstrap is write-once
-    unconditionally and explicit CONFIG assembly owns later writes, so a
-    render (default or preserve) never rewrites existing keymap bytes;
-    preserve only flips the compiled recipe's apply flag, which fences the
-    canonical runtime's automatic no-selection build.
+    install composites, link catalog). Main's bootstrap materialization is
+    write-once unconditionally; because these renders bypass bin execution,
+    neither the bootstrap nor the automatic CONFIG build ever rewrites
+    existing keymap bytes here. In a full render the default automatic
+    assembly (apply:true) owns aggregate replacement; preserve only flips
+    the compiled recipe's apply flag, fencing the canonical runtime's
+    automatic no-selection build (kanata_config.test.py proves both
+    auto-build semantics against the real generated wrapper).
     """
     # current live topology shape: no Kinesis exclusion, keymap intact
     sentinel = (
@@ -363,7 +370,7 @@ def test_config_preserve_rerender(tmp: Path, srv: Path, etc: Path) -> None:
     config.write_text(sentinel)
     render(MAIN, tmp)
     if config.read_text() != sentinel:
-        raise AssertionError("main renders must never rewrite an existing keymap (bootstrap is write-once)")
+        raise AssertionError("bypassed-materialization main renders must never rewrite an existing keymap (bootstrap is write-once; a full render's automatic assembly owns replacement)")
 
     render(MAIN, tmp, extra=("-e", "KANATA_CONFIG_PRESERVE=True"))
     if config.read_text() != sentinel:
@@ -379,7 +386,7 @@ def test_config_preserve_rerender(tmp: Path, srv: Path, etc: Path) -> None:
     if spec["configs"]["main"]["apply"] is not True:
         raise AssertionError("default main render must re-arm automatic assembly (apply=true)")
     if config.read_text() != sentinel:
-        raise AssertionError("re-armed render still must not write the keymap; assembly owns writes")
+        raise AssertionError("re-armed bypassed render still must not write the keymap; only the automatic build writes, and it never runs under bypass")
 
 
 def main() -> None:

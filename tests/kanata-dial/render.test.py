@@ -115,9 +115,11 @@ def main() -> None:
         # Optional main-owner integration: main is the canonical CONFIG
         # receiver; by itself it renders only the pass-through bootstrap
         # (once, 0644) plus header/base-end -- no Caps or dial key behavior.
-        # Enabled topology changes service wiring and the header excludes;
-        # keys arrive only through explicit remote fragment registration
-        # (exercised by tests/integration/kanata_config.test.py).
+        # Bin execution is bypassed here, so this is materialization only;
+        # a full render's automatic assembly (apply:true) owns the on-disk
+        # aggregate. Enabled topology changes service wiring and the header
+        # excludes; keys arrive only through explicit remote fragment
+        # registration (exercised by tests/integration/kanata_config.test.py).
         main_material = area / "main-payload"
         main_scenario = scenario | {
             "DIR": str(main_material), "ETC": str(main_material), "BINS_DIR": str(main_material / "bin"),

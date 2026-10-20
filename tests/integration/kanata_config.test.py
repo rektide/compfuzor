@@ -29,13 +29,21 @@ Coverage, in execution order:
 - disable/reinstall/enable: disabling an input drops it from the aggregate,
   reinstalling the donor retains the disabled state, enable restores it;
   the documented config-assemble/config-status surface stays idempotent;
-- rerender keeps registered inputs: a default main render refreshes receiver
-  material without touching registered links or the published keymap bytes;
-- KANATA_CONFIG_PRESERVE: the compiled recipe flips to apply=false while the
-  published bytes survive, yet an explicit selected remote put still rebuilds;
-- adoption: a pre-existing authored kanata.kbd survives a main render
-  (bootstrap is write-once) and is only replaced afterwards, through a
-  validated Caps registration, with mode 0644 preserved throughout.
+- rerender keeps registered inputs: a default main render with bin execution
+  bypassed refreshes receiver material without touching registered links or
+  the published keymap bytes -- in a full render, aggregate replacement
+  belongs to the automatic CONFIG build, proven directly below by running
+  the generated no-selection build wrapper over an overwritten legacy
+  output (apply:true reassembles the registered aggregate, 0644);
+- KANATA_CONFIG_PRESERVE: the compiled recipe flips to apply=false while
+  bypassed materialization leaves the published bytes; the same generated
+  build wrapper, run without selection, must leave the overwritten legacy
+  output untouched (the fenced auto build), yet an explicit selected remote
+  put still rebuilds and replaces it;
+- adoption: a pre-existing authored kanata.kbd survives a bypassed
+  materialization render (bootstrap is write-once) and is only replaced
+  afterwards, through a validated Caps registration, with mode 0644
+  preserved throughout.
 
 Every root (deployment srv, receiver/donor ETC trees, dial runtime root,
 PREFIX_DIR env links, HOME and XDG_* homes) lives under the scratch area, and
@@ -128,6 +136,11 @@ def clean_environment(home: Path, xdg: Path) -> dict[str, str]:
 
 
 def render(playbook: str, env: dict[str, str], srv: Path, etc_opt: Path, extra: tuple[str, ...] = ()) -> None:
+    """Materialization only: bin execution is bypassed, so the automatic
+    CONFIG build never runs during these renders. What survives a render
+    here is the materialization path (write-once bootstrap, declared
+    fragments); auto-build semantics are asserted separately through the
+    generated build wrapper."""
     run(
         "ansible-playbook", "-i", "localhost,", "-c", "local", playbook,
         f"-e", f"SRVS_DIR={srv}", "-e", f"ETCS_DIR={etc_opt}",
@@ -330,7 +343,7 @@ def main() -> None:
         # --- rerender keeps registered inputs ----------------------------
         render("kanata.srv.pb", env, srv, etc_opt)
         if output.read_text() != aggregate:
-            raise AssertionError("default rerender must not rewrite the published keymap (bootstrap is write-once)")
+            raise AssertionError("default rerender with bin execution bypassed must not rewrite the published keymap (materialization alone is exercised)")
         for directory, names in (("kanata/base.d", ("10-caps.kbd", "20-dial-shifts.kbd", "30-activator.kbd", "30-simple.kbd")),
                                  ("kanata/forms.d", ("20-dial-layer.kbd",))):
             present = sorted(path.name for path in (receiver / directory).iterdir())
@@ -340,16 +353,49 @@ def main() -> None:
         if spec["configs"]["main"]["apply"] is not True:
             raise AssertionError("default rerender must keep automatic assembly armed")
 
+        # --- default auto build owns replacement --------------------------
+        # Bypassed materialization left the bytes above; in a full render the
+        # automatic no-selection CONFIG build is what replaces the output.
+        # Prove it with the real generated wrapper: a foreign legacy output
+        # must be reassembled back into the registered aggregate.
+        output.write_text(OLD_CONFIG)
+        run(str(host / "bin/config/build-kanata.sh"), env=env)
+        if output.read_text() != aggregate:
+            raise AssertionError(
+                "default (apply:true) automatic build must replace an overwritten output "
+                "with the registered aggregate:\n"
+                f"expected:\n{aggregate!r}\ngot:\n{output.read_text()!r}"
+            )
+        if mode(output) != 0o644:
+            raise AssertionError(f"automatic build must keep the output readable (0644), got {oct(mode(output))}")
+
         # --- preserve fences automatic assembly, not explicit registration
         render("kanata.srv.pb", env, srv, etc_opt, extra=("-e", "KANATA_CONFIG_PRESERVE=True"))
         spec = json.loads((receiver / "config/kanata/spec.json").read_text())
         if spec["configs"]["main"]["apply"] is not False:
             raise AssertionError("KANATA_CONFIG_PRESERVE must compile the recipe to apply=false")
         if output.read_text() != aggregate:
-            raise AssertionError("preserve render must retain the published keymap bytes")
+            raise AssertionError("preserve render (bypassed materialization) must retain the published keymap bytes")
+
+        # fenced auto build: the same real no-selection wrapper must NOT
+        # replace an overwritten legacy output while the compiled recipe
+        # carries apply:false -- this, not the boolean alone, is the fence.
+        output.write_text(OLD_CONFIG)
+        run(str(host / "bin/config/build-kanata.sh"), env=env)
+        if output.read_text() != OLD_CONFIG:
+            raise AssertionError(
+                "preserve (apply:false) must fence the automatic no-selection build:\n"
+                f"expected the overwritten legacy output verbatim, got:\n{output.read_text()!r}"
+            )
+        if mode(output) != 0o644:
+            raise AssertionError(f"fenced auto build must leave the readable mode (0644), got {oct(mode(output))}")
+
+        # explicit selection still rebuilds: a remote put must replace the
+        # legacy output with the registered aggregate plus its own fragment
         run(str(remote), "put", "kanata/base", str(under_preserve), env=env)
-        if "f16 mlft" not in output.read_text():
-            raise AssertionError("explicit selected remote put must still rebuild under preserve")
+        text = output.read_text()
+        if "f16 mlft" not in text or OLD_CONFIG in text:
+            raise AssertionError("explicit selected remote put must still rebuild and replace the overwritten output under preserve")
 
         # --- final oracle: exact concatenation, real parser --------------
         if output.read_text() != expected_aggregate(receiver):
@@ -371,7 +417,10 @@ def main() -> None:
         authored.chmod(0o644)
         render("kanata.srv.pb", env, old_srv, old_etc)
         if authored.read_text() != OLD_CONFIG:
-            raise AssertionError("a render must never rewrite an existing authored keymap (bootstrap is write-once)")
+            raise AssertionError(
+                "a bypassed-materialization render must never rewrite an existing authored keymap "
+                "(bootstrap is write-once; a full render's automatic CONFIG assembly owns replacement)"
+            )
         run(str(caps / "bin" / "install-kanata.sh"), str(old_srv / "kanata-main"), env=env)
         if authored.read_text() != expected_aggregate(old_receiver):
             raise AssertionError(
