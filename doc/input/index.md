@@ -7,10 +7,11 @@ status: active
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20}
 sources:
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
-    title: Connect independent Kanata CONFIG contributors and minimal deployment guidance
+    title: Connect independent Kanata contributors and the staged strict-symlink deck handoff
 ---
 
 # Input services
 
 - [Kanata service and composable keymaps](/doc/input/kanata.md): independent Caps contributor, native CONFIG receiver, binary/service ownership, input permissions, and explicit migration/deck selection.
+- [Deck staging and strict-symlink activation](/doc/input/kanata-deck.md): staged binary/Caps configuration, expanded wheel helper, explicit root handoff, and unverified early-boot link behavior.
 - [Optional dial precision](/doc/input/kanata-dial.md): separate 0.003 media contribution, private TCP keyboard signal, explicit installation/toggle boundaries, and deployment gates.

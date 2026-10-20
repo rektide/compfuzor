@@ -9,7 +9,7 @@ modified: { by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20 }
 stale_after: 2026-11-07
 sources:
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
-    title: Separate service and keymap contributors, repair installer paths, integrate g verification, and inspect deck without deploying
+    title: Separate service and keymaps, integrate g verification, and stage the strict-symlink deck handoff without activation
   - resource: opencode://ses_ea4d9504effeU0P0FEgX7pk2uz
     title: g verification with real generated installers, native parser, isolated service/dial renders, and publication/preservation regression tests
   - resource: /kanata-caps.etc.pb
@@ -47,7 +47,7 @@ The [2026-10-07 cutover](/design/kanata-source/cutover0.glm53.md) replaced Debia
 
 The main config's authored Kinesis exclusion is not yet the live topology. Do not adopt that exclusion by accident while merely updating the source binary or service artifacts.
 
-On 2026-10-20, local main and BlueTurn were active without TCP listeners; Kinesis and dial services were absent. A read-only inspection through `~/.ansible/deck` found SteamOS 3.9.3, no Kanata binary/account/service, and working persistent `/usr/local`, `/etc/opt`, and `/srv` mounts. Passwordless sudo failed. Bash and jq were available, but `node` was absent from the noninteractive Ansible shell's PATH. No deck deployment or local CONFIG cutover was performed by the modularization work.
+On 2026-10-20, local main and BlueTurn were active without TCP listeners; Kinesis and dial services were absent. The initial read-only inspection through `~/.ansible/deck` found SteamOS 3.9.3, no Kanata binary/account/service, and working persistent `/usr/local`, `/etc/opt`, and `/srv` mounts. Passwordless sudo failed. Bash and jq were available, but `node` was absent from the noninteractive Ansible shell's PATH. Subsequent [deck staging](/doc/input/kanata-deck.md) found the real mise-installed Node binary, staged a compatible Kanata binary and Caps keymap, and prepared manual root activation. Neither the local live configuration nor deck service activation was changed by that staging.
 
 # Composable native keymaps
 
@@ -118,6 +118,11 @@ daemon reads the aggregate, not the producer tree: the initial output is seeded
 once with mode 0644, which subsequent CONFIG publication preserves.
 
 ## Minimal deck selection
+
+The concrete [strict-symlink deck handoff](/doc/input/kanata-deck.md) now records
+the host wrapper, staged artifacts, expanded wheel directories, root command,
+and the explicitly unverified reboot boundary. The following is the generic
+selection boundary, not a replacement for that host profile.
 
 Use `ansible-playbook -i ~/.ansible/deck …`, **not** the local connector, for this
 remote target. Select a binary supporting `deflayermap` and prerequisites (the CONFIG runtime
