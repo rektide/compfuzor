@@ -1,12 +1,23 @@
 ---
 type: DeploymentGuide
 title: Source-built Kanata and its input services
-description: Binary, service, identity, uinput permissions, config-preserving refresh, and the boundary between compiled TCP capability and a listener.
+description: Independent service and native keymap contributors, CONFIG assembly, persistent identity and uinput access, and explicit deployment boundaries.
 resource: /doc/input/kanata.md
 status: stable
 generated: { by: model:gpt-6.1-sol, at: 2026-10-07 }
+modified: { by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20 }
 stale_after: 2026-11-07
 sources:
+  - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
+    title: Separate main Kanata service from explicitly registered Caps and dial keymap contributions; inspect deck without deploying
+  - resource: /kanata-caps.etc.pb
+    title: Independent Caps tap Escape and hold Control contributor
+  - resource: /doc/config/definitions.md
+    title: Named CONFIG receiver and explicit remote input operations
+  - resource: /tmux-resurrect.etc.pb
+    title: Existing explicit producer-to-receiver installation precedent
+  - resource: https://github.com/jtroo/kanata/blob/main/docs/config.adoc#deflayermap
+    title: Native input-action layer mappings, read in the archived Kanata checkout
   - resource: /kanata.src.pb
     title: Source binary build and copy installation
   - resource: /kanata.srv.pb
@@ -22,15 +33,91 @@ sources:
 # Ownership
 
 - [`kanata.src.pb`](/kanata.src.pb) builds Kanata with `tcp_server` and copy-installs a real executable at `/usr/local/bin/kanata`. Copying avoids archive/home traversal under the service sandbox.
-- [`kanata.srv.pb`](/kanata.srv.pb) owns canonical `kanata.service`, the persistent `_kanata` account declaration, input-group membership, and `/etc/udev/rules.d/50-kanata-uinput.rules`.
+- [`kanata.srv.pb`](/kanata.srv.pb) owns canonical `kanata.service`, the persistent `_kanata` account declaration, input-group membership, `/etc/udev/rules.d/50-kanata-uinput.rules`, and the `kanata` CONFIG receiver. It does **not** supply Caps or dial mappings. `KANATA_BIN` defaults to `/usr/local/bin/kanata` for both execution and candidate validation.
+- [`kanata-caps.etc.pb`](/kanata-caps.etc.pb) supplies Caps tap Escape / hold left Control. Its explicit `install-kanata.sh HOST_DEPLOYMENT_DIR` registers the native fragment with the selected main instance.
+- [`kanata-dial.etc.pb`](/kanata-dial.etc.pb) separately supplies keyboard Shift mappings and a precision layer, in addition to its optional dial services/media bindings. Its keyboard registration does not install or start that stack.
 - [`kanata-blueturn.srv.pb`](/kanata-blueturn.srv.pb) and [`kinata.srv.pb`](/kinata.srv.pb) consume the source binary and shared identity. They do not install Debian Kanata or declare the account again.
 - The account is a normal persistent system account, not `DynamicUser=`. Sysusers preserves existing IDs; fresh machines allocate ordinary system IDs rather than pinning this host's numbers.
 
-# Current deployment
+# Existing deployment (before CONFIG adoption)
 
 The [2026-10-07 cutover](/design/kanata-source/cutover0.glm53.md) replaced Debian `1.9.0+ds-1` with source `1.12.1-prerelease-1` from upstream `2f84d17`. Main and BlueTurn run `/usr/local/bin/kanata`; their existing keymap bytes and `/etc/kanata` link targets were preserved. Kinata remains undeployed.
 
 The main config's authored Kinesis exclusion is not yet the live topology. Do not adopt that exclusion by accident while merely updating the source binary or service artifacts.
+
+On 2026-10-20, local main and BlueTurn were active without TCP listeners; Kinesis and dial services were absent. A read-only inspection through `~/.ansible/deck` found SteamOS 3.9.3, no Kanata binary/account/service, and working persistent `/usr/local`, `/etc/opt`, and `/srv` mounts. Passwordless sudo failed. No deck deployment or local CONFIG cutover was performed by the modularization work.
+
+# Composable native keymaps
+
+Main assembles a single `kanata.kbd` using the existing CONFIG `concat` processor:
+
+```text
+kanata/header.kbd       defcfg, empty defsrc, opening deflayermap (base)
+kanata/base.d/*.kbd     input-key/action pairs, in filename order
+kanata/base-end.kbd     closing parenthesis
+kanata/forms.d/*.kbd    complete aliases, variables, extra layers, etc.
+```
+
+These are Kanata fragments, **not executable shell scripts**. Main supplies one
+shared base layer because independently concatenating complete `defsrc`/`deflayer`
+configurations would not merge their mappings. Contributors need not coordinate
+positional columns. Do not contribute another `defcfg`, `defsrc`, or base layer;
+duplicate mappings and invalid forms must pass Kanata's own parser before publication.
+Contributors should end their fragments with a newline (the generated ETC files do).
+
+For example, Caps contributes only:
+
+```lisp
+caps (tap-hold 100 100 esc lctl)
+```
+
+Main alone is a pass-through configuration. For Caps, render both playbooks and
+explicitly register the contributor on the managed machine:
+
+```sh
+/etc/opt/kanata-caps-main/bin/install-kanata.sh /srv/kanata-main
+```
+
+The Caps playbook has no binary build, account, uinput rule, daemon, or dial
+dependency. Its timeouts are `KANATA_CAPS_TAP_TIMEOUT` and
+`KANATA_CAPS_HOLD_TIMEOUT`, both defaulting to 100 ms. Other playbooks can follow
+the same small installer pattern, without editing the main service:
+
+```sh
+"$host/bin/config-remote.mjs" put kanata/base /producer/etc/30-other.kbd
+"$host/bin/config-remote.mjs" put kanata/forms /producer/etc/30-extra-layer.kbd
+```
+
+Install referenced aliases/layers before their base mappings. Each `put` is its
+own transaction; multi-file registration is not atomic. CONFIG validates the
+whole candidate with `KANATA_BIN --check --cfg "$CONFIG_CANDIDATE"` and retains
+the prior aggregate and input link if validation fails. The receiver is explicit,
+not machine-wide discovery. Reinstalling a contributor retains its disabled state:
+
+```sh
+host=/srv/kanata-main
+"$host/bin/config-remote.mjs" disable kanata/base 10-caps.kbd
+"$host/bin/config-remote.mjs" enable kanata/base 10-caps.kbd
+"$host/bin/config-assemble.sh" --definition kanata --context canonical main
+"$host/bin/config-status.sh" --definition kanata --context canonical
+```
+
+Registration only updates configuration. Service installation/restart stays
+deliberate; parser success does not verify physical tap-hold feel. The `_kanata`
+daemon reads the aggregate, not the producer tree: the initial output is seeded
+once with mode 0644, which subsequent CONFIG publication preserves.
+
+## Minimal deck selection
+
+Use `ansible-playbook -i ~/.ansible/deck …`, **not** the local connector, for this
+remote target. Select a compatible binary and prerequisites (the CONFIG runtime
+uses Node, Bash, and jq), render main with `KANATA_DIAL_ENABLED=false` and
+`KANATA_DEV_NAMES_EXCLUDE=[]`, then render/register only `kanata-caps.etc.pb`.
+Inspect and explicitly apply the generated identity/link/unit installers, reload
+udev rules/trigger the uinput node as needed, and enable/start main. No BlueTurn,
+Kinesis, dial, relay, or compositor producer is required. Privileged installation
+needs operator-provided sudo access. This is a deployment selection, not a claim
+that deck has been deployed.
 
 # Rebuild the binary
 
@@ -47,7 +134,11 @@ This regenerates the build/install scripts while retaining the selected checkout
 
 # Refresh service material without replacing keymaps
 
-`KANATA_CONFIG_PRESERVE=True` uses the existing per-file `once` behavior: existing `kanata.kbd` files skip writes, while current units, identity/rule artifacts, install compositions, and link plans regenerate. Without this flag, rendering remains authoritative over the authored config.
+For main, `kanata.kbd` is now always seeded once; CONFIG is its sole subsequent
+writer. `KANATA_CONFIG_PRESERVE=True` marks the recipe `apply: false`, suppressing
+automatic render-time assembly while service and receiver material regenerates.
+An explicitly named assembly or contributor registration still changes it.
+BlueTurn/Kinesis retain their existing per-file `once` behavior under this flag.
 
 ```sh
 ansible-playbook -i 'localhost,' -c local kanata.srv.pb \
@@ -62,9 +153,22 @@ ansible-playbook -i 'localhost,' -c local kanata-blueturn.srv.pb \
 
 This prepares durable material; it does not install or start new units. Review and invoke the selected generated install lanes deliberately. Do not run kinata's live deployment merely because its declaration exists. Old undeclared leaves are not automatically pruned; current generated installation compositions omit the Debian apt lane.
 
+**Adopting an existing main:** first preserve its live config while rendering the
+receiver; inspect its intended device exclusions and register all desired mapping
+contributors before explicitly selecting the assembled replacement. A default
+main render without registered Caps is intentionally pass-through, **not** a
+byte-preserving refresh of the old inline Caps configuration. Input links remain
+across rerenders; undeclared contributions are not automatically removed.
+
 # TCP and dial policy
 
 `--port` is compiled in, but the current services have no port argument and retain their network sandbox. Starting a state publisher/listener requires a deliberate endpoint and access-policy change; it no longer requires replacing the Debian build.
+
+`KANATA_DIAL_ENABLED=true` selects only main's optional publisher/network/device
+policy. It does not supply Shift mappings anymore. Register the dial playbook's
+keyboard contribution with `bin/install-kanata.sh /srv/kanata-main` separately;
+it installs the precision layer before the Shift mappings. Neither registration
+nor the service option alone activates the entire enhancement.
 
 The [TCP scheme assessment](/design/surface-dial-layers/tcp-scheme0.gpt61s.md) distinguishes built-in layer/virtual-key commands from outbound notifications and the proposed Surface Dial consumer. A port enables the existing protocol; it does not provide an arbitrary variable setter or automatically connect the dial.
 
@@ -75,3 +179,5 @@ Dial action/tier/step policy belongs in [`media-keys.etc.pb`](/media-keys.etc.pb
 Debian was **removed, not purged**; retained conffile bookkeeping is intentional. A later `apt purge kanata` still runs its account-deletion hook. Do not purge that residue without preserving the source-owned `_kanata` identity.
 
 Startup, parser, executable-path, config-hash, account, and boot-link checks passed at cutover. Physical caps tap-hold feel and pedal reconnect behavior were not exercised by synthetic input; those remain manual checks. The [migration evidence index](/design/kanata-source/index.md) links the build, preparation, preflight, and live result. [Regression coverage](/tests/integration/kanata_source_services.test.py) checks isolated rendering, portable identity, hardening, current installer composition, and the preservation flag without mutating live state.
+
+The CONFIG mechanism follows [independent definitions and remote delivery](/doc/config/definitions.md#remote-input-delivery), with the [tmux producer/receiver pattern](/doc/tmux/README.md) as an existing adoption precedent. The [dial guide](/doc/input/kanata-dial.md) owns the separate enhancement's activation gates; BlueTurn's instance topology is not folded into the main keymap receiver.

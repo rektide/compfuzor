@@ -14,11 +14,7 @@
     KANATA_DEV_NAMES_EXCLUDE:
       - iRig BlueTurn Keyboard
       - Kinesis Freestyle Edge RGB Keyboard
-    KANATA_DIAL_SHIFT_ALIASES: |
-      (defalias
-        dial-left-shift (multi lsft (layer-while-held dial-precision))
-        dial-right-shift (multi rsft (layer-while-held dial-precision))
-      )
+    KANATA_BIN: /usr/local/bin/kanata
     # kanata: the maintained successor to interception-tools (Debian
     # removed the latter from sid 2026-06-26). One daemon replaces the
     # whole udevmon | intercept | caps2esc | uinput pipeline; deployed on
@@ -83,7 +79,7 @@
       User: _kanata
       Group: _kanata
       SupplementaryGroups: input
-      ExecStart: "/usr/local/bin/kanata --cfg /etc/kanata/config.kbd{{ ' --port 127.0.0.1:' ~ KANATA_DIAL_KEYBOARD_PORT if KANATA_DIAL_ENABLED | bool else '' }}"
+      ExecStart: "{{KANATA_BIN}} --cfg /etc/kanata/config.kbd{{ ' --port 127.0.0.1:' ~ KANATA_DIAL_KEYBOARD_PORT if KANATA_DIAL_ENABLED | bool else '' }}"
       # Current-invocation fence: merely installing an enabled config while the
       # old service is still running must not authorize the scoped dial grab.
       RuntimeDirectory: "{{ 'kanata-dial-publisher' if KANATA_DIAL_ENABLED | bool else false }}"
@@ -150,68 +146,58 @@
         dest: /etc/udev/rules.d/50-kanata-uinput.rules
         scope: system
         policy: replace
+    # The service owns structure/policy, not key behavior. Other playbooks
+    # explicitly register native fragments through this CONFIG receiver.
+    CONFIG_DEFINITIONS:
+      kanata:
+        context: canonical
+        install_owner: kanata
+        configs:
+          kanata.kbd:
+            name: main
+            processor: concat
+            # Preservation fences automatic render-time assembly, not an
+            # explicit operator-selected remote registration/assembly.
+            apply: "{{ not (KANATA_CONFIG_PRESERVE | default(false) | bool) }}"
+            validate: '{{ KANATA_BIN | quote }} --check --cfg "$CONFIG_CANDIDATE"'
+            inputs:
+              - file: kanata/header.kbd
+              - glob: kanata/base.d/*.kbd
+                name: base
+                remote: true
+              - file: kanata/base-end.kbd
+              - glob: kanata/forms.d/*.kbd
+                name: forms
+                remote: true
     ETC_FILES:
+      # Bootstrap permissions once; CONFIG preserves a regular output's mode
+      # when publishing. A fresh CONFIG output would otherwise be 0600 and
+      # unreadable by _kanata. Never overwrite an existing authored keymap.
       - name: kanata.kbd
         mode: "0644"
-        # write-once under KANATA_CONFIG_PRESERVE: the cutover rerender
-        # refreshes units/identity/rule/install composites while the
-        # existing live config bytes (current topology, no Kinesis
-        # exclusion) skip write; default false keeps normal renders
-        # authoritative over this file
-        once: "{{ KANATA_CONFIG_PRESERVE | default(false) | bool }}"
+        once: true
+        content: |
+          (defcfg process-unmapped-keys yes)
+          (defsrc)
+          (deflayermap (base))
+      - name: kanata/header.kbd
+        mode: "0644"
         content: |
           (defcfg
             process-unmapped-keys yes
-            ;; the iRig BlueTurn pedal has its own kanata instance
-            ;; (kanata-blueturn.srv.pb): exclude it here so the shared
-            ;; keymap never applies pedal semantics (e.g. tap-hold on
-            ;; pgup) to real keyboards. Exact-name match, no regex --
-            ;; name as printed by kanata's "registering" lines.
-            ;;
-            ;; the Freestyle Edge RGB keyboard node likewise moved to
-            ;; its own instance (kinata.srv.pb: Game Bank hk5/hk6 map
-            ;; f21/f22 -> lalt/lmet + this same caps remap). Its
-            ;; "Kinesis Freestyle Edge RGB Keyboard Consumer Control"
-            ;; node is a different exact name and stays here --
-            ;; multimedia passes through untouched (defsrc is caps
-            ;; only, process-unmapped-keys yes).
+            ;; Device ownership is service policy. Override explicitly for
+            ;; targets without the separate BlueTurn/Kinesis instances.
             linux-dev-names-exclude (
               {{ (KANATA_DEV_NAMES_EXCLUDE + (['Surface Dial Virtual Keyboard/Mouse', 'kanata-surface-dial'] if KANATA_DIAL_ENABLED | bool else [])) | map('to_json') | join(KANATA_CONFIG_NEWLINE ~ '    ') }}
             )
-          ){{ (KANATA_CONFIG_NEWLINE ~ KANATA_CONFIG_NEWLINE ~ ';; compfuzor kanata dial publisher enabled') if KANATA_DIAL_ENABLED | bool else '' }}
+          )
 
-          (defsrc
-            caps{{ (KANATA_CONFIG_NEWLINE ~ '  lsft rsft') if KANATA_DIAL_ENABLED | bool else '' }}
-          ){{ (KANATA_CONFIG_NEWLINE ~ KANATA_CONFIG_NEWLINE ~ (KANATA_DIAL_SHIFT_ALIASES | trim)) if KANATA_DIAL_ENABLED | bool else '' }}
-
-          (deflayer base
-            (tap-hold 100 100 esc lctl){{ (KANATA_CONFIG_NEWLINE ~ '  @dial-left-shift @dial-right-shift') if KANATA_DIAL_ENABLED | bool else '' }}
-          ){{ (KANATA_CONFIG_NEWLINE ~ KANATA_CONFIG_NEWLINE ~ '(deflayer dial-precision _ _ _)') if KANATA_DIAL_ENABLED | bool else '' }}
-
-          ;; BlueTurn notes (2026-10-01, all verified on-device):
-          ;; identity: "iRig BlueTurn Keyboard", bus 0005 (BT), vendor
-          ;; 0214 (IK Multimedia), product 0002 -- from its PUBLIC
-          ;; address 00:A0:50:14:19:28 once bonded (the earlier
-          ;; "ADAPTER_95AB Keyboard" / vendor 07d7 random-address
-          ;; identity was the pre-bonding era).
-          ;; bonding: JustWorksRepairing=always lives in
-          ;; bluetooth-justworkrepair.etc.pb; pairing needs ONE
-          ;; bluetoothctl session (agent on; default-agent; disconnect;
-          ;; pair; trust) -- pairing dies without that session's agent.
-          ;; report drops: kernel 7.1 hid-core drops its 7-byte keyboard
-          ;; reports ("Event data for report 0 was too short (8 vs 7)",
-          ;; uhid regression, fixed 7.2 / backport cfc0d283d931) --
-          ;; pedal keys stay dead until then:
-          ;; design/blueturn/blueturn-linux-research.general.md
-          ;; modes (select at power-on: hold LEFT=1, RIGHT=2, BOTH=3):
-          ;; 1 LEFT=up RIGHT=down; 2 LEFT=pgup RIGHT=pgdn; 3 LEFT=left
-          ;; RIGHT=right. momentary keys; no long/short distinction.
-          ;; half-attached bearer ("Connected" but no HID node, silent
-          ;; ATT death ~10min): btusb adapter autosuspend -- off entirely
-          ;; since 2026-10 via kernel-usb-autosuspend.etc.pb (the prior
-          ;; always-on rule never parsed, let alone pinned anything);
-          ;; zombie links clear with
-          ;; a controller power cycle (bluetoothctl power off; on).
+          (defsrc)
+          (deflayermap (base)
+      - name: kanata/base-end.kbd
+        mode: "0644"
+        content: |
+          )
       # /dev/uinput node permissions -- byte-exact copy of the package's
       # /usr/lib/udev/rules.d/50-kanata-uinput.rules: apt remove deletes
       # the vendor file, and /dev/uinput keeps its current 0660

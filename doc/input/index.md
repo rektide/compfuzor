@@ -1,4 +1,16 @@
+---
+type: Index
+title: Input services
+description: Maintained guides for Kanata service, independent native keymap contributions, and optional dial integration.
+resource: /doc/input/index.md
+status: active
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20}
+sources:
+  - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
+    title: Connect independent Kanata CONFIG contributors and minimal deployment guidance
+---
+
 # Input services
 
-- [Source-built Kanata](/doc/input/kanata.md): binary/service ownership, persistent identity and uinput access, config-preserving refresh, and TCP capability boundaries.
+- [Kanata service and composable keymaps](/doc/input/kanata.md): independent Caps contributor, native CONFIG receiver, binary/service ownership, input permissions, and explicit migration/deck selection.
 - [Optional dial precision](/doc/input/kanata-dial.md): separate 0.003 media contribution, private TCP keyboard signal, explicit installation/toggle boundaries, and deployment gates.

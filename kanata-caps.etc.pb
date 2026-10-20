@@ -1,0 +1,32 @@
+---
+- hosts: all
+  vars:
+    TYPE: kanata-caps
+    INSTANCE: main
+    KANATA_CAPS_TAP_TIMEOUT: 100
+    KANATA_CAPS_HOLD_TIMEOUT: 100
+    ETC_FILES:
+      - name: 10-caps.kbd
+        mode: "0644"
+        content: |
+          ;; Caps: tap Escape, hold left Control.
+          caps (tap-hold {{KANATA_CAPS_TAP_TIMEOUT}} {{KANATA_CAPS_HOLD_TIMEOUT}} esc lctl)
+    BINS:
+      - name: install-kanata.sh
+        compose: false
+        basedir: false
+        run: false
+        content: |
+          set -eu
+          HOST=${1:?usage: install-kanata.sh HOST_DEPLOYMENT_DIR}
+          exec "$HOST/bin/config-remote.mjs" put kanata/base "$ETC/10-caps.kbd"
+    README: |
+      # Kanata Caps contribution
+
+      Render independently, then explicitly register with a main receiver:
+      `bin/install-kanata.sh /srv/kanata-main`.
+      CONFIG validates/reassembles the native keymap, retaining disabled state.
+      This does not install a binary, provision input access, or restart a daemon.
+      See doc/input/kanata.md in the compfuzor checkout for installation/migration.
+  tasks:
+    - import_tasks: tasks/compfuzor.includes

@@ -161,6 +161,17 @@
       - {src: "{{ETC}}/kanata-dial/relay.ts", dest: "{{KANATA_DIAL_SYSTEM_ROOT}}/relay.ts", scope: system, policy: replace, strategies: {available: [copy], default: copy}}
       - {src: "{{ETC}}/kanata-dial/cli.ts", dest: "{{KANATA_DIAL_SYSTEM_ROOT}}/cli.ts", scope: system, policy: replace, strategies: {available: [copy], default: copy}}
     BINS:
+      - name: install-kanata.sh
+        compose: false
+        basedir: false
+        run: false
+        content: |
+          set -eu
+          HOST=${1:?usage: install-kanata.sh HOST_DEPLOYMENT_DIR}
+          # Publish the referenced layer before the keys which activate it.
+          # These are two CONFIG transactions, not an atomic group install.
+          "$HOST/bin/config-remote.mjs" put kanata/forms "$ETC/kanata-dial/20-dial-layer.kbd"
+          exec "$HOST/bin/config-remote.mjs" put kanata/base "$ETC/kanata-dial/20-dial-shifts.kbd"
       - name: install-dial-runtime-dirs.sh
         action: install
         scope: system
@@ -195,6 +206,16 @@
         niri:
           options: {allow-when-locked: true}
     ETC_FILES:
+      - name: kanata-dial/20-dial-layer.kbd
+        mode: "0644"
+        content: |
+          (deflayermap (dial-precision))
+      - name: kanata-dial/20-dial-shifts.kbd
+        mode: "0644"
+        content: |
+          ;; compfuzor kanata dial publisher enabled
+          lsft (multi lsft (layer-while-held dial-precision))
+          rsft (multi rsft (layer-while-held dial-precision))
       - name: kanata-dial/dial.kbd
         mode: "0644"
         content: "{{ lookup('file', 'files/kanata-dial/dial.kbd') }}"
@@ -229,7 +250,11 @@
 
       Main ownership remains `kanata.srv.pb`: opt into `KANATA_DIAL_ENABLED=true`
       there, and explicitly preserve the desired `KANATA_DEV_NAMES_EXCLUDE` list.
-      The default is unchanged/off. A live BlueTurn-only topology is NOT silently
+      Register keyboard layer/Shift fragments separately with
+      `bin/install-kanata.sh /srv/kanata-main`. This calls the existing CONFIG
+      receiver twice (layer before mappings), not an atomic group install, and
+      does not install/start/restart any service. The default is off.
+      A live BlueTurn-only topology is NOT silently
       replaced with the authored Kinesis exclusion. Config-preserving renders
       retain existing bytes; the dial cannot start without both main's enabled
       config marker and current-invocation RuntimeDirectory. Main must therefore
