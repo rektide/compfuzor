@@ -9,7 +9,9 @@ modified: { by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20 }
 stale_after: 2026-11-07
 sources:
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
-    title: Separate main Kanata service from explicitly registered Caps and dial keymap contributions; inspect deck without deploying
+    title: Separate service and keymap contributors, repair installer paths, integrate g verification, and inspect deck without deploying
+  - resource: opencode://ses_ea4d9504effeU0P0FEgX7pk2uz
+    title: g verification with real generated installers, native parser, isolated service/dial renders, and publication/preservation regression tests
   - resource: /kanata-caps.etc.pb
     title: Independent Caps tap Escape and hold Control contributor
   - resource: /doc/config/definitions.md
@@ -196,5 +198,21 @@ Dial action/tier/step policy belongs in [`media-keys.etc.pb`](/media-keys.etc.pb
 Debian was **removed, not purged**; retained conffile bookkeeping is intentional. A later `apt purge kanata` still runs its account-deletion hook. Do not purge that residue without preserving the source-owned `_kanata` identity.
 
 Startup, parser, executable-path, config-hash, account, and boot-link checks passed at cutover. Physical caps tap-hold feel and pedal reconnect behavior were not exercised by synthetic input; those remain manual checks. The [migration evidence index](/design/kanata-source/index.md) links the build, preparation, preflight, and live result. [Regression coverage](/tests/integration/kanata_source_services.test.py) checks isolated rendering, portable identity, hardening, current installer composition, and the preservation flag without mutating live state.
+
+The 2026-10-20 modularization passed three isolated suites:
+
+- [CONFIG end-to-end](/tests/integration/kanata_config.test.py): actual generated
+  contributor installers and native Kanata 1.12.1-prerelease-1 validation;
+  independent mappings, forms, ordering, rejected/duplicate input rollback,
+  disabled-state retention, explicit registration under preserve, authored-output
+  adoption, and readable 0644 outputs.
+- [Source service rendering](/tests/integration/kanata_source_services.test.py):
+  canonical unit/identity/permissions, restart policy, bootstrap, helper isolation,
+  and compiled preservation settings.
+- [Dial rendering](/tests/kanata-dial/render.test.py): optional publisher policy,
+  isolated copied runtime assets, native parser checks, and static unit verification.
+
+Live deployment and user-registry fences remained unchanged. These checks do not
+establish physical key feel or a deployed deck setup.
 
 The CONFIG mechanism follows [independent definitions and remote delivery](/doc/config/definitions.md#remote-input-delivery), with the [tmux producer/receiver pattern](/doc/tmux/README.md) as an existing adoption precedent. The [dial guide](/doc/input/kanata-dial.md) owns the separate enhancement's activation gates; BlueTurn's instance topology is not folded into the main keymap receiver.
