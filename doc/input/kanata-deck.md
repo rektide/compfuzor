@@ -44,15 +44,15 @@ duty they performed is either a standard `install-*` step, the profile's
 - `/usr/local/bin/kanata`: real executable (not a symlink), mode 0755, SHA-256
   `9c9b9f1f1730689725b9872c41661856f5652e70409392e42042d742584e23b6`, equal to
   the controller's patched `1.12.1-prerelease-1` build; target dependencies
-  resolve and `--check` passes on the published keymap. A staging copy remains
-  at `/srv/kanata-runtime/kanata` for re-provisioning after OS updates.
+  resolve and `--check` passes on the published keymap. Persistent via the
+  `usr-local` bind (re-provision from the controller if ever deliberately
+  removed).
 - Main's masters live at `/etc/opt/kanata-main` (the same physical bytes as the
   offload backing through the existing bind). The published `kanata.kbd` is mode
-  0644 and is now a kanata-native **include manifest** (see the [main
+  0644 and is a kanata-native **include manifest** (see the [main
   guide](/doc/input/kanata.md#composable-native-keymaps)): seeded frame plus
   block-in-file-maintained `;;`-commented blocks carrying the registered Caps
-  stanza, parser-valid via the target binary. The pre-flip bytes are backed up
-  at `/tmp/kanata.kbd.pre-include-flip` on the deck.
+  stanza, parser-valid via the target binary.
 - `/etc/opt/kanata-caps-main` holds the independent contributor and installer;
   its basemap stanza is registered under `kanata/basemap.d/`.
 - `/usr/local/bin/block-in-file` (v1.0.2 standalone, sha256
