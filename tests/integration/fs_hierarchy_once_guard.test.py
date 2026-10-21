@@ -259,7 +259,7 @@ def test_deck_surface(tmp: Path) -> None:
     assert (etc / "kanata.kbd").read_text() == "aggregate bytes\n", "deck rerender clobbered published config"
     assert mode_of(etc / "kanata.kbd") == 0o640, "deck rerender changed published config mode"
     assert mode_of(etc / "kanata") == 0o700, "deck rerender re-created preexisting parent"
-    assert (etc / "kanata" / "header.kbd").is_file(), "non-once deck files stopped materializing"
+    assert (etc / "50-kanata-uinput.rules").is_file(), "non-once deck files stopped materializing"
 
 
 def main() -> None:

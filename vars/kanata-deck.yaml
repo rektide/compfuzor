@@ -57,5 +57,11 @@ KANATA_DEV_NAMES_EXCLUDE: []
 # sources env/env.export before running, so links.mjs and the config
 # tooling find the real node even under sudo. A node upgrade needs a
 # deliberate profile update (no /usr/local/bin/node alias exists).
+#
+# The kanata CONFIG receiver now uses the block-in-file processor: the
+# TARGET also needs a `block-in-file` binary on PATH (wheel-writable
+# /usr/local/bin is fine — the standalone mjs runs on stock node) before
+# any stanza registration/assembly, exactly like the kanata binary. See
+# doc/input/kanata-deck.md for the staging step.
 ENV:
   PATH: /home/deck/.local/share/mise/installs/node/26.8.2/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

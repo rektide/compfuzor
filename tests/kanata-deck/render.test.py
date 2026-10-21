@@ -25,12 +25,14 @@ doc/input/kanata.md minimal deck selection):
 - bin/ carries the standard install surface (install-sysusers.sh,
   install-service-kanata.sh, install-link-records.sh, links.mjs, CONFIG
   tooling) and no activate-deck.sh;
-- the empty device-exclusion header (KANATA_DEV_NAMES_EXCLUDE=[]) parses
-  with the real local kanata binary;
+- the manifest receiver frame (empty device exclusion via
+  KANATA_DEV_NAMES_EXCLUDE=[], block-in-file sentinel, basemap/includes
+  stanza directories, retired concat header/base-end) parses with the real
+  local kanata binary;
 - systemd-analyze verify accepts the rendered unit read-only;
 - the bootstrap kanata.kbd is write-once 0644: a rerender retains replaced
   aggregate bytes and mode (the remote write-once fence, replayed in
-  scratch).
+  scratch); the frame is the block-in-file manifest skeleton.
 
 Renders execute with a stripped environment (scratch HOME/XDG, no user
 shims on PATH). A live fence snapshots the real kanata trees,
@@ -79,9 +81,20 @@ UNIT_RECORD_ID = "system:/etc/systemd/system/kanata.service"
 SYSUSERS_RECORD_ID = "system:/etc/sysusers.d/kanata-main.conf"
 
 BOOTSTRAP = (
-    "(defcfg process-unmapped-keys yes)\n"
+    "(defcfg\n"
+    "  process-unmapped-keys yes\n"
+    "  ;; Device ownership is service policy. Override explicitly for\n"
+    "  ;; targets without the separate BlueTurn/Kinesis instances.\n"
+    "  linux-dev-names-exclude (\n"
+    "    \n"
+    "  )\n"
+    ")\n"
+    "\n"
     "(defsrc)\n"
-    "(deflayermap (base))\n"
+    "\n"
+    "(deflayermap (base)\n"
+    ";; compfuzor kanata base-end\n"
+    ")\n"
 )
 
 
@@ -271,14 +284,22 @@ def test_render(tmp: Path, env: dict[str, str]) -> tuple[Path, Path]:
     assert not os.path.lexists(host / "bin" / "activate-deck.sh"), "activation helper survived the wrapper retirement"
     assert not os.path.lexists(host / "bin" / "kanata"), "staging binary alias survived; ExecStart no longer resolves through DIR/bin"
 
-    # Empty device exclusion parses with the real parser (deck selection).
-    header = (etc / "kanata" / "header.kbd").read_text()
-    exclusion = header.split("linux-dev-names-exclude (", 1)[1].split(")", 1)[0]
+    # The manifest receiver's frame: write-once 0644, empty device
+    # exclusion (deck selection), block-in-file sentinel inside the base
+    # form; the concat-era header/base-end fragments are retired. The
+    # frame itself parses with the real parser.
+    frame = (etc / "kanata.kbd").read_text()
+    exclusion = frame.split("linux-dev-names-exclude (", 1)[1].split(")", 1)[0]
     assert exclusion.strip() == "", f"device exclusion list not empty: {exclusion!r}"
-    aggregate = header + (etc / "kanata" / "base-end.kbd").read_text()
-    probe = tmp / "empty-exclusion.kbd"
-    probe.write_text(aggregate)
-    run(str(LOCAL_KANATA), "--check", "--cfg", str(probe), env=env)
+    assert ";; compfuzor kanata base-end" in frame
+    run(str(LOCAL_KANATA), "--check", "--cfg", str(etc / "kanata.kbd"), env=env)
+    assert not (etc / "kanata" / "header.kbd").exists() and not (etc / "kanata" / "base-end.kbd").exists()
+    for stanza in ("basemap.d", "includes.d"):
+        assert (etc / "kanata" / stanza).is_dir(), f"receiver stanza directory missing: {stanza}"
+    deck_spec = json.loads((host / "etc" / "config" / "kanata" / "spec.json").read_text())
+    assert deck_spec["configs"]["main"]["processor"] == "block-in-file"
+    assert set(deck_spec["remotes"]) == {"basemap", "includes"}
+    assert "include fence" in deck_spec["configs"]["main"]["validate"]
 
     # Verify the unit statically (read-only, nonroot); ExecStart's binary
     # exists on this controller at the standard path.
@@ -295,7 +316,7 @@ def test_render(tmp: Path, env: dict[str, str]) -> tuple[Path, Path]:
     render_deck(env, tmp)
     assert (etc / "kanata.kbd").read_text() == "aggregate sentinel\n", "rerender rewrote the published keymap"
     assert (etc / "kanata.kbd").stat().st_mode & 0o777 == 0o640, "rerender changed the published keymap mode"
-    assert (etc / "kanata" / "header.kbd").is_file(), "non-once deck files stopped materializing"
+    assert (etc / "50-kanata-uinput.rules").is_file(), "non-once deck files stopped materializing"
 
     return srv, etc_opt
 

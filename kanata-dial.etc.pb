@@ -168,10 +168,12 @@
         content: |
           set -eu
           HOST=${1:?usage: install-kanata.sh HOST_DEPLOYMENT_DIR}
-          # Publish the referenced layer before the keys which activate it.
-          # These are two CONFIG transactions, not an atomic group install.
-          "$HOST/bin/config-remote.mjs" put kanata/forms {{ (ETC ~ '/kanata-dial/20-dial-layer.kbd') | quote }}
-          exec "$HOST/bin/config-remote.mjs" put kanata/base {{ (ETC ~ '/kanata-dial/20-dial-shifts.kbd') | quote }}
+          # Publish the include (which pulls in the precision layer) before
+          # the keys which activate it. These are two CONFIG transactions,
+          # not an atomic group install; the reverse order fails the
+          # receiver's kanata --check and rolls back.
+          "$HOST/bin/config-remote.mjs" put kanata/includes {{ (ETC ~ '/kanata-dial/20-dial.includes.kbd') | quote }}
+          exec "$HOST/bin/config-remote.mjs" put kanata/basemap {{ (ETC ~ '/kanata-dial/20-dial-shifts.base.kbd') | quote }}
       - name: install-dial-runtime-dirs.sh
         action: install
         scope: system
@@ -206,16 +208,32 @@
         niri:
           options: {allow-when-locked: true}
     ETC_FILES:
+      # The donor-owned forms file: the include target referenced by the
+      # includes stanza below. Stays a plain ETC artifact -- registering it
+      # happens through the stanza, never by putting this file directly.
       - name: kanata-dial/20-dial-layer.kbd
         mode: "0644"
         content: |
           (deflayermap (dial-precision))
-      - name: kanata-dial/20-dial-shifts.kbd
+      # basemap stanza: Shift mappings for the shared base layer (no banner;
+      # the dial unit's grep contract lives in the includes stanza).
+      - name: kanata-dial/20-dial-shifts.base.kbd
+        mode: "0644"
+        content: |
+          lsft (multi lsft (layer-while-held dial-precision))
+          rsft (multi rsft (layer-while-held dial-precision))
+      # includes stanza: the dial.service ExecStartPre greps -Fx for the
+      # banner line in /etc/kanata/config.kbd, so it rides the stanza bytes.
+      # The include must stay an absolute path: kanata resolves relative
+      # includes against the config's own directory (through the
+      # /etc/kanata/config.kbd symlink that is /etc/kanata/) and silently
+      # ignores unresolvable targets; the receiver's include fence enforces
+      # exactly this shape at publication time.
+      - name: kanata-dial/20-dial.includes.kbd
         mode: "0644"
         content: |
           ;; compfuzor kanata dial publisher enabled
-          lsft (multi lsft (layer-while-held dial-precision))
-          rsft (multi rsft (layer-while-held dial-precision))
+          (include {{ETC}}/kanata-dial/20-dial-layer.kbd)
       - name: kanata-dial/dial.kbd
         mode: "0644"
         content: "{{ lookup('file', 'files/kanata-dial/dial.kbd') }}"
@@ -250,10 +268,11 @@
 
       Main ownership remains `kanata.srv.pb`: opt into `KANATA_DIAL_ENABLED=true`
       there, and explicitly preserve the desired `KANATA_DEV_NAMES_EXCLUDE` list.
-      Register keyboard layer/Shift fragments separately with
-      `bin/install-kanata.sh /srv/kanata-main`. This calls the existing CONFIG
-      receiver twice (layer before mappings), not an atomic group install, and
-      does not install/start/restart any service. The default is off.
+      Register the keyboard contribution (native include stanza plus Shift
+      mappings) separately with `bin/install-kanata.sh /srv/kanata-main`.
+      This calls the existing CONFIG receiver twice (include before mappings),
+      not an atomic group install, and does not install/start/restart any
+      service. The default is off.
       Use sufficient receiver write permissions (normally sudo for system main);
       the contributor installer does not elevate itself.
       A live BlueTurn-only topology is NOT silently

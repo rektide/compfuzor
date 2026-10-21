@@ -157,6 +157,29 @@
         policy: replace
     # The service owns structure/policy, not key behavior. Other playbooks
     # explicitly register native fragments through this CONFIG receiver.
+    #
+    # Manifest receiver: kanata.kbd is a kanata-native (include ...) manifest
+    # maintained by the block-in-file processor. The seeded frame (below,
+    # once: true) owns the ONLY defcfg/defsrc/base deflayermap and ends with
+    # the `;; compfuzor kanata base-end` sentinel inside the base form plus
+    # its closing paren. `basemap` blocks insert before the sentinel (inside
+    # the base form); `includes` blocks append at top level after the form.
+    # kanata resolves layer/alias references order-independently, so include
+    # placement after the form is fine; donor installation order is still
+    # parser-enforced per transaction (a basemap referencing a not-yet-
+    # included layer fails --check and rolls back).
+    #
+    # kanata SILENTLY IGNORES missing include targets (live upstream behavior,
+    # probed 2026-10-21), so validate runs an include fence before the native
+    # check: every (include X) line must target an existing, non-empty,
+    # absolute path. That closes the silent-degradation hole at publication
+    # time. The fence also rejects non-absolute/relative includes, which via
+    # the /etc/kanata/config.kbd symlink would resolve under /etc/kanata/ and
+    # vanish.
+    #
+    # TARGET prerequisite (new with the manifest flip): the block-in-file
+    # binary must be on the receiver host's PATH (or CONFIG_BLOCK_IN_FILE) at
+    # registration/assembly time, alongside node, bash, jq, and KANATA_BIN.
     CONFIG_DEFINITIONS:
       kanata:
         context: canonical
@@ -164,33 +187,41 @@
         configs:
           kanata.kbd:
             name: main
-            processor: concat
+            processor: block-in-file
+            block:
+              comment: ";;"
             # Preservation fences automatic render-time assembly, not an
             # explicit operator-selected remote registration/assembly.
             apply: "{{ not (KANATA_CONFIG_PRESERVE | default(false) | bool) }}"
-            validate: '{{ KANATA_BIN | quote }} --check --cfg "$CONFIG_CANDIDATE"'
+            validate: >-
+              set -eu; fence() { printf 'include fence: %s\n' "$1" >&2; exit 1; };
+              while IFS= read -r line; do case "$line" in
+              '(include '/*')') target=${line#'(include '}; target=${target%')'};
+              [ -s "$target" ] || fence "missing or empty include target: $target" ;;
+              '(include '*) fence "include must be exactly (include /absolute/path): $line" ;;
+              esac; done < "$CONFIG_CANDIDATE";
+              exec {{ KANATA_BIN | quote }} --check --cfg "$CONFIG_CANDIDATE"
             inputs:
-              - file: kanata/header.kbd
-              - glob: kanata/base.d/*.kbd
-                name: base
+              - glob: kanata/basemap.d/*.kbd
+                name: basemap
                 remote: true
-              - file: kanata/base-end.kbd
-              - glob: kanata/forms.d/*.kbd
-                name: forms
+                block:
+                  before: "^;; compfuzor kanata base-end$"
+              - glob: kanata/includes.d/*.kbd
+                name: includes
                 remote: true
     ETC_FILES:
       # Bootstrap permissions once; CONFIG preserves a regular output's mode
       # when publishing. A fresh CONFIG output would otherwise be 0600 and
       # unreadable by _kanata. Never overwrite an existing authored keymap.
+      # The frame carries the only defcfg (includes may not add another),
+      # the empty defsrc, and the base deflayermap with the insertion
+      # sentinel. Because once: true, frame changes on an already-deployed
+      # bootstrap are a deliberate migration: remove kanata.kbd and re-render
+      # to reseed, then re-register contributors.
       - name: kanata.kbd
         mode: "0644"
         once: true
-        content: |
-          (defcfg process-unmapped-keys yes)
-          (defsrc)
-          (deflayermap (base))
-      - name: kanata/header.kbd
-        mode: "0644"
         content: |
           (defcfg
             process-unmapped-keys yes
@@ -202,10 +233,9 @@
           )
 
           (defsrc)
+
           (deflayermap (base)
-      - name: kanata/base-end.kbd
-        mode: "0644"
-        content: |
+          ;; compfuzor kanata base-end
           )
       # /dev/uinput node permissions -- byte-exact copy of the package's
       # /usr/lib/udev/rules.d/50-kanata-uinput.rules: apt remove deletes
@@ -230,19 +260,43 @@
       Main alone passes keys through. Select independent contributors such as
       kanata-caps.etc.pb, then run their `bin/install-kanata.sh {{DIR}}` explicitly.
       Use receiver write permission (normally sudo for a system deployment).
-      Receiver `kanata/base` accepts key/action pairs inside the shared base
-      deflayermap; `kanata/forms` accepts complete aliases or extra named layers.
-      Inputs sort by filename. Do not redefine defcfg, defsrc, or the base layer.
+      Receiver `kanata/basemap` accepts key/action pairs (or @alias refs) for the
+      shared base deflayermap; `kanata/forms` is gone — complete layers now
+      register through `kanata/includes` stanzas whose bytes are a banner plus a
+      native `(include /absolute/path)` line targeting the donor's own file.
+      Inputs sort by filename inside their section (basemap blocks inside the
+      base form, includes at top level after it). Do not contribute another
+      defcfg, defsrc, or base layer; only one defcfg may exist across includes.
 
-      CONFIG validates the whole candidate with {{KANATA_BIN}} before replacing
-      {{ETC}}/kanata.kbd. Registration is configuration-only, not service activation.
-      `bin/config-remote.mjs disable kanata/base 10-caps.kbd` disables Caps;
-      reinstalling the donor retains disabled state. No automatic pruning occurs.
+      The receiver host needs the `block-in-file` binary on PATH (or
+      CONFIG_BLOCK_IN_FILE), node, bash, and jq for assembly, plus {{KANATA_BIN}}
+      for validation. CONFIG validates every candidate with an include fence
+      (each `(include X)` line must name an existing, non-empty, absolute path —
+      kanata itself silently ignores missing targets) followed by
+      {{KANATA_BIN}} --check before replacing {{ETC}}/kanata.kbd; a failed
+      validation leaves the prior aggregate and input links untouched.
+      Registration is configuration-only, not service activation.
+      `bin/config-remote.mjs disable kanata/basemap 10-caps.base.kbd` disables
+      Caps; reinstalling the donor retains disabled state. No automatic pruning
+      occurs.
+
+      Contributor ordering is parser-enforced per transaction: register an
+      includes stanza before the basemap mappings that reference its layer
+      (the reverse fails validation and rolls back), and disable in the
+      opposite order (disable the referencing basemap before the includes
+      stanza it depends on). A disabled basemap stanza leaves its include
+      unused but valid; disabling an includes stanza whose forms are still
+      referenced fails --check and rolls back.
 
       Preserve an existing live keymap with KANATA_CONFIG_PRESERVE=True during
       render; an explicit contributor install or named assembly still changes it.
       Review device exclusions before adopting CONFIG on an existing installation.
-      Dial networking is opt-in and does not itself register the dial mappings.
+      Migrating a concat-era deployment (old bootstrap/aggregate without the
+      `;; compfuzor kanata base-end` sentinel) is deliberate: remove kanata.kbd,
+      re-render (reseeds the frame), re-register contributors, and retire the
+      old kanata/base.d + kanata/forms.d links yourself — nothing is pruned
+      automatically. Dial networking is opt-in and does not itself register the
+      dial mappings.
       See doc/input/kanata.md in the compfuzor checkout for migration/deployment.
   tasks:
     - import_tasks: tasks/compfuzor.includes

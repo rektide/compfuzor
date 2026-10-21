@@ -114,10 +114,24 @@ MAIN_RESTART = ("Restart=on-failure", "RestartSec=5")
 
 # main's write-once bootstrap: only a missing file gets these bytes; every
 # later write belongs to explicit canonical CONFIG assembly (mode stays 0644).
+# The manifest receiver's frame owns defcfg/defsrc/base deflayermap and ends
+# with the block-in-file insertion sentinel inside the base form.
 MAIN_BOOTSTRAP = (
-    "(defcfg process-unmapped-keys yes)\n"
+    "(defcfg\n"
+    "  process-unmapped-keys yes\n"
+    "  ;; Device ownership is service policy. Override explicitly for\n"
+    "  ;; targets without the separate BlueTurn/Kinesis instances.\n"
+    "  linux-dev-names-exclude (\n"
+    '    "iRig BlueTurn Keyboard"\n'
+    '    "Kinesis Freestyle Edge RGB Keyboard"\n'
+    "  )\n"
+    ")\n"
+    "\n"
     "(defsrc)\n"
-    "(deflayermap (base))\n"
+    "\n"
+    "(deflayermap (base)\n"
+    ";; compfuzor kanata base-end\n"
+    ")\n"
 )
 
 LIVE_FENCE_DIRS = (
@@ -268,7 +282,7 @@ def test_no_debian_package_dependency() -> None:
     if "kanata" not in receiver:
         raise AssertionError(f"{MAIN}: canonical CONFIG receiver 'kanata' is missing")
     recipe = receiver["kanata"]["configs"]["kanata.kbd"]
-    if recipe["processor"] != "concat" or recipe["name"] != "main":
+    if recipe["processor"] != "block-in-file" or recipe["name"] != "main":
         raise AssertionError(f"{MAIN}: receiver recipe drift: {recipe}")
 
 
@@ -463,14 +477,15 @@ def main() -> None:
             raise AssertionError(f"udev rule mode must be 0644, got {oct(stat_mode(rule))}")
 
         # authored key surface: main is the canonical receiver. Its own
-        # keymap is a write-once 0644 pass-through bootstrap (no Caps/dial
+        # keymap is a write-once 0644 pass-through frame (no Caps/dial
         # behavior); key behavior arrives only through explicitly registered
-        # remote fragments (see kanata_config.test.py). The header carries
-        # service-policy device excludes; base-end closes the base layer.
+        # remote stanzas (see kanata_config.test.py). The frame owns the
+        # service-policy device excludes and the block-in-file sentinel; the
+        # concat-era header/base-end fragments are retired.
         config_path = main_etc / "kanata.kbd"
         if config_path.read_text() != MAIN_BOOTSTRAP:
             raise AssertionError(
-                "main bootstrap must be the pass-through keymap, byte-exact:\n"
+                "main bootstrap must be the pass-through frame, byte-exact:\n"
                 f"expected: {MAIN_BOOTSTRAP!r}\ngot: {config_path.read_text()!r}"
             )
         if stat_mode(config_path) != 0o644:
@@ -478,24 +493,27 @@ def main() -> None:
         for needle in ("caps", "tap-hold", "dial-precision", "lsft"):
             if needle in config_path.read_text():
                 raise AssertionError(f"main must not carry key behavior by itself (found {needle!r})")
-        header = (main_etc / "kanata/header.kbd").read_text()
         for needle in ('linux-dev-names-exclude (',
                        '"iRig BlueTurn Keyboard"',
                        '"Kinesis Freestyle Edge RGB Keyboard"',
                        "(defsrc)",
-                       "(deflayermap (base)"):
-            if needle not in header:
-                raise AssertionError(f"authored main header changed (missing {needle!r})")
-        if (main_etc / "kanata/base-end.kbd").read_text().strip() != ")":
-            raise AssertionError("base-end must close the base layer")
-        for fragment_dir in ("kanata/base.d", "kanata/forms.d"):
+                       "(deflayermap (base)",
+                       ";; compfuzor kanata base-end"):
+            if needle not in config_path.read_text():
+                raise AssertionError(f"authored main frame changed (missing {needle!r})")
+        for retired in ("kanata/header.kbd", "kanata/base-end.kbd"):
+            if (main_etc / retired).exists():
+                raise AssertionError(f"concat-era receiver artifact survived: {main_etc / retired}")
+        for fragment_dir in ("kanata/basemap.d", "kanata/includes.d"):
             if not (main_etc / fragment_dir).is_dir():
                 raise AssertionError(f"receiver fragment directory missing: {main_etc / fragment_dir}")
         spec = json.loads((main_etc / "config/kanata/spec.json").read_text())
-        if set(spec["remotes"]) != {"base", "forms"}:
-            raise AssertionError(f"receiver must expose base+forms remote targets: {sorted(spec['remotes'])}")
-        if spec["configs"]["main"]["validate"] != '/usr/local/bin/kanata --check --cfg "$CONFIG_CANDIDATE"':
-            raise AssertionError(f"receiver validation must run the real source binary: {spec['configs']['main']['validate']}")
+        if set(spec["remotes"]) != {"basemap", "includes"}:
+            raise AssertionError(f"receiver must expose basemap+includes remote targets: {sorted(spec['remotes'])}")
+        validate = spec["configs"]["main"]["validate"]
+        for needle in ("include fence", "'(include '", '/usr/local/bin/kanata --check --cfg "$CONFIG_CANDIDATE"'):
+            if needle not in validate:
+                raise AssertionError(f"receiver validation must fence includes and run the real source binary ({needle!r}): {validate}")
         if not (main_bin / "config-remote.mjs").is_file() or not (main_bin / "config/build-kanata.sh").is_file():
             raise AssertionError("receiver runtime missing: config-remote.mjs / config/build-kanata.sh")
 
