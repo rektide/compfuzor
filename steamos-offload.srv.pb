@@ -171,8 +171,10 @@
         content: |
           # Post-SteamOS-update recovery AND first-boot bootstrap, one script.
           #   recover.sh              full run: remove dangling unit links,
-          #                           re-ensure backing trees, re-run the
-          #                           mount installers, report remaining steps.
+          #                           re-ensure backing trees + wheel
+          #                           group-write, re-run the mount
+          #                           installers, wheel-write the freshly
+          #                           bound /etc/opt, report remaining steps.
           #   recover.sh --prep-only  privileged bootstrap phase alone — safe
           #                           to run from a staged copy before the
           #                           real /srv tree exists. Idempotent; sudo.
@@ -189,6 +191,9 @@
           systemctl daemon-reload
           echo "recover.sh: ensuring offload backing trees"
           mkdir -p {{_steamos_offload_varset.backing_dirs|join(' ')}}
+          echo "recover.sh: restoring wheel group-write on compfuzor base dirs"
+          chgrp wheel /srv {{_steamos_offload_varset.backing_dirs|join(' ')}}
+          chmod g+w /srv {{_steamos_offload_varset.backing_dirs|join(' ')}}
           echo "recover.sh: masters dir deck-owned (generation chmods its parents)"
           chown deck:deck {{_steamos_offload_varset.dir}}
           if $prep_only; then
@@ -204,7 +209,9 @@
               exit 1
             fi
           done
-          echo "recover.sh: binds restored"
+          echo "recover.sh: binds restored; wheel-writing the now-bound /etc/opt"
+          chgrp wheel /etc/opt
+          chmod g+w /etc/opt
           echo "recover.sh: steamos-readonly status:"
           steamos-readonly status
           echo "recover.sh: remaining post-update steps (manual):"
