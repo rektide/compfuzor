@@ -5,13 +5,15 @@ description: Independent service and native keymap contributors, CONFIG assembly
 resource: /doc/input/kanata.md
 status: stable
 generated: { by: model:gpt-6.1-sol, at: 2026-10-07 }
-modified: { by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20 }
+modified: { by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-21}
 stale_after: 2026-11-07
 sources:
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
     title: Separate service and keymaps, integrate g verification, and stage the strict-symlink deck handoff without activation
   - resource: opencode://ses_ea4d9504effeU0P0FEgX7pk2uz
     title: g verification with real generated installers, native parser, isolated service/dial renders, and publication/preservation regression tests
+  - resource: opencode://ses_ea0792116ffeaBnIFpxVm15CSC
+    title: g read-only assessment rejecting native include in favor of concat assembly, with parser evidence and binary probes
   - resource: /kanata-caps.etc.pb
     title: Independent Caps tap Escape and hold Control contributor
   - resource: /doc/config/definitions.md
@@ -72,6 +74,35 @@ For example, Caps contributes only:
 ```lisp
 caps (tap-hold 100 100 esc lctl)
 ```
+
+**Why concat rather than kanata's native `(include ...)`** (assessed 2026-10-21
+against upstream `2f84d17` and the deployed `1.12.1-prerelease-1` binary;
+include is single-file, top-level-only, no nesting, no glob —
+`parser/src/cfg/mod.rs` `expand_includes`):
+
+- Includes splice only *between* top-level forms, and `deflayermap`/`deflayer`
+  reject duplicate layer names — so `base.d` key/action pairs cannot be
+  contributed by include in any architecture; they stay concat-bound regardless.
+- A **missing** include target is silently ignored (`--check` passes, live
+  reload reports success). Under concat, `--check` runs on the fully assembled
+  candidate, so parse-success ⟺ all registered content present and failures
+  roll back byte-identical. Includes would convert that hard fence into silent
+  degradation — including via a relative-path trap: kanata resolves relative
+  includes against the *config file's own directory* without canonicalizing the
+  config path first, so through the `/etc/kanata/config.kbd` symlink a relative
+  include resolves under `/etc/kanata/` and vanishes. Include lines would need
+  absolute paths even to be testable.
+- An include that exists but is unreadable is a hard parse error — a new
+  daemon-exit/restart-loop failure class against a unit whose `Restart=on-failure`
+  exists precisely to bound that class.
+- No compensating win: with no glob support, registration must rewrite the
+  include-line manifest anyway — identical write/atomicity story to concat.
+
+The verdict changes only if upstream lands glob/directory includes, required
+(error-on-missing) includes, or a layer-merge facility. If a hybrid is ever
+wanted for `forms.d` alone, it is mechanically viable with absolute include
+lines plus a CONFIG-side pre-publication existence check — a fence kanata
+itself does not provide.
 
 Main alone is a pass-through configuration. For Caps, render both playbooks and
 explicitly register the contributor on the managed machine:
