@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_DIRS = [
     "/etc/opt",
+    "/opt",
     "/srv",
     "/usr/local/bin",
     "/etc/systemd/system",
@@ -39,7 +40,7 @@ args=()
 for a in "$@"; do
   if [ -n "${WHEEL_MIRROR:-}" ]; then
     case "$a" in
-      /etc/*|/srv|/usr/local/bin) a="$WHEEL_MIRROR$a" ;;
+      /etc/*|/opt|/srv|/usr/local/bin) a="$WHEEL_MIRROR$a" ;;
     esac
   fi
   args+=("$a")

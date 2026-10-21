@@ -56,7 +56,7 @@
           preserved. Idempotent; re-running is safe.
 
           Default directories (precisely these):
-            /etc/opt /srv /usr/local/bin /etc/systemd/system
+            /etc/opt /opt /srv /usr/local/bin /etc/systemd/system
             /etc/udev/rules.d /etc/sysusers.d /etc/kanata
 
           Notes:
@@ -79,6 +79,7 @@
           else
             dirs=(
               /etc/opt
+              /opt
               /srv
               /usr/local/bin
               /etc/systemd/system
