@@ -71,6 +71,15 @@
       Documentation: https://github.com/jtroo/kanata
       Wants: modprobe@uinput.service
       After: "{{ 'modprobe@uinput.service kanata-dial-network.service' if KANATA_DIAL_ENABLED | bool else 'modprobe@uinput.service' }}"
+      # Persistence-bind ordering: no-ops where these aren't mount points.
+      # On the SteamOS deck /usr/local and /etc/opt are subdirectory binds
+      # of the home partition; this orders the daemon after the binds
+      # backing ExecStart's /usr/local/bin/kanata and the /etc/kanata/
+      # config.kbd symlink target (/etc/opt/kanata-main), preventing a
+      # boot-race restart loop before they mount.
+      RequiresMountsFor:
+        - /usr/local
+        - /etc/opt/kanata-main
       Requires: "{{ 'kanata-dial-network.service' if KANATA_DIAL_ENABLED | bool else false }}"
       BindsTo: "{{ 'kanata-dial-network.service' if KANATA_DIAL_ENABLED | bool else false }}"
       JoinsNamespaceOf: "{{ 'kanata-dial-network.service' if KANATA_DIAL_ENABLED | bool else false }}"

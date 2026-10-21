@@ -1,21 +1,37 @@
-# kanata-deck — host profile for the SteamOS deck (staging without sudo).
+# kanata-deck — slim host profile for the SteamOS deck.
 #
-# Consumed as extra vars:
+# Consumed as extra vars against the STANDARD playbook:
 #
-#   ansible-playbook -i ~/.ansible/deck kanata-deck.srv.pb -e @vars/kanata-deck.yaml
+#   ansible-playbook -i ~/.ansible/deck kanata.srv.pb -e @vars/kanata-deck.yaml
 #
-# This file carries ONLY set_fact-safe scalar knobs: compfuzor merges
-# framework-generated BINS/LINKS/ETC_FILES entries into those names with
-# set_fact during the vars phase, and set_fact cannot override extra vars —
-# a LINKS/BINS entry passed with -e would silently freeze those merges and
-# ship a deployment without links.mjs, the unit/sysusers link records, or
-# the CONFIG tooling. The declaration-level overrides (LINKS replacement,
-# activate-deck.sh BINS entry, SYSTEMD_UNITS RequiresMountsFor) therefore
-# live in kanata-deck.srv.pb at play-var level; keep both in sync.
+# Deck runs the unmodified kanata.srv.pb: no wrapper, no activation helper.
+# The previous wrapper carried deck LINKS/BINS/SYSTEMD_UNITS overrides that
+# could not travel through -e; those aliases are gone (the binary is a real
+# file at /usr/local/bin/kanata and node is found through PATH below), so the
+# playbook's own declarations render unmodified.
+#
+# This file must stay scalar-only: compfuzor merges framework-generated
+# LINKS/BINS/ETC_FILES entries into those names with set_fact during the
+# vars phase, and set_fact cannot override extra vars — a LINKS, BINS,
+# ETC_FILES (or CONFIG_DEFINITIONS/SYSTEMD_UNITS) entry passed with -e
+# silently freezes those merges and ships a deployment without links.mjs
+# staging, the unit/sysusers link records, or the CONFIG tooling.
+# ENV is the one deliberate non-scalar: an extra-var ENV freezes the
+# gen_links/gen_status merges (LINKS_JSON, STATUS_DIRS) out of env.export,
+# which is accepted — links.mjs resolves its plan via $DIR/links.json —
+# because PATH must reach generated bins (links.mjs, config-remote.mjs)
+# under sudo, where mise's node is otherwise absent and the old
+# /usr/local/bin/node alias no longer exists.
+#
+# Render order on the deck: copy the binary to /usr/local/bin/kanata
+# BEFORE any caps registration/assembly — the CONFIG receiver's validate
+# hook invokes KANATA_BIN, whose default is exactly /usr/local/bin/kanata
+# (this profile no longer overrides it). Renders below stay safe before
+# that copy only because BINS_RUN_BYPASS fences the automatic assembly.
 #
 # Feature selection (doc/input/kanata.md minimal deck selection): main
-# service only, no dial publisher, no device exclusions (no BlueTurn or
-# Kinesis instances exist on this target). Caps is rendered separately.
+# service only, no dial publisher, no device exclusions. Caps is rendered
+# separately.
 
 # --- privilege-free staging ----------------------------------------------
 BECOME: false
@@ -25,42 +41,21 @@ APT_BYPASS: true
 BINS_RUN_BYPASS: true
 GLOBAL_BINS_BYPASS: true
 SYSTEMD_THUNK_BYPASS: true
-# Materialization only; the generated install scripts link/enable nothing
-# unless invoked, and activation (activate-deck.sh) is a separate manual
-# root step. enable/start stay off even if install-service.sh is run.
+# Materialization only: the generated install scripts link/enable nothing
+# unless invoked, and activation (install-link-records.sh,
+# install-sysusers.sh, systemctl enable) is a separate manual step.
+# enable/start stay off even if install-service-kanata.sh is run.
 SYSTEMD_ENABLE: false
 SYSTEMD_START: false
-SYSTEMD_INSTALL_STRATEGY: link
 
 # --- deployment selection --------------------------------------------------
 KANATA_DIAL_ENABLED: false
 KANATA_DEV_NAMES_EXCLUDE: []
 
-# --- deck roots (redirectable for isolated tests) --------------------------
-# ETC masters materialize on the home partition's etc-opt offload backing so
-# unit/sysusers/udev masters are physical files, never symlinks behind the
-# /srv or /etc/opt offload binds. Post-bind the friendly address
-# /etc/opt/kanata-main is the same tree; the daemon reads the config via
-# that path because ProtectHome=true denies the physical /home spelling.
-KANATA_DECK_OFFLOAD_ETC_OPT: /home/.steamos/offload/etc/opt
-KANATA_DECK_ETC_OPT: /etc/opt
-KANATA_DECK_RUNTIME_DIR: /srv/kanata-runtime
-KANATA_DECK_NODE_BIN: /home/deck/.local/share/mise/installs/node/26.8.2/bin/node
-KANATA_DECK_USR_LOCAL_BIN: /usr/local/bin
-
-# Exposure is operator-selected STRICT SYMLINKS (final for this slice):
-# every managed record — unit, sysusers, udev, config, binary, node — is a
-# symlink into the staged masters. There is deliberately no copy mode.
-# Boot persistence is UNVERIFIED and must not be assumed: systemd-udevd
-# starts before home is mounted on this target, and the unit symlink's
-# target may be unavailable during the initial manager transaction.
-# RequiresMountsFor in kanata-deck.srv.pb orders the daemon start after
-# the binds backing its runtime paths; it cannot make an unavailable unit
-# file discoverable at load time. No boot-repair/reconciliation service
-# exists or is planned; activation reloads udev rules manually for the
-# current session only.
-
-ETC: "{{KANATA_DECK_OFFLOAD_ETC_OPT}}/kanata-main"
-# Validate/run through the deck-applied srv symlink, not /usr/local/bin
-# (which stays root-owned until the manual activation/rewheel step).
-KANATA_BIN: "{{BINS_DIR}}/kanata"
+# --- runtime PATH -----------------------------------------------------------
+# Direct mise-installed node first, never a shim: every generated bin
+# sources env/env.export before running, so links.mjs and the config
+# tooling find the real node even under sudo. A node upgrade needs a
+# deliberate profile update (no /usr/local/bin/node alias exists).
+ENV:
+  PATH: /home/deck/.local/share/mise/installs/node/26.8.2/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

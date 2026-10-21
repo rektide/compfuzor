@@ -4,7 +4,8 @@
 Root-cause regression for the deck incident: ``dest is not exists`` and
 ``parent is not exists`` in tasks/compfuzor/fs_hierarchy.tasks were Jinja
 ``exists`` tests, which ansible resolves with os.path.exists on the
-CONTROLLER. Rerendering kanata-deck.srv.pb from a machine without the deck
+CONTROLLER. Rerendering the deck surface (then kanata-deck.srv.pb; now
+kanata.srv.pb with vars/kanata-deck.yaml) from a machine without the deck
 tree therefore saw the remote-published kanata.kbd aggregate as missing and
 overwrote it with bootstrap content. The inverse divergence is equally
 real: this controller carries /etc/opt/kanata-main/kanata.kbd locally, so
@@ -31,10 +32,10 @@ Pinned semantics:
   controller "has" one;
 - lineinfile artifacts in the same family keep rendering unchanged.
 
-Finally the real kanata-deck.srv.pb surface is rerendered under the
-always-missing stub after a sentinel "aggregate" replaces the bootstrap:
-the published config and its mode must survive, which is the exact shape
-of the original clobber.
+Finally the real deck surface (kanata.srv.pb + vars/kanata-deck.yaml) is
+rerendered under the always-missing stub after a sentinel "aggregate"
+replaces the bootstrap: the published config and its mode must survive,
+which is the exact shape of the original clobber.
 """
 
 from __future__ import annotations
@@ -224,21 +225,14 @@ def test_inverse_divergence(tmp: Path) -> None:
 
 
 def render_deck(env: dict[str, str], tmp: Path) -> Path:
-    """Render kanata-deck.srv.pb with every absolute deck root redirected."""
-    etc = tmp / "offload-etc-opt" / "kanata-main"
-    node = tmp / "node-bin" / "node"
-    node.parent.mkdir(parents=True, exist_ok=True)
-    node.write_text("#!/bin/sh\nexit 0\n")
-    node.chmod(0o755)
+    """Render the standard kanata.srv.pb with the slim deck profile, every
+    absolute root redirected into scratch."""
+    etc = tmp / "etc-opt" / "kanata-main"
     command = [
-        "ansible-playbook", "-i", "localhost,", "-c", "local", "kanata-deck.srv.pb",
+        "ansible-playbook", "-i", "localhost,", "-c", "local", "kanata.srv.pb",
         "-e", f"@{ROOT / 'vars/kanata-deck.yaml'}",
-        "-e", f"KANATA_DECK_NODE_BIN={node}",
         "-e", f"SRVS_DIR={tmp / 'srv'}",
-        "-e", f"KANATA_DECK_OFFLOAD_ETC_OPT={tmp / 'offload-etc-opt'}",
-        "-e", f"KANATA_DECK_ETC_OPT={tmp / 'friendly-etc-opt'}",
-        "-e", f"KANATA_DECK_RUNTIME_DIR={tmp / 'kanata-runtime'}",
-        "-e", f"KANATA_DECK_USR_LOCAL_BIN={tmp / 'usr-local-bin'}",
+        "-e", f"ETCS_DIR={tmp / 'etc-opt'}",
     ]
     run(command, env=env)
     return etc
