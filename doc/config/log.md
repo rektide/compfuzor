@@ -1,5 +1,22 @@
 # Configuration deployment log
 
+## 2026-10-21
+
+### Scriptable fresh-account fixture in user-test.etc.pb
+
+The zimtest rehearsal hand sequences are now a checked-in fixture:
+`user-test.etc.pb` renders `zimtest-setup.ts` (Node `parse-args` bin, defaults
+from the playbook's `zimtest_*` vars, `ZIMTEST_*` env + CLI overrides) beside
+its factory bins. One command takes a band account through factory, target-
+owned source staging, clean-environment zim2/mise2 renders as the target,
+generated installers, unavailable-module disables, a mise end-to-end tool
+proof, and the account probe. `zimtest_account.py` gained `--opencode
+auto|on|off` detection, `--mise-tool`, and an always-on user-bin PATH-ordering
+assertion, so zim+mise-only accounts verify cleanly. First live run: zimtest3
+(UID 61191) fully green — `just` via shims noninteractively and via installs
+interactively, `mise use -g` writing to the isolated mise2 config root. The
+earlier python provisioner was retired in favor of the playbook bin.
+
 ## 2026-10-19 (evening)
 
 ### Quiet off-state for list targets

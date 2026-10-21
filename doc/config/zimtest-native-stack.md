@@ -6,6 +6,8 @@ resource: /doc/config/zimtest-native-stack.md
 status: verified-live
 generated: {by: "model:openai/gpt-6-astra", at: "2026-10-12"}
 sources:
+  - resource: "opencode://ses_e9f5efdf5ffewDjKCwTEs9c2ug"
+    title: Scripted fresh-account fixture in user-test.etc.pb with generalized account probe; live zimtest3 validation
   - resource: "opencode://ses_ed2784f73ffeAAzhSikmZhbXAr"
     title: User-selected own-stack topology, per-account LoadCredential wiring, live installation and restart verification
   - resource: "opencode://ses_ed1d41e9fffeIR6qKRWHq4Of7H"
@@ -60,6 +62,36 @@ OpenCode password or interactive endpoint module. It validates origin/proxy
 identity, private native state, Zim/Mise status and live credential copies without
 printing secrets. No model requests were made. Provider login/configuration is
 separate from this service and shell verification.
+
+## Scripted fresh-account fixture
+
+The hand sequences below are encoded in **user-test.etc.pb** as
+`zimtest-setup.ts` (a Node `parse-args` bin whose defaults render from the
+playbook's `zimtest_*` vars), installed beside the factory bins:
+
+```sh
+/etc/opt/user-test-main/bin/zimtest-setup.ts --user zimtest3
+sudo -iu zimtest3   # explore; teardown stays manual (user-remove.sh)
+```
+
+One command runs the whole validated flow: user-test factory, target-owned
+source staging, clean-environment zim2/mise2 renders as the target, generated
+installers (canonical registry donor first), unavailable-tool module disables
+plus rebuild, one mise tool installed globally as the config-root proof, and
+the account probe. CLI flags and `ZIMTEST_*` env override the rendered fixture
+defaults; `--playbooks` extends it — the opencode stack is deliberately not
+part of the fixture, so follow the ordering and inputs below when adding it.
+Step logs land under `.test-agent/zimtest-integration/setup-<user>-*/` in the
+operator checkout.
+
+The probe grew with it: `--opencode auto|on|off` (auto-detects a provisioned
+account, so zim+mise-only accounts verify cleanly), `--mise-tool` (a
+mise-installed tool must resolve via the account's mise roots in both shell
+modes), and an always-on user-bin PATH-ordering assertion. First live run:
+**zimtest3** (UID 61191, 2026-10-21) passed every probe check and both status
+scripts, with `just` resolving via shims noninteractively and via installs
+interactively, and `mise use -g just` landing in the isolated
+`~/.config/mise2/config` root beside the pnpm setting.
 
 ## Native initialization and refresh
 
