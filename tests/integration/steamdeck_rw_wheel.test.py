@@ -116,14 +116,15 @@ def test_install_wheel_helper() -> None:
         if not wheel.is_file() or not os.access(wheel, os.X_OK):
             raise AssertionError(f"helper not rendered executable: {wheel}")
 
-        # The root install action stays explicit: pacman/unlock only, with no
-        # composed wheel execution riding along.
+        # The root install action composes the wheel helper: unlock +
+        # pacman-key first, then wheel dirs ride along (operator direction
+        # 2026-10-21: one sudo'd install.sh does the whole setup).
         installer_text = installer.read_text(encoding="utf-8")
         for fragment in ("steamos-readonly disable", "pacman-key --init"):
             if fragment not in installer_text:
                 raise AssertionError(f"install.sh missing {fragment!r}:\n{installer_text}")
-        if "install-wheel.sh" in installer_text:
-            raise AssertionError(f"install.sh composes the wheel helper:\n{installer_text}")
+        if "install-wheel.sh" not in installer_text:
+            raise AssertionError(f"install.sh does not compose the wheel helper:\n{installer_text}")
 
         wheel_text = wheel.read_text(encoding="utf-8")
         for fragment in ("install -d", "chgrp wheel", "chmod g+w"):

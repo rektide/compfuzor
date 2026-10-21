@@ -30,22 +30,21 @@
       # -e '{"BECOME": false}'. Bootstrap note: the first-ever generation of
       # this playbook still needs the manual one-liner from
       # ~/archive/doc/deck.md (chicken-and-egg with /etc/opt itself).
-      # Manual helper by design: compose:false keeps it out of the root
-      # install.sh compositor (the pacman/unlock action must not wheel
-      # directories as a side effect), run:false keeps rendering from ever
-      # executing it — rendering only writes the script. sudo stays
-      # per-invocation and interactive; no passwordless sudo required.
+      # Wheel helper: composed into the root install.sh (unlock → pacman-key →
+      # wheel dirs) AND manually invokable with optional explicit dirs.
+      # run:false keeps rendering from ever executing it — rendering only
+      # writes the script. sudo stays per-invocation and interactive; no
+      # passwordless sudo required.
       # Roots only, never recursive; explicit argv override is whitespace-
       # safe. See the script's --help for what this does and does not grant.
       - name: install-wheel.sh
-        compose: false
         run: false
         content: |
           # install-wheel.sh — create missing declared compfuzor base dirs
           # and make each directory root group-writable by wheel (deck is in
           # wheel), so playbook generation can run as deck with
-          # -e '{"BECOME": false}' instead of passwordless sudo. Manually
-          # invoked; nothing composes or runs it automatically.
+          # -e '{"BECOME": false}' instead of passwordless sudo. Composed
+          # into the root install.sh; also manually invokable.
           usage() {
             cat <<'EOF'
           Usage: install-wheel.sh [DIRECTORY...]
