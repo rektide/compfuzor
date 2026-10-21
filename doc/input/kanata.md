@@ -13,7 +13,9 @@ sources:
   - resource: opencode://ses_ea4d9504effeU0P0FEgX7pk2uz
     title: g verification with real generated installers, native parser, isolated service/dial renders, and publication/preservation regression tests
   - resource: opencode://ses_ea0792116ffeaBnIFpxVm15CSC
-    title: g read-only assessment rejecting native include in favor of concat assembly, with parser evidence and binary probes
+    title: g read-only assessment of native include semantics, later superseded by the operator's include-manifest decision
+  - resource: opencode://ses_ea012aa39ffeKv5L8Cl5yuVJii
+    title: g implementation of the block-in-file include manifest, upstream comment-prefix fix, and deck migration
   - resource: /kanata-caps.etc.pb
     title: Independent Caps tap Escape and hold Control contributor
   - resource: /doc/config/definitions.md
@@ -53,58 +55,70 @@ On 2026-10-20, local main and BlueTurn were active without TCP listeners; Kinesi
 
 # Composable native keymaps
 
-Main assembles a single `kanata.kbd` using the existing CONFIG `concat` processor:
+Main maintains `kanata.kbd` as a kanata-native **include manifest** through the
+existing CONFIG `block-in-file` processor (comment prefix `;;`, so every block
+marker is a legal kanata comment):
 
 ```text
-kanata/header.kbd       defcfg, empty defsrc, opening deflayermap (base)
-kanata/base.d/*.kbd     input-key/action pairs, in filename order
-kanata/base-end.kbd     closing parenthesis
-kanata/forms.d/*.kbd    complete aliases, variables, extra layers, etc.
+kanata.kbd (seeded frame, write-once)
+  (defcfg ...)          device policy / excludes — main-owned
+  (defsrc)
+  (deflayermap (base)
+    ;; compfuzor kanata base-end      ← ordering sentinel
+  )
+
+kanata/basemap.d/*.kbd   registered stanzas: banner comment + key/action
+                         lines, inserted before the sentinel (filename order)
+kanata/includes.d/*.kbd  registered stanzas: banner comment + absolute
+                         (include /path) lines, appended top-level
 ```
 
-These are Kanata fragments, **not executable shell scripts**. Main supplies one
-shared base layer because independently concatenating complete `defsrc`/`deflayer`
-configurations would not merge their mappings. Contributors need not coordinate
-positional columns. Do not contribute another `defcfg`, `defsrc`, or base layer;
-duplicate mappings and invalid forms must pass Kanata's own parser before publication.
-Contributors should end their fragments with a newline (the generated ETC files do).
-
-For example, Caps contributes only:
+Contributors own their stanza bytes; forms files (aliases, extra layers) stay
+in the donor tree and are referenced by absolute include path. kanata itself
+composes at parse time — cross-file alias/layer references are
+order-independent. Conflicts are still caught by kanata's own parser
+(duplicate key within a layer, duplicate layer names). A published manifest
+looks like:
 
 ```lisp
+(deflayermap (base)
+;; main/basemap.d/0/10-caps.base.kbd start
+;; source: /etc/opt/kanata-main/kanata/basemap.d/10-caps.base.kbd
+;; kanata-caps-main: Caps tap Escape / hold left Control
 caps (tap-hold 100 100 esc lctl)
+;; main/basemap.d/0/10-caps.base.kbd end
+;; compfuzor kanata base-end
+)
 ```
 
-**Why concat rather than kanata's native `(include ...)`** (assessed 2026-10-21
-against upstream `2f84d17` and the deployed `1.12.1-prerelease-1` binary;
-include is single-file, top-level-only, no nesting, no glob —
-`parser/src/cfg/mod.rs` `expand_includes`):
+**Why includes, and what fences their weaknesses** (assessed 2026-10-21
+against upstream `2f84d17`; include is single-file, top-level-only, no nesting,
+no glob — `parser/src/cfg/mod.rs` `expand_includes`). The operator chose native
+includes over byte concatenation so contributor files remain the single source
+of behavior bytes and the manifest stays a readable, attributed index. The
+known include hazards are fenced as follows:
 
-- Includes splice only *between* top-level forms, and `deflayermap`/`deflayer`
-  reject duplicate layer names — so `base.d` key/action pairs cannot be
-  contributed by include in any architecture; they stay concat-bound regardless.
-- A **missing** include target is silently ignored (`--check` passes, live
-  reload reports success). Under concat, `--check` runs on the fully assembled
-  candidate, so parse-success ⟺ all registered content present and failures
-  roll back byte-identical. Includes would convert that hard fence into silent
-  degradation — including via a relative-path trap: kanata resolves relative
-  includes against the *config file's own directory* without canonicalizing the
-  config path first, so through the `/etc/kanata/config.kbd` symlink a relative
-  include resolves under `/etc/kanata/` and vanishes. Include lines would need
-  absolute paths even to be testable.
-- An include that exists but is unreadable is a hard parse error — a new
-  daemon-exit/restart-loop failure class against a unit whose `Restart=on-failure`
-  exists precisely to bound that class.
-- No compensating win: with no glob support, registration must rewrite the
-  include-line manifest anyway — identical write/atomicity story to concat.
+- A **missing** include target is silently ignored by kanata — so the recipe's
+  validate step refuses publication unless every `(include` line targets an
+  existing, non-empty, **absolute** path (relative paths are rejected outright:
+  kanata resolves them against the config file's own un-canonicalized
+  directory, so through the `/etc/kanata/config.kbd` symlink a relative include
+  would resolve under `/etc/kanata/` and vanish). Then `KANATA_BIN --check`
+  runs on the candidate. A target that vanishes *after* publication degrades
+  silently until the next validated assembly — the one residual risk, bounded
+  by `Restart=on-failure` for the harder unreadable-target case.
+- Base-layer key/action pairs cannot arrive by include (top-level-only
+  splicing, duplicate-layer rejection) — that is exactly why basemap stanzas
+  are maintained *inside* the seeded frame by block-in-file while forms arrive
+  by include. Both insertion points are parser-fenced: a `--before` anchor
+  whose sentinel is missing drops blocks to EOF, outside the form, and kanata
+  rejects the candidate.
+- **Pair ordering is parser-enforced**: register an includes stanza before the
+  basemap stanza that references its layer (the reverse fails validation and
+  rolls back); disable in the opposite order (basemap first — an unused include
+  parses; an include whose forms are still referenced does not).
 
-The verdict changes only if upstream lands glob/directory includes, required
-(error-on-missing) includes, or a layer-merge facility. If a hybrid is ever
-wanted for `forms.d` alone, it is mechanically viable with absolute include
-lines plus a CONFIG-side pre-publication existence check — a fence kanata
-itself does not provide.
-
-Main alone is a pass-through configuration. For Caps, render both playbooks and
+Main alone is a pass-through frame. For Caps, render both playbooks and
 explicitly register the contributor on the managed machine:
 
 ```sh
@@ -117,24 +131,34 @@ dependency. Its timeouts are `KANATA_CAPS_TAP_TIMEOUT` and
 the same small installer pattern, without editing the main service:
 
 ```sh
-sudo "$host/bin/config-remote.mjs" put kanata/base /producer/etc/30-other.kbd
-sudo "$host/bin/config-remote.mjs" put kanata/forms /producer/etc/30-extra-layer.kbd
+sudo "$host/bin/config-remote.mjs" put kanata/basemap /producer/etc/30-other.base.kbd
+sudo "$host/bin/config-remote.mjs" put kanata/includes /producer/etc/30-extra-layer.includes.kbd
 ```
 
-Install referenced aliases/layers before their base mappings. Each `put` is its
-own transaction; multi-file registration is not atomic. Disable dependent base
-mappings before disabling their supporting forms. CONFIG validates the
-whole candidate with `KANATA_BIN --check --cfg "$CONFIG_CANDIDATE"` and retains
-the prior aggregate and input link if validation fails. The receiver is explicit,
-not machine-wide discovery. Reinstalling a contributor retains its disabled state:
+Each `put` is its own transaction; multi-file registration is not atomic.
+Reinstalling a contributor retains its disabled state:
 
 ```sh
 host=/srv/kanata-main
-sudo "$host/bin/config-remote.mjs" disable kanata/base 10-caps.kbd
-sudo "$host/bin/config-remote.mjs" enable kanata/base 10-caps.kbd
+sudo "$host/bin/config-remote.mjs" disable kanata/basemap 10-caps.base.kbd
+sudo "$host/bin/config-remote.mjs" enable kanata/basemap 10-caps.base.kbd
 sudo "$host/bin/config-assemble.sh" --definition kanata --context canonical main
 sudo "$host/bin/config-status.sh" --definition kanata --context canonical main
 ```
+
+**Target prerequisite:** the receiver's processor needs the `block-in-file`
+binary on the managed host at registration/assembly time (unlike `concat`,
+which needed nothing). Version **≥ 1.0.2 is required**: 1.0.0/1.0.1 silently
+no-op `--remove` for non-`#`/`//` comment prefixes (such as `;;`), which breaks
+namespace reassembly. The fixed standalone ships to targets like any other
+staged binary (deck: `/usr/local/bin/block-in-file`, real file).
+
+**Frame migration tradeoff:** the frame is write-once, so changes to the
+device-exclusion list no longer refresh a deployed manifest — they ride the
+same deliberate migration as any frame change: preserve/re-register via
+reseed (remove `kanata.kbd`, re-render main to seed the new frame, re-run each
+donor installer, then revalidate). The auto-build adopts frame-carrying
+outputs and refuses frameless ones.
 
 These operations need write access to the receiver and its aggregate: system
 deployments normally need the shown `sudo`; user-owned scratch deployments do
@@ -145,8 +169,9 @@ Registration updates the on-disk configuration; these installers do not request
 a live reload or restart. Choose an explicit Kanata reload or service restart
 when ready (device-policy changes require restart). Parser success does not
 verify physical tap-hold feel. The `_kanata`
-daemon reads the aggregate, not the producer tree: the initial output is seeded
-once with mode 0644, which subsequent CONFIG publication preserves.
+daemon reads the manifest through `/etc/kanata/config.kbd`; include targets
+must stay readable inside the unit's sandbox (avoid `/home` paths —
+`ProtectHome=true` hides them and kanata skips such includes silently).
 
 ## Minimal deck selection
 

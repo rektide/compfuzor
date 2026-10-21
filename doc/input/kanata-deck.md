@@ -17,6 +17,8 @@ sources:
     title: g correction of controller-side write-once/parent guards with divergent-filesystem tests
   - resource: opencode://ses_ea02cc3d6ffetnlVpQTmv94IFY
     title: g retirement of the host wrapper and activation helper; standard playbook, slim profile, and deck reconciliation
+  - resource: opencode://ses_ea012aa39ffeKv5L8Cl5yuVJii
+    title: g include-manifest migration on deck and block-in-file 1.0.2 target staging
   - resource: /vars/kanata-deck.yaml
     title: Scalar-only deck profile for the shared playbook
   - resource: /kanata.srv.pb
@@ -46,11 +48,16 @@ duty they performed is either a standard `install-*` step, the profile's
   at `/srv/kanata-runtime/kanata` for re-provisioning after OS updates.
 - Main's masters live at `/etc/opt/kanata-main` (the same physical bytes as the
   offload backing through the existing bind). The published `kanata.kbd` is mode
-  0644, SHA-256
-  `f12aeb997343848123a10c7b08f9a7f6808fa869acd73d6f27085a9b434206c9`, and carries
-  the registered Caps contribution.
+  0644 and is now a kanata-native **include manifest** (see the [main
+  guide](/doc/input/kanata.md#composable-native-keymaps)): seeded frame plus
+  block-in-file-maintained `;;`-commented blocks carrying the registered Caps
+  stanza, parser-valid via the target binary. The pre-flip bytes are backed up
+  at `/tmp/kanata.kbd.pre-include-flip` on the deck.
 - `/etc/opt/kanata-caps-main` holds the independent contributor and installer;
-  its input link `kanata/base.d/10-caps.kbd` is intact.
+  its basemap stanza is registered under `kanata/basemap.d/`.
+- `/usr/local/bin/block-in-file` (v1.0.2 standalone, sha256
+  `d74801eb220dc519a70dcdf55ebd21a2b8626af1a68552e37049860759d3fd22`) —
+  required on the target for manifest assembly; replaces a stale 2025 shim.
 - Node exists only at
   `/home/deck/.local/share/mise/installs/node/26.8.2/bin/node`. The profile's
   `ENV PATH` pins that direct binary (never a mise shim) so every generated bin
