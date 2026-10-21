@@ -9,17 +9,48 @@
     #
     #   ansible-playbook -i 'localhost,' -c local user-test.etc.pb -e USER_TEST_USERS=zimtest
     #   sudo -u zimtest -H zsh -lc 'id; echo $HOME'
-    #   /etc/opt/user-test/bin/user-remove.sh zimtest   # manual teardown
+    #   /etc/opt/user-test-main/bin/user-remove.sh zimtest   # manual teardown
     #
     # user-add/user-status run during the playbook via become (useradd,
     # /etc/sudoers.d writes); gate them with BINS_RUN_BYPASS=True like any
     # other subsystem. user-remove is manual-only.
+    #
+    # Fixture runner: beside the factory bins, zimtest-setup.ts turns a band
+    # account into a live zim2+mise2 fixture and verifies their integration —
+    # user-test factory, target-owned source staging, clean-environment
+    # renders as the target, generated installers (canonical registry donor
+    # first), unavailable-module disables, optional mise end-to-end tool
+    # proof, then the zimtest_account.py account probe. The hand sequence it
+    # automates is recorded in doc/config/zimtest-native-stack.md:
+    #
+    #   /etc/opt/user-test-main/bin/zimtest-setup.ts --user zimtest3
+    #   sudo -iu zimtest3                                     # explore
+    #
+    # The zimtest_* defaults below are the fixture definition; CLI flags and
+    # ZIMTEST_* env override them at the bin. The opencode stack is not part
+    # of this fixture; extend --playbooks for it and follow the native-stack
+    # doc for its ports, credentials and install ordering.
     USER_TEST_BASE_UID: 61000
     USER_TEST_UID_SPAN: 200
     USER_TEST_SHELL: /usr/bin/zsh
     USER_TEST_OPERATOR: rektide
     # Space- or comma-separated names; empty means "factory idle".
     USER_TEST_USERS: ""
+    # Fixture definition consumed by bin/zimtest-setup.ts (operator checkout
+    # to stage from, target-relative stage path, playbooks rendered as the
+    # target in order, modules disabled for tools a fresh account cannot
+    # execute yet, one mise tool installed globally as the config-root proof).
+    zimtest_source: "$HOME/src/compfuzor"
+    zimtest_stage_subdir: "src/compfuzor"
+    zimtest_playbooks: "zim2.opt.pb,mise2.opt.pb"
+    zimtest_disable_modules: "k,zim-atuin,zim-atuin-session,zim-beads,zim-helm,zim-jujutsu,zim-kubectl,zim-timoni"
+    zimtest_mise_tool: "just"
+    ENV_LIST:
+      - zimtest_source
+      - zimtest_stage_subdir
+      - zimtest_playbooks
+      - zimtest_disable_modules
+      - zimtest_mise_tool
     BINS:
       - name: user-add.sh
         run: true
@@ -206,5 +237,14 @@
               echo "user-test: removed $sudoers"
             fi
           done
+      # Fixture runner: fresh band account -> live zim2+mise2 fixture ->
+      # verified integration. TypeScript (node:util parse-args CLI) via the
+      # Node bin template; runs via Node type stripping. Operator-invoked
+      # only (never runs at render or install).
+      - name: zimtest-setup.ts
+        src: zimtest-setup.ts
+        runtime: node
+        basedir: False
+        compose: False
   tasks:
     - import_tasks: tasks/compfuzor.includes
