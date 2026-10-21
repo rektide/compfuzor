@@ -62,11 +62,13 @@ duty they performed is either a standard `install-*` step, the profile's
 
 # Operator handoff
 
-The wheel directories are already provisioned (`/etc/opt`, `/srv`,
+The wheel directories are already provisioned (`/etc/opt`, `/opt`, `/srv`,
 `/usr/local/bin`, `/etc/systemd/system`, `/etc/udev/rules.d`, `/etc/sysusers.d`,
-`/etc/kanata` — roots only, `root:wheel` with group write; re-run
-`/srv/steamdeck-rw-main/bin/install-wheel.sh` after any reset). Remaining steps
-on the deck:
+`/etc/kanata` — roots only, `root:wheel` with group write). As of 2026-10-21 the
+helper is composed into steamdeck-rw's root installer — one `sudo
+/srv/steamdeck-rw-main/bin/install.sh` unlocks, provisions pacman keys, and
+wheels those roots; the standalone `install-wheel.sh` remains for re-wheeling
+after a reset alone. Remaining steps on the deck:
 
 ```sh
 bash /srv/kanata-main/bin/install-link-records.sh   # as deck: config, udev rule, unit, sysusers links
