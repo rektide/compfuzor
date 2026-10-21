@@ -16,6 +16,8 @@ sources:
     title: g read-only assessment of native include semantics, later superseded by the operator's include-manifest decision
   - resource: opencode://ses_ea012aa39ffeKv5L8Cl5yuVJii
     title: g implementation of the block-in-file include manifest, upstream comment-prefix fix, and deck migration
+  - resource: opencode://ses_e9f527b62ffei5dtZHXC2DMSoq
+    title: g freeze of the receiver frame to a static constant, dropping excludes and migration machinery
   - resource: /kanata-caps.etc.pb
     title: Independent Caps tap Escape and hold Control contributor
   - resource: /doc/config/definitions.md
@@ -61,7 +63,7 @@ marker is a legal kanata comment):
 
 ```text
 kanata.kbd (seeded frame, write-once)
-  (defcfg ...)          device policy / excludes — main-owned
+  (defcfg process-unmapped-keys yes)
   (defsrc)
   (deflayermap (base)
     ;; compfuzor kanata base-end      ← ordering sentinel
@@ -72,6 +74,14 @@ kanata/basemap.d/*.kbd   registered stanzas: banner comment + key/action
 kanata/includes.d/*.kbd  registered stanzas: banner comment + absolute
                          (include /path) lines, appended top-level
 ```
+
+**The frame is a frozen constant.** It carries no parameterized content — no
+device excludes, no render-time knobs — so no future render can produce
+different frame bytes and a deployed manifest never needs reseeding. Device
+scoping belongs to per-instance playbooks' own configs
+(`linux-dev-names-include` in the instance that owns the device), not to the
+shared main receiver. The auto-build adopts frame-carrying outputs and refuses
+frameless ones, so a foreign file is never silently managed.
 
 Contributors own their stanza bytes; forms files (aliases, extra layers) stay
 in the donor tree and are referenced by absolute include path. kanata itself
@@ -153,13 +163,6 @@ no-op `--remove` for non-`#`/`//` comment prefixes (such as `;;`), which breaks
 namespace reassembly. The fixed standalone ships to targets like any other
 staged binary (deck: `/usr/local/bin/block-in-file`, real file).
 
-**Frame migration tradeoff:** the frame is write-once, so changes to the
-device-exclusion list no longer refresh a deployed manifest — they ride the
-same deliberate migration as any frame change: preserve/re-register via
-reseed (remove `kanata.kbd`, re-render main to seed the new frame, re-run each
-donor installer, then revalidate). The auto-build adopts frame-carrying
-outputs and refuses frameless ones.
-
 These operations need write access to the receiver and its aggregate: system
 deployments normally need the shown `sudo`; user-owned scratch deployments do
 not. Contributor installers do not elevate themselves. Their source paths are
@@ -175,24 +178,12 @@ must stay readable inside the unit's sandbox (avoid `/home` paths —
 
 ## Minimal deck selection
 
-The concrete [strict-symlink deck handoff](/doc/input/kanata-deck.md) now records
-the host wrapper, staged artifacts, expanded wheel directories, root command,
-and the explicitly unverified reboot boundary. The following is the generic
-selection boundary, not a replacement for that host profile.
-
-Use `ansible-playbook -i ~/.ansible/deck …`, **not** the local connector, for this
-remote target. Select a binary supporting `deflayermap` and prerequisites (the CONFIG runtime
-uses Node, Bash, and jq), render main with `KANATA_DIAL_ENABLED=false` and
-`KANATA_DEV_NAMES_EXCLUDE=[]`, then render/register only `kanata-caps.etc.pb`.
-Inspect and explicitly apply the generated identity/link/unit installers, reload
-udev rules/trigger the uinput node as needed, and enable/start main. No BlueTurn,
-Kinesis, dial, relay, or compositor producer is required. Privileged installation
-needs operator-provided sudo access. This is a deployment selection, not a claim
-that deck has been deployed.
-
-Pass the exclusion list as structured extra vars, for example
-`-e '{"KANATA_DIAL_ENABLED": false, "KANATA_DEV_NAMES_EXCLUDE": []}'`, not as
-the string-valued `-e KANATA_DEV_NAMES_EXCLUDE=[]`.
+The concrete [deck handoff](/doc/input/kanata-deck.md) records the slim scalar
+profile, staged artifacts, wheel directories, direct install steps, and the
+explicitly unverified reboot boundary. The receiver needs no selection
+variables on a clean host: dial stays off by default and the frame has no
+device-exclusion content. Render main and Caps, register the contributor, then
+apply the standard installers and enable the service.
 
 # Rebuild the binary
 
