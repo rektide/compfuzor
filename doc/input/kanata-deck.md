@@ -1,29 +1,30 @@
 ---
 type: DeploymentGuide
-title: Deck Kanata staging and strict-symlink activation
-description: Staged binary, independent Caps contribution, wheel directory access, manual root activation, and the explicitly unverified early-boot symlink boundary.
+title: Deck Kanata via the standard playbook
+description: Slim scalar profile, real-file binary, standard install-* steps and deliberate systemctl, wheel directory access, and the explicitly unverified early-boot symlink boundary.
 resource: /doc/input/kanata-deck.md
 status: active
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20}
+modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-21}
 sources:
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
-    title: Operator-requested deck deployment, strict-symlink choice, boot-order inspection, and staged activation handoff
+    title: Operator-requested deck deployment, strict-symlink choice, wrapper retirement, and standard-install handoff
   - resource: opencode://ses_ea49e6efcffe1fSNWI2frqm6KQ
     title: g implementation and remote staging of the bounded wheel directory helper
   - resource: opencode://ses_ea499f988ffed9JlenvhSeEf9q
-    title: g staging of compatible Kanata binary, host wrapper, Caps registration, and manual activation helper
+    title: g staging of a compatible Kanata binary, Caps registration, and the since-retired host wrapper
   - resource: opencode://ses_ea473219fffev3kXI1SEFwe9ox
-    title: g correction of controller-side write-once/parent guards with divergent-filesystem tests and an unchanged real-deck rerender
-  - resource: /kanata-deck.srv.pb
-    title: Main host-wrapper declarations and symlink plan
+    title: g correction of controller-side write-once/parent guards with divergent-filesystem tests
+  - resource: opencode://ses_ea02cc3d6ffetnlVpQTmv94IFY
+    title: g retirement of the host wrapper and activation helper; standard playbook, slim profile, and deck reconciliation
   - resource: /vars/kanata-deck.yaml
-    title: Typed staging settings and deck paths
-  - resource: /files/kanata/activate-deck.sh
-    title: Explicit root-only activation boundary
+    title: Scalar-only deck profile for the shared playbook
+  - resource: /kanata.srv.pb
+    title: Shared main service and CONFIG receiver
   - resource: /steamdeck-rw.srv.pb
     title: Bounded wheel directory helper
   - resource: /steamos-offload.srv.pb
-    title: Persistent master layout precedent, distinct from measured boot-time availability
+    title: Persistence binds backing /usr/local, /etc/opt, and /srv
   - resource: /doc/input/kanata.md
     title: Shared service and independent CONFIG contributors
 ---
@@ -32,148 +33,135 @@ sources:
 
 **Staged on `deck` through `~/.ansible/deck`; not activated.** No sudo, package
 installation, input-device grab, or service start was performed during staging.
-Only main and the Caps contributor were selected: no dial, BlueTurn, or Kinesis
-instance.
+Only main and the Caps contributor are selected: no dial, BlueTurn, or Kinesis
+instance. An earlier host wrapper (`kanata-deck.srv.pb`) and a bespoke
+activation helper (`activate-deck.sh`) were **retired on 2026-10-21** — every
+duty they performed is either a standard `install-*` step, the profile's
+`ENV PATH`, or a deliberate `systemctl` invocation.
 
-- `/srv/kanata-runtime/kanata`: real executable, mode 0755, copied from the
-  controller's already-built patched binary. Target dependencies resolve and
-  `--version` reports `1.12.1-prerelease-1`.
-- Binary SHA-256, equal on controller and deck:
-  `9c9b9f1f1730689725b9872c41661856f5652e70409392e42042d742584e23b6`.
-- `/srv/kanata-main/bin/kanata` is already a symlink to that persistent binary.
-- Main's masters live at
-  `/home/.steamos/offload/etc/opt/kanata-main`, also visible through the existing
-  `/etc/opt` bind. The published `kanata.kbd` is mode 0644 and passed the native
-  parser with the registered Caps Escape/Control contribution.
-- `/etc/opt/kanata-caps-main` holds the independent contributor and installer.
-- Node already exists at
-  `/home/deck/.local/share/mise/installs/node/26.8.2/bin/node`. Configuration
-  commands use this real binary, not a mise shim. Activation will add the
-  `/usr/local/bin/node` command symlink; a future Node upgrade needs a deliberate
-  profile update.
-
-The system unit/config/rule/sysusers-declaration links and global command aliases remain
-unapplied until the operator runs activation. The staging link plan had one
-healthy runtime alias and six missing root-side records, as expected.
-An actual `namei -l` audit confirmed the daemon's config path has no symlink
-through `/home`, its file is 0644, and the binary's `/srv` path has the required
-directory search and executable-file permissions. Those targets need no further
-chmod for `_kanata`; wheel changes are for installing the remaining aliases.
+- `/usr/local/bin/kanata`: real executable (not a symlink), mode 0755, SHA-256
+  `9c9b9f1f1730689725b9872c41661856f5652e70409392e42042d742584e23b6`, equal to
+  the controller's patched `1.12.1-prerelease-1` build; target dependencies
+  resolve and `--check` passes on the published keymap. A staging copy remains
+  at `/srv/kanata-runtime/kanata` for re-provisioning after OS updates.
+- Main's masters live at `/etc/opt/kanata-main` (the same physical bytes as the
+  offload backing through the existing bind). The published `kanata.kbd` is mode
+  0644, SHA-256
+  `f12aeb997343848123a10c7b08f9a7f6808fa869acd73d6f27085a9b434206c9`, and carries
+  the registered Caps contribution.
+- `/etc/opt/kanata-caps-main` holds the independent contributor and installer;
+  its input link `kanata/base.d/10-caps.kbd` is intact.
+- Node exists only at
+  `/home/deck/.local/share/mise/installs/node/26.8.2/bin/node`. The profile's
+  `ENV PATH` pins that direct binary (never a mise shim) so every generated bin
+  — `links.mjs`, `config-remote.mjs`, the installers — runs under `sudo` too. A
+  future Node upgrade is a one-line profile change.
+- Unit, sysusers, config, and udev-rule links are **unapplied**: `links.mjs
+  status` reports exactly the four standard system records, all missing.
+  `_kanata` does not exist; `kanata.service` is not loaded.
 
 # Operator handoff
 
-Run on the deck:
+The wheel directories are already provisioned (`/etc/opt`, `/srv`,
+`/usr/local/bin`, `/etc/systemd/system`, `/etc/udev/rules.d`, `/etc/sysusers.d`,
+`/etc/kanata` — roots only, `root:wheel` with group write; re-run
+`/srv/steamdeck-rw-main/bin/install-wheel.sh` after any reset). Remaining steps
+on the deck:
 
 ```sh
-/srv/steamdeck-rw-main/bin/install-wheel.sh
-sudo /srv/kanata-main/bin/activate-deck.sh
+bash /srv/kanata-main/bin/install-link-records.sh   # as deck: config, udev rule, unit, sysusers links
+sudo bash /srv/kanata-main/bin/install-sysusers.sh  # _kanata identity + input membership
+sudo systemctl enable --now kanata.service          # deliberate start; the unit pulls in modprobe@uinput
 ```
 
-The first command creates missing declared directories and makes only these
-directory roots group-writable by `wheel`:
+`install-link-records.sh` needs no sudo because every destination root is
+wheel-writable. Enabling/starting is a separate deliberate verb: the compositor
+links the unit before the config link, and starting a keyboard remapper is the
+user-visible moment worth choosing. Granting wheel write access to system
+configuration is root-equivalent control — the operator-selected permission
+model, not a privilege sandbox. `_kanata` is **not** in `wheel`.
 
-```text
-/etc/opt                 /srv
-/usr/local/bin          /etc/systemd/system
-/etc/udev/rules.d        /etc/sysusers.d
-/etc/kanata
-```
+After activation, inspect `systemctl status kanata.service` and test physical
+Caps tap Escape / hold Control. Parser checks do not establish keyboard feel.
 
-It is manual, whitespace-safe for explicit directory arguments, and neither
-recursive nor world-writable. Symlinks themselves need no chmod. Their targets
-need read/execute access as appropriate, and their containing directories need
-write/search access for installation. `_kanata` is **not** added to `wheel`.
-Granting wheel write access to system configuration is root-equivalent control;
-that is the operator-selected permission model, not a privilege sandbox.
-
-Rewheel does not authorize account creation, kernel module loading, udev reload,
-or systemd management. The second command therefore still needs actual root
-execution. It applies the declared symlinks, creates the `_kanata` identity and
-input membership, loads uinput, reloads/triggers its rule, revalidates the selected
-keymap, checks config/uinput access as `_kanata`, and enables/restarts **only**
-`kanata.service`. Conflicting foreign `/usr/local/bin/kanata` or `node` entries
-are refused rather than overwritten. No cleanup or other input service takeover
-is inferred.
-
-After activation, inspect `systemctl status kanata.service` and test physical Caps
-tap Escape / hold Control. Parser checks do not establish keyboard feel or prove
-the daemon remains healthy after its startup delay.
+**udev caveat:** nothing in the standard flow reloads udev rules for the
+current session. On this deck `/dev/uinput` is already `root:input 0660` and
+`_kanata` gains `SupplementaryGroups=input`, so the rule is belt-and-suspenders;
+a reboot applies it regardless. If immediate application is ever needed:
+`sudo udevadm control --reload-rules && sudo udevadm trigger --action=change
+/sys/devices/virtual/misc/uinput`.
 
 # Strict symlinks: selected, not boot-certified
 
 The operator explicitly selected **strict symlinks**, including the unit,
 sysusers declaration, and udev rule. No copy fallback or automatic repair service
-was added.
+exists.
 
 Observed boot timestamps put `systemd-udevd` active at about 2.35 seconds and
-`home.mount` at about 3.20 seconds, with `srv.mount` following. An early consumer
-can therefore encounter a symlink whose persistent master is not yet available.
-The physical backing path avoids depending on the later `/srv` or `/etc/opt`
-bind for finding the master, but does **not** make `/home` available earlier.
-The [offload playbook's varsets](/steamos-offload.srv.pb) provide the storage
-layout precedent; persistent placement alone is not evidence of early-boot
-availability on this target.
-
-Main's `RequiresMountsFor` orders its runtime aliases after their mounts once the
-unit has been loaded; it cannot make an unavailable unit file discoverable during
-the initial manager transaction. Activation's explicit udev reload and systemd
-daemon reload establish the current session only. **Reboot behavior remains
-unverified.** A later boot-order solution needs a separate deliberate choice;
-strict links are not represented as a boot-safe substitute for root-filesystem
-copies.
+`home.mount` at about 3.20 seconds, with `srv.mount` following; the custom
+`/usr/local` and `/etc/opt` binds mount later still. An early consumer can
+therefore encounter a symlink whose persistent master is not yet available.
+RequiresMountsFor (now two lines in the shared unit: `/usr/local`,
+`/etc/opt/kanata-main` — no-ops where those are not mount points) orders the
+daemon start after the binds backing its binary and config once the unit is
+loaded; it cannot make an unavailable unit file discoverable during the initial
+manager transaction. **Reboot behavior remains unverified.** A boot-order
+solution needs a separate deliberate choice; strict links are not represented
+as a boot-safe substitute for root-filesystem copies.
 
 # Re-rendering
 
 **Remote write-once guard issue found and fixed during staging:** the shared
-filesystem writer used the controller's `exists` test for target files. A bypassed
-remote rerender briefly replaced the published keymap with its bootstrap; the
-Caps installer immediately restored the original validated aggregate.
-[The writer](/tasks/compfuzor/fs_hierarchy.tasks) now uses target-side `stat` for
-both destination and parent guards, retaining existing once-file bytes and
-metadata. Divergent-filesystem regressions and a real remote scratch test passed.
-One subsequent deck main rerender completed with `changed=0`, no Caps installer
-or restore, and an identical full master-tree fingerprint. The published config
-remained mode 0644 with SHA-256
-`f12aeb997343848123a10c7b08f9a7f6808fa869acd73d6f27085a9b434206c9`.
+filesystem writer used the controller's `exists` test for target files. A
+bypassed remote rerender briefly replaced the published keymap with its
+bootstrap; the Caps installer immediately restored the original validated
+aggregate. [The writer](/tasks/compfuzor/fs_hierarchy.tasks) now uses
+target-side `stat` for both destination and parent guards. Divergent-filesystem
+regressions passed, and the real-deck rerender after wrapper retirement
+completed with the keymap byte-identical — no restore needed.
 
-Use the wrapper plus its typed scalar profile for main:
+Main renders directly with the slim scalar profile:
 
 ```sh
-ansible-playbook -i ~/.ansible/deck kanata-deck.srv.pb -e @vars/kanata-deck.yaml
+ansible-playbook -i ~/.ansible/deck kanata.srv.pb -e @vars/kanata-deck.yaml
 ```
 
-Declaration overrides belong in the wrapper: passing `LINKS`, `BINS`, or
-`ETC_FILES` through `-e` would outrank the framework's `set_fact` merges and
-silently freeze out generated tooling. The profile keeps package/bin execution,
-global-bin installation, and systemd activation bypassed.
+The profile must stay **scalar-only**: `LINKS`, `BINS`, `ETC_FILES`, or
+`SYSTEMD_UNITS` passed through `-e` would outrank the framework's `set_fact`
+merges and silently freeze out generated tooling (the deck test fences this).
+Copy the binary to `/usr/local/bin/kanata` before any Caps re-registration —
+the validate hook invokes `KANATA_BIN`, whose default is that path. The profile
+pins `ENV PATH` to the direct mise node; that override drops the framework's
+`LINKS_JSON`/`STATUS_DIRS` env entries (links.mjs falls back to
+`$DIR/links.json`, which is the same file).
 
-Render Caps separately; do **not** pass the main profile, which pins main's
-`ETC` tree:
+Render Caps separately; never pass the main profile to it:
 
 ```sh
 ansible-playbook -i ~/.ansible/deck kanata-caps.etc.pb \
   -e '{"BECOME": false, "DIRMODE": "0755", "PKGS_BYPASS": true, "APT_BYPASS": true, "BINS_RUN_BYPASS": true, "GLOBAL_BINS_BYPASS": true, "SYSTEMD_THUNK_BYPASS": true}'
 ```
 
-Use a typed JSON/YAML boolean for `BECOME`; the string `-e BECOME=false` is not
-equivalent in the current permission calculation. Re-rendering material does not
-itself activate the daemon. Once global aliases are installed, register a revised
-Caps contributor with its normal explicit `install-kanata.sh /srv/kanata-main`
-command using receiver write permission, then deliberately reload/restart.
+Use a typed JSON boolean for `BECOME`; the string `-e BECOME=false` is not
+equivalent in the current permission calculation. Registration of a revised
+Caps contributor remains its own explicit
+`install-kanata.sh /srv/kanata-main` with receiver write permission, followed
+by a deliberate reload/restart. Re-rendering material alone activates nothing.
 
 # Verification boundary
 
-[Deck profile/helper tests](/tests/kanata-deck/render.test.py) cover isolated
-rendering, the exact link plan and unit fields, native parser/static systemd
-checks, helper syntax and unprivileged refusal, and a stubbed root command
-sequence. [Wheel helper tests](/tests/integration/steamdeck_rw_wheel.test.py)
-cover the exact directory set, safe argument handling, unchanged descendants,
-and decoupling from the package/root-unlock installer. Real deck staging also
-validated the binary, dependencies, and published Caps keymap. None of this
-claims actual root activation or a successful reboot.
+[Deck profile tests](/tests/kanata-deck/render.test.py) cover the scalar-only
+fence, `ENV PATH` in the rendered env, the two `RequiresMountsFor` unit lines,
+the exact four-record link plan (no deck aliases), the standard bin surface
+(no activation helper), and the once-true 0644 bootstrap through a rerender.
+[Wheel helper tests](/tests/integration/steamdeck_rw_wheel.test.py) cover the
+exact directory set, safe argument handling, unchanged descendants, and
+decoupling from the package/root-unlock installer. Real deck staging validated
+the binary, dependencies, and published Caps keymap. None of this claims actual
+root activation or a successful reboot.
 
 [Remote file-guard coverage](/tests/integration/fs_hierarchy_once_guard.test.py)
-also proves both divergence directions (controller absent/target present and the
+proves both divergence directions (controller absent/target present and the
 inverse), preservation of existing parent modes and dangling once symlinks, and
 unchanged authoritative/lineinfile behavior. Related Kanata, links, container,
 and offload suites passed after the correction.

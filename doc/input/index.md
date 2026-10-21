@@ -13,5 +13,5 @@ sources:
 # Input services
 
 - [Kanata service and composable keymaps](/doc/input/kanata.md): independent Caps contributor, native CONFIG receiver, binary/service ownership, input permissions, and explicit migration/deck selection.
-- [Deck staging and strict-symlink activation](/doc/input/kanata-deck.md): staged binary/Caps configuration, expanded wheel helper, explicit root handoff, and unverified early-boot link behavior.
+- [Deck via the standard playbook](/doc/input/kanata-deck.md): slim scalar profile, real-file binary, standard install-* steps with deliberate systemctl, wheel directory access, and the unverified early-boot symlink boundary.
 - [Optional dial precision](/doc/input/kanata-dial.md): separate 0.003 media contribution, private TCP keyboard signal, explicit installation/toggle boundaries, and deployment gates.
