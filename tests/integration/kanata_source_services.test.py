@@ -114,17 +114,12 @@ MAIN_RESTART = ("Restart=on-failure", "RestartSec=5")
 
 # main's write-once bootstrap: only a missing file gets these bytes; every
 # later write belongs to explicit canonical CONFIG assembly (mode stays 0644).
-# The manifest receiver's frame owns defcfg/defsrc/base deflayermap and ends
-# with the block-in-file insertion sentinel inside the base form.
+# The manifest receiver's frame is a static constant owning the sole defcfg,
+# the empty defsrc, and the base deflayermap ending in the block-in-file
+# insertion sentinel.
 MAIN_BOOTSTRAP = (
     "(defcfg\n"
     "  process-unmapped-keys yes\n"
-    "  ;; Device ownership is service policy. Override explicitly for\n"
-    "  ;; targets without the separate BlueTurn/Kinesis instances.\n"
-    "  linux-dev-names-exclude (\n"
-    '    "iRig BlueTurn Keyboard"\n'
-    '    "Kinesis Freestyle Edge RGB Keyboard"\n'
-    "  )\n"
     ")\n"
     "\n"
     "(defsrc)\n"
@@ -479,9 +474,9 @@ def main() -> None:
         # authored key surface: main is the canonical receiver. Its own
         # keymap is a write-once 0644 pass-through frame (no Caps/dial
         # behavior); key behavior arrives only through explicitly registered
-        # remote stanzas (see kanata_config.test.py). The frame owns the
-        # service-policy device excludes and the block-in-file sentinel; the
-        # concat-era header/base-end fragments are retired.
+        # remote stanzas (see kanata_config.test.py). The frame is a static
+        # constant ending in the block-in-file sentinel; the concat-era
+        # header/base-end fragments are retired.
         config_path = main_etc / "kanata.kbd"
         if config_path.read_text() != MAIN_BOOTSTRAP:
             raise AssertionError(
@@ -493,9 +488,7 @@ def main() -> None:
         for needle in ("caps", "tap-hold", "dial-precision", "lsft"):
             if needle in config_path.read_text():
                 raise AssertionError(f"main must not carry key behavior by itself (found {needle!r})")
-        for needle in ('linux-dev-names-exclude (',
-                       '"iRig BlueTurn Keyboard"',
-                       '"Kinesis Freestyle Edge RGB Keyboard"',
+        for needle in ("(defcfg",
                        "(defsrc)",
                        "(deflayermap (base)",
                        ";; compfuzor kanata base-end"):

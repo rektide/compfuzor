@@ -25,10 +25,9 @@ doc/input/kanata.md minimal deck selection):
 - bin/ carries the standard install surface (install-sysusers.sh,
   install-service-kanata.sh, install-link-records.sh, links.mjs, CONFIG
   tooling) and no activate-deck.sh;
-- the manifest receiver frame (empty device exclusion via
-  KANATA_DEV_NAMES_EXCLUDE=[], block-in-file sentinel, basemap/includes
-  stanza directories, retired concat header/base-end) parses with the real
-  local kanata binary;
+- the manifest receiver frame is a static constant (block-in-file sentinel,
+  basemap/includes stanza directories, retired concat header/base-end) and
+  parses with the real local kanata binary;
 - systemd-analyze verify accepts the rendered unit read-only;
 - the bootstrap kanata.kbd is write-once 0644: a rerender retains replaced
   aggregate bytes and mode (the remote write-once fence, replayed in
@@ -65,7 +64,6 @@ EXPECTED_PROFILE_KEYS = {
     "BECOME", "DIRMODE",
     "PKGS_BYPASS", "APT_BYPASS", "BINS_RUN_BYPASS", "GLOBAL_BINS_BYPASS",
     "SYSTEMD_THUNK_BYPASS", "SYSTEMD_ENABLE", "SYSTEMD_START",
-    "KANATA_DIAL_ENABLED", "KANATA_DEV_NAMES_EXCLUDE",
     "ENV",
 }
 
@@ -80,14 +78,12 @@ LIVE_FENCE_DIRS = (
 UNIT_RECORD_ID = "system:/etc/systemd/system/kanata.service"
 SYSUSERS_RECORD_ID = "system:/etc/sysusers.d/kanata-main.conf"
 
+# The seeded frame: a static constant with no parameterized content —
+# the sole defcfg, the empty defsrc, and the base deflayermap ending in
+# the block-in-file insertion sentinel.
 BOOTSTRAP = (
     "(defcfg\n"
     "  process-unmapped-keys yes\n"
-    "  ;; Device ownership is service policy. Override explicitly for\n"
-    "  ;; targets without the separate BlueTurn/Kinesis instances.\n"
-    "  linux-dev-names-exclude (\n"
-    "    \n"
-    "  )\n"
     ")\n"
     "\n"
     "(defsrc)\n"
@@ -196,8 +192,6 @@ def test_profile_is_scalar_only() -> None:
     assert not missing, f"deck profile lost its scalar knobs: {sorted(missing)}"
     assert profile["BECOME"] is False and profile["DIRMODE"] == "0755"
     assert profile["SYSTEMD_ENABLE"] is False and profile["SYSTEMD_START"] is False
-    assert profile["KANATA_DIAL_ENABLED"] is False
-    assert profile["KANATA_DEV_NAMES_EXCLUDE"] == []
     assert set(profile["ENV"]) == {"PATH"}, "ENV must pin exactly PATH (the node lane)"
 
 
@@ -284,13 +278,11 @@ def test_render(tmp: Path, env: dict[str, str]) -> tuple[Path, Path]:
     assert not os.path.lexists(host / "bin" / "activate-deck.sh"), "activation helper survived the wrapper retirement"
     assert not os.path.lexists(host / "bin" / "kanata"), "staging binary alias survived; ExecStart no longer resolves through DIR/bin"
 
-    # The manifest receiver's frame: write-once 0644, empty device
-    # exclusion (deck selection), block-in-file sentinel inside the base
-    # form; the concat-era header/base-end fragments are retired. The
+    # The manifest receiver's frame: the static constant (sole defcfg, empty
+    # defsrc, base deflayermap ending in the block-in-file sentinel), 0644
+    # write-once; the concat-era header/base-end fragments are retired. The
     # frame itself parses with the real parser.
     frame = (etc / "kanata.kbd").read_text()
-    exclusion = frame.split("linux-dev-names-exclude (", 1)[1].split(")", 1)[0]
-    assert exclusion.strip() == "", f"device exclusion list not empty: {exclusion!r}"
     assert ";; compfuzor kanata base-end" in frame
     run(str(LOCAL_KANATA), "--check", "--cfg", str(etc / "kanata.kbd"), env=env)
     assert not (etc / "kanata" / "header.kbd").exists() and not (etc / "kanata" / "base-end.kbd").exists()

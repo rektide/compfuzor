@@ -30,8 +30,8 @@
 # that copy only because BINS_RUN_BYPASS fences the automatic assembly.
 #
 # Feature selection (doc/input/kanata.md minimal deck selection): main
-# service only, no dial publisher, no device exclusions. Caps is rendered
-# separately.
+# service only — dial stays off (the playbook default) and the seeded
+# frame is a static constant. Caps is rendered separately.
 
 # --- privilege-free staging ----------------------------------------------
 BECOME: false
@@ -47,10 +47,6 @@ SYSTEMD_THUNK_BYPASS: true
 # enable/start stay off even if install-service-kanata.sh is run.
 SYSTEMD_ENABLE: false
 SYSTEMD_START: false
-
-# --- deployment selection --------------------------------------------------
-KANATA_DIAL_ENABLED: false
-KANATA_DEV_NAMES_EXCLUDE: []
 
 # --- runtime PATH -----------------------------------------------------------
 # Direct mise-installed node first, never a shim: every generated bin

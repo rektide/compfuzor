@@ -267,19 +267,19 @@
       Base dial output remains Shift+Volume and existing media fine steps.
 
       Main ownership remains `kanata.srv.pb`: opt into `KANATA_DIAL_ENABLED=true`
-      there, and explicitly preserve the desired `KANATA_DEV_NAMES_EXCLUDE` list.
-      Register the keyboard contribution (native include stanza plus Shift
+      there (unit/network policy only — main's seeded frame is a static
+      constant and device scoping belongs to per-instance playbooks' own
+      configs). Register the keyboard contribution (native include stanza plus Shift
       mappings) separately with `bin/install-kanata.sh /srv/kanata-main`.
       This calls the existing CONFIG receiver twice (include before mappings),
       not an atomic group install, and does not install/start/restart any
       service. The default is off.
       Use sufficient receiver write permissions (normally sudo for system main);
       the contributor installer does not elevate itself.
-      A live BlueTurn-only topology is NOT silently
-      replaced with the authored Kinesis exclusion. Config-preserving renders
-      retain existing bytes; the dial cannot start without both main's enabled
-      config marker and current-invocation RuntimeDirectory. Main must therefore
-      be deliberately installed/restarted before the first dial activation.
+      Config-preserving renders retain existing bytes; the dial cannot start
+      without both main's enabled config marker and current-invocation
+      RuntimeDirectory. Main must therefore be deliberately installed/restarted
+      before the first dial activation.
 
       Whole-enhancement toggle after explicit system installation/main handoff:
       `bin/apply-user.mjs on|off --niri-profile /absolute/profile.json` and/or

@@ -1,11 +1,5 @@
 (defcfg
   process-unmapped-keys yes
-  ;; Device ownership is service policy. Override explicitly for
-  ;; targets without the separate BlueTurn/Kinesis instances.
-  linux-dev-names-exclude (
-    "iRig BlueTurn Keyboard"
-    "Kinesis Freestyle Edge RGB Keyboard"
-  )
 )
 
 (defsrc)

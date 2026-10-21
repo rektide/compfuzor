@@ -117,13 +117,11 @@ def main() -> None:
         # (once, 0644) -- no Caps or dial key behavior. Bin execution is
         # bypassed here, so this is materialization only; a full render's
         # automatic assembly (apply:true) owns the on-disk manifest. The
-        # frame is the kanata-native include manifest skeleton: defcfg
-        # (sole owner, carries the device excludes), defsrc, and the base
-        # deflayermap ending in the block-in-file sentinel. Because it is
-        # once:true, toggling KANATA_DIAL_ENABLED or the exclusion list
-        # does NOT rewrite an already-seeded frame -- those bytes change
-        # only through the deliberate reseed migration. Keys arrive only
-        # through explicit remote stanza registration (exercised by
+        # frame is the static kanata-native include manifest skeleton: the
+        # sole defcfg, the empty defsrc, and the base deflayermap ending in
+        # the block-in-file sentinel -- no parameterized content, so no
+        # render knob (dial included) can change its bytes. Keys arrive
+        # only through explicit remote stanza registration (exercised by
         # tests/integration/kanata_config.test.py).
         main_material = area / "main-payload"
         main_scenario = scenario | {
@@ -149,23 +147,12 @@ def main() -> None:
         main_unit = (main_material / "kanata.service").read_text()
         assert "--port" not in main_unit and "JoinsNamespaceOf" not in main_unit
         assert "IPAddressAllow" not in main_unit and "RestrictAddressFamilies=AF_AX25" in main_unit
-        main_scenario |= {"KANATA_DIAL_ENABLED": True, "KANATA_DEV_NAMES_EXCLUDE": ["iRig BlueTurn Keyboard"]}
+        main_scenario |= {"KANATA_DIAL_ENABLED": True}
         spec.write_text(json.dumps(main_scenario))
         run("ansible-playbook", "-i", "localhost,", "-c", "local", "kanata.srv.pb", "-e", f"@{spec}", env=env)
-        assert (main_material / "kanata.kbd").read_bytes() == default, "once:true frame must not refresh on a dial-enabled rerender"
+        assert (main_material / "kanata.kbd").read_bytes() == default, "once:true frame must not rewrite on a dial-enabled rerender"
         for name in ("caps", "dial-precision", "tap-hold", "lsft"):
             assert name not in (main_material / "kanata.kbd").read_text()
-        # the dial-enabled exclusion shape still exists for FRESH renders:
-        # a separate material root seeds its own frame from this scenario
-        dial_material = area / "main-dial-payload"
-        spec.write_text(json.dumps(main_scenario | {"DIR": str(dial_material), "ETC": str(dial_material), "BINS_DIR": str(dial_material / "bin")}))
-        run("ansible-playbook", "-i", "localhost,", "-c", "local", "kanata.srv.pb", "-e", f"@{spec}", env=env)
-        frame = (dial_material / "kanata.kbd").read_text()
-        excludes = frame.split("linux-dev-names-exclude (")[1].split(")")[0]
-        assert '"Kinesis Freestyle Edge RGB Keyboard"' not in excludes
-        assert '"iRig BlueTurn Keyboard"' in excludes
-        assert '"Surface Dial Virtual Keyboard/Mouse"' in excludes and '"kanata-surface-dial"' in excludes
-        run("/usr/local/bin/kanata", "--check", "--cfg", str(dial_material / "kanata.kbd"))
         # the dial donor's registration surface: includes stanza before the
         # basemap mappings, banner riding the includes stanza bytes
         installer = (material / "bin/install-kanata.sh").read_text()

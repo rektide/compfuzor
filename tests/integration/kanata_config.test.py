@@ -60,8 +60,6 @@ Coverage, in execution order:
   (block-in-file, unlike concat, preserves unknown content) -- while an
   overwritten frameless (concat-era) output cannot be auto-repaired: assembly
   fails kanata's parser and the foreign bytes are retained byte-identical;
-  recovery from that state is the deliberate reseed migration, not a runtime
-  behavior;
 - KANATA_CONFIG_PRESERVE: the compiled recipe flips to apply=false while
   bypassed materialization leaves the published bytes; the same generated
   build wrapper, run without selection, must leave an overwritten legacy
@@ -71,7 +69,7 @@ Coverage, in execution order:
   materialization render (bootstrap is write-once) either way -- a frame
   carrying the sentinel gains blocks through a validated registration that
   preserves every authored line, while a frameless concat-era keymap fences
-  registration out (bytes retained) until the deliberate reseed migration.
+  registration out (bytes retained).
 
 Every root (deployment srv, receiver/donor ETC trees, dial runtime root,
 PREFIX_DIR env links, HOME and XDG_* homes) lives under the scratch area, and
@@ -90,18 +88,13 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-# The write-once frame (default render: BlueTurn + Kinesis exclusions, dial
-# off). Identical bytes to tests/kanata-dial/fixtures/main-default.kbd; both
-# fences are kept local so each suite fails with its own diff.
+# The write-once frame: a static constant with no parameterized content,
+# so a seeded frame never needs reseeding. Identical bytes to
+# tests/kanata-dial/fixtures/main-default.kbd; both fences are kept local
+# so each suite fails with its own diff.
 BOOTSTRAP = (
     "(defcfg\n"
     "  process-unmapped-keys yes\n"
-    "  ;; Device ownership is service policy. Override explicitly for\n"
-    "  ;; targets without the separate BlueTurn/Kinesis instances.\n"
-    "  linux-dev-names-exclude (\n"
-    '    "iRig BlueTurn Keyboard"\n'
-    '    "Kinesis Freestyle Edge RGB Keyboard"\n'
-    "  )\n"
     ")\n"
     "\n"
     "(defsrc)\n"
@@ -578,8 +571,7 @@ def main() -> None:
         parse_check(env, output)
         # ...but a frameless (concat-era) output cannot be auto-repaired:
         # without the sentinel the blocks fall outside the base form, kanata
-        # rejects the candidate, and the foreign bytes are retained. Recovery
-        # from this state is the deliberate reseed migration.
+        # rejects the candidate, and the foreign bytes are retained.
         output.write_text(OLD_CONFIG)
         failure = run(str(host / "bin/config/build-kanata.sh"), env=env, check=False)
         if failure.returncode == 0:
@@ -636,7 +628,7 @@ def main() -> None:
         # authored bytes are what the receiver must work with). A frame
         # carrying the sentinel gains blocks through a validated registration
         # that preserves every authored line; a frameless concat-era keymap
-        # fences registration out until the deliberate reseed migration.
+        # fences registration out (bytes retained).
         for name, body, replaced in (("adopted", ADOPTED_FRAME, True), ("legacy", OLD_CONFIG, False)):
             a_srv = tmp / f"old-srv-{name}"
             a_etc = tmp / f"old-etc-{name}"
@@ -667,7 +659,7 @@ def main() -> None:
                 if final != body:
                     raise AssertionError(
                         "a frameless authored keymap must fence registration out (no sentinel -> kanata "
-                        "rejects the candidate); recovery is the deliberate reseed migration:\n"
+                        "rejects the candidate):\n"
                         f"expected the authored bytes verbatim, got:\n{final!r}"
                     )
             if mode(authored) != 0o644:

@@ -4,16 +4,14 @@
     TYPE: kanata
     INSTANCE: main
     # Optional publisher/network integration only. Enhancement ON/OFF is the
-    # separate kanata-dial producer/relay toggle; OFF keeps dial legacy fallback.
+    # separate kanata-dial producer/relay toggle; OFF keeps dial legacy
+    # fallback. Gates unit/network policy only (--port, Requires/BindsTo/
+    # JoinsNamespaceOf, RuntimeDirectory, RestrictAddressFamilies,
+    # IPAddressAllow) -- never config content: the seeded frame is a static
+    # constant, and device scoping belongs to per-instance playbooks' own
+    # configs, not this receiver.
     KANATA_DIAL_ENABLED: false
     KANATA_DIAL_KEYBOARD_PORT: 5828
-    KANATA_CONFIG_NEWLINE: "\n"
-    # Preserve authored defaults. Operators retaining the live BlueTurn-only
-    # topology can explicitly override this list; enabling dial must not silently
-    # adopt kinata or remove an authored exclusion.
-    KANATA_DEV_NAMES_EXCLUDE:
-      - iRig BlueTurn Keyboard
-      - Kinesis Freestyle Edge RGB Keyboard
     KANATA_BIN: /usr/local/bin/kanata
     # kanata: the maintained successor to interception-tools (Debian
     # removed the latter from sid 2026-06-26). One daemon replaces the
@@ -214,22 +212,16 @@
       # Bootstrap permissions once; CONFIG preserves a regular output's mode
       # when publishing. A fresh CONFIG output would otherwise be 0600 and
       # unreadable by _kanata. Never overwrite an existing authored keymap.
-      # The frame carries the only defcfg (includes may not add another),
-      # the empty defsrc, and the base deflayermap with the insertion
-      # sentinel. Because once: true, frame changes on an already-deployed
-      # bootstrap are a deliberate migration: remove kanata.kbd and re-render
-      # to reseed, then re-register contributors.
+      # The frame is a frozen constant carrying the only defcfg (includes may
+      # not add another), the empty defsrc, and the base deflayermap with the
+      # insertion sentinel -- no parameterized content, so a seeded frame can
+      # never need reseeding.
       - name: kanata.kbd
         mode: "0644"
         once: true
         content: |
           (defcfg
             process-unmapped-keys yes
-            ;; Device ownership is service policy. Override explicitly for
-            ;; targets without the separate BlueTurn/Kinesis instances.
-            linux-dev-names-exclude (
-              {{ (KANATA_DEV_NAMES_EXCLUDE + (['Surface Dial Virtual Keyboard/Mouse', 'kanata-surface-dial'] if KANATA_DIAL_ENABLED | bool else [])) | map('to_json') | join(KANATA_CONFIG_NEWLINE ~ '    ') }}
-            )
           )
 
           (defsrc)
@@ -290,13 +282,11 @@
 
       Preserve an existing live keymap with KANATA_CONFIG_PRESERVE=True during
       render; an explicit contributor install or named assembly still changes it.
-      Review device exclusions before adopting CONFIG on an existing installation.
-      Migrating a concat-era deployment (old bootstrap/aggregate without the
-      `;; compfuzor kanata base-end` sentinel) is deliberate: remove kanata.kbd,
-      re-render (reseeds the frame), re-register contributors, and retire the
-      old kanata/base.d + kanata/forms.d links yourself — nothing is pruned
-      automatically. Dial networking is opt-in and does not itself register the
-      dial mappings.
-      See doc/input/kanata.md in the compfuzor checkout for migration/deployment.
+      The frame is a frozen constant — no parameterized content, so a seeded
+      frame never needs reseeding and no render knob can change its bytes.
+      Device scoping (excludes/includes) belongs to per-instance playbooks'
+      own configs, never this receiver. Dial networking is opt-in unit/network
+      policy and does not itself register the dial mappings.
+      See doc/input/kanata.md in the compfuzor checkout for deployment.
   tasks:
     - import_tasks: tasks/compfuzor.includes
