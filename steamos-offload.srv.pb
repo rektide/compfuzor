@@ -215,8 +215,10 @@
           echo "recover.sh: steamos-readonly status:"
           steamos-readonly status
           echo "recover.sh: remaining post-update steps (manual):"
-          echo "  - regenerate etc-type playbooks (steamdeck-rw, steamdeck-pacman, ...) and re-run their bin/install*.sh"
-          echo "  - reinstall /usr packages (bin/install-pkgs.sh) -- /usr is replaced by updates"
+          echo "  - /srv/steamdeck-rw-main/bin/install.sh   (root unlock + pacman keys + wheel dirs)"
+          echo "  - /srv/steamdeck-pacman-main: sudo bin/install-pkgs.sh   (/usr is replaced by updates)"
+          echo "  - re-apply link records for etc-homed deployments if the update dropped them"
+          echo "    (e.g. kanata: bash /srv/kanata-main/bin/install-link-records.sh)"
       - name: install-replicate.sh
         basedir: false
         compose: false

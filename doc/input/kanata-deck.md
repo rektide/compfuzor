@@ -31,6 +31,10 @@ sources:
     title: Shared service and independent CONFIG contributors
 ---
 
+Host mechanics — persistence binds, srv-homing, wheel directories, bootstrap
+and recovery — live in the [deck host guide](/doc/deck/README.md); this page
+owns only the kanata slice.
+
 # Current state
 
 **Staged on `deck` through `~/.ansible/deck`; not activated.** No sudo, package

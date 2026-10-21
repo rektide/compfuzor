@@ -1,5 +1,5 @@
 ---
-# Install packages via pacman. Requires steamdeck-rw.etc.pb to have been run
+# Install packages via pacman. Requires steamdeck-rw.srv.pb to have been run
 # (steamos-readonly disable + pacman-key). Note: SteamOS updates replace /usr
 # wholesale; re-run bin/install-pkgs.sh after each system update.
 - hosts: all
