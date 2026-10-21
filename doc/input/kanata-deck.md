@@ -62,6 +62,13 @@ chmod for `_kanata`; wheel changes are for installing the remaining aliases.
 
 # Operator handoff
 
+> **2026-10-21 reversal.** The wheel helper below was removed by operator
+> decision (`install-wheel.sh` deleted from steamdeck-rw.srv.pb; recover.sh no
+> longer re-wheels dirs). Live deck directories were reverted to `root:root`
+> without group write. Renders and root-side installs on Deck now run under
+> sudo directly — the bounded no-passwordless-sudo workaround is retired.
+> This section is retained as the historical record of the activation.
+
 Run on the deck:
 
 ```sh
