@@ -68,9 +68,15 @@
 
           # Reference-based pruning reclaims packages absent from the current
           # Release set; disk_quota is a hard backstop (suffixes k/Ki/M/Mi/G/Gi).
+          # Sized from the 2026-10-22 forky workstation build: one full build
+          # (835 pkgs) pulls ~5.5-6.5G through the cacher; 16Gi ~= 2.5x absorbs
+          # suite churn + LAN clients (reference-based pruning keeps the steady
+          # state near the working set, quota only backstops). 5Gi 503'd
+          # mid-build (227 rejections); 12Gi sufficed only once stale suites
+          # aged out.
           # 12Gi: full-workstation image builds (~1000 pkgs) exhausted the old
           # 5Gi mid-build (503 "Disk quota reached" on every fresh fetch).
-          disk_quota = '12Gi'
+          disk_quota = '16Gi'
 
           allowed_mirrors = [
             '*.debian.org', 'deb.debian.org', 'security.debian.org',
