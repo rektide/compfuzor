@@ -90,7 +90,10 @@
         content: |
           [Distribution]
           Distribution=debian
-          Release=trixie
+          # Suite from vars/common.yaml APT_DEBIAN_SUITE (APT_DEFAULT_DISTRIBUTION,
+          # currently forky, with 'unstable' folded to sid). Override per run:
+          # -e APT_DEFAULT_DISTRIBUTION=sid
+          Release={{APT_DEBIAN_SUITE}}
           Repositories=main,contrib,non-free,non-free-firmware
           # Centralized Debian mirror (vars/common.yaml APT_DEBIAN_MIRROR).
           # mkosi joins "/debian" onto the base itself; fetched through
@@ -286,7 +289,7 @@
           }
           mkosi \
             --distribution debian \
-            --release trixie \
+            --release {{APT_DEBIAN_SUITE}} \
             --format disk \
             --checksum \
             --root-password "$PASSWORD" \
@@ -385,7 +388,7 @@
 
       | bin | what it does |
       |---|---|
-      | `build.sh` | legacy: builds `image.raw` (Debian trixie disk + mkosi-vm) from `etc/pkgs.txt` via CLI |
+      | `build.sh` | legacy: builds `image.raw` (Debian disk + mkosi-vm, vars suite) from `etc/pkgs.txt` via CLI |
       | `run-nspawn.sh` | boots `image.raw` in systemd-nspawn |
       | `image.sh [variant]` | **config-driven multi-build** — builds the `etc/mkosi.conf` graph; `image.sh vps-seed` / `oci` builds one subimage via `mkosi --dependency` |
       | `depsolve.ts` | **pre-solve dependencies** — simulate a subimage's `Packages=` against a scratch apt root; `--fix` converges stale names/conflicts in seconds instead of one failed build per apt error |

@@ -94,6 +94,13 @@ APT_DEFAULT_COMPONENT: main
 APT_DEFAULT_DISTRIBUTION: forky
 # current stable release (old sonames live here; see debian-stable.repo.pb)
 APT_STABLE_DISTRIBUTION: trixie
+# Consumer-facing Debian suite: APT_DEFAULT_DISTRIBUTION with the archive
+# alias folded — 'unstable' IS sid (same suite, two published names;
+# debootstrap itself ships scripts/unstable -> sid). Consumers (mkosi
+# Release=, depsolve, repo playbooks) read this so a bare 'unstable' can
+# never fork from 'sid'. Switch suites per run with
+# -e APT_DEFAULT_DISTRIBUTION=sid (or unstable — same thing).
+APT_DEBIAN_SUITE: "{{ {'unstable': 'sid'}.get(APT_DEFAULT_DISTRIBUTION, APT_DEFAULT_DISTRIBUTION) }}"
 APT_DEFAULT_ARCH: True
 # Canonical Debian mirror for every consumer (repo playbooks, debootstrap,
 # multistrap bootstrap, mkosi, pivot-root). APT_DEBIAN_MIRROR is the bare
