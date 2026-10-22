@@ -986,6 +986,21 @@ BT:
 #- pulseaudio-module-bluetooth
 BT_X:
   - blueman
+ZIM2_HOST:
+  # Prereqs to run zim2.opt.pb + mise2.opt.pb user-mode INSIDE a built
+  # machine (bin/postbuild-compfuzor.sh): the Zim host packages from
+  # zim2.opt.pb plus the provisioning toolchain (ansible, git for module
+  # fetches, jq for mise-systemd-env). Named for the playbook it serves.
+  - zsh
+  - git
+  - jq
+  - ansible
+  - bat
+  - eza
+  - fzf
+  - zoxide
+  - ripgrep
+
 CONTAINER_CORE:
   # Console-tier subset of CONTAINER: the podman/buildah OCI stack, rootless
   # plumbing, checkpoint/restore (podman checkpoint), and bpftrace. The full
