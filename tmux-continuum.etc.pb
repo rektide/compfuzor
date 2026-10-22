@@ -11,7 +11,7 @@
           set -g @tpm-parallel 'false'
           # Save periodically; restore only via Resurrect's restore-session.sh.
           set -g @continuum-restore 'off'
-          set -g @continuum-save-interval '15'
+          set -g @continuum-save-interval '120'
           # Automatic saves require the tmux status line to remain enabled.
     BINS:
       - name: install-tmux.sh
