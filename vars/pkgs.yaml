@@ -873,7 +873,7 @@ DEVEL_WASM:
   - wabt
 RUST_DEV:
   - rust-all
-  - rust
+  #- rust # forky: metapkg removed; rust-all + rustc cover it
   - rust-doc
   - cargo
   - cargo-doc
@@ -986,16 +986,41 @@ BT:
 #- pulseaudio-module-bluetooth
 BT_X:
   - blueman
+CONTAINER_CORE:
+  # Console-tier subset of CONTAINER: the podman/buildah OCI stack, rootless
+  # plumbing, checkpoint/restore (podman checkpoint), and bpftrace. The full
+  # CONTAINER set additionally drags libvirt/lxc/cloud-init/guestfs/systemtap
+  # -- workstation-tier concerns. Split out for the 2026-10-22 console build.
+  - podman
+  - podman-toolbox
+  - buildah
+  - crun
+  - conmon
+  - skopeo
+  - containers-storage
+  - fuse-overlayfs
+  - slirp4netns
+  - rootlesskit
+  - containernetworking-plugins
+  - golang-github-containers-common
+  - golang-github-containers-image
+  - systemd-container
+  - libnss-mymachines
+  - libpam-cgfs
+  - dnsmasq-base-lua
+  - criu
+  - bpftrace
+
 PIPEWIRE:
   - pipewire
   - pipewire-bin
   - libpipewire-0.3-0
   - libpipewire-0.3-common
   - libpipewire-0.3-modules
-  - libwebrtc-audio-processing1
+  - libwebrtc-audio-processing-1-3 # forky: renamed (was libwebrtc-audio-processing1)
   - gstreamer1.0-pipewire
   - pipewire-audio # metapackage: pipewire-pulse + wireplumber + pipewire-alsa
-  - pipewire-media-session
+  #- pipewire-media-session # forky: removed; wireplumber (via pipewire-audio) is the session manager
   - pipewire-pulse
   - pipewire-tests
   - wireplumber

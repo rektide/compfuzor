@@ -67,10 +67,28 @@
       # - CONTAINER
       # - BONUS
       # - WORDS
+    # Console tier: no graphical environment, no virt-daemons, no db --
+    # dev + container runtimes + cli media/audio (2026-10-22 session).
+    # Rendered into mkosi.images/console. mise lands via mkosi.postinst
+    # (no Debian package; static release binary).
+    CONSOLE_PKGSETS:
+      - BASE
+      - BASE_amd64
+      - DEVEL
+      - DEBDEV
+      - RUST_DEV
+      - AUDIO
+      - PIPEWIRE
+      - VAAPI
+      - VAAPI_amd64
+      - BT
+      - MEDIA
+      - CONTAINER_CORE
     ETC_DIRS:
       - mkosi.images/vps-seed
       - mkosi.images/vps-seed/mkosi.extra/usr/lib/systemd/system-preset
       - mkosi.images/oci
+      - mkosi.images/console
       - mkosi.images/disk
       - mkosi.images/disk/mkosi.repart
       - mkosi.images/disk/mkosi.extra/usr/local/bin
@@ -254,6 +272,40 @@
           [Output]
           Format=oci
           Output=mkosi-oci
+      # console: headless mid tier -- same pkgset machinery, Format=directory
+      # (no repart/GPT; builds unprivileged) feeding the btrfs-native
+      # machined path (bin/machine-install.ts). mise has no Debian package;
+      # its static release binary lands via mkosi.postinst.
+      - name: mkosi.images/console/mkosi.conf
+        content: |
+          [Output]
+          Format=directory
+          Output=debos-console
+          [Build]
+          # Materialize the output as a btrfs subvolume when the output
+          # parent is btrfs: machine-install.ts then gets the O(1)
+          # subvolume-snapshot path instead of the reflink walk.
+          UseSubvolumes=yes
+          [Content]
+          # Console login parity with the disk flavor (subimages don't see
+          # main-config/CLI settings).
+          RootPassword={{ENV.password}}
+          {% for setname in CONSOLE_PKGSETS %}# {{ setname }} ({{ lookup('pkgs', setname) | length }})
+          Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
+          {% endfor %}
+      - name: mkosi.images/console/mkosi.postinst
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Install mise (jdx/mise) — no Debian package; static musl release
+          # binary. Host-side finalize script: $BUILDROOT is the image root.
+          # --noproxy: GitHub is not behind the apt cacher (ProxyUrl is).
+          set -eu
+          url="$(curl -fsSL --noproxy '*' -o /dev/null -w '%{url_effective}' https://github.com/jdx/mise/releases/latest)"
+          ver="${url##*/tag/}"
+          echo "mise v${ver} -> ${BUILDROOT:?}/usr/local/bin/mise"
+          curl -fsSL --noproxy '*' "https://github.com/jdx/mise/releases/download/v${ver}/mise-v${ver}-linux-x64.tar.gz" \
+            | tar -xz -C "${BUILDROOT:?}/usr/local/bin" mise
       # Sample subimage that consumes the compfuzor PKGSETS list.
       # This is the config-driven replacement for build-debian.sh's
       # --package "$(commaSep etc/pkgs.txt)": the same lookup('pkgs') that
@@ -373,6 +425,12 @@
       - name: debian-pkgs.sh
         src: debian-pkgs.sh
         raw: true
+      - name: machine-install.ts
+        # btrfs-native install of a built tree into /var/lib/machines
+        # (subvolume snapshot or reflink copy; see the README section).
+        src: machine-install.ts
+        raw: true
+        mode: "0755"
     README: |
       # mkosi-git
 
@@ -401,6 +459,7 @@
       | `vps-seed.sh [name] [mkosi-initrd opts…]` | HOST-tailored initrd (cpio) for this box's kernel via `mkosi-initrd`. Ships fs *kernel modules* (mount ext4/xfs/btrfs) but NOT mkfs.\* tools |
       | `identity.sh` | (re)provision system/disk identity for clone-ready images — see below |
       | `debian-pkgs.sh essential\|recommends\|suggests\|all [pkgs…]` | screen Debian package tiers to stdout for review |
+      | `machine-install.ts [--force] NAME SOURCE_DIR` | **btrfs-native machined install** — subvolume snapshot (O(1)) or reflink copy (~zero bytes) into `/var/lib/machines`; see below |
 
       ## config-driven multi-build (`etc/mkosi.conf` + `etc/mkosi.images/`)
 
@@ -567,6 +626,41 @@
 
       `particleos.src.pb` — a full ParticleOS immutable image (repo + `mkosi
       -B -f`), a reference for the `mkosi.conf`/`mkosi.images/` layout.
+
+      ## btrfs-native machined path (`bin/machine-install.ts`)
+
+      machined has **no storage engine**: `/var/lib/machines/` is a scanned
+      directory, and an OS tree dropped in it *is* a machine image. importd
+      (`importctl`) is only a feeder that byte-copies archives/raws into that
+      dir — the 9.3G "re-translation" an `import-raw` of a GPT raw pays.
+      On this btrfs host the native shapes cost nothing:
+
+      | mechanism | scope | cost |
+      |---|---|---|
+      | `btrfs subvolume snapshot` | same fs, subvol → subvol | O(1) metadata |
+      | `subvol create` + `cp -a --reflink=always` | same fs, any dir | ~zero bytes |
+      | `machinectl clone` | machined does the snapshot | O(1) |
+      | anything from a GPT raw | cross-fs (raw holds its own btrfs) | full copy |
+
+      So the `console` subimage builds `Format=directory` (unprivileged — no
+      repart/loops) and installs with
+      `sudo bin/machine-install.ts debos-console var/output/debos-console`;
+      scopes are progressive (subvolume + directory now; raw-gpt/oci/tar
+      planned). Keep `disk` flavor only when bare metal (GPT/UKI/swap) is
+      actually wanted — its contents can never donate extents to the host fs.
+
+      ## parked research threads (do not lose)
+
+      - **avahi → systemd-native mDNS**: we keep skipping AVAHI for lean
+        tiers; research systemd-side service-discovery alternatives (sol-m
+        research commissioned 2026-10-22).
+      - **post-build compfuzor against built images**: run playbooks
+        inside/against a finished image to extend it (the `mkosi.postinst`
+        seam exists; full compfuzor-in-image integration TBD).
+      - **OCI ⇄ tree interchange**: produce OCI from a btrfs tree, or run an
+        OCI, mutate, and commit back a clean/flattened layer (buildah/podman
+        commit territory; would let the oci subimage and console tier share
+        one lineage).
     ARCH_PKGS:
       - debootstrap
       - debian-archive-keyring
