@@ -295,12 +295,18 @@
           # Install mise (jdx/mise) — no Debian package; static musl release
           # binary. Host-side finalize script: $BUILDROOT is the image root.
           # --noproxy: GitHub is not behind the apt cacher (ProxyUrl is).
+          # The tarball is a mise/ tree (bin/mise is the binary, man/ docs),
+          # not a top-level member — extract to a scratch dir and install.
           set -eu
           url="$(curl -fsSL --noproxy '*' -o /dev/null -w '%{url_effective}' https://github.com/jdx/mise/releases/latest)"
           ver="${url##*/tag/}"; ver="${ver#v}"
-          echo "mise v${ver} -> ${BUILDROOT:?}/usr/local/bin/mise"
+          tmp="$(mktemp -d)"
           curl -fsSL --noproxy '*' "https://github.com/jdx/mise/releases/download/v${ver}/mise-v${ver}-linux-x64.tar.gz" \
-            | tar -xz -C "${BUILDROOT:?}/usr/local/bin" mise
+            | tar -xz -C "$tmp"
+          install -m 0755 "$tmp/mise/bin/mise" "${BUILDROOT:?}/usr/local/bin/mise"
+          install -D -m 0644 "$tmp/mise/man/man1/mise.1" "${BUILDROOT:?}/usr/local/share/man/man1/mise.1"
+          rm -rf "$tmp"
+          echo "mise v${ver} -> ${BUILDROOT:?}/usr/local/bin/mise"
       # Sample subimage that consumes the compfuzor PKGSETS list.
       # This is the config-driven replacement for build-debian.sh's
       # --package "$(commaSep etc/pkgs.txt)": the same lookup('pkgs') that
