@@ -281,11 +281,6 @@
           [Output]
           Format=directory
           Output=debos-console
-          [Build]
-          # Materialize the output as a btrfs subvolume when the output
-          # parent is btrfs: machine-install.ts then gets the O(1)
-          # subvolume-snapshot path instead of the reflink walk.
-          UseSubvolumes=yes
           [Content]
           # Console login parity with the disk flavor (subimages don't see
           # main-config/CLI settings).
