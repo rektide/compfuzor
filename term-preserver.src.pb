@@ -33,6 +33,58 @@
     RUST_COPY: True
     BINS_RUN_BYPASS: True
 
+    # term-preserver's Cargo.toml path-depends on sibling checkouts even for
+    # plain `cargo metadata`: ../tta/session/launcher, ../tta/shell/command,
+    # and ../tmux-interface-control (tmax 0.4.0). The git lane clones only the
+    # repo into DIR/repo, so link-siblings.sh (run before the rust build)
+    # links both siblings from this machine's first-party checkouts below,
+    # anchored beside the checkout. Not portable to machines without those
+    # checkouts; swap the links for REPOS clones once the forks are pushed
+    # (same coupling as tta's TMAX_SRC).
+    TTA_SRC: /home/rektide/src/tta
+    TMAX_SRC: /home/rektide/src/tmux-interface-control
+    RUST_COMMENT:
+      - workspace path-depends on ../tta and ../tmux-interface-control;
+        link-siblings.sh links them from the first-party checkouts before
+        this build
+    BINS:
+      - name: link-siblings.sh
+        run: True
+        basedir: repo
+        content: |
+          # cwd is the checkout (basedir: repo); its path dependencies live in
+          # sibling directories ../tta and ../tmux-interface-control -- anchor
+          # on the checkout's actual working directory (pwd, not a possibly
+          # stale inherited $PWD), since the checkout lives at DIR/repo in the
+          # git lane (and is the first-party checkout itself in a source run,
+          # where the siblings already sit beside it).
+          anchor="$(dirname -- "$(pwd)")"
+          link_sibling() {
+            name="$1"
+            source="$2"
+            [ -n "$source" ] || { echo "link-siblings: no source configured for $name" >&2; exit 1; }
+            target="$(readlink -f -- "$source" 2>/dev/null)" || target=""
+            if [ -z "$target" ] || [ ! -d "$target" ]; then
+              echo "link-siblings: source $source for $name is missing or not a directory" >&2
+              exit 1
+            fi
+            sibling="$anchor/$name"
+            # Idempotent: skip when the sibling already resolves to the
+            # target, including when it is a real checkout rather than a link.
+            if [ "$(readlink -f -- "$sibling" 2>/dev/null)" = "$target" ]; then
+              return 0
+            fi
+            # Preserve whatever already occupies the path -- real content or a
+            # dangling symlink -- and fail loudly rather than replace it.
+            if [ -e "$sibling" ] || [ -L "$sibling" ]; then
+              echo "refusing to replace existing $sibling" >&2
+              exit 1
+            fi
+            ln -sv "$target" "$sibling"
+          }
+          link_sibling tta "{{TTA_SRC}}"
+          link_sibling tmux-interface-control "{{TMAX_SRC}}"
+
     # Keep completion and binary on the same checkout. REPO_DIR is DIR/repo
     # in the default archive/git lane, not DIR itself. An absolute source is
     # an externally installed Zim module: no second clone or startup generation.

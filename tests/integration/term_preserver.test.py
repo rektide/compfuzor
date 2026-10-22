@@ -23,8 +23,16 @@ def test_opt_deployment_uses_stock_rust_lane():
     # Hosts without a system C compiler supply a target linker by hand;
     # rendering must not attempt the build itself.
     assert settings['BINS_RUN_BYPASS'] is True
-    # Stock rust-subsystem bins only: no per-playbook install-path shims.
-    assert 'BINS' not in settings
+    # Exactly one prerequisite bin: the sibling-link script the rust build
+    # needs; everything else stays stock rust-subsystem bins.
+    bins = settings['BINS']
+    assert len(bins) == 1
+    assert bins[0]['name'] == 'link-siblings.sh'
+    assert bins[0]['run'] is True
+    assert bins[0]['basedir'] == 'repo'
+    # The sibling sources are explicit first-party overrides, like tta's.
+    assert settings['TTA_SRC'] == '/home/rektide/src/tta'
+    assert settings['TMAX_SRC'] == '/home/rektide/src/tmux-interface-control'
     assert 'USERMODE' not in settings
 
 
