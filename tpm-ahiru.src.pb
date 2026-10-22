@@ -15,8 +15,11 @@
           set -g @plugin 'rektide/tpm-desktop-vars'
       - name: tmux-run.conf
         content: |
-          # Initialize Ahiru-TPM (keep this line at the very bottom of tmux.conf)
-          run -b 'ahiru-tpm init'
+          # Initialize Ahiru-TPM (keep this line at the very bottom of tmux.conf).
+          # Absolute path: tmux servers auto-started at login (login scripts,
+          # compositors) lack ~/.cargo/bin on PATH, and a bare `ahiru-tpm`
+          # silently skips all plugin loading — killing resurrect/continuum.
+          run -b '$HOME/.cargo/bin/ahiru-tpm init'
     BINS:
       - name: install-user.sh
         basedir: False
