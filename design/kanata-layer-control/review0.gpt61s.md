@@ -20,6 +20,8 @@ sources:
     title: Larger runtime eligibility state machine and base-versus-pinned-overlay contract
   - resource: /design/kanata-layer-control/landing0.gpt6a.md
     title: Sequential commits and architectural proof gates
+  - resource: /design/kanata-layer-control/handoff-runtime0.gpt61s.md
+    title: Outgoing implementer stops with startup validation and honest partial runtime WIP, including the known control-unaware reload hole and unproven lifecycle
 ---
 
 # Scope decision
@@ -193,3 +195,36 @@ Bounded join/Drop occurs outside engine/input locks. Reload must not mutate
 native output/layout and only then discover a failed observer epoch update.
 Return at the integration gate before R1 control-report diagnostics, runtime
 gesture gating, recreation, transactional-directory publication or live adoption.
+
+# I1 rollover assessment and narrower successor scope
+
+The original implementer stopped after the human required context rollover.
+The [handoff](handoff-runtime0.gpt61s.md) records startup/config stage
+`8d11100bcfb6` and honest runtime WIP `2baaf792031c`; parent verified the native
+checkout had no uncommitted work. No jobs remained running, and that worker
+must not resume implementation. Its final reported context was approximately
+628k, beyond the newly explicit 220k–320k operating bound.
+
+**I1 is not accepted or complete.** Startup has focused proof, but the last
+59-test library run predominantly covers earlier F2 and startup tests. It is
+not evidence that the new processing-loop sites, caller lifetime guard,
+actual production binary call sites, or whole-batch engine application work.
+Reload is a **known bug**, not merely an untested path: it can replace the
+layout while leaving control authority/observer on stale indexes and epoch.
+Source-build flags being visible does not make the feature adoption-ready.
+
+A **fresh Sol XHigh** is commissioned with a deliberately smaller scope:
+
+1. First contain the reload hole with an explicit, side-effect-free refusal
+   when file control is configured. Keep the old configuration/selection intact
+   until a real transaction is separately implemented and reviewed.
+2. Compile actual report-on/off production binary paths and fix contained WIP
+   integration errors; no ordinary remapper startup against host devices.
+3. Complete one coherent runtime/lifecycle verification slice with controlled
+   readers, the real processing boundary and simulated output, preserving
+   whole-batch retention and shutdown outside the engine lock.
+
+The successor stops before a full reload transaction, R1, or live adoption.
+It must prepare rollover at 220k, target 250k and stop by 320k even if work is
+partial. Checkpointing honest partial work is preferable to extending another
+session to finish the feature. No concurrent source writers are authorized.

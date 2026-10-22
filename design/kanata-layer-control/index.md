@@ -3,9 +3,10 @@
 Astra HIGH design inquiry, based on the isolated layer-report source at
 `d9fc902bfb66`. Latest human defaults: native held layers first; missing sources
 retain last-good state. Sol XHigh completed E1/E2, pure F1 and off-thread F2;
-parent accepted those boundaries and commissioned I1 runtime integration next.
-Design documents remain proposals; source implementation and live adoption are
-separate decisions.
+parent accepted those boundaries. I1 is preserved as **partial, unaccepted WIP**
+after context rollover; a fresh worker is containing reload and verifying runtime
+lifecycle before further integration. Source implementation and live adoption
+remain separate decisions.
 
 ## Read for the decision
 
@@ -24,6 +25,7 @@ separate decisions.
 
 ## Evidence and current capability
 
+- [I1 rollover handoff](handoff-runtime0.gpt61s.md): exact startup/WIP commits, candid test coverage, known unsafe reload, lifecycle uncertainties and the stopped outgoing worker's takeover assessment.
 - [F2 observer implementation](implementation-observer0.gpt61s.md): bounded source sampling, stabilization, epoch-aware worker, ordered mailbox and loss-safe wakes; explicit I1 loop-placement and teardown obligations.
 - [Pure F1 authority implementation](implementation-authority0.gpt61s.md): bounded JSON formats, acknowledged versus pending selection, retain/deactivate, epoch preflight, and the corrected report-off executable matrix; no runtime source flags yet.
 - [Engine E1/E2 implementation](implementation-engine0.gpt61s.md): atomic setter, both precedence policies, bounded lookup/copy costs, tests, and the report-off binary build defect selected for a separate fix.
