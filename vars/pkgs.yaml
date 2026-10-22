@@ -114,7 +114,7 @@ BASE:
   - libpam-modules-bin
   - libpam-runtime
   - libpam0g
-  - libproc2-0
+  #- libproc2-0 # forky: gone; libproc2 folded into procps
   - libreadline8t64
   - libselinux1
   - libsemanage-common
@@ -278,7 +278,7 @@ BASE:
   - console-setup-linux
 WORKSTATION:
   - bind9-dnsutils
-  - pcp # provides dstat
+  #- pcp # provides dstat # forky: removed from testing (dstat gone too)
   - strace
   - htop
   - rtkit
@@ -343,7 +343,7 @@ WORKSTATION:
   - hadori
   - input-utils
   - irqbalance
-  - irqtop
+  #- irqtop # forky: removed from testing
   #- fdupes
   - fnotifystat
   - jdupes
@@ -358,7 +358,7 @@ WORKSTATION:
   - spi-tools
   - u2f-host
   - u2f-server
-  - libu2f-udev
+  - libyubikey-udev # forky: was libu2f-udev (YubiKey udev rules successor)
   - libpam-u2f
   - pamu2fcfg
   #- watchman # not in Debian; watchman.src.pb
@@ -385,7 +385,7 @@ WORKSTATION:
   - cec-utils
   - ddcci-dkms
   #- acpi-call-dkms
-  - libcec7
+  - libcec8 # forky: soname bump (was libcec7)
   - kcapi-tools
   - netcat-openbsd
   - linux-cpupower
@@ -466,7 +466,7 @@ VIRTUALIZATION:
   #- qemu
   - ovmf
   - qemu-efi-aarch64
-  - qemu-efi-arm
+  #- qemu-efi-arm # forky: arm32 UEFI firmware dropped from edk2 packaging
   #- qemu-kvm
   - qemu-block-extra
   - qemu-guest-agent
@@ -531,7 +531,7 @@ WORKSTATION_X:
   - xserver-xorg-input-synaptics
   - xserver-xorg-input-wacom
   - xserver-xorg-video-all
-  - xserver-xorg-video-qxl
+  #- xserver-xorg-video-qxl # forky: removed from testing
   - xserver-xorg-input-libinput
   #- xmonad
   #- xpra # removed from Debian; xpra.pb
@@ -569,7 +569,7 @@ WORKSTATION_X:
   - xfonts-terminus
   - fonts-anonymous-pro
   - lightdm
-  - d-feet
+  #- d-feet # forky: retired upstream, removed from archive
   - xterm
   - xtermcontrol
   - xtermset
@@ -607,7 +607,7 @@ WORKSTATION_X:
   - libglx0
   - libglx-mesa0
   - libopengl0
-  - libosmesa6
+  #- libosmesa6 # forky: OSMesa removed from Mesa
   - vulkan-tools
   - uvcdynctrl
   - guvcview
@@ -844,7 +844,7 @@ DEVEL:
   - gcc
   - binutils-bpf
   - gcc-bpf
-  - loggedfs
+  #- loggedfs # forky: removed from archive
   - liburing-dev
   - binutils-multiarch
   #- ttyd
@@ -976,7 +976,7 @@ MOPIDY:
 BT:
   - bluez
   - bluez-firmware
-  - bluez-hcidump
+  #- bluez-hcidump # forky: removed; btmon (bluez) supersedes
   - bluez-meshd
   - bluez-obexd
   - bluez-tools
@@ -1083,7 +1083,7 @@ JACK_X:
   #- meterbridge
   #- patchage
   - jack-example-tools
-  - timemachine
+  #- timemachine # forky: removed from archive
 MEDIA:
   #- forked-daapd
   #- firefly
@@ -1152,24 +1152,24 @@ KODI:
   - kodi-eventclients-zeroconf
   - kodi-inputstream-rtmp
   - kodi-repository-kodi
-  - libcec7
+  - libcec8 # forky: soname bump (was libcec7)
 #- libwayland-client++0
 #- libwayland-client-cursor++0
 #- libwayland-egl++0
 VAAPI:
-  - gstreamer1.0-vaapi
+  #- gstreamer1.0-vaapi # forky: vaapi plugin removed in GStreamer 1.26 (va plugin lives in plugins-bad)
   - libva2
   - libva-drm2
   - libva-glx2
   - libva-wayland2
   - libva-x11-2
-  - libvdpau-va-gl1
+  #- libvdpau-va-gl1 # forky: removed from archive
   - vainfo
   - va-driver-all
   - mesa-va-drivers
   - libvdpau1
-  - vdpau-driver-all
-  - libvdpau-va-gl1
+  #- vdpau-driver-all # forky: metapkg removed; libvdpau1+mesa-vdpau-drivers+vdpauinfo stay
+  #- libvdpau-va-gl1 # forky: removed from archive (dup)
   - mesa-vdpau-drivers
   #- vdpau-va-driver
   - vdpauinfo
@@ -1202,7 +1202,7 @@ WORKSTATION_WAYLAND:
   - pipewire
   - pipewire-bin
   - gstreamer1.0-libcamera
-  - libcamera0.4
+  - libcamera0.7 # forky: soname bump (was libcamera0.4)
   - libcamera-doc
   - libcamera-tools
   - libcamera-v4l2
@@ -1237,8 +1237,8 @@ WORKSTATION_WAYLAND:
   #- ydotoold # gone from Debian
   - desktop-base
   - wayvnc
-  - interception-tools
-  - interception-caps2esc
+  #- interception-tools # forky: removed from archive
+  #- interception-caps2esc # forky: removed from archive
   - cec-utils
 WORKSTATION_GNOME:
   - accountservice
@@ -1338,14 +1338,14 @@ MEDIA_X:
   - gstreamer1.0-gl
   - gstreamer1.0-opencv
   - gstreamer1.0-pipewire
-  - gstreamer1.0-plugins-rtp
+  #- gstreamer1.0-plugins-rtp # forky: not in forky; rtp plugins in plugins-good
   - gstreamer1.0-rtsp
   - ario
   - sonata
   #- glurp # gone from Debian
   - mpv
   - mpv-mpris
-  - streamtuner2
+  #- streamtuner2 # forky: removed from archive
   #- tunapie
   #- gnome-mpv # celluloid (MEDIA) supersedes
 JAVA:
@@ -1594,17 +1594,17 @@ BONUS:
   #- dislocker
   #- ffmpegfs
   - fuse-convmvfs
-  - fuse-posixovl
+  #- fuse-posixovl # forky: removed from testing
   - fuse2fs
   - fusefat
   #- fuseiso9600
   #- fusesmb # gone from Debian
-  - smbnetfs
+  #- smbnetfs # forky: removed from archive
   - gocryptfs
   - gphoto2
   - gphotofs
   - ifuse
-  - jmtpfs
+  #- jmtpfs # forky: removed from archive
   - winregfs
   #- libregf-utils
   - libvshadow-utils
@@ -1726,9 +1726,9 @@ CONTAINER:
   - python3-lxc
   - containers-storage
   - fuse-overlayfs
-  - fuse-posixovl
+  #- fuse-posixovl # forky: removed from testing
   - containernetworking-plugins
-  - golang-github-containernetworking-plugin-dnsname
+  #- golang-github-containernetworking-plugin-dnsname # forky: obsolete with netavark; removed from archive
   - golang-github-containers-common
   - golang-github-containers-image
   #- aufs-tools # gone from Debian
@@ -1981,12 +1981,12 @@ POSTGRES:
   - postgresql
   - postgresql-doc
   - postgis
-  - postgis-doc
-  - postgresql-17-postgis-3
-  - postgresql-17-postgis-3-scripts
+  #- postgis-doc # forky: docs package dropped from archive
+  - postgresql-18-postgis-3 # forky: PG17->18
+  - postgresql-18-postgis-3-scripts # forky: PG17->18
   - pgcluu
   - postgresql-client-common
-  - postgresql-doc-17
+  - postgresql-doc-18 # forky: PG17->18
   - libpq5
   - dbconfig-common
   #- dbconfig-no-thanks
