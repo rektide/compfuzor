@@ -394,6 +394,14 @@ saved file until a real query interface exists.
   physical held-layer precedence, held-key ownership and validation before
   changing the engine. Known-layer listing uses the existing TCP protocol;
   neither control mode is implemented merely by assembling a different config.
+  The later [Astra High design corpus](/design/kanata-layer-control/index.md)
+  separates dispatch, file lifecycle and gesture eligibility. Its
+  [parent scope review](/design/kanata-layer-control/review0.gpt61s.md) commissions
+  Sol XHigh for an atomic coordinate-free external-overlay engine checkpoint
+  before filesystem wiring. The human selected physical-first default and
+  retain-on-loss, with future alternate launch policies desired. Runtime gesture
+  gating and source recreation remain separate retained designs, not capabilities
+  promised by the staged fixture or current binary.
 
 # Cross-references
 

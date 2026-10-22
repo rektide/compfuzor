@@ -165,3 +165,10 @@ Even a correctly written snapshot needs PID/lifetime/staleness semantics; a
 file left after daemon death is not proof of a live mode. See the
 [Kanata re-entry assessment](/design/kanata-devices/reentry0.gpt61s.md) for the
 separate Surface Dial saved-mode limitation and overall adoption decisions.
+
+Watched runtime **input** files are a separate
+[modular layer-control effort](/design/kanata-layer-control/index.md): physical-
+first default dispatch, optional ordered-list versus per-layer authorities,
+retain-on-loss by default, and explicit alternate policies. The parent selected
+an isolated engine-first implementation checkpoint; no file-input capability
+is implied by this already-working TCP status endpoint.

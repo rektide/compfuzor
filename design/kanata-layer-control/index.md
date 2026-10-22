@@ -1,12 +1,14 @@
 # Kanata runtime layer control
 
-Design-only Astra HIGH inquiry, based on the isolated layer-report source at
+Astra HIGH design inquiry, based on the isolated layer-report source at
 `d9fc902bfb66`. Latest human defaults: native held layers first; missing sources
-retain last-good state. Parent reviews scope before conditional Sol XHigh
-implementation.
+retain last-good state. The parent has commissioned Sol XHigh for the bounded
+engine-first checkpoint described below. Design documents remain proposals;
+source implementation and live adoption are separate decisions.
 
 ## Read for the decision
 
+- [Parent implementation scope](review0.gpt61s.md): engine-first Sol XHigh checkpoint, selected prototype contracts, and explicit deferred gesture/repair branches.
 - [Parent commission](brief0.gpt61s.md): recorded human direction and the
   conditional implementation boundary.
 - [Landing and decisions](landing0.gpt6a.md): recommended manageable slice,
