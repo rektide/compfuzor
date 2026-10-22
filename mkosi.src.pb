@@ -151,9 +151,15 @@
         content: |
           {{ lookup('file', '../../files/repart/defs/format.d/50-root.conf') | replace('SizeMinBytes=8G', 'SizeMinBytes=' ~ MKOSI_ROOT_SIZE) }}
           # mkosi build-time population: the built rootfs is copied into the
-          # DEFAULT subvolume (the dated OS slot); MountPoint= tells mkosi
-          # where the root lives (nspawn/testing).
-          CopyFiles=/
+          # dated OS slot subvolume; MountPoint= tells mkosi where the root
+          # lives (nspawn/testing).
+          # CopyFiles target MUST name the subvolume path explicitly:
+          # repart.d(5) copies to the partition's mounted fs root (top level)
+          # by default and DefaultSubvolume= does NOT redirect copies -- a
+          # bare CopyFiles=/ bakes the OS at subvolid 5 while the default
+          # subvol stays empty (image mounts, boots to nothing). Copying
+          # through the top-level dir that IS the subvol lands inside it.
+          CopyFiles=/:/root/superbfowle/@ARCH@/@DATE@
           MountPoint=/:"subvol=root/superbfowle/@ARCH@/@DATE@,compress=zstd:3,noatime,lazytime"
       # Copy useful scripts INTO the disk image via mkosi.extra/ (overlaid on
       # the rootfs). identity.sh (clone-identity), networkd-static.sh (networkd
