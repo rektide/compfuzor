@@ -4,6 +4,21 @@
     REPO: https://github.com/rektide/tta
     RUST: True
     RUST_BIN: tta
+    # Select only the launcher from the virtual workspace, not tta-verify.
+    RUST_PKG: tta
+
+    # Keep completion and binary on the same checkout. REPO_DIR is DIR/repo
+    # in the default archive/git lane, not DIR itself. An absolute source is
+    # an externally installed Zim module: no second clone or startup generation.
+    # Providers must precede the host's phase-70 completion/compinit module.
+    ZIM_MODULES:
+      - name: tta
+        source: "{{ (REPO_DIR ~ '/shell/zsh') | quote }}"
+        phase: tools
+        comment: >-
+          Live tta project/session completion with substring and wildcard Tab
+          matching. Uses tta's root/endpoint settings; never creates or attaches
+          a session. Import through install-zim-user.sh after checkout/build.
 
     # tta is a Rust workspace whose root Cargo.toml path-depends on the
     # sibling checkout ../tmux-interface-control (package tmax 0.4.0): our
