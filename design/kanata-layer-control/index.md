@@ -1,0 +1,37 @@
+# Kanata runtime layer control
+
+Design-only Astra HIGH inquiry, based on the isolated layer-report source at
+`d9fc902bfb66`. Latest human defaults: native held layers first; missing sources
+retain last-good state. Parent reviews scope before conditional Sol XHigh
+implementation.
+
+## Read for the decision
+
+- [Parent commission](brief0.gpt61s.md): recorded human direction and the
+  conditional implementation boundary.
+- [Landing and decisions](landing0.gpt6a.md): recommended manageable slice,
+  branch points, sequential commits and proof obligations.
+- [Engine ownership and dispatch](engine-dispatch0.gpt6a.md): separate external
+  segment, atomic replacement, transparent lookup, capacity and alternate
+  activation-order contract.
+- [File authority](file-authority0.gpt6a.md): list/per-layer formats, missing
+  policies, directory consistency, worker handoff and independent report output.
+- [Gesture controller](gesture-controller0.gpt6a.md): base versus external
+  authority and the distinct runtime-gated chord state machine.
+
+## Evidence and current capability
+
+- [Prior source inquiry](/design/kanata-layer-report/index.md): original design
+  context and parent review, including the separate report correction stage.
+- [Report implementation](/design/kanata-layer-report/implementation0.glm53m.md):
+  current async writer, full tuple tracking and explicit stdin rejection.
+- [Independent control review](/design/kanata-layer-report/file-control-review0.glm53m.md):
+  queue atomicity counterexample, transparency, lifetimes and watcher evidence.
+- [Host re-entry](/design/kanata-devices/reentry0.gpt61s.md): operator intent,
+  live ownership and hardware verification boundary.
+- [Tooling and inert fixtures](/kanata/README.md): known-layer listing and
+  already-separated config-time output/controller contributions.
+
+Provenance: opencode://ses_e9a76760effezmMLOXdWCac3eL authored this design corpus;
+opencode://ses_e9af7a661ffeaagXzuUaJeP4IM owns the relayed human rulings and
+parent architectural review. Native source was read-only during design.
