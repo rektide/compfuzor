@@ -297,7 +297,7 @@
           # --noproxy: GitHub is not behind the apt cacher (ProxyUrl is).
           set -eu
           url="$(curl -fsSL --noproxy '*' -o /dev/null -w '%{url_effective}' https://github.com/jdx/mise/releases/latest)"
-          ver="${url##*/tag/}"
+          ver="${url##*/tag/}"; ver="${ver#v}"
           echo "mise v${ver} -> ${BUILDROOT:?}/usr/local/bin/mise"
           curl -fsSL --noproxy '*' "https://github.com/jdx/mise/releases/download/v${ver}/mise-v${ver}-linux-x64.tar.gz" \
             | tar -xz -C "${BUILDROOT:?}/usr/local/bin" mise
