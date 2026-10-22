@@ -92,6 +92,7 @@
       - mkosi.images/oci
       - mkosi.images/console
       - mkosi.images/console/mkosi.extra/usr/lib/systemd/system-preset
+      - provision
       - mkosi.images/disk
       - mkosi.images/disk/mkosi.repart
       - mkosi.images/disk/mkosi.extra/usr/local/bin
@@ -322,9 +323,19 @@
       # (fallback: the ADDRESSES column of `machinectl list`).
       - name: ansible-machines.ini
         content: |
-          # Machines built by image.sh, installed via machine-install.ts.
+          # Machines built by image.sh, installed via machine-install.
           [debos-machines]
           debos-console ansible_user=root
+      # Data-driven provisioning: which playbooks each machine gets.
+      # machine-install-provision reads etc/provision/<machine> (CLI args
+      # still win; missing file falls back to historical defaults). One
+      # playbook per line, # comments. Tiers declare their own provisioning
+      # here instead of the bin carrying the knowledge.
+      - name: provision/debos-console
+        content: |
+          # Provisioning for the console tier machine (mkosi.images/console).
+          mise2.opt.pb
+          zim2.opt.pb
       # Sample subimage that consumes the compfuzor PKGSETS list.
       # This is the config-driven replacement for build-debian.sh's
       # --package "$(commaSep etc/pkgs.txt)": the same lookup('pkgs') that

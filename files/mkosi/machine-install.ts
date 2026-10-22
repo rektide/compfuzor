@@ -195,14 +195,36 @@ async function installImage(a) {
 }
 
 /**
+ * Resolve which playbooks provision a machine, data-driven from the config
+ * tree: CLI args win, then etc/provision/<name> (one playbook per line, #
+ * comments) read from the working directory (the mkosi-git dir), then the
+ * historical defaults. The association lives in ETC so subimages/tiers
+ * declare their own provisioning without touching this bin.
+ *
+ * @param {Args} a
+ * @returns {Promise<{source: string, playbooks: string[]}>}
+ */
+async function resolvePlaybooks(a) {
+  if (a.playbooks.length > 0) return { source: "cli", playbooks: a.playbooks }
+  const f = `etc/provision/${a.name}`
+  try {
+    const lines = (await fsp.readFile(f, "utf8"))
+      .split("\n").map((s) => s.replace(/#.*/, "").trim()).filter(Boolean)
+    if (lines.length > 0) return { source: f, playbooks: lines }
+  } catch {}
+  return { source: "defaults", playbooks: DEFAULT_PLAYBOOKS }
+}
+
+/**
  * Run compfuzor user-mode playbooks inside a machine (nspawn direct-exec;
  * no boot). The host checkout is bind-mounted read-only.
  *
  * @param {Args} a
  */
-function provisionMachine(a) {
+async function provisionMachine(a) {
   const src = process.env.COMPFUZOR_CHECKOUT || "/home/rektide/src/compfuzor"
-  const playbooks = a.playbooks.length > 0 ? a.playbooks : DEFAULT_PLAYBOOKS
+  const { source, playbooks } = await resolvePlaybooks(a)
+  console.error(`machine-install: provisioning ${a.name} from ${source}: ${playbooks.join(" ")}`)
   const script =
     'cd /opt/compfuzor && exec ansible-playbook -i "localhost," -c local' +
     " -e USERMODE=True -e PKGS_BYPASS=True -e APT_BYPASS=True" +
@@ -250,13 +272,13 @@ async function main() {
   const a = parse(process.argv.slice(2))
   if (a.link) return linkModes(process.argv[1])
   if (a.mode === "provision") {
-    provisionMachine(a)
+    await provisionMachine(a)
     console.error(`machine-install: provisioned ${a.name}`)
   } else if (a.mode === "image") {
     console.error(`machine-install: ${a.name} installed via ${await installImage(a)}`)
   } else {
     console.error(`machine-install: ${a.name} installed via ${await installImage(a)}`)
-    provisionMachine(a)
+    await provisionMachine(a)
     console.error(`machine-install: provisioned ${a.name}`)
   }
 }
