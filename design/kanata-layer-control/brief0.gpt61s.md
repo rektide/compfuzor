@@ -7,7 +7,7 @@ status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-22}
 sources:
   - resource: opencode://ses_e9af7a661ffeaagXzuUaJeP4IM
-    title: Human selects default/alternate policies, Astra High separated designs, conditional Sol XHigh implementation and a queued native Kanata ticket-surface pass
+    title: Human selects policies, Astra High designs, sequential Sol XHigh implementation, native ticket modeling and worker rollover between 220k and 320k context
   - resource: /design/kanata-layer-report/file-control0.glm53m.md
     title: Earlier source-mode and coordinate-ownership proposal, subsequently limited by review
   - resource: /design/kanata-layer-report/file-control-review0.glm53m.md
@@ -83,6 +83,27 @@ Pages/Alt/Win fixture. No source implementation may alter that deployment as an
 incidental consequence. Preserve every source checkpoint and make corrections
 separate; no push, archive reset, fetch, or service/device operation is needed
 for this source effort.
+
+# Worker context and rollover
+
+The operator explicitly requires source-worker rollover **between 220k and
+320k context tokens**, after observing the original long-running implementer
+near 600k. Target approximately **250k**; start preparing a handoff at 220k and
+do not carry a worker past 320k merely to finish a phase.
+
+Preserve the nearest safe state, including an honestly labeled partial/WIP
+checkpoint when needed. The outgoing worker must stop and provide exact source
+commits/owned changes, implemented versus absent capability, architectural
+choices, actual checks/failures, known risks, running jobs/scratch evidence and
+the smallest next coherent slice. A fresh successor starts only after the
+outgoing worker has stopped and the parent has reviewed the handoff. No two
+workers edit the source checkout concurrently.
+
+At architectural boundaries use the harness's reported context measurement
+where available, not lifetime token totals or nominal model capacity. The
+parent must not repeatedly resume the same worker across this bound. This is
+an execution constraint, independent of implementation acceptance or live
+adoption.
 
 # Native work tracking
 
