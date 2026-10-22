@@ -204,6 +204,14 @@ asserted event traces:
 4. A long single pedal remains navigation, not a mode switch.
 5. Presses outside the chord window remain independent page keys.
 
+The fixture now includes the separate `blueturn-outputs.kbd` definitions and
+optional `blueturn-gesture.kbd` controller. Running outputs alone passes four
+additional cases: ordinary pages, external selection of Alt/Win, and both-pedal
+input remaining ordinary navigation instead of a mode gesture. This proves
+config-level optionality without duplicating output definitions; it does not
+claim live file-controlled toggling is implemented. Relative includes are
+fixture-local, not receiver-installable stanzas.
+
 The operator rejected ad-hoc Python as the maintained test interface and asked
 for reusable TypeScript tools. The initial scratch Python proof is superseded
 by the `kanata/` tools and shared JSON fixture contract. This is pure simulation,
@@ -353,6 +361,11 @@ saved file until a real query interface exists.
   namespace policy be an easily replaceable systemd drop-in. The
   [private status guide](/doc/input/kanata-status.md) records the separate
   namespace and optional endpoint, query command, and explicit removal policy.
+  Activation completed at 17:14:57 EDT: only BlueTurn restarted (PID 971889 at
+  verification), main remained PID 1157, and both keymap hashes stayed unchanged.
+  Namespace-local status returned `base`; known layers were `base` and
+  `pedal-meta`. Host-loopback query was refused. The three-layer fixture remains
+  staged, with no live enrollment.
 - `sudo -n systemctl disable udevmon.service` removed only the packaged unit's
   boot link. Its packages and files remain; its previous failure record was not
   cleared. Selected before-state configs/unit/link files were copied under
@@ -362,7 +375,10 @@ saved file until a real query interface exists.
   during `gen_status`. A G was commissioned to eagerly materialize that value
   with the existing task-level `template_value` lookup and add a regression.
   The failure occurred before filesystem materialization; it did not replace
-  the running config or unit.
+  the running config or unit. The fix also removed literal backslash-n row
+  joining in the generated multi-drop-in installer. Default/optional full-render
+  regressions passed, and the broader source-service suite passed after its
+  initial two-minute harness timeout was removed.
 - A second G was explicitly commissioned to develop an isolated **layer-report**
   Kanata source variant for atomic status-file snapshots. It is not the Surface
   Dial daemon and must not replace `/usr/local/bin/kanata` as an incidental side

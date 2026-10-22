@@ -20,6 +20,8 @@ sources:
     title: Drop-in linking and manager reload, without automatic service restart
   - resource: /design/kanata-devices/reentry0.gpt61s.md
     title: Initial live inventory and independent configuration/activation boundaries
+  - resource: opencode://ses_e9af75db6ffeGTiupmiWC7KRPK
+    title: G implements current-layer and known-layer queries on a shared bounded TypeScript TCP client
 ---
 
 # Two independent drop-ins
@@ -53,6 +55,36 @@ original address-family and IP filters. Removing the namespace drop-in is
 therefore not by itself a request to open networking on a default, non-status
 deployment.
 
+# Verified local deployment
+
+Activated on 2026-10-22 at **17:14:57 EDT**, after the isolated default/optional
+drop-in tests and the broader source-service regression suite passed. Only
+`kanata-blueturn.service` was restarted; main remained PID 1157 from Oct 19.
+The pedal instance re-registered `iRig BlueTurn Keyboard` successfully.
+
+Observed using the TypeScript query client:
+
+```json
+{"available":true,"layer":"base"}
+```
+
+Known-layer query:
+
+```json
+{"available":true,"layers":["base","pedal-meta"]}
+```
+
+Both succeeded **inside the private namespace**. A query of host loopback at
+the same address was refused (exit 2), as intended. Effective manager properties
+showed `PrivateNetwork=yes`, `RestrictAddressFamilies=AF_INET AF_UNIX`, deny-any
+IP policy with localhost allowed, and both installed drop-ins.
+
+The main and pedal keymap SHA-256 values remained respectively
+`05c94c31910399bb815f776009478c23e47b45afac65f065a03b31d154ae4698` and
+`0052c3a7a3267849ce2ea946d1a446a79b2d0331e85b3172d3cc3793b3ae53c9`.
+**Pages/Alt/Win fixtures were not installed.** This status deployment verifies
+queries and isolation, not physical chord timing or the future file controller.
+
 # Querying from the host
 
 Run from the Compfuzor checkout, using the directly executable TypeScript client:
@@ -81,6 +113,13 @@ layer name). This is the **current active layer**, including a held overlay.
 It is not necessarily the default layer selected by `layer-switch`. For the
 unchanged live pedal, `base` is ordinary pages and `pedal-meta` is the held-left
 overlay. The three-layer fixture is not installed by enabling status.
+
+To list all layer names in the daemon's current parsed configuration, append
+`--list` to the same namespace-local command (and `--json` for machine-readable
+output). This sends `{"RequestLayerNames":{}}` and waits for
+`{"LayerNames":{"names":["base","pedal-meta"]}}`, rather than inferring
+names from a single active-layer announcement. Known layers are **definitions**,
+not a list of enabled external overlays or an assembly inventory.
 
 # Materialization, installation, and removal
 
@@ -119,7 +158,8 @@ Important boundaries:
 
 The operator commissioned a separate **`layer-report` Kanata source variant**
 to explore atomic status-file updates on layer changes. It is independent of
-the installed binary and this endpoint. A writable `/run` path under a systemd
+the installed binary and this endpoint. Its [built prototype and review](/design/kanata-layer-report/index.md)
+remain separate from live adoption. A writable `/run` path under a systemd
 `RuntimeDirectory` is preferable to granting the daemon writes into `/home`.
 Even a correctly written snapshot needs PID/lifetime/staleness semantics; a
 file left after daemon death is not proof of a live mode. See the

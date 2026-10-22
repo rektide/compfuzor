@@ -248,7 +248,14 @@ across rerenders; undeclared contributions are not automatically removed.
 
 # TCP and dial policy
 
-`--port` is compiled in, but the current services have no port argument and retain their network sandbox. Starting a state publisher/listener requires a deliberate endpoint and access-policy change; it no longer requires replacing the Debian build.
+`--port` is compiled in. Main still has no port argument and retains its
+network sandbox. On October 22, the operator approved and activated the separate
+[BlueTurn private status endpoint](/doc/input/kanata-status.md): namespace and
+endpoint are independent systemd drop-ins, queried through a privileged
+namespace-local client. No keymap change or main restart accompanied that
+activation. Starting main's optional dial publisher remains a separate
+endpoint/access-policy decision; it no longer requires replacing the Debian
+build.
 
 `KANATA_DIAL_ENABLED=true` selects only main's optional publisher/network
 policy. It does not supply Shift mappings anymore. Register the dial playbook's
