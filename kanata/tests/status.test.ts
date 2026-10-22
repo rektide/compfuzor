@@ -6,6 +6,8 @@ import {
   parseAddress,
   parseStatusArgs,
   queryCurrentLayerName,
+  queryLayerNames,
+  REQUEST_LAYER_NAMES,
   type LayerQueryFailure,
 } from "../tools/status.ts";
 
@@ -105,7 +107,14 @@ describe("parseStatusArgs", () => {
       expect(result.value.address).toBe("127.0.0.1:1");
       expect(result.value.timeoutMs).toBe(500);
       expect(result.value.json).toBe(true);
+      expect(result.value.list).toBe(false);
     }
+  });
+
+  it("parses --list as the alternate mode", () => {
+    const result = parseStatusArgs(["--address", "127.0.0.1:1", "--list"]);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value.list).toBe(true);
   });
 
   it("rejects out-of-bounds timeouts and unknown flags", () => {
@@ -231,6 +240,90 @@ describe("queryCurrentLayerName against fake servers", () => {
   });
 });
 
+describe("queryLayerNames against fake servers", () => {
+  it("resolves known layers while filtering unsolicited traffic (incl. LayerChange)", async () => {
+    const server = await startServer((socket) => {
+      // The connect-time LayerChange announcement must NOT count as the
+      // list reply, nor may a stray CurrentLayerName reply.
+      socket.write('{"LayerChange":{"new":"pages"}}\n');
+      socket.on("data", (chunk: Buffer) => {
+        expect(chunk.toString("utf8")).toContain(REQUEST_LAYER_NAMES);
+        socket.write('{"MessagePush":{"message":"hi"}}\n');
+        socket.write('{"status":"Ok"}\n');
+        socket.write('{"CurrentLayerName":{"name":"pages"}}\n');
+        socket.write('{"LayerNames":{"names":["pages","alt-hl","win-hl"]}}\n');
+      });
+    });
+    const result = await queryLayerNames(`127.0.0.1:${server.port}`, { timeoutMs: 1000 });
+    expect(result).toEqual({ available: true, layers: ["pages", "alt-hl", "win-hl"] });
+  });
+
+  it("reassembles a fragmented LayerNames response", async () => {
+    const server = await startServer((socket) => {
+      socket.write('{"LayerChange":{"new":"base"}}\n');
+      socket.on("data", () => {
+        const full = '{"LayerNames":{"names":["base","nav"]}}\n';
+        const parts = [full.slice(0, 9), full.slice(9, 24), full.slice(24)];
+        for (const part of parts) socket.write(part);
+      });
+    });
+    const result = await queryLayerNames(`127.0.0.1:${server.port}`, { timeoutMs: 1000 });
+    expect(result).toEqual({ available: true, layers: ["base", "nav"] });
+  });
+
+  it("surfaces daemon Error messages", async () => {
+    const server = await startServer((socket) => {
+      socket.on("data", () => {
+        socket.write('{"Error":{"msg":"cannot list"}}\n');
+      });
+    });
+    const result = await queryLayerNames(`127.0.0.1:${server.port}`, { timeoutMs: 1000 });
+    const failure = failureOf(result);
+    expect(failure?.kind).toBe("error");
+    expect(failure?.message).toContain("cannot list");
+  });
+
+  it("rejects malformed names payloads as protocol errors", async () => {
+    const badPayloads: string[] = [
+      '{"LayerNames":{"names":"pages"}}', // names not an array
+      '{"LayerNames":{"names":["pages",7]}}', // non-string entry
+      '{"LayerNames":{}}', // names missing entirely
+      '{"LayerNames":{"names":null}}', // names null
+    ];
+    for (const payload of badPayloads) {
+      const server = await startServer((socket) => {
+        socket.on("data", () => {
+          socket.write(`${payload}\n`);
+        });
+      });
+      const result = await queryLayerNames(`127.0.0.1:${server.port}`, { timeoutMs: 1000 });
+      const failure = failureOf(result);
+      expect(failure?.kind, payload).toBe("protocol");
+      expect(failure?.message, payload).toContain("malformed LayerNames");
+      await server.close();
+    }
+  });
+
+  it("does not accept a foreign reply: waits and times out", async () => {
+    const server = await startServer((socket) => {
+      socket.on("data", () => {
+        socket.write('{"CurrentLayerName":{"name":"pages"}}\n');
+      });
+    });
+    const result = await queryLayerNames(`127.0.0.1:${server.port}`, { timeoutMs: 150 });
+    const failure = failureOf(result);
+    expect(failure?.kind).toBe("timeout");
+  });
+
+  it("reports refused endpoints unavailable", async () => {
+    const server = await startServer(() => {});
+    const port = server.port;
+    await server.close();
+    const result = await queryLayerNames(`127.0.0.1:${port}`, { timeoutMs: 1000 });
+    expect(failureOf(result)?.kind).toBe("refused");
+  });
+});
+
 describe("status CLI end to end", () => {
   function runTool(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
     return new Promise((resolve, reject) => {
@@ -266,6 +359,20 @@ describe("status CLI end to end", () => {
     const parsed = JSON.parse(result.stdout) as { available: boolean; kind?: string };
     expect(parsed.available).toBe(false);
     expect(parsed.kind).toBe("refused");
+  }, 10_000);
+
+  it("prints known layers with --list and exits 0 against a live fake", async () => {
+    const server = await startServer((socket) => {
+      socket.write('{"LayerChange":{"new":"pages"}}\n');
+      socket.on("data", (chunk: Buffer) => {
+        expect(chunk.toString("utf8")).toContain("RequestLayerNames");
+        socket.write('{"LayerNames":{"names":["pages","alt-hl","win-hl"]}}\n');
+      });
+    });
+    const result = await runTool(["--address", `127.0.0.1:${server.port}`, "--list", "--json"]);
+    expect(result.code).toBe(0);
+    const parsed = JSON.parse(result.stdout) as { available: boolean; layers?: string[] };
+    expect(parsed).toEqual({ available: true, layers: ["pages", "alt-hl", "win-hl"] });
   }, 10_000);
 
   it("--help self-documents and exits 0", async () => {

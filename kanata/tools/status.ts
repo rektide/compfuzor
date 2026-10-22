@@ -1,36 +1,53 @@
 #!/usr/bin/env node
 /**
- * kanata/tools/status.ts — read-only query for a kanata daemon's CURRENT ACTIVE
- * layer over its optional TCP server.
+ * kanata/tools/status.ts — read-only queries against a kanata daemon's TCP
+ * control server: the CURRENT ACTIVE layer (default) or the daemon's KNOWN
+ * LAYERS (`--list`).
  *
  * Usage (see `--help` for the full text):
  *
  *   node kanata/tools/status.ts --address 127.0.0.1:10000 [--timeout-ms 2000] [--json]
+ *   node kanata/tools/status.ts --address 127.0.0.1:10000 --list [--json]
  *
  * The address is REQUIRED and has no default. An endpoint may live inside a
- * private network namespace; this tool never starts, stops, or enables services. It sends
- * exactly one request — `{"RequestCurrentLayerName":{}}` — and reports the
- * daemon's live active layer (which may be a transient layer held by a key),
- * NOT the persisted/default layer. It has no layer-changing command.
+ * private network namespace; this tool never starts, stops, or enables services.
+ * Each mode sends exactly one request — `{"RequestCurrentLayerName":{}}` or
+ * `{"RequestLayerNames":{}}` — and reports the daemon's live answer. The
+ * default mode reports the live active layer (which may be a transient layer
+ * held by a key), NOT the persisted/default layer; `--list` reports every
+ * layer in the loaded config, in daemon-reported order. It has no
+ * layer-changing command.
  *
  * Importable API:
  *
- *   import { queryCurrentLayerName } from "./tools/status.ts";
- *   const result = await queryCurrentLayerName("127.0.0.1:10000");
- *   if (result.available) console.log(result.layer);
+ *   import { queryCurrentLayerName, queryLayerNames } from "./tools/status.ts";
+ *   const active = await queryCurrentLayerName("127.0.0.1:10000");
+ *   const known = await queryLayerNames("127.0.0.1:10000");
  */
 
-import { createConnection } from "node:net";
 import { realpath } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-/** The single request line this tool ever sends. Externally tagged, per kanata's tcp_protocol. */
-export const REQUEST_CURRENT_LAYER_NAME: string = '{"RequestCurrentLayerName":{}}';
+import {
+  DEFAULT_TIMEOUT_MS,
+  MAX_TIMEOUT_MS,
+  isRecord,
+  parseAddress,
+  preview,
+  queryKanata,
+  type Classification,
+  type ProtocolFailure,
+  type ProtocolFailureKind,
+} from "./protocol.ts";
 
-export const DEFAULT_TIMEOUT_MS: number = 2_000;
-export const MAX_TIMEOUT_MS: number = 30_000;
-/** Cap on bytes read while filtering unsolicited traffic (connect-time LayerChange, events, acks). */
-export const DEFAULT_MAX_BUFFER_BYTES: number = 1_048_576;
+export { parseAddress } from "./protocol.ts";
+export type { ParsedAddress } from "./protocol.ts";
+export { DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, DEFAULT_MAX_BUFFER_BYTES } from "./protocol.ts";
+
+/** The request line the default (current-layer) mode sends. Externally tagged, per kanata's tcp_protocol. */
+export const REQUEST_CURRENT_LAYER_NAME: string = '{"RequestCurrentLayerName":{}}';
+/** The request line `--list` mode sends. */
+export const REQUEST_LAYER_NAMES: string = '{"RequestLayerNames":{}}';
 
 export type LayerQueryOk = {
   available: true;
@@ -38,21 +55,18 @@ export type LayerQueryOk = {
   layer: string;
 };
 
-export type LayerQueryFailureKind =
-  | "refused" // ECONNREFUSED — nothing is listening at the address
-  | "unreachable" // DNS/routing failures (ENOTFOUND, EAI_AGAIN, EHOSTUNREACH, ENETUNREACH, ...)
-  | "timeout" // deadline elapsed before a usable response
-  | "closed" // peer closed the connection before answering
-  | "error" // daemon replied with an Error message
-  | "protocol"; // malformed or unusable response traffic
-
-export type LayerQueryFailure = {
-  available: false;
-  kind: LayerQueryFailureKind;
-  message: string;
-};
+export type LayerQueryFailureKind = ProtocolFailureKind;
+export type LayerQueryFailure = ProtocolFailure;
 
 export type LayerQueryResult = LayerQueryOk | LayerQueryFailure;
+
+export type LayerNamesQueryOk = {
+  available: true;
+  /** Every layer in the daemon's loaded config, in daemon-reported order. */
+  layers: string[];
+};
+
+export type LayerNamesQueryResult = LayerNamesQueryOk | LayerQueryFailure;
 
 export type LayerQueryOptions = {
   /** Overall deadline (ms) for connect plus response. Bounded to MAX_TIMEOUT_MS by the CLI. */
@@ -61,105 +75,41 @@ export type LayerQueryOptions = {
   maxBufferBytes?: number;
 };
 
-export type ParsedAddress = { host: string; port: number };
-
-/**
- * Parse an explicit `HOST:PORT` address. Accepts IPv4 hosts, named hosts, and
- * bracketed IPv6 (`[::1]:10000`). Returns null when the shape is wrong; there
- * is deliberately NO default address.
- */
-export function parseAddress(address: string): ParsedAddress | null {
-  const trimmed = address.trim();
-  let host: string;
-  let portText: string;
-  if (trimmed.startsWith("[")) {
-    const close = trimmed.indexOf("]");
-    if (close === -1) return null;
-    host = trimmed.slice(1, close);
-    const rest = trimmed.slice(close + 1);
-    if (!rest.startsWith(":")) return null;
-    portText = rest.slice(1);
-  } else {
-    const colon = trimmed.lastIndexOf(":");
-    if (colon === -1) return null;
-    host = trimmed.slice(0, colon);
-    portText = trimmed.slice(colon + 1);
-  }
-  if (host.length === 0) return null;
-  if (!/^\d+$/.test(portText)) return null;
-  const port: number = Number.parseInt(portText, 10);
-  if (port < 1 || port > 65_535) return null;
-  return { host, port };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function preview(text: string, limit = 160): string {
-  const flat = text.replaceAll("\n", "\\n");
-  return flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
-}
-
-/**
- * Classify one decoded server line. Returns null for messages this query
- * ignores — kanata pushes unsolicited traffic on the same connection:
- * the connect-time `LayerChange`, later `LayerChange`s, `MessagePush`,
- * `HoldActivated`/`TapActivated`, `ConfigFileReload`, unrelated responses
- * (`LayerNames`, `FakeKeyNames`, `CurrentLayerInfo`, `HelloOk`,
- * `ReloadResult`), and `{"status":"Ok"}` acks.
- */
-function classifyMessage(message: unknown): LayerQueryResult | null {
-  if (!isRecord(message)) {
-    return {
-      available: false,
-      kind: "protocol",
-      message: `non-object response line: ${preview(JSON.stringify(message))}`,
-    };
-  }
-  if ("CurrentLayerName" in message) {
+function classifyCurrentLayerName(message: unknown): Classification<string> {
+  if (isRecord(message) && "CurrentLayerName" in message) {
     const body = message["CurrentLayerName"];
     if (isRecord(body) && typeof body["name"] === "string") {
-      return { available: true, layer: body["name"] };
+      return { type: "ok", value: body["name"] };
     }
     return {
-      available: false,
-      kind: "protocol",
-      message: `malformed CurrentLayerName response: ${preview(JSON.stringify(message))}`,
+      type: "fail",
+      failure: {
+        available: false,
+        kind: "protocol",
+        message: `malformed CurrentLayerName response: ${preview(JSON.stringify(message))}`,
+      },
     };
   }
-  if ("Error" in message) {
-    const body = message["Error"];
-    const msg =
-      isRecord(body) && typeof body["msg"] === "string" ? body["msg"] : JSON.stringify(body);
-    return { available: false, kind: "error", message: `daemon error: ${msg}` };
-  }
-  if (message["status"] === "Error") {
-    const msg =
-      typeof message["msg"] === "string" ? message["msg"] : JSON.stringify(message["msg"]);
-    return { available: false, kind: "error", message: `daemon error: ${msg}` };
-  }
-  return null;
+  return { type: "ignore" };
 }
 
-function classifySocketError(
-  err: NodeJS.ErrnoException,
-  host: string,
-  port: number,
-): LayerQueryFailure {
-  if (err.code === "ECONNREFUSED") {
+function classifyLayerNames(message: unknown): Classification<string[]> {
+  if (isRecord(message) && "LayerNames" in message) {
+    const body = message["LayerNames"];
+    const names = isRecord(body) ? body["names"] : undefined;
+    if (Array.isArray(names) && names.every((name: unknown): boolean => typeof name === "string")) {
+      return { type: "ok", value: names as string[] };
+    }
     return {
-      available: false,
-      kind: "refused",
-      message: `connection refused at ${host}:${port} — no kanata TCP server is listening there`,
+      type: "fail",
+      failure: {
+        available: false,
+        kind: "protocol",
+        message: `malformed LayerNames response: ${preview(JSON.stringify(message))}`,
+      },
     };
   }
-  const kind: LayerQueryFailureKind = "unreachable";
-  return {
-    available: false,
-    kind,
-    message: `could not reach ${host}:${port}: ${err.code ?? err.message}`,
-  };
+  return { type: "ignore" };
 }
 
 /**
@@ -169,95 +119,44 @@ function classifySocketError(
  * (delivered as a rejection, not a sync throw); daemon/network failures are
  * values, not exceptions.
  */
-export function queryCurrentLayerName(
+export async function queryCurrentLayerName(
   address: string,
   options: LayerQueryOptions = {},
 ): Promise<LayerQueryResult> {
-  const timeoutMs: number = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const maxBytes: number = options.maxBufferBytes ?? DEFAULT_MAX_BUFFER_BYTES;
-  const parsed = parseAddress(address);
-  if (parsed === null) {
-    return Promise.reject(
-      new TypeError(`invalid --address (expected HOST:PORT or [v6]:PORT): ${address}`),
-    );
-  }
-  const { host, port } = parsed;
+  const outcome = await queryKanata<string>(
+    address,
+    {
+      request: REQUEST_CURRENT_LAYER_NAME,
+      responseLabel: "CurrentLayerName",
+      timeoutMs: options.timeoutMs,
+      maxBufferBytes: options.maxBufferBytes,
+    },
+    classifyCurrentLayerName,
+  );
+  return outcome.available ? { available: true, layer: outcome.value } : outcome;
+}
 
-  return new Promise<LayerQueryResult>((resolve) => {
-    let settled = false;
-    let pending: Buffer = Buffer.alloc(0);
-    let bytesRead = 0;
-
-    const socket = createConnection({ host, port });
-
-    const finish = (result: LayerQueryResult): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(deadline);
-      socket.destroy();
-      resolve(result);
-    };
-
-    const deadline = setTimeout((): void => {
-      finish({
-        available: false,
-        kind: "timeout",
-        message: `no CurrentLayerName response within ${timeoutMs} ms`,
-      });
-    }, timeoutMs);
-
-    socket.on("connect", (): void => {
-      socket.write(`${REQUEST_CURRENT_LAYER_NAME}\n`);
-    });
-
-    socket.on("data", (chunk: Buffer): void => {
-      bytesRead += chunk.length;
-      if (bytesRead > maxBytes) {
-        finish({
-          available: false,
-          kind: "protocol",
-          message: `exceeded ${maxBytes} byte read budget while filtering unsolicited messages`,
-        });
-        return;
-      }
-      pending = Buffer.concat([pending, chunk]);
-      let newline = pending.indexOf(0x0a);
-      while (newline !== -1) {
-        const line = pending.subarray(0, newline).toString("utf8").trimEnd();
-        pending = pending.subarray(newline + 1);
-        newline = pending.indexOf(0x0a);
-        if (line.length === 0) continue;
-        let message: unknown;
-        try {
-          message = JSON.parse(line);
-        } catch {
-          finish({
-            available: false,
-            kind: "protocol",
-            message: `non-JSON response line: ${preview(line)}`,
-          });
-          return;
-        }
-        const outcome = classifyMessage(message);
-        if (outcome !== null) {
-          finish(outcome);
-          return;
-        }
-      }
-    });
-
-    socket.on("close", (): void => {
-      finish({
-        available: false,
-        kind: "closed",
-        message: "connection closed before CurrentLayerName response",
-      });
-    });
-
-    socket.on("error", (err: NodeJS.ErrnoException): void => {
-      finish(classifySocketError(err, host, port));
-    });
-  });
+/**
+ * Connect to an explicitly given kanata TCP server, send the read-only
+ * RequestLayerNames query, and resolve with the daemon's known layers (every
+ * layer in its loaded config, in daemon-reported order). Failure contract
+ * matches queryCurrentLayerName.
+ */
+export async function queryLayerNames(
+  address: string,
+  options: LayerQueryOptions = {},
+): Promise<LayerNamesQueryResult> {
+  const outcome = await queryKanata<string[]>(
+    address,
+    {
+      request: REQUEST_LAYER_NAMES,
+      responseLabel: "LayerNames",
+      timeoutMs: options.timeoutMs,
+      maxBufferBytes: options.maxBufferBytes,
+    },
+    classifyLayerNames,
+  );
+  return outcome.available ? { available: true, layers: outcome.value } : outcome;
 }
 
 // ---------------------------------------------------------------------------
@@ -268,43 +167,57 @@ export type StatusCliOptions = {
   address: string;
   timeoutMs: number;
   json: boolean;
+  /** List the daemon's known layers instead of querying the current active layer. */
+  list: boolean;
 };
 
 export type ParseOk<T> = { ok: true; value: T };
 export type ParseFailure = { ok: false; error: string };
 export type ParseResult<T> = ParseOk<T> | ParseFailure;
 
-export const STATUS_HELP: string = `kanata status — read-only query of a kanata daemon's CURRENT ACTIVE layer
+export const STATUS_HELP: string = `kanata status — read-only queries of a kanata daemon's TCP server
+
+Modes (mutually exclusive; default: current active layer):
+  (default)  current ACTIVE layer the daemon is in right now
+  --list     every KNOWN layer in the daemon's loaded config
 
 Usage:
   status.ts --address HOST:PORT [--timeout-ms N] [--json]
+  status.ts --address HOST:PORT --list [--timeout-ms N] [--json]
 
 Options:
   -a, --address HOST:PORT   kanata TCP server to query (REQUIRED — no default;
                             accepts 127.0.0.1:10000, localhost:10000, [::1]:10000)
   -t, --timeout-ms N        overall deadline for connect+response
                             (default ${DEFAULT_TIMEOUT_MS}, max ${MAX_TIMEOUT_MS})
+      --list                list known layers instead of the current active layer
       --json                machine-readable result on stdout
   -h, --help                this text
 
 Protocol (kanata tcp_protocol, newline-delimited JSON):
-  this tool sends exactly one line:  {"RequestCurrentLayerName":{}}
-  and resolves on the response:      {"CurrentLayerName":{"name":"<layer>"}}
-  unsolicited traffic is filtered: the connect-time {"LayerChange":{"new":…}}
-  announcement, later LayerChange/MessagePush/HoldActivated/TapActivated/
-  ConfigFileReload events, unrelated responses, and {"status":"Ok"} acks.
-  A daemon {"Error":{"msg":…}} or {"status":"Error"} line is reported as an error.
+  default mode sends:  {"RequestCurrentLayerName":{}}
+  and resolves on:     {"CurrentLayerName":{"name":"<layer>"}}
+  --list mode sends:   {"RequestLayerNames":{}}
+  and resolves on:     {"LayerNames":{"names":["<layer>",…]}}
+  unsolicited traffic is filtered in both modes: the connect-time
+  {"LayerChange":{"new":…}} announcement, later LayerChange/MessagePush/
+  HoldActivated/TapActivated/ConfigFileReload events, unrelated responses,
+  and {"status":"Ok"} acks. A daemon {"Error":{"msg":…}} or
+  {"status":"Error"} line is reported as an error. A LayerNames reply must
+  carry a names array of strings; anything else is a protocol error.
 
 Semantics:
-  reports the daemon's LIVE ACTIVE layer — the layer the state machine is in
-  right now (possibly a transient layer held by a key) — NOT the persisted
-  default/base layer from the config. There is no layer-changing command here.
-  An endpoint may live inside a private network namespace; query it from that
-  namespace. If nothing answers, report "unavailable", never a guessed layer.
-  This tool never starts or enables services.
+  default reports the daemon's LIVE ACTIVE layer — the layer the state
+  machine is in right now (possibly a transient layer held by a key) — NOT
+  the persisted default/base layer from the config. --list reports the
+  config's full layer set in daemon-reported order; it is a different
+  question from which layer is active. There is no layer-changing command
+  here. An endpoint may live inside a private network namespace; query it
+  from that namespace. If nothing answers, report "unavailable", never a
+  guessed layer. This tool never starts or enables services.
 
 Exit codes:
-  0  success (layer printed)
+  0  success (result printed)
   1  usage error (bad/missing arguments)
   2  unavailable (connection refused / unreachable)
   3  timeout
@@ -318,6 +231,7 @@ export function parseStatusArgs(
     address: "",
     timeoutMs: DEFAULT_TIMEOUT_MS,
     json: false,
+    list: false,
     help: false,
   };
   const need = (flag: string, i: number): string => {
@@ -340,6 +254,8 @@ export function parseStatusArgs(
           throw new Error(`--timeout-ms must be 1..${MAX_TIMEOUT_MS}, got: ${text}`);
         }
         value.timeoutMs = parsed;
+      } else if (arg === "--list") {
+        value.list = true;
       } else if (arg === "--json") {
         value.json = true;
       } else {
@@ -382,13 +298,42 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     process.stdout.write(`${STATUS_HELP}\n`);
     return 0;
   }
-  const { address, timeoutMs, json } = parsed.value;
+  const { address, timeoutMs, json, list } = parsed.value;
   if (parseAddress(address) === null) {
     process.stderr.write(
       `error: invalid --address (expected HOST:PORT or [v6]:PORT): ${address}\n`,
     );
     return 1;
   }
+
+  if (list) {
+    const result = await queryLayerNames(address, { timeoutMs });
+    if (result.available) {
+      if (json) {
+        process.stdout.write(
+          `${JSON.stringify({ available: true, layers: result.layers }, null, 2)}\n`,
+        );
+      } else {
+        process.stdout.write(`known layers (${result.layers.length}):\n`);
+        for (const layer of result.layers) {
+          process.stdout.write(`  ${layer}\n`);
+        }
+        process.stdout.write(`(every layer in the daemon's loaded config, in reported order)\n`);
+      }
+      return 0;
+    }
+    if (json) {
+      process.stdout.write(
+        `${JSON.stringify({ available: false, kind: result.kind, message: result.message }, null, 2)}\n`,
+      );
+    } else {
+      process.stderr.write(`unavailable (${result.kind}): ${result.message}\n`);
+      const hint = hintFor(result);
+      if (hint !== null) process.stderr.write(`${hint}\n`);
+    }
+    return exitCodeFor(result.kind);
+  }
+
   const result = await queryCurrentLayerName(address, { timeoutMs });
   if (result.available) {
     if (json) {

@@ -1,9 +1,10 @@
 # kanata tooling
 
 Reusable, dependency-free TypeScript tools for working with the kanata
-remapper on this host: a read-only **status** query against a kanata TCP
-server, and a **simulate** runner that drives `kanata_simulated_input` over
-JSON case files. Both are executable CLIs and importable APIs.
+remapper on this host: read-only **status** queries against a kanata TCP
+server (current active layer, known layers), and a **simulate** runner that
+drives `kanata_simulated_input` over JSON case files. Both are executable
+CLIs and importable APIs.
 
 This directory is tooling, **not installation**: nothing here installs,
 configures, enables, or starts kanata or any service. Playbooks
@@ -15,6 +16,9 @@ configures, enables, or starts kanata or any service. Playbooks
 # Which layer is a kanata daemon ACTUALLY in right now?
 node kanata/tools/status.ts --address 127.0.0.1:10000
 
+# Which layers does its loaded config define?
+node kanata/tools/status.ts --address 127.0.0.1:10000 --list
+
 # Run the inert BlueTurn fixture cases through the real simulator.
 node kanata/tools/simulate.ts \
   --config kanata/fixtures/blueturn-layers.kbd \
@@ -22,6 +26,7 @@ node kanata/tools/simulate.ts \
 
 # Machine-readable variants.
 node kanata/tools/status.ts   --address 127.0.0.1:10000 --json
+node kanata/tools/status.ts   --address 127.0.0.1:10000 --list --json
 node kanata/tools/simulate.ts --config ... --cases ... --json
 ```
 
@@ -34,36 +39,59 @@ pnpm exec vp fmt kanata --check                   # formatting
 pnpm exec vp lint kanata                          # lint
 ```
 
-## status.ts — current ACTIVE layer
+## status.ts — current ACTIVE layer, or KNOWN layers
 
-`node kanata/tools/status.ts --address HOST:PORT [--timeout-ms 2000] [--json]`
+```sh
+node kanata/tools/status.ts --address HOST:PORT [--timeout-ms 2000] [--json]
+node kanata/tools/status.ts --address HOST:PORT --list [--timeout-ms 2000] [--json]
+```
 
-- The address is **required**; there is no default daemon.
-- Sends exactly one request over `node:net`:
+Two mutually exclusive modes; both send exactly one read-only request:
+
+- default — current active layer:
 
   ```json
   { "RequestCurrentLayerName": {} }
   ```
 
-  and resolves on the daemon's reply:
+  resolves on the daemon's reply:
 
   ```json
   { "CurrentLayerName": { "name": "alt-hl" } }
   ```
 
+- `--list` — known layers (every layer in the loaded config, in
+  daemon-reported order):
+
+  ```json
+  { "RequestLayerNames": {} }
+  ```
+
+  resolves on:
+
+  ```json
+  { "LayerNames": { "names": ["pages", "alt-hl", "win-hl"] } }
+  ```
+
+  `--list --json` prints `{"available":true,"layers":[…]}`. A `LayerNames`
+  reply whose `names` is not an array of strings is a protocol error.
+
+- The address is **required**; there is no default daemon.
 - The wire protocol is newline-delimited JSON (kanata's `tcp_protocol` crate).
   A kanata server pushes **unsolicited** traffic on the same connection: a
   connect-time `{"LayerChange":{"new":"…"}}` announcing the current layer,
   later `LayerChange`s, `MessagePush`, `HoldActivated`/`TapActivated`,
-  `ConfigFileReload`, unrelated responses (`LayerNames`, `HelloOk`, …), and
-  `{"status":"Ok"}` acks. The tool filters all of that, reassembles fragmented
-  lines, bounds what it reads (1 MiB default), and reports the first
-  `CurrentLayerName` (or `Error`/`{"status":"Error"}`) it sees.
-- **Active layer vs base layer**: the answer is the daemon's _live active_
-  layer — what `layout.current_layer()` says right now, possibly a transient
-  layer held by a key — **not** the persisted default/base layer from the
-  config, for which there is no TCP message at all. Do not label the output a
-  "default".
+  `ConfigFileReload`, unrelated responses (`HelloOk`, `CurrentLayerName` when
+  listing, …), and `{"status":"Ok"}` acks. The tool filters all of that —
+  including ignoring `LayerChange` in `--list` mode — reassembles fragmented
+  lines, bounds what it reads (1 MiB default), and reports the first reply
+  matching the active query (or `Error`/`{"status":"Error"}`).
+- **Active layer vs base layer vs known layers**: the default answer is the
+  daemon's _live active_ layer — what `layout.current_layer()` says right
+  now, possibly a transient layer held by a key — **not** the persisted
+  default/base layer from the config, for which there is no TCP message at
+  all. Do not label the output a "default". `--list` answers a different
+  question: which layers exist at all.
 - Failures are values, not crashes: refused/unreachable → exit 2, timeout →
   exit 3, protocol/daemon error → exit 4; usage problems → exit 1. The tool
   never starts or enables services.
@@ -79,10 +107,16 @@ service restarts are outside this tool.
 Import API:
 
 ```ts
-import { queryCurrentLayerName } from "./kanata/tools/status.ts";
-const result = await queryCurrentLayerName("127.0.0.1:10000");
-if (result.available) console.log(result.layer); // else result.kind / result.message
+import { queryCurrentLayerName, queryLayerNames } from "./kanata/tools/status.ts";
+const active = await queryCurrentLayerName("127.0.0.1:10000");
+if (active.available) console.log(active.layer); // else active.kind / active.message
+const known = await queryLayerNames("127.0.0.1:10000");
+if (known.available) console.log(known.layers); // same failure contract
 ```
+
+The TCP framing, deadline, budget, and error handling live in
+`kanata/tools/protocol.ts` (`queryKanata`), shared by both queries; the
+status module only contributes each reply's classifier and the CLI.
 
 ## simulate.ts — case files through kanata_simulated_input
 
@@ -158,6 +192,8 @@ the parent owns those fixtures.
 
 ## Layout & provenance
 
+- `kanata/tools/protocol.ts` — the shared bounded TCP client (framing,
+  deadline, read budget, error mapping) behind every status query.
 - `kanata/tools/status.ts`, `kanata/tools/simulate.ts` — the tools (direct
   `node file.ts` execution; no build step, no dependencies beyond node).
 - `kanata/tests/*.test.ts` — vitest suites.
@@ -170,7 +206,8 @@ this tooling was written by opencode session
 `opencode://ses_e9af75db6ffeGTiupmiWC7KRPK`, which also
 verified the live TCP protocol against `/usr/local/src/kanata-git/repo`
 sources (`src/tcp_server.rs`, `tcp_protocol/src/lib.rs`) and the simulator's
-actual stdout/stderr shapes.
+actual stdout/stderr shapes, and later added the `--list`/`queryLayerNames`
+known-layers mode on top of the extracted `protocol.ts` client.
 
 The parent session `opencode://ses_e9af7a661ffeaagXzuUaJeP4IM` contributed the
 Page Up/Down-only BlueTurn fixture and private-endpoint deployment integration;
