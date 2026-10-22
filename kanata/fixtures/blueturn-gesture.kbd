@@ -1,0 +1,16 @@
+;; Optional controller contribution, included only by blueturn-layers.kbd.
+;; Both-input tap cycles pages -> alt-hl -> win-hl -> pages.
+;; Both-input hold resets to pages; simultaneous hardware reporting unverified.
+;; Omitting this file removes chord interception AND its recognition delay.
+;; This replaces, rather than preserves, the old left-hold media overlay.
+(defalias
+  cycle (switch
+    ((base-layer pages)) (layer-switch alt-hl) break
+    ((base-layer alt-hl)) (layer-switch win-hl) break
+    () (layer-switch pages) break
+  )
+  mode (tap-hold 700 700 @cycle (layer-switch pages))
+)
+(defchordsv2
+  (pgup pgdn) @mode 100 all-released ()
+)

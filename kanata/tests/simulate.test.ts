@@ -301,30 +301,33 @@ describe("simulate CLI end to end", () => {
   }, 10_000);
 });
 
-/** Optional: runs the real simulator against the parent-owned fixtures when both exist. */
-describe("kanata/fixtures via the real simulator (optional)", () => {
-  const fixturesRoot = resolve(PROJECT_ROOT, "kanata", "fixtures");
-  const configPath = join(fixturesRoot, "blueturn-layers.kbd");
-  const casesPath = join(fixturesRoot, "blueturn-layers.cases.json");
+/** Optional real-engine tests: both output-only and gesture-enabled entrypoints. */
+describe.each(["blueturn-layers", "blueturn-outputs"])(
+  "%s via the real simulator (optional)",
+  (fixture) => {
+    const fixturesRoot = resolve(PROJECT_ROOT, "kanata", "fixtures");
+    const configPath = join(fixturesRoot, `${fixture}.kbd`);
+    const casesPath = join(fixturesRoot, `${fixture}.cases.json`);
 
-  it.skipIf(!existsSync(configPath) || !existsSync(casesPath) || !existsSync(DEFAULT_SIMULATOR))(
-    "all fixture cases pass exactly",
-    async () => {
-      const cases = loadCases(await readFile(casesPath, "utf8"));
-      const report = await runSimulations({
-        config: configPath,
-        cases,
-        simulator: DEFAULT_SIMULATOR,
-        timeoutMs: 30_000,
-      });
-      for (const outcome of report.outcomes) {
-        if (outcome.status !== "pass") {
-          console.error(JSON.stringify(outcome, null, 2));
+    it.skipIf(!existsSync(configPath) || !existsSync(casesPath) || !existsSync(DEFAULT_SIMULATOR))(
+      "all fixture cases pass exactly",
+      async () => {
+        const cases = loadCases(await readFile(casesPath, "utf8"));
+        const report = await runSimulations({
+          config: configPath,
+          cases,
+          simulator: DEFAULT_SIMULATOR,
+          timeoutMs: 30_000,
+        });
+        for (const outcome of report.outcomes) {
+          if (outcome.status !== "pass") {
+            console.error(JSON.stringify(outcome, null, 2));
+          }
         }
-      }
-      expect(report.allPassed).toBe(true);
-      expect(report.outcomes).toHaveLength(cases.length);
-    },
-    120_000,
-  );
-});
+        expect(report.allPassed).toBe(true);
+        expect(report.outcomes).toHaveLength(cases.length);
+      },
+      120_000,
+    );
+  },
+);

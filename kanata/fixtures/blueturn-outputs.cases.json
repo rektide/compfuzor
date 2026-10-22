@@ -1,0 +1,22 @@
+[
+  {
+    "name": "without controller, ordinary pedals still page",
+    "input": "d:pgup t:35 u:pgup t:200 d:pgdn t:35 u:pgdn t:200",
+    "expectedEvents": ["↓PgUp", "↑PgUp", "↓PgDown", "↑PgDown"]
+  },
+  {
+    "name": "without controller, Alt layer remains externally selectable",
+    "input": "ls:alt-hl t:10 d:pgup t:35 u:pgup t:200 d:pgdn t:35 u:pgdn t:200",
+    "expectedEvents": ["↓LAlt", "↓H", "↑LAlt", "↑H", "↓LAlt", "↓L", "↑LAlt", "↑L"]
+  },
+  {
+    "name": "without controller, Win layer remains externally selectable",
+    "input": "ls:win-hl t:10 d:pgup t:35 u:pgup t:200 d:pgdn t:35 u:pgdn t:200",
+    "expectedEvents": ["↓LGui", "↓H", "↑LGui", "↑H", "↓LGui", "↓L", "↑LGui", "↑L"]
+  },
+  {
+    "name": "without controller, simultaneous pedals do not change layers",
+    "input": "d:pgup t:30 d:pgdn t:50 u:pgup t:10 u:pgdn t:200 d:pgup t:35 u:pgup t:200",
+    "expectedEvents": ["↓PgUp", "↓PgDown", "↑PgUp", "↑PgDown", "↓PgUp", "↑PgUp"]
+  }
+]

@@ -24,6 +24,11 @@ node kanata/tools/simulate.ts \
   --config kanata/fixtures/blueturn-layers.kbd \
   --cases   kanata/fixtures/blueturn-layers.cases.json
 
+# Same output layers, but WITHOUT the optional pedal chord controller.
+node kanata/tools/simulate.ts \
+  --config kanata/fixtures/blueturn-outputs.kbd \
+  --cases kanata/fixtures/blueturn-outputs.cases.json
+
 # Machine-readable variants.
 node kanata/tools/status.ts   --address 127.0.0.1:10000 --json
 node kanata/tools/status.ts   --address 127.0.0.1:10000 --list --json
@@ -181,6 +186,25 @@ import { loadCases, parseSimulatorOutput, runSimulations } from "./kanata/tools/
 ```
 
 ## Tests
+
+### Output definitions versus optional gesture controller
+
+`fixtures/blueturn-outputs.kbd` defines the three output layers using only
+`pgup pgdn` as physical inputs. It is usable by itself: no chord interception,
+no gesture recognition delay, but the layers remain externally selectable.
+The output-only cases use simulator `ls:` commands to model external selection;
+these commands are **not additional hardware inputs**.
+
+`fixtures/blueturn-layers.kbd` includes those same definitions plus
+`blueturn-gesture.kbd`, the optional both-pedal controller. Five controller cases
+and four output-only cases exercise both entrypoints. None is installed or
+registered with CONFIG. Their relative includes are fixture-local; production
+receiver stanzas require validated absolute paths.
+
+This demonstrates independently selectable **config contributions**. Toggling
+the gesture live as a runtime overlay, or reconciling a watched file's ordered
+overlay stack, is separate [Kanata source work](/design/kanata-layer-report/index.md),
+not something these fixtures claim to implement.
 
 `kanata/tests/` uses vitest with local fake TCP servers (success amid
 unsolicited traffic, fragmentation, timeout, refusal, daemon errors, early
