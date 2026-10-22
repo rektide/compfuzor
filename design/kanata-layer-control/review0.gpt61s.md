@@ -164,3 +164,32 @@ thread. The next checkpoint must distinguish proven wake/mailbox liveness from
 the still-unimplemented processing-loop placement requirements. Stop before
 I1 CLI/runtime wiring; reporting expansion, runtime gesture gating, recreation
 and live deployment remain outside this F2 scope.
+
+# Observer checkpoint review and runtime authorization
+
+The [F2 evidence](implementation-observer0.gpt61s.md), mailbox batch and worker
+lifecycle APIs were reviewed. Parent accepts bounded reader/stability stage
+`a0690002f8c1` and worker/handoff stage `35ce3c47572e`. Two equal complete byte-
+and-inventory samples establish observed stability, not a multi-file writer
+transaction. A full wake channel retries before further potentially blocking
+reads. Whole-batch ingestion preserves the acknowledged-state retention rule.
+
+The worker owns no engine/Authority and performs no source writes. A blocked
+filesystem can outlive bounded shutdown; source freshness is not guaranteed.
+An idle consumed mailbox sends no connectivity keepalives, so channel
+disconnection cannot substitute for explicit owner teardown.
+
+Next authorization is **I1 only**, in separate coherent CLI, runtime and reload
+stages as needed. It must wire zero/one source, independent policies/reporting,
+strict config compatibility, no source I/O/workers under `--check`, runtime path
+alias/collision checks, current-epoch application and acknowledgement, and
+transactional reload preflight. Drain every processing boundary, immediately
+before blocking, and before handling/ticking newly collected input—not merely
+on WakeUp. Ingest the whole drained batch before one final apply/ack.
+
+Lifecycle ownership must explicitly stop the worker on terminal input or
+processing-loop exit; its sender clone must not keep shutdown alive forever.
+Bounded join/Drop occurs outside engine/input locks. Reload must not mutate
+native output/layout and only then discover a failed observer epoch update.
+Return at the integration gate before R1 control-report diagnostics, runtime
+gesture gating, recreation, transactional-directory publication or live adoption.
