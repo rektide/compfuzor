@@ -3,21 +3,34 @@
     "name": "three-layer cycle, either chord order, no leaked chord keys",
     "input": "d:pgup t:35 u:pgup t:200 d:pgdn t:35 u:pgdn t:200 d:pgup t:30 d:pgdn t:50 u:pgup t:10 u:pgdn t:200 d:pgup t:35 u:pgup t:200 d:pgdn t:35 u:pgdn t:200 d:pgdn t:30 d:pgup t:50 u:pgdn t:10 u:pgup t:200 d:pgup t:35 u:pgup t:200 d:pgdn t:35 u:pgdn t:200 d:pgup t:30 d:pgdn t:50 u:pgup t:10 u:pgdn t:200 d:pgup t:35 u:pgup t:200",
     "expectedEvents": [
-      "↓PgUp", "↑PgUp", "↓PgDown", "↑PgDown",
-      "↓LAlt", "↓H", "↑LAlt", "↑H",
-      "↓LAlt", "↓L", "↑LAlt", "↑L",
-      "↓LGui", "↓H", "↑LGui", "↑H",
-      "↓LGui", "↓L", "↑LGui", "↑L",
-      "↓PgUp", "↑PgUp"
+      "↓PgUp",
+      "↑PgUp",
+      "↓PgDown",
+      "↑PgDown",
+      "↓LAlt",
+      "↓H",
+      "↑LAlt",
+      "↑H",
+      "↓LAlt",
+      "↓L",
+      "↑LAlt",
+      "↑L",
+      "↓LGui",
+      "↓H",
+      "↑LGui",
+      "↑H",
+      "↓LGui",
+      "↓L",
+      "↑LGui",
+      "↑L",
+      "↓PgUp",
+      "↑PgUp"
     ]
   },
   {
     "name": "hold chord resets from Alt without advancing on release",
     "input": "d:pgup t:30 d:pgdn t:50 u:pgup t:10 u:pgdn t:200 d:pgup t:35 u:pgup t:200 d:pgup t:30 d:pgdn t:800 u:pgup t:10 u:pgdn t:200 d:pgup t:35 u:pgup t:200 d:pgdn t:35 u:pgdn t:200",
-    "expectedEvents": [
-      "↓LAlt", "↓H", "↑LAlt", "↑H",
-      "↓PgUp", "↑PgUp", "↓PgDown", "↑PgDown"
-    ]
+    "expectedEvents": ["↓LAlt", "↓H", "↑LAlt", "↑H", "↓PgUp", "↑PgUp", "↓PgDown", "↑PgDown"]
   },
   {
     "name": "hold chord resets from Win without advancing on release",

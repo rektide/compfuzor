@@ -7,8 +7,8 @@
  *
  *   node kanata/tools/status.ts --address 127.0.0.1:10000 [--timeout-ms 2000] [--json]
  *
- * The address is REQUIRED and has no default: on this host no kanata TCP server
- * is enabled, and this tool never starts, stops, or enables services. It sends
+ * The address is REQUIRED and has no default. An endpoint may live inside a
+ * private network namespace; this tool never starts, stops, or enables services. It sends
  * exactly one request — `{"RequestCurrentLayerName":{}}` — and reports the
  * daemon's live active layer (which may be a transient layer held by a key),
  * NOT the persisted/default layer. It has no layer-changing command.
@@ -299,8 +299,9 @@ Semantics:
   reports the daemon's LIVE ACTIVE layer — the layer the state machine is in
   right now (possibly a transient layer held by a key) — NOT the persisted
   default/base layer from the config. There is no layer-changing command here.
-  On this host no kanata TCP server is currently enabled; if nothing listens
-  you get "unavailable". This tool never starts or enables services.
+  An endpoint may live inside a private network namespace; query it from that
+  namespace. If nothing answers, report "unavailable", never a guessed layer.
+  This tool never starts or enables services.
 
 Exit codes:
   0  success (layer printed)
@@ -360,12 +361,12 @@ function exitCodeFor(kind: LayerQueryFailureKind): number {
   return 4;
 }
 
-function hintFor(failure: LayerQueryFailure, address: string): string | null {
+function hintFor(failure: LayerQueryFailure): string | null {
   if (failure.kind === "refused" || failure.kind === "unreachable") {
-    return `no kanata TCP server at ${address}; none is enabled on this host (this tool never enables services)`;
+    return `check the endpoint address and network namespace; this tool never enables services`;
   }
   if (failure.kind === "timeout") {
-    return `the daemon accepted the connection but never answered; is it responsive?`;
+    return `no usable response before the deadline; check reachability and daemon responsiveness`;
   }
   return null;
 }
@@ -406,7 +407,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     );
   } else {
     process.stderr.write(`unavailable (${result.kind}): ${result.message}\n`);
-    const hint = hintFor(result, address);
+    const hint = hintFor(result);
     if (hint !== null) process.stderr.write(`${hint}\n`);
   }
   return exitCodeFor(result.kind);

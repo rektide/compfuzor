@@ -15,7 +15,7 @@ configures, enables, or starts kanata or any service. Playbooks
 # Which layer is a kanata daemon ACTUALLY in right now?
 node kanata/tools/status.ts --address 127.0.0.1:10000
 
-# Run the parent-owned BlueTurn fixture cases through the real simulator.
+# Run the inert BlueTurn fixture cases through the real simulator.
 node kanata/tools/simulate.ts \
   --config kanata/fixtures/blueturn-layers.kbd \
   --cases   kanata/fixtures/blueturn-layers.cases.json
@@ -68,12 +68,13 @@ pnpm exec vp lint kanata                          # lint
   exit 3, protocol/daemon error → exit 4; usage problems → exit 1. The tool
   never starts or enables services.
 
-**Status on this host**: no kanata TCP server is enabled — `kanata.service`
-and `kanata-blueturn.service` run without `--port`, and nothing listens. A
-status query here returns `unavailable (refused)` until a config with the
-TCP server is deliberately enabled through the playbooks (kanata.srv.pb
-supports `--port 127.0.0.1:<KANATA_DIAL_KEYBOARD_PORT>` for the dial
-keyboard). That enabling is outside this tool.
+**Private endpoints**: this host's BlueTurn status deployment is documented in
+[the private layer-status guide](/doc/input/kanata-status.md). Query inside its
+network namespace with `sudo nsenter --target PID --net -- node …`; a refused
+query from host loopback does not prove that a private endpoint is down. Main's
+optional dial publisher is a separate deployment, not a reason to enable the
+whole dial integration just to read pedal status. Endpoint installation and
+service restarts are outside this tool.
 
 Import API:
 
@@ -161,13 +162,16 @@ the parent owns those fixtures.
   `node file.ts` execution; no build step, no dependencies beyond node).
 - `kanata/tests/*.test.ts` — vitest suites.
 - `kanata/tsconfig.json` — isolated tsgo typecheck (extends the root config).
-- `kanata/fixtures/` — parent-owned fixtures and design notes; not this
-  tooling's to edit.
+- `kanata/fixtures/` — inert interaction fixtures, not enrolled/installed keymaps.
 - `.test-agent/kanata-tools/` — gitignored scratch (see its README).
 
 Knowledge-note convention for this repo asks for contributing sessions:
 this tooling was written by opencode session
-`opencode://ses_e9af75db6ffeGTiupmiWC7KRPK` (happy-star), which also
+`opencode://ses_e9af75db6ffeGTiupmiWC7KRPK`, which also
 verified the live TCP protocol against `/usr/local/src/kanata-git/repo`
 sources (`src/tcp_server.rs`, `tcp_protocol/src/lib.rs`) and the simulator's
 actual stdout/stderr shapes.
+
+The parent session `opencode://ses_e9af7a661ffeaagXzuUaJeP4IM` contributed the
+Page Up/Down-only BlueTurn fixture and private-endpoint deployment integration;
+the operator has not selected that fixture as the live pedal mapping.
