@@ -281,11 +281,24 @@
 
 - name: 'Generate systemd drop-in install script'
   set_fact:
-    BINS: "{{ BINS | merge_list([_bin_item] | annotate_bins('systemd'), preset='bins_generated') }}"
+    # template_value eagerly renders _bin_item at THIS task's scope -- where
+    # _dropin_rows is defined -- so the stored BINS entry's `generated` field
+    # is the concrete install-dropin.sh text. Without it the field stays a
+    # lazy `{{ lookup('template', ...) }}` string that later deep renders
+    # (gen_status merge_subsys et al) evaluate without _dropin_rows
+    # (the documented lazy-template trap; the resolve filter re-enters Jinja
+    # from inside filter evaluation and can swallow MarkerError on
+    # ansible-core >= 2.19 -- library/lookup_plugins/template_value.py).
+    BINS: "{{ BINS | merge_list([lookup('template_value', _bin_item)] | annotate_bins('systemd'), preset='bins_generated') }}"
   when:
     - _dropin_entries | length > 0
     - SYSTEMD_INSTALL_BYPASS is deffalsy
   vars:
+    # Emitted as a LIST: joining here would need a '\n' escape, and escape
+    # sequences inside block-scalar (>-) template sources are rendered
+    # LITERALLY by ansible-core >= 2.19's nested re-templating (probed live:
+    # flow-scalar sources process them, block scalars do not). The join runs
+    # in _bin_item.generated's flow string below, where escapes work.
     _dropin_rows: >-
       {%- set rows = [] -%}
       {%- for entry in _dropin_entries -%}
@@ -298,11 +311,13 @@
         {%- set sudo_cmd = '-' if scope == 'user' else 'sudo' -%}
         {%- set _ = rows.append('  "' ~ name ~ '|' ~ target ~ '|' ~ unit_dir ~ '|' ~ systemctl ~ '|' ~ sudo_cmd ~ '"') -%}
       {%- endfor -%}
-      {{ rows | join('\n') }}
+      {{ rows }}
     _bin_item:
       name: install-dropin.sh
       helpers: false
-      generated: "{{ lookup('template', 'files/systemd/install-dropin.sh') }}"
+      # template_vars pins the joined rows for this render; the join's '\n'
+      # escape lives in this FLOW string, so it becomes a real newline.
+      generated: "{{ lookup('template', 'files/systemd/install-dropin.sh', template_vars={'_dropin_rows': _dropin_rows | join('\n')}) }}"
 
 - name: 'Add systemd install-unit.sh script to BINS'
   set_fact:
