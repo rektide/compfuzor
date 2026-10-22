@@ -10,6 +10,8 @@ sources:
     title: Operator approves private BlueTurn status, requests an easily replaceable namespace drop-in, disables stale udevmon and commissions an isolated layer-report source variant
   - resource: /kanata-blueturn.srv.pb
     title: Separate namespace and optional endpoint drop-ins without changing the pedal keymap
+  - resource: /vars/kanata-blueturn-status.yaml
+    title: Scalar-only staging profile preserves keymap and suppresses execution/activation
   - resource: /skill/systemd.md
     title: Existing SYSTEMD_DROPINS declarations and authored-only drop-in sections
   - resource: /tasks/compfuzor/vars_systemd_unit.tasks
@@ -86,9 +88,7 @@ Preserve the current keymap when refreshing the BlueTurn declaration:
 
 ```sh
 ansible-playbook -i 'localhost,' -c local kanata-blueturn.srv.pb \
-  -e KANATA_CONFIG_PRESERVE=True -e KANATA_BLUETURN_STATUS_ENABLED=True \
-  -e BINS_RUN_BYPASS=True -e SYSTEMD_THUNK_BYPASS=True \
-  -e PKGS_BYPASS=True -e APT_BYPASS=True -e GLOBAL_BINS_BYPASS=True
+  -e @vars/kanata-blueturn-status.yaml
 ```
 
 This is a **targeted materialization command**, not a side-effect-free general

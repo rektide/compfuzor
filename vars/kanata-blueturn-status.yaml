@@ -1,0 +1,18 @@
+# Stage the canonical BlueTurn unit and its private layer-status drop-ins.
+#
+# ansible-playbook -i 'localhost,' -c local kanata-blueturn.srv.pb \
+#   -e @vars/kanata-blueturn-status.yaml
+#
+# The existing keymap stays byte-for-byte intact. Generated files/plans are
+# refreshed, but no bin, drop-in installer, enable/start or restart is run.
+# Inspect/install the selected unit/drop-ins and restart BlueTurn explicitly.
+# No declaration collections are passed as extra vars (their merges must work).
+KANATA_BLUETURN_STATUS_ENABLED: true
+KANATA_CONFIG_PRESERVE: true
+BINS_RUN_BYPASS: true
+SYSTEMD_THUNK_BYPASS: true
+SYSTEMD_ENABLE: false
+SYSTEMD_START: false
+PKGS_BYPASS: true
+APT_BYPASS: true
+GLOBAL_BINS_BYPASS: true

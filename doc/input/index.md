@@ -14,6 +14,8 @@ sources:
 
 # Input services
 
+- [Kanata tools](/kanata/README.md): reusable TypeScript current-layer queries, pure simulator case runner, and inert BlueTurn layer fixtures.
+- [Private BlueTurn layer status](/doc/input/kanata-status.md): separate namespace/endpoint drop-ins, explicit namespace-local queries, and reversible activation without changing mappings.
 - [Live Kanata re-entry assessment](/design/kanata-devices/reentry0.gpt61s.md): October 22 host inventory, old udevmon cleanup target, BlueTurn two-input layering proposal, inert-content boundaries, and Surface Dial controls/status.
 - [Kanata service and composable keymaps](/doc/input/kanata.md): independent Caps contributor, native CONFIG receiver, binary/service ownership, input permissions, and explicit migration/deck selection.
 - [Deck via the standard playbook](/doc/input/kanata-deck.md): slim scalar profile, real-file binary, standard install-* steps with deliberate systemctl, wheel directory access, and the unverified early-boot symlink boundary.

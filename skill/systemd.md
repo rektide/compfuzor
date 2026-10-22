@@ -4,10 +4,15 @@ title: "compfuzor: systemd unit generation"
 description: Systemd section declarations, defaults, rendering, and installation controls.
 resource: /skill/systemd.md
 status: maintained
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-22}
 generated:
   by: model:openai/gpt-6-astra
   at: 2026-10-13
 sources:
+  - resource: opencode://ses_e9af7a661ffeaagXzuUaJeP4IM
+    title: Document existing removable service drop-in declarations and activation/removal boundaries during BlueTurn status setup
+  - resource: /files/systemd/install-dropin.sh
+    title: Separate drop-in installer, scope selection, manager reload and name-filter behavior
   - resource: /tasks/compfuzor/vars_systemd_unit.tasks
     title: Section merging and unit/install artifact generation
   - resource: /vars/systemd.yaml
@@ -92,6 +97,53 @@ For `SYSTEMD_ROOTS` (and `SYSTEMD_VARS_ROOT`), section values merge in order:
 defaults → top-level section → root section. A root can suppress an inherited
 section with `false` or `null`. Drop-ins receive only their authored directives,
 without section defaults.
+
+## Service drop-ins
+
+Use `SYSTEMD_DROPINS` to author independently installable policy for an
+existing service, without copying its full unit:
+
+```yaml
+SYSTEMD_DROPINS:
+  10-private-network:
+    target: example.service
+    scope: system
+    SYSTEMD_SERVICES:
+      PrivateNetwork: true
+  50-command:
+    target: example.service
+    SYSTEMD_SERVICES:
+      ExecStart:
+        - ""
+        - /usr/local/bin/example --status-port 12345
+```
+
+The mapping key names the `.conf` file (`name:` can override it). `target:`
+defaults to `NAME.service`; use an explicit full unit name when contributing
+from another deployment. `scope:` defaults to `SYSTEMD_SCOPE`, then system.
+`SYSTEMD_DROPIN` supplies one spec named after `NAME`; `SYSTEMD_DROPINS` also
+accepts a list. Use one of the two declarations, not both.
+
+Drop-ins render to `ETC/<target>.d/<name>.conf` and contain only authored
+sections/directives, without unit defaults. A list beginning with `""` emits an
+empty assignment followed by replacement values, as systemd requires when
+replacing `ExecStart` or resetting accumulated address-family filters.
+
+Rendering emits a separate `bin/install-dropin.sh`. Invoking it links (or
+`--copy` copies) the selected `.conf` files into the system/user manager's unit
+directory and runs `daemon-reload`; it does **not restart services**. Installing
+only the base unit does not install its drop-ins. With a name filter, note that
+the current installer falls back to **all declared drop-ins if no name
+matches**; a misspelled filter is not a safe no-op.
+
+To deactivate a linked drop-in, remove that exact installed link, reload the
+manager and deliberately restart the affected service when required. Its donor
+file can remain on disk. Omitting a declaration on a later render does not
+automatically unlink previously installed policy. `SYSTEMD_INSTALL_BYPASS`
+suppresses generation, not an already-installed drop-in's effect.
+
+The [BlueTurn private-status guide](/doc/input/kanata-status.md) demonstrates
+separate namespace and endpoint policy while retaining the current keymap.
 
 ## Minimal example
 
