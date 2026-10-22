@@ -986,6 +986,13 @@ BT:
 #- pulseaudio-module-bluetooth
 BT_X:
   - blueman
+SSH:
+  # compfuzor-mkosi-openssh: machines are first-class ansible targets.
+  # sshd is socket-activated via the console preset (81-console-ssh.preset);
+  # root login is key-based (PermitRootLogin prohibit-password default) --
+  # key baking is compfuzor-mkosi-ssh-key.
+  - openssh-server
+
 ZIM2_HOST:
   # Prereqs to run zim2.opt.pb + mise2.opt.pb user-mode INSIDE a built
   # machine (bin/postbuild-compfuzor.sh): the Zim host packages from

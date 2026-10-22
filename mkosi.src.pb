@@ -85,11 +85,13 @@
       - MEDIA
       - CONTAINER_CORE
       - ZIM2_HOST
+      - SSH
     ETC_DIRS:
       - mkosi.images/vps-seed
       - mkosi.images/vps-seed/mkosi.extra/usr/lib/systemd/system-preset
       - mkosi.images/oci
       - mkosi.images/console
+      - mkosi.images/console/mkosi.extra/usr/lib/systemd/system-preset
       - mkosi.images/disk
       - mkosi.images/disk/mkosi.repart
       - mkosi.images/disk/mkosi.extra/usr/local/bin
@@ -308,6 +310,21 @@
           install -D -m 0644 "$tmp/mise/man/man1/mise.1" "${BUILDROOT:?}/usr/local/share/man/man1/mise.1"
           rm -rf "$tmp"
           echo "mise v${ver} -> ${BUILDROOT:?}/usr/local/bin/mise"
+      # compfuzor-mkosi-openssh: socket-activated sshd (plain TCP :22, same
+      # seam as vps-seed). Lexicographic first-match beats any later
+      # "disable *" preset. Key-based root only (Debian default
+      # prohibit-password) until compfuzor-mkosi-ssh-key bakes authorized_keys.
+      - name: mkosi.images/console/mkosi.extra/usr/lib/systemd/system-preset/81-console-ssh.preset
+        content: |
+          enable ssh.socket
+      # ansible inventory for installed machines. Names resolve via
+      # libnss-mymachines when the host nsswitch lists `mymachines`
+      # (fallback: the ADDRESSES column of `machinectl list`).
+      - name: ansible-machines.ini
+        content: |
+          # Machines built by image.sh, installed via machine-install.ts.
+          [debos-machines]
+          debos-console ansible_user=root
       # Sample subimage that consumes the compfuzor PKGSETS list.
       # This is the config-driven replacement for build-debian.sh's
       # --package "$(commaSep etc/pkgs.txt)": the same lookup('pkgs') that
