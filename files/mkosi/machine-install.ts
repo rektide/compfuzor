@@ -1,41 +1,47 @@
 #!/usr/bin/env node
 
 /**
- * machine-install — install a built OS tree into machined's image store
- * (/var/lib/machines) using same-filesystem btrfs mechanisms, so the
- * "import" costs ~zero bytes instead of importctl's full-copy translation.
+ * machine-install — multi-call bin for the machine-image pipeline.
  *
- * Mechanisms, chosen by the source's detected scope:
- *   subvolume  `btrfs subvolume snapshot`     O(1): metadata-only clone
- *   directory  `subvolume create` +           ~zero bytes: per-file extent
- *              `cp -a --reflink=always`       sharing into a fresh subvolume
+ * Dispatches on the invoked name (busybox style), so one file serves all:
+ *   machine-install             compose: image + provision
+ *   machine-install-image       btrfs-native install of a built tree into
+ *                               /var/lib/machines (subvolume snapshot O(1),
+ *                               or subvol create + reflink copy ~zero bytes)
+ *   machine-install-provision   run compfuzor user-mode playbooks INSIDE a
+ *                               machine (nspawn direct-exec, checkout RO)
+ * Run `machine-install --link` once to create the sibling symlinks beside
+ * this file. Invoked as machine-install.ts (development), the first
+ * positional names the mode: image | provision | all (default all).
  *
- * Scopes are progressive — not every source shape is wired yet. Highest
- * value first: mkosi Format=directory outputs (the console tier), whether
- * mkosi materialized them as subvolumes (UseSubvolumes) or plain dirs.
- *   implemented: subvolume | directory
- *   planned:     raw-gpt (loop-mount + extract — cross-fs, NOT extent-free),
- *                oci (layer unpack), tar (stream)
- * Cross-fs note: reflink/snapshot never cross btrfs filesystems. A GPT raw
- * holds its own btrfs behind a loop device, so no native path exists there —
- * that scope shells out to a real copy (importctl import-raw) on purpose.
+ * Provision mode runs the playbooks the way the host runs them, only inside
+ * the machine: systemd-nspawn --machine=NAME (no boot needed), the
+ * compfuzor checkout bind-mounted read-only at /opt/compfuzor, and
+ * ansible-playbook -e USERMODE=True so rendering lands in the machine
+ * root's HOME. Default playbooks: mise2.opt.pb zim2.opt.pb. Composes with
+ * snapshots: machinectl clone the base, provision the clone, discard.
+ *
+ * Cross-fs note: reflink/snapshot never cross btrfs filesystems — a GPT
+ * raw holds its own btrfs behind a loop device; scopes raw-gpt/oci/tar are
+ * planned and would shell out to a real copy on purpose.
  *
  * After install: machinectl list-images / start NAME; machinectl clone does
- * the O(1) snapshot on the machined side. Remove with machinectl remove NAME
- * (extents shared with the build artifact persist until both sides drop).
- *
- * Usage: machine-install.ts [--force] NAME SOURCE_DIR
+ * the O(1) snapshot on the machined side. Remove with machinectl remove NAME.
  */
 
 /** @typedef {"subvolume" | "directory" | "raw-gpt" | "oci" | "tar"} SourceScope */
 
-/** @typedef {{name: string, source: string, force: boolean}} Args */
+/** @typedef {"image" | "provision" | "all"} Mode */
+
+/** @typedef {{mode: Mode, force: boolean, link: boolean, name: string, source: string, playbooks: string[]}} Args */
 
 const { parseArgs } = require("node:util")
 const { spawnSync } = require("node:child_process")
+const { basename } = require("node:path")
 const fsp = require("node:fs/promises")
 
 const MACHINES_DIR = "/var/lib/machines"
+const DEFAULT_PLAYBOOKS = ["mise2.opt.pb", "zim2.opt.pb"]
 
 /**
  * Run a command to completion, failing loudly with captured output.
@@ -43,11 +49,10 @@ const MACHINES_DIR = "/var/lib/machines"
  *
  * @param {string} file - executable to run
  * @param {string[]} args - argv, verbatim
- * @param {object} [opts] - extra spawnSync options
  * @returns {string} stdout, trimmed
  */
-function run(file, args, opts = {}) {
-  const r = spawnSync(file, args, { encoding: "utf8", ...opts })
+function run(file, args) {
+  const r = spawnSync(file, args, { encoding: "utf8" })
   if (r.status !== 0) {
     throw new Error(
       `${file} ${args.join(" ")} failed (exit ${r.status}):\n${(r.stderr || "").trim()}`,
@@ -57,31 +62,72 @@ function run(file, args, opts = {}) {
 }
 
 /**
+ * Invoked-name dispatch: machine-install-image -> image,
+ * machine-install-provision -> provision, anything else (machine-install,
+ * machine-install.ts) -> first positional mode or the composition.
+ *
+ * @param {string} invokedPath - process.argv[1]
+ * @param {string[]} positionals - remaining positionals (may be consumed)
+ * @returns {{mode: Mode, rest: string[]}}
+ */
+function dispatchMode(invokedPath, positionals) {
+  const name = basename(invokedPath)
+  if (name === "machine-install-image") return { mode: "image", rest: positionals }
+  if (name === "machine-install-provision") return { mode: "provision", rest: positionals }
+  const explicit = positionals[0]
+  if (explicit === "image" || explicit === "provision" || explicit === "all") {
+    return { mode: explicit, rest: positionals.slice(1) }
+  }
+  return { mode: "all", rest: positionals }
+}
+
+/**
  * Parse CLI arguments. Usage errors become clean CLI errors.
  *
  * @param {string[]} argv - process argv after the script path
- * @returns {Args} name + source dir + force flag
+ * @returns {Args}
  */
 function parse(argv) {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
     strict: true,
-    options: { force: { type: "boolean" } },
+    options: {
+      force: { type: "boolean" },
+      link: { type: "boolean" },
+    },
   })
-  if (positionals.length !== 2) {
-    throw new Error("usage: machine-install.ts [--force] NAME SOURCE_DIR")
+  const { mode, rest } = dispatchMode(process.argv[1], positionals)
+  if (values.link) {
+    return { mode: "all", force: !!values.force, link: true, name: "", source: "", playbooks: [] }
   }
-  return { name: positionals[0], source: positionals[1], force: !!values.force }
+  if (mode === "provision") {
+    if (rest.length < 1) throw new Error(usage(mode))
+    return { mode, force: !!values.force, link: !!values.link, name: rest[0], source: "", playbooks: rest.slice(1) }
+  }
+  if (rest.length < 2) throw new Error(usage(mode))
+  const playbooks = mode === "all" ? rest.slice(2) : []
+  return { mode, force: !!values.force, link: !!values.link, name: rest[0], source: rest[1], playbooks }
+}
+
+/**
+ * @param {Mode} mode
+ * @returns {string}
+ */
+function usage(mode) {
+  const forms = {
+    image: "machine-install-image [--force] NAME SOURCE_DIR",
+    provision: "machine-install-provision NAME [PLAYBOOK.pb ...]",
+    all: "machine-install [--force] NAME SOURCE_DIR [PLAYBOOK.pb ...]  (or: --link)",
+  }
+  return `usage: ${forms[mode]}`
 }
 
 /**
  * Detect which installable scope a source path is.
- * Only the btrfs-backed shapes are wired; anything else is named
- * explicitly so adding a scope is a deliberate extension.
  *
  * @param {string} source - path to the built tree
- * @returns {Promise<SourceScope>} scope for installByScope
+ * @returns {Promise<SourceScope>}
  */
 async function detectScope(source) {
   const st = await fsp.stat(source)
@@ -92,8 +138,7 @@ async function detectScope(source) {
 
 /**
  * Assert the two native mechanisms' preconditions: root, and a btrfs-backed
- * machined store. /var/lib/machines is usually not its own mountpoint, so
- * resolve the containing mount with findmnt --target.
+ * machined store (resolve the containing mount; usually not its own one).
  */
 function assertNativeBacking() {
   if (process.getuid() !== 0) throw new Error("must run as root (machined store is root-owned)")
@@ -104,9 +149,7 @@ function assertNativeBacking() {
 }
 
 /**
- * True when a machine image of this name already occupies the store.
- *
- * @param {string} name - machine image name
+ * @param {string} name
  * @returns {Promise<boolean>}
  */
 async function machineExists(name) {
@@ -121,9 +164,9 @@ async function machineExists(name) {
 /**
  * Install a tree into the machined store using the scope's mechanism.
  *
- * @param {SourceScope} scope - from detectScope
- * @param {Args} a - parsed arguments
- * @returns {string} human description of the mechanism used
+ * @param {SourceScope} scope
+ * @param {Args} a
+ * @returns {string} mechanism description
  */
 function installByScope(scope, a) {
   const dest = `${MACHINES_DIR}/${a.name}`
@@ -138,30 +181,82 @@ function installByScope(scope, a) {
 
 /**
  * @param {Args} a
- * @returns {Promise<{mechanism: string, scope: SourceScope}>}
+ * @returns {Promise<string>} mechanism description
  */
-async function install(a) {
+async function installImage(a) {
   assertNativeBacking()
   const scope = await detectScope(a.source)
   if (await machineExists(a.name)) {
     if (!a.force) throw new Error(`${MACHINES_DIR}/${a.name} exists (use --force to replace)`)
-    // machinectl remove handles both raw and subvolume images; fall back to
-    // rm -rf for anything the daemon refuses to name.
     const r = spawnSync("machinectl", ["remove", a.name], { encoding: "utf8" })
     if (r.status !== 0) run("rm", ["-rf", `${MACHINES_DIR}/${a.name}`])
   }
-  const mechanism = installByScope(scope, a)
-  return { mechanism, scope }
+  return installByScope(scope, a)
 }
 
-main()
+/**
+ * Run compfuzor user-mode playbooks inside a machine (nspawn direct-exec;
+ * no boot). The host checkout is bind-mounted read-only.
+ *
+ * @param {Args} a
+ */
+function provisionMachine(a) {
+  const src = process.env.COMPFUZOR_CHECKOUT || "/home/rektide/src/compfuzor"
+  const playbooks = a.playbooks.length > 0 ? a.playbooks : DEFAULT_PLAYBOOKS
+  const script =
+    'cd /opt/compfuzor && exec ansible-playbook -i "localhost," -c local' +
+    " -e USERMODE=True -e PKGS_BYPASS=True -e APT_BYPASS=True" +
+    " -e MODULES_BYPASS=True -e SYSTEMD_INSTALL_BYPASS=True" +
+    ' -e SYSTEMD_THUNK_BYPASS=True "$@"'
+  const r = spawnSync(
+    "systemd-nspawn",
+    [
+      "--quiet", `--machine=${a.name}`,
+      `--bind=${src}:/opt/compfuzor:ro`, "--setenv=HOME=/root",
+      "/bin/sh", "-c", script, "provision", ...playbooks,
+    ],
+    { stdio: "inherit" },
+  )
+  if (r.status !== 0) throw new Error(`provision failed (exit ${r.status})`)
+}
 
 /**
- * Entry point: parse, install, then point at the consumers.
+ * Create the sibling mode symlinks beside this file (run once after
+ * installing the bin): machine-install-image, machine-install-provision.
+ *
+ * @param {string} invokedPath
+ */
+async function linkModes(invokedPath) {
+  const self = await fsp.realpath(invokedPath)
+  const dir = basename(self)
+  const here = self.slice(0, self.length - dir.length)
+  for (const mode of ["machine-install-image", "machine-install-provision"]) {
+    await fsp.symlink(basename(self), here + mode).catch((e) => {
+      if (e.code !== "EEXIST") throw e
+    })
+  }
+  console.error(`machine-install: linked image/provision modes beside ${here}`)
+}
+
+main().catch((e) => {
+  console.error(`machine-install: ${e.message}`)
+  process.exit(1)
+})
+
+/**
+ * Entry point.
  */
 async function main() {
   const a = parse(process.argv.slice(2))
-  const { mechanism, scope } = await install(a)
-  console.error(`machine-install: ${a.name} installed via ${mechanism} (scope: ${scope})`)
-  console.error(`next: machinectl list-images | machinectl start ${a.name} | machinectl clone ${a.name} <new>`)
+  if (a.link) return linkModes(process.argv[1])
+  if (a.mode === "provision") {
+    provisionMachine(a)
+    console.error(`machine-install: provisioned ${a.name}`)
+  } else if (a.mode === "image") {
+    console.error(`machine-install: ${a.name} installed via ${await installImage(a)}`)
+  } else {
+    console.error(`machine-install: ${a.name} installed via ${await installImage(a)}`)
+    provisionMachine(a)
+    console.error(`machine-install: provisioned ${a.name}`)
+  }
 }

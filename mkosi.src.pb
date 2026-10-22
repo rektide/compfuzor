@@ -449,31 +449,14 @@
         src: debian-pkgs.sh
         raw: true
       - name: machine-install.ts
-        # btrfs-native install of a built tree into /var/lib/machines
-        # (subvolume snapshot or reflink copy; see the README section).
+        # Multi-call bin (busybox style, dispatches on invoked name):
+        # machine-install-image (btrfs-native machined install) /
+        # machine-install-provision (compfuzor playbooks inside the
+        # machine) / machine-install (compose). Run with --link once to
+        # create the sibling symlinks. See the README section.
         src: machine-install.ts
         raw: true
         mode: "0755"
-      - name: postbuild-compfuzor.sh
-        exec: |
-          # postbuild-compfuzor.sh MACHINE [PLAYBOOK.pb ...] — run compfuzor
-          # user-mode playbooks INSIDE a machine image (post-build compfuzor
-          # v0). nspawn direct-exec (no boot needed); the host checkout is
-          # bind-mounted read-only at /opt/compfuzor; rendering lands in the
-          # machine root's HOME (USERMODE). Default playbooks: mise2.opt.pb
-          # zim2.opt.pb — the house mise (isolated MISE_CONFIG_DIR, bash
-          # activation, pnpm setting) and the Zim zsh host. Composes with
-          # snapshots: machinectl clone the base, provision the clone, keep
-          # or throw it away.
-          set -eu
-          [ "$#" -ge 1 ] || { echo "usage: postbuild-compfuzor.sh MACHINE [PLAYBOOK.pb ...]" >&2; exit 1; }
-          M="$1"; shift
-          [ "$#" -gt 0 ] || set -- mise2.opt.pb zim2.opt.pb
-          SRC="${COMPFUZOR_CHECKOUT:-/home/rektide/src/compfuzor}"
-          [ -d "$SRC" ] || { echo "no compfuzor checkout at $SRC (set COMPFUZOR_CHECKOUT)" >&2; exit 1; }
-          exec systemd-nspawn --quiet --machine="$M" \
-            --bind="$SRC:/opt/compfuzor:ro" --setenv=HOME=/root \
-            /bin/sh -c 'cd /opt/compfuzor && exec ansible-playbook -i "localhost," -c local -e USERMODE=True -e PKGS_BYPASS=True -e APT_BYPASS=True -e MODULES_BYPASS=True -e SYSTEMD_INSTALL_BYPASS=True -e SYSTEMD_THUNK_BYPASS=True "$@"' postbuild "$@"
     README: |
       # mkosi-git
 
@@ -502,7 +485,7 @@
       | `vps-seed.sh [name] [mkosi-initrd opts…]` | HOST-tailored initrd (cpio) for this box's kernel via `mkosi-initrd`. Ships fs *kernel modules* (mount ext4/xfs/btrfs) but NOT mkfs.\* tools |
       | `identity.sh` | (re)provision system/disk identity for clone-ready images — see below |
       | `debian-pkgs.sh essential\|recommends\|suggests\|all [pkgs…]` | screen Debian package tiers to stdout for review |
-      | `machine-install.ts [--force] NAME SOURCE_DIR` | **btrfs-native machined install** — subvolume snapshot (O(1)) or reflink copy (~zero bytes) into `/var/lib/machines`; see below |
+      | `machine-install.ts` + `machine-install-image` / `machine-install-provision` | **multi-call machine bin** — image: btrfs-native machined install (subvolume snapshot O(1) or reflink copy); provision: compfuzor user-mode playbooks inside the machine; bare `machine-install` composes both. `--link` creates the mode symlinks; see below |
 
       ## config-driven multi-build (`etc/mkosi.conf` + `etc/mkosi.images/`)
 
@@ -698,11 +681,12 @@
         tiers; research systemd-side service-discovery alternatives (sol-m
         research commissioned 2026-10-22).
       - **post-build compfuzor against built images**: **v0 exists —
-        `bin/postbuild-compfuzor.sh MACHINE [playbooks…]`** runs the user-mode
-        playbooks (default mise2+zim2) inside a machine via nspawn direct-exec
-        with the host checkout bind-mounted RO; ZIM2_HOST carries the prereq
-        packages. Open next steps: no nspawn (postinst/chroot against a tree),
-        offline/proxy-aware fetches, a provision lane in `install.sh`.
+        `machine-install-provision` (multi-call `machine-install`)**
+        runs the user-mode playbooks (default mise2+zim2) inside a machine
+        via nspawn direct-exec with the host checkout bind-mounted RO;
+        ZIM2_HOST carries the prereq packages. Open next steps: no nspawn
+        (postinst/chroot against a tree), offline/proxy-aware fetches, a
+        provision lane in `install.sh`.
       - **build-dep cleanup for in-image src builds**: a `clean.ts`-style
         routine to drop build deps after a src-lane playbook (RUST etc.) runs
         inside a machine — release-binary opts (mise) avoid the problem
