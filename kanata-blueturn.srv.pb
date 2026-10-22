@@ -3,6 +3,33 @@
   vars:
     TYPE: kanata
     INSTANCE: blueturn
+    KANATA_BIN: /usr/local/bin/kanata
+    # Query/control endpoint is opt-in, and stays inside the namespace supplied
+    # by 10-private-network.conf. Removing that drop-in deliberately exposes
+    # the loopback endpoint to host-local clients (including control commands).
+    KANATA_BLUETURN_STATUS_ENABLED: false
+    KANATA_BLUETURN_STATUS_PORT: 16666
+    _KANATA_BLUETURN_STATUS_DROPINS:
+      50-layer-status:
+        target: kanata-blueturn.service
+        SYSTEMD_SERVICES:
+          comments: Optional layer queries inside the service's private network namespace.
+          ExecStart:
+            - ""
+            - "{{ KANATA_BIN }} --cfg /etc/kanata/blueturn.kbd --port 127.0.0.1:{{ KANATA_BLUETURN_STATUS_PORT }}"
+          # Reset the base unit's deny-all family list before allowing TCP.
+          RestrictAddressFamilies:
+            - ""
+            - AF_UNIX AF_INET
+          IPAddressAllow: localhost
+    SYSTEMD_DROPINS: >-
+      {{ {'10-private-network': {
+        'target': 'kanata-blueturn.service',
+        'SYSTEMD_SERVICES': {
+          'comments': 'Namespace policy is separate from the unit and optional layer endpoint.',
+          'PrivateNetwork': true
+        }
+      }} | combine(_KANATA_BLUETURN_STATUS_DROPINS if KANATA_BLUETURN_STATUS_ENABLED | bool else {}) }}
     # Second kanata instance owning ONLY the iRig BlueTurn BLE footpedal
     # ("iRig BlueTurn Keyboard", 0005:0214:0002, public IK address
     # 00:A0:50:14:19:28): kanata 1.9 has no per-device keymaps on Linux
@@ -46,7 +73,7 @@
       User: _kanata
       Group: _kanata
       SupplementaryGroups: input
-      ExecStart: /usr/local/bin/kanata --cfg /etc/kanata/blueturn.kbd
+      ExecStart: "{{ KANATA_BIN }} --cfg /etc/kanata/blueturn.kbd"
       # quoted so the unit carries an explicit Restart=no (a bare YAML
       # no is False, which the unit template drops); empty
       # CapabilityBoundingSet renders the packaged unit's line
@@ -67,7 +94,9 @@
       LockPersonality: true
       NoNewPrivileges: true
       PrivateTmp: true
-      PrivateNetwork: true
+      # PrivateNetwork lives in the removable 10-private-network.conf drop-in.
+      # Without the optional status drop-in, the family/IP filters below still
+      # deny networking even when the namespace drop-in is absent.
       PrivateUsers: true
       ProtectHome: true
       ProtectHostname: true

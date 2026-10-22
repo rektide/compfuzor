@@ -186,6 +186,20 @@ def service_keys(unit_text: str) -> set[str]:
     return {line.split("=", 1)[0] for line in unit_sections(unit_text)["Service"]}
 
 
+def default_unit_with_namespace(unit: Path) -> str:
+    """BlueTurn's default namespace is a separately installable drop-in."""
+    text = unit.read_text()
+    if unit.name != "kanata-blueturn.service":
+        return text
+    namespace = unit.parent / (unit.name + ".d") / "10-private-network.conf"
+    if "PrivateNetwork=" in text:
+        raise AssertionError("BlueTurn namespace must remain independently removable")
+    service = unit_sections(namespace.read_text())["Service"]
+    if service != ["PrivateNetwork=True"]:
+        raise AssertionError(f"unexpected namespace drop-in: {namespace.read_text()}")
+    return text.replace("[Service]\n", "[Service]\nPrivateNetwork=True\n", 1)
+
+
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -365,7 +379,7 @@ def test_config_preserve_rerender(tmp: Path, srv: Path, etc: Path) -> None:
         render(playbook, tmp, extra=("-e", "KANATA_CONFIG_PRESERVE=True"))
         if config.read_text() != sentinel:
             raise AssertionError(f"{playbook}: KANATA_CONFIG_PRESERVE must retain existing config bytes verbatim")
-        assert_identity_consumer(unit.read_text(), cfg_arg, HELPER_RESTART)
+        assert_identity_consumer(default_unit_with_namespace(unit), cfg_arg, HELPER_RESTART)
         assert_no_apt_leaves(srv / name / "bin")
         if not (srv / name / "bin" / "install-service.sh").is_file():
             raise AssertionError("preserve rerender did not refresh the install composites")
@@ -518,7 +532,7 @@ def main() -> None:
             helper_unit = etc / helper_name / f"{helper_name}.service"
             if not helper_unit.is_file():
                 raise AssertionError(f"helper unit missing: {helper_unit}")
-            helper_text = helper_unit.read_text()
+            helper_text = default_unit_with_namespace(helper_unit)
             assert_identity_consumer(helper_text, f"/etc/kanata/{config_name}", HELPER_RESTART)
             # hardening schema shared with main, modulo the restart policy:
             # main restarts on-failure (RestartSec included), helpers do not
