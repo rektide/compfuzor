@@ -97,3 +97,35 @@ own persistent **external overlays**. An external output layer can mask a
 base reset. This distinction must remain visible in help/reporting and be
 revisited before any live adoption if the operator wants a pedal reset to clear
 file-pinned output too. Current fixture separation remains config-time only.
+
+# Engine checkpoint review and next authorization
+
+Sol XHigh returned [E1/E2 implementation evidence](implementation-engine0.gpt61s.md):
+`uxxvkxmp / b13c8ca09fd0` adds atomic coordinate-free ownership and physical-first
+dispatch; `mkoptokr / 39c42a7b0e4c` adds actual-insertion native stamps and one
+external-frame activation for ActivationOrder. Parent read the evidence and
+the actual setter/order/stamp implementation, and **accepts this source API
+boundary for the next stage**. This is not live acceptance or adoption.
+
+The checked 82-entry lookup bound preserves all 64 native entries, 16 external
+entries and both fallbacks. Feature-off LayerStack stays 32 bytes; feature-on
+is 176 bytes. The measured minimal Layout grows 4,720 → 7,736 bytes through
+E1/E2. The parent accepts this bounded **3,016-byte prototype cost** rather than
+commissioning a representation redesign now. These are type-size observations,
+not input-latency measurements; repeat/override limitations remain the tested
+native contracts in the implementation report.
+
+Reported verification: 108 keyberon tests and 251 simulated-engine regressions
+passed, plus focused report/TCP-independent library checks. The implementation
+also exposed a pre-existing report-disabled **binary** build error: an
+unguarded import of a cfg-disabled report helper. Library success must not be
+advertised as executable feature coverage.
+
+Next authorization is a separate scoped import fix and then **F1 only**: pure
+bounded parsers/normalization and the authority reducer, feature-gated list and
+directory adapters, explicit application acknowledgements and retain/deactivate
+semantics. Return before F2/I1: no filesystem worker, polling, CLI flags,
+processing-loop wiring or report expansion yet. The next evidence report must
+state actual binary feature-matrix results rather than inherit the earlier
+overbroad claim. Runtime gesture recognition, recreation and live deployment
+remain outside that authorization.
