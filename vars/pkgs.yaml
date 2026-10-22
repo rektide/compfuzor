@@ -1215,7 +1215,7 @@ WORKSTATION_WAYLAND:
   - libspa-0.2-modules
   - grimshot
   - gammastep
-  - squeekboard # 30MB! touchscreen keyboard
+  #- squeekboard # forky: Phosh OSK (was here, 30MB touchscreen keyboard); no phosh in this image and its usr/share/squeekboard/sm.puri.Squeekboard.service/ dir breaks mkosi's systemctl --global preset-all ("mobi.phosh.OSK.service: Is a directory", build-killing)
   - libwayland-bin
   - xdg-desktop-portal
   - xdg-desktop-portal-wlr
