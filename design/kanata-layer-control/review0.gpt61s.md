@@ -129,3 +129,38 @@ processing-loop wiring or report expansion yet. The next evidence report must
 state actual binary feature-matrix results rather than inherit the earlier
 overbroad claim. Runtime gesture recognition, recreation and live deployment
 remain outside that authorization.
+
+# Authority checkpoint review and observer authorization
+
+The [F1 evidence](implementation-authority0.gpt61s.md) and actual pure reducer
+were reviewed. Parent accepts the separate executable import fix
+`53442feaf1cf`, bounded formats/registry stage `e5eee26fcc06`, and
+acknowledgement-driven authority stage `7549afc00b16`. The measured extra
+255-byte recognized filename limit is accepted as a record-ID bound, not a
+restriction on exact native layer names.
+
+Missing/retain freezes **acknowledged** state and cancels unapplied changes;
+invalid, unreadable and unstable observations preserve a valid pending
+candidate. This is an explicit distinction, not a parser success being silently
+promoted to application. Directory accepted inventory includes off records;
+deletion is not equivalent to explicit off, and whole-collection retention can
+freeze sibling edits until the lost record returns or authority is reset.
+
+The corrected executable feature matrix covers neither/list/directory/both
+adapters with reporting off/on. The old binary import blocker is resolved.
+F1 remains pure: no source flags are advertised or functioning yet, and no
+filesystem observer has been connected to the engine.
+
+Next authorization is **F2 only**: complete bounded off-thread observation,
+stabilization, epoch-aware latest-valid/latest-health handoff and a loss-safe
+wake primitive. Its drain must deliver a retained valid candidate before later
+health. At I1, the processing owner must feed the **whole drained batch** to
+one Authority and only then apply/ack the surviving pending request; otherwise
+a later missing/retain observation could accidentally acknowledge an earlier
+unapplied edit. This scenario must be tested across the mailbox/reducer boundary.
+
+No filesystem I/O may run under a mailbox/engine lock or on the remapping
+thread. The next checkpoint must distinguish proven wake/mailbox liveness from
+the still-unimplemented processing-loop placement requirements. Stop before
+I1 CLI/runtime wiring; reporting expansion, runtime gesture gating, recreation
+and live deployment remain outside this F2 scope.

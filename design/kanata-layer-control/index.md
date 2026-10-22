@@ -2,9 +2,10 @@
 
 Astra HIGH design inquiry, based on the isolated layer-report source at
 `d9fc902bfb66`. Latest human defaults: native held layers first; missing sources
-retain last-good state. Sol XHigh completed E1/E2; parent accepted that engine
-boundary and commissioned the pure F1 authority stage next. Design documents
-remain proposals; source implementation and live adoption are separate decisions.
+retain last-good state. Sol XHigh completed E1/E2 and pure F1; parent accepted
+those boundaries and commissioned off-thread observation/handoff F2 next.
+Design documents remain proposals; source implementation and live adoption are
+separate decisions.
 
 ## Read for the decision
 
@@ -23,6 +24,7 @@ remain proposals; source implementation and live adoption are separate decisions
 
 ## Evidence and current capability
 
+- [Pure F1 authority implementation](implementation-authority0.gpt61s.md): bounded JSON formats, acknowledged versus pending selection, retain/deactivate, epoch preflight, and the corrected report-off executable matrix; no runtime source flags yet.
 - [Engine E1/E2 implementation](implementation-engine0.gpt61s.md): atomic setter, both precedence policies, bounded lookup/copy costs, tests, and the report-off binary build defect selected for a separate fix.
 - [Prior source inquiry](/design/kanata-layer-report/index.md): original design
   context and parent review, including the separate report correction stage.

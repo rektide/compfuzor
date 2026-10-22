@@ -7,7 +7,7 @@ status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-22}
 sources:
   - resource: opencode://ses_e9af7a661ffeaagXzuUaJeP4IM
-    title: Human selects physical-first default with alternate policies desired, retain/recreate source-loss behavior, Astra High separated designs and conditional Sol XHigh implementation
+    title: Human selects default/alternate policies, Astra High separated designs, conditional Sol XHigh implementation and a queued native Kanata ticket-surface pass
   - resource: /design/kanata-layer-report/file-control0.glm53m.md
     title: Earlier source-mode and coordinate-ownership proposal, subsequently limited by review
   - resource: /design/kanata-layer-report/file-control-review0.glm53m.md
@@ -30,8 +30,8 @@ and reporting must remain distinct capabilities.
 The operator chose **physical-held layers first by default**, while wanting
 launch-selectable alternatives such as **last activation wins**. If an alternate
 is too large for the first implementation, preserve its design and backlog
-rather than hard-coding an interface that excludes it. Tracking remains
-user-shaped; this commission does not automatically create tickets.
+rather than hard-coding an interface that excludes it. A subsequent explicit
+human request queued native epic/ticket modeling; see the tracking section below.
 
 For a disappearing control source, the operator preferred **recreating the
 file or retaining the current layer**, not the earlier proposal's deactivate
@@ -83,3 +83,27 @@ Pages/Alt/Win fixture. No source implementation may alter that deployment as an
 incidental consequence. Preserve every source checkpoint and make corrections
 separate; no push, archive reset, fetch, or service/device operation is needed
 for this source effort.
+
+# Native work tracking
+
+The operator subsequently asked for epics/tickets to **elaborate the surface
+and articulations**, with each optional behavior/path represented separately.
+The full modeling pass may be deferred; this is an explicit queue entry, not
+permission to implement every alternative.
+
+The local native tracker is in `~/src/kanata-layer-report/.beads` (prefix
+`kanata`, Dolt source of truth; tracked `issues.jsonl` is an export). Initial
+work anchors:
+
+- **`kanata-layer-system`** — capability/architecture epic.
+- **`kanata-layer-system-ticket-surface`** — queued pass to elaborate capability
+  epics, optional-policy tickets, alternatives/dependencies, acceptance criteria
+  and current design/source/session evidence. Explicit parent-child edge added.
+
+Both are open; the detailed behavior-ticket inventory is **not yet complete**.
+The task names dispatch/precedence, source adapters/authority, observation and
+reload, missing/fallback/repair policies, reporting, gesture recognition and
+the base-reset-versus-file-pin decision. It must distinguish already verified
+source prototypes from runtime integration, deferred designs and live adoption.
+Search the native tracker before expanding it. No upstream GitHub issues or
+remote pushes are part of this ticketing pass.
