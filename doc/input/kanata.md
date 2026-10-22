@@ -5,9 +5,13 @@ description: Independent service and native keymap contributors, CONFIG assembly
 resource: /doc/input/kanata.md
 status: stable
 generated: { by: model:gpt-6.1-sol, at: 2026-10-07 }
-modified: { by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-21}
+modified: { by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-22}
 stale_after: 2026-11-07
 sources:
+  - resource: opencode://ses_e9af7a661ffeaagXzuUaJeP4IM
+    title: Re-entry inspection distinguishes the unadopted receiver from live inline configs and flags shared device-policy ownership before activation
+  - resource: /design/kanata-devices/reentry0.gpt61s.md
+    title: October 22 live inventory, inert-content boundaries, BlueTurn layer tests and separate Dial status
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
     title: Separate service and keymaps, integrate g verification, and stage the strict-symlink deck handoff without activation
   - resource: opencode://ses_ea4d9504effeU0P0FEgX7pk2uz
@@ -49,9 +53,20 @@ sources:
 
 # Existing deployment (before CONFIG adoption)
 
+The [October 22 re-entry inspection](/design/kanata-devices/reentry0.gpt61s.md#what-this-host-is-actually-running)
+still found the old inline main/Caps and BlueTurn configs running locally, not
+this CONFIG receiver. Main excludes BlueTurn but still owns the Kinesis; the
+custom Kinata and optional dial bridge are not installed. The packaged
+`udevmon.service` remains boot-enabled but failed, a separate cleanup target.
+Do not mistake the newer declarations below for an already-completed live
+adoption.
+
 The [2026-10-07 cutover](/design/kanata-source/cutover0.glm53.md) replaced Debian `1.9.0+ds-1` with source `1.12.1-prerelease-1` from upstream `2f84d17`. Main and BlueTurn run `/usr/local/bin/kanata`; their existing keymap bytes and `/etc/kanata` link targets were preserved. Kinata remains undeployed.
 
-The main config's authored Kinesis exclusion is not yet the live topology. Do not adopt that exclusion by accident while merely updating the source binary or service artifacts.
+Earlier authored main configs also excluded Kinesis for the proposed Kinata
+handoff; that was never the live topology. The current frozen receiver frame
+has no exclusions at all. Do not accidentally change capture ownership while
+merely refreshing the binary or service artifacts.
 
 On 2026-10-20, local main and BlueTurn were active without TCP listeners; Kinesis and dial services were absent. The initial read-only inspection through `~/.ansible/deck` found SteamOS 3.9.3, no Kanata binary/account/service, and working persistent `/usr/local`, `/etc/opt`, and `/srv` mounts. Passwordless sudo failed. Bash and jq were available, but `node` was absent from the noninteractive Ansible shell's PATH. Subsequent [deck staging](/doc/input/kanata-deck.md) found the real mise-installed Node binary, staged a compatible Kanata binary and Caps keymap, and prepared manual root activation. Neither the local live configuration nor deck service activation was changed by that staging.
 
@@ -235,11 +250,17 @@ across rerenders; undeclared contributions are not automatically removed.
 
 `--port` is compiled in, but the current services have no port argument and retain their network sandbox. Starting a state publisher/listener requires a deliberate endpoint and access-policy change; it no longer requires replacing the Debian build.
 
-`KANATA_DIAL_ENABLED=true` selects only main's optional publisher/network/device
+`KANATA_DIAL_ENABLED=true` selects only main's optional publisher/network
 policy. It does not supply Shift mappings anymore. Register the dial playbook's
 keyboard contribution with `bin/install-kanata.sh /srv/kanata-main` separately;
 it installs the precision layer before the Shift mappings. Neither registration
 nor the service option alone activates the entire enhancement.
+
+The frozen main frame also supplies **no device exclusions**. The option does
+not add them. Before combining main with a separately capturing BlueTurn or
+dial instance, resolve the [device-policy adoption blocker](/design/kanata-devices/reentry0.gpt61s.md#re-entry-sequence)
+and verify disjoint capture. The old inline main's BlueTurn exclusion must not
+disappear as an accidental consequence of adopting the new frame.
 
 The [TCP scheme assessment](/design/surface-dial-layers/tcp-scheme0.gpt61s.md) distinguishes built-in layer/virtual-key commands from outbound notifications and the proposed Surface Dial consumer. A port enables the existing protocol; it does not provide an arbitrary variable setter or automatically connect the dial.
 

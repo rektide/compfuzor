@@ -5,9 +5,13 @@ description: Separate media contribution, keyboard-to-dial signal, explicit inst
 resource: /doc/input/kanata-dial.md
 status: draft
 generated: { by: model:gpt-6.1-sol, at: 2026-10-07 }
-modified: { by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20 }
+modified: { by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-22 }
 stale_after: 2026-11-07
 sources:
+  - resource: opencode://ses_e9af7a661ffeaagXzuUaJeP4IM
+    title: Re-entry audit corrects stale contributor names and flags the missing main device-policy exclusion after the frozen-frame revision
+  - resource: /design/kanata-devices/reentry0.gpt61s.md
+    title: Live topology, device-policy adoption blocker, Surface Dial controls and separate status facilities
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
     title: Move keyboard mappings into explicit CONFIG contributions while retaining independent dial service activation
   - resource: /kanata-dial.etc.pb
@@ -31,22 +35,33 @@ keyboard Shift → main's transparent dial-precision layer
 relay OFF → dial base → legacy Shift+Volume → existing 0.01 media actions
 ```
 
-The raw dial virtual keyboard is captured separately. Main must exclude it and the normalized output; the main integration flag adds those exclusions. TCP control uses two private loopback endpoints, with a stable network namespace anchor rather than a host-exposed listener.
+The proposed raw dial virtual keyboard is captured separately. Main must
+exclude it and the normalized output, **but the current frozen main frame has
+no exclusions and the integration flag no longer adds them**. Device-policy
+ownership must be resolved before activating the scoped dial capture; otherwise
+main can compete for the same device. TCP control uses two private loopback
+endpoints, with a stable network namespace anchor rather than a host-exposed
+listener. See the [re-entry assessment](/design/kanata-devices/reentry0.gpt61s.md#re-entry-sequence).
 
 # Interfaces and boundaries
 
 - `install-user.mjs`: producer registration through the existing receiver-selection mechanism, no service start.
-- `install-kanata.sh HOST_DEPLOYMENT_DIR`: explicit registration with main's `kanata` CONFIG. Installs the complete precision layer (`kanata/forms`) before Shift key/action pairs (`kanata/base`). Each registration validates/reassembles independently; this is not an atomic group install and does not restart services. Run with receiver write permission (normally `sudo` for a system deployment); it does not elevate itself.
+- `install-kanata.sh HOST_DEPLOYMENT_DIR`: explicit registration with main's `kanata` CONFIG. Registers the native include stanza (`kanata/includes`) before Shift key/action pairs (`kanata/basemap`); the complete precision layer stays donor-owned. Each registration validates/reassembles independently; this is not an atomic group install and does not restart services. Run with receiver write permission (normally `sudo` for a system deployment); it does not elevate itself.
 - `install-system.mjs`: explicit system runtime/unit copying and daemon reload, no automatic enable/start.
 - `apply-user.mjs on|off`: ordered enhancement control with explicit receiver profiles and an application/readiness hook.
 - `KANATA_DIAL_PRECISION_STEP`: defaults to `0.003`, configurable at render time.
-- Main's `KANATA_DIAL_ENABLED`: defaults off; selects publisher/network/device policy, **not key mappings**. Main owns assembly, account, and service; this playbook owns the keyboard fragments. Select `KANATA_DEV_NAMES_EXCLUDE` explicitly to preserve the intended topology; the current authored/live Kinesis distinction remains real.
+- Main's `KANATA_DIAL_ENABLED`: defaults off; selects publisher/network policy, **not key mappings or device exclusions**. Main owns assembly, account, and service; this playbook owns the keyboard fragments. The old `KANATA_DEV_NAMES_EXCLUDE` selection is not an interface to the current frozen frame. The current authored/live Kinesis distinction remains real.
 
 The implementation is **not deployed**. Rendering packages inert material. Do not substitute a normal main render for a reviewed live handoff or blindly preserve a stale config while expecting the new publisher to be active.
 
 # After deployment approval
 
-Install the separate system artifacts, register keyboard fragments with `bin/install-kanata.sh /srv/kanata-main`, and deliberately install/restart the main publisher with the correct exclusion list. Preserve/register the Caps contributor too if desired; dial registration does not install Caps. Then use the generated user apply entry with the intended receivers:
+First resolve the device-policy blocker above. Then install the separate system
+artifacts, register keyboard fragments with
+`bin/install-kanata.sh /srv/kanata-main`, and deliberately install/restart the
+main publisher with a verified non-overlapping device policy. Preserve/register
+the Caps contributor too if desired; dial registration does not install Caps.
+Then use the generated user apply entry with the intended receivers:
 
 ```sh
 material="${XDG_DATA_HOME:-$HOME/.local/share}/compfuzor/etc/kanata-dial-main"
