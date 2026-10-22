@@ -1,0 +1,173 @@
+# kanata tooling
+
+Reusable, dependency-free TypeScript tools for working with the kanata
+remapper on this host: a read-only **status** query against a kanata TCP
+server, and a **simulate** runner that drives `kanata_simulated_input` over
+JSON case files. Both are executable CLIs and importable APIs.
+
+This directory is tooling, **not installation**: nothing here installs,
+configures, enables, or starts kanata or any service. Playbooks
+(`kanata.src.pb`, `kanata.srv.pb`, `kanata-blueturn.srv.pb`) own deployment.
+
+## Quick start
+
+```sh
+# Which layer is a kanata daemon ACTUALLY in right now?
+node kanata/tools/status.ts --address 127.0.0.1:10000
+
+# Run the parent-owned BlueTurn fixture cases through the real simulator.
+node kanata/tools/simulate.ts \
+  --config kanata/fixtures/blueturn-layers.kbd \
+  --cases   kanata/fixtures/blueturn-layers.cases.json
+
+# Machine-readable variants.
+node kanata/tools/status.ts   --address 127.0.0.1:10000 --json
+node kanata/tools/simulate.ts --config ... --cases ... --json
+```
+
+Checks (from the repo root):
+
+```sh
+pnpm exec tsgo -p kanata/tsconfig.json --noEmit   # isolated typecheck
+pnpm exec vitest run kanata/tests                 # unit + fake-server tests
+pnpm exec vp fmt kanata --check                   # formatting
+pnpm exec vp lint kanata                          # lint
+```
+
+## status.ts — current ACTIVE layer
+
+`node kanata/tools/status.ts --address HOST:PORT [--timeout-ms 2000] [--json]`
+
+- The address is **required**; there is no default daemon.
+- Sends exactly one request over `node:net`:
+
+  ```json
+  { "RequestCurrentLayerName": {} }
+  ```
+
+  and resolves on the daemon's reply:
+
+  ```json
+  { "CurrentLayerName": { "name": "alt-hl" } }
+  ```
+
+- The wire protocol is newline-delimited JSON (kanata's `tcp_protocol` crate).
+  A kanata server pushes **unsolicited** traffic on the same connection: a
+  connect-time `{"LayerChange":{"new":"…"}}` announcing the current layer,
+  later `LayerChange`s, `MessagePush`, `HoldActivated`/`TapActivated`,
+  `ConfigFileReload`, unrelated responses (`LayerNames`, `HelloOk`, …), and
+  `{"status":"Ok"}` acks. The tool filters all of that, reassembles fragmented
+  lines, bounds what it reads (1 MiB default), and reports the first
+  `CurrentLayerName` (or `Error`/`{"status":"Error"}`) it sees.
+- **Active layer vs base layer**: the answer is the daemon's _live active_
+  layer — what `layout.current_layer()` says right now, possibly a transient
+  layer held by a key — **not** the persisted default/base layer from the
+  config, for which there is no TCP message at all. Do not label the output a
+  "default".
+- Failures are values, not crashes: refused/unreachable → exit 2, timeout →
+  exit 3, protocol/daemon error → exit 4; usage problems → exit 1. The tool
+  never starts or enables services.
+
+**Status on this host**: no kanata TCP server is enabled — `kanata.service`
+and `kanata-blueturn.service` run without `--port`, and nothing listens. A
+status query here returns `unavailable (refused)` until a config with the
+TCP server is deliberately enabled through the playbooks (kanata.srv.pb
+supports `--port 127.0.0.1:<KANATA_DIAL_KEYBOARD_PORT>` for the dial
+keyboard). That enabling is outside this tool.
+
+Import API:
+
+```ts
+import { queryCurrentLayerName } from "./kanata/tools/status.ts";
+const result = await queryCurrentLayerName("127.0.0.1:10000");
+if (result.available) console.log(result.layer); // else result.kind / result.message
+```
+
+## simulate.ts — case files through kanata_simulated_input
+
+```sh
+node kanata/tools/simulate.ts \
+  --config kanata/fixtures/blueturn-layers.kbd \
+  --cases   kanata/fixtures/blueturn-layers.cases.json \
+  [--simulator /usr/local/src/kanata-git/repo/target/debug/kanata_simulated_input] \
+  [--timeout-ms 30000] [--keep-temp] [--json]
+```
+
+Case-file contract (array; every field required):
+
+```json
+[
+  {
+    "name": "three-layer cycle, either chord order, no leaked chord keys",
+    "input": "d:pgup t:35 u:pgup t:200 …",
+    "expectedEvents": ["↓PgUp", "↑PgUp", "↓PgDown", "↑PgDown"]
+  }
+]
+```
+
+- `input` is the simulation-file content for the fork's simulator:
+  `d:`/`u:` press/release pairs (`↓pgup`/`↑pgup` also work), `t:35` ticks,
+  plus `fakekey:`/`ls:` actions the fork adds. **Ticks matter**: kanata's
+  state machine only flushes deferred output as time advances, so cases
+  without `t:` steps can observe zero events.
+- `expectedEvents` are exact tokens _without_ the `out:` prefix. Comparison is
+  exact and ordered.
+- Per case the tool writes `input` to a temp file under
+  `.test-agent/kanata-tools/run-*/` and runs
+  `simulator -c CONFIG -s TEMPFILE`, one fresh invocation per case (the
+  simulator builds fresh state per `-s` file). The run directory is removed
+  afterwards (`--keep-temp` retains it).
+- **`-o`/`--out` is never passed** — that flag makes the simulator overwrite
+  its input file. A `--simulator` whose basename is exactly `kanata` is
+  refused; this tool only ever runs the pure simulator, never the live
+  remapper (human config validation stays `kanata --check --cfg …`).
+
+Output vocabulary the parser recognizes (`^out:` lines only):
+`out:↓PgUp` / `out:↑H` key events (key names are KeyCode spellings:
+`PgUp`, `PgDown`, `LAlt`, `LGui`, `H`…). Ignored: the fork simulator's stray
+`42` debug lines, `t:100ms` markers, unicode/mouse/code/raw variants
+(`outU:`, `out🖲:`, `out-code:`, `out-raw:`, `scroll:`), log lines, and the
+stderr summary table — so a case with unicode/mouse output will show those
+events only as an unexpected-pass/mismatch; extend `parseSimulatorOutput`
+before asserting on them.
+
+Exit codes: 0 all passed, 1 usage/contract error, 2 any case mismatch,
+3 any case errored (simulator crash or deadline kill).
+
+The default simulator is the existing debug build at
+`/usr/local/src/kanata-git/repo/target/debug/kanata_simulated_input`
+(a fork checkout; its `--help` documents `-c`/`-s`/`-o`). Pass `--simulator`
+to pin another build explicitly.
+
+Import API:
+
+```ts
+import { loadCases, parseSimulatorOutput, runSimulations } from "./kanata/tools/simulate.ts";
+```
+
+## Tests
+
+`kanata/tests/` uses vitest with local fake TCP servers (success amid
+unsolicited traffic, fragmentation, timeout, refusal, daemon errors, early
+close, invalid lines, read-budget overflow, CLI end-to-end) and deterministic
+fake simulators (exact match, mismatch diagnostics, deadline kill, scratch
+cleanup, the `-o`/`kanata` guards). The final describe block runs the real
+simulator against `kanata/fixtures/` when both exist — it skips otherwise;
+the parent owns those fixtures.
+
+## Layout & provenance
+
+- `kanata/tools/status.ts`, `kanata/tools/simulate.ts` — the tools (direct
+  `node file.ts` execution; no build step, no dependencies beyond node).
+- `kanata/tests/*.test.ts` — vitest suites.
+- `kanata/tsconfig.json` — isolated tsgo typecheck (extends the root config).
+- `kanata/fixtures/` — parent-owned fixtures and design notes; not this
+  tooling's to edit.
+- `.test-agent/kanata-tools/` — gitignored scratch (see its README).
+
+Knowledge-note convention for this repo asks for contributing sessions:
+this tooling was written by opencode session
+`opencode://ses_e9af75db6ffeGTiupmiWC7KRPK` (happy-star), which also
+verified the live TCP protocol against `/usr/local/src/kanata-git/repo`
+sources (`src/tcp_server.rs`, `tcp_protocol/src/lib.rs`) and the simulator's
+actual stdout/stderr shapes.
