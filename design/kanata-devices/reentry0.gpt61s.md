@@ -366,7 +366,18 @@ saved file until a real query interface exists.
 - A second G was explicitly commissioned to develop an isolated **layer-report**
   Kanata source variant for atomic status-file snapshots. It is not the Surface
   Dial daemon and must not replace `/usr/local/bin/kanata` as an incidental side
-  effect. Source/build verification belongs to its own evidence report.
+  effect. The [source implementation](/design/kanata-layer-report/implementation0.glm53m.md)
+  is built and tested in `~/src/kanata-layer-report`, not installed. The
+  [parent review notes](/design/kanata-layer-report/index.md) distinguish this
+  checkpoint from a promotion-ready implementation.
+- The operator favors the **both-pedal chord**, wants the gesture controller
+  independently optional, and asks for external file-based layer control:
+  an ordered list file **or** per-layer on/off files, mutually exclusive and
+  both able to be off. Reporting stays independent. A source-backed design
+  checkpoint is commissioned to establish real ordered-overlay semantics,
+  physical held-layer precedence, held-key ownership and validation before
+  changing the engine. Known-layer listing uses the existing TCP protocol;
+  neither control mode is implemented merely by assembling a different config.
 
 # Cross-references
 
