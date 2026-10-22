@@ -5,9 +5,11 @@ description: Separate-source opt-in --layer-report atomic layer-snapshot feature
 resource: /design/kanata-layer-report/implementation0.glm53m.md
 status: draft
 generated: { by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-22 }
+modified: { by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-22 }
+stale_after: 2026-11-07
 sources:
   - resource: opencode://ses_e9af75db4ffeI41kpN5xg5t19B
-    title: Operator-commissioned side task building the layer-report variant, workspace setup, implementation, and verification
+    title: Operator-commissioned side task — initial layer-report implementation, then parent-review fixes (async writer, tuple tracking, stdin rejection, temp hardening) as a separate commit
   - resource: file:///home/rektide/src/kanata-layer-report
     title: jj workspace (colocated clone of ~/archive/jtroo/kanata at 2f84d17) carrying the two implementation commits
   - resource: /kanata.src.pb
@@ -42,6 +44,10 @@ document is the durable evidence for the source variant only.
   by sha256 `590cef81…`), so the variant carries the deployed panic fix.
 - Feature stage: `uzquyvzk` / `f97abfbf1189` — "kanata: add opt-in
   --layer-report atomic layer snapshot".
+- Review-fix stage: `unyuwxol` / `d9fc902bfb66` — "kanata: layer-report
+  review fixes — async writer, tuple tracking, stdin rejection" (see
+  [Review fixes](#review-fixes-2026-10-22)); both predecessor commits
+  preserved unchanged.
 - Owned files committed: `Cargo.toml`, `src/kanata/layer_report.rs` (new),
   `src/kanata/mod.rs`, `src/lib.rs`, `src/main.rs`, `src/main_lib/args.rs`,
   `src/tests/sim_tests/layer_report_sim_tests.rs` (new),
@@ -80,18 +86,30 @@ JSON snapshot (compact, one object; `schema: "kanata-layer-report/1"`):
   rename over the destination. The process's own temporary is removed on
   every failure path (create/write **or rename** — the latter was a real bug
   the tests caught and fixed). No directory scanning or pruning of anything
-  else, ever.
-- Error handling split: **startup is strict** — an unusable path (missing or
-  unwritable directory) fails startup with an actionable message recommending
-  a writable directory such as a RuntimeDirectory; note the check runs after
-  engine construction, so a failing start has already opened (and, on exit,
-  released) the output device. **Runtime is best-effort** — write failures
-  log a warning and input remapping continues; a briefly failing status
-  filesystem must never crash the daemon.
+  else, ever. Since the review-fix stage, temporaries are additionally
+  opened **exclusively** (`create_new`) with per-attempt unique names, so a
+  foreign file or symlink at a temporary path is never followed or
+  overwritten; the destination itself must live in a trusted directory
+  (RuntimeDirectory recommended) and the final rename replaces whatever
+  occupies the destination path.
+- Threading (review-fix stage): startup performs exactly one **synchronous
+  strict** write — an unusable path (missing or unwritable directory) fails
+  startup with an actionable message. All runtime reporting is
+  **asynchronous**: the processing thread only enqueues into a single-slot
+  mailbox (bounded memory, newest-wins coalescing, newest snapshot never
+  dropped) and a dedicated writer thread performs the atomic writes. A slow
+  or failing status filesystem cannot stall input remapping. Drop requests
+  stop after a bounded 2 s grace, draining the final pending snapshot first;
+  on timeout the writer is left detached with a warning. `layer` reporting
+  observes the complete tuple — active layer and base/default layer — so a
+  default-layer switch (native `layer-switch` action or TCP `change_layer`)
+  under an unchanged overlay publishes a fresh `base_layer`.
 - Inert by default: without the flag nothing is written, read, or removed.
   `--check` never writes and never touches devices (verified by running the
-  built binary). `--cfg-stdin` cannot configure a reporter (the
-  string-constructor path has no args) — documented limitation.
+  built binary). `--cfg-stdin` + `--layer-report` is **rejected up front**
+  with an actionable CLI error (`validate_layer_report_compat`, before
+  anything is constructed); previously the combination was silently accepted
+  and every snapshot dropped.
 - One file is the coherent slice. The `schema` tag plus the single typed
   `LayerReportSnapshot`/`LayerReporter` boundary preserve a future
   per-field-file variant without inventing it now.
@@ -114,26 +132,62 @@ never collide).
 
 - `cargo check --all-targets` and `--all-targets --no-default-features`
   (feature cleanly compiles out): pass (pre-existing upstream warnings only).
-- `cargo test --lib layer_report`: 6 unit tests pass — JSON shape incl.
-  escaping and null base, atomic replace with no temp survivors, temp cleanup
-  + previous-snapshot preservation on forced rename failure, missing-parent
-  error isolation.
-- `cargo test --bin kanata layer_report`: 3 CLI parse tests pass
-  (absent default, path parse, coexistence with `--check`).
-- `cargo test --features simulated_output --lib layer_report`: 3 engine tests
-  pass — startup snapshot equality, overlay press/release transition tracking
-  through real `handle_input_event`/`tick_ms` wiring, opt-in absence, and the
-  strict/best-effort error split. **No evdev grabs anywhere** (simulated
-  KbdOut lane).
-- Full sim suite regression: 246→247 passed, 0 failed (4 pre-existing
-  ignored) — my test accounts for the +1.
+- **Nextest** (`cargo nextest run`, per rekon Rust convention):
+  - `--lib layer_report`: 12 unit tests pass — JSON shape incl. escaping and
+    null base; sync atomic replace with no temp survivors; temp cleanup +
+    previous-snapshot preservation on forced rename failure; missing-parent
+    error isolation; **exclusive-temp refusal of a foreign file**; **mailbox
+    newest-wins semantics**; **enqueue returns while the writer is parked on
+    an injected slow-disk hook and the newest snapshot is the one eventually
+    published**; **drop drains the final pending snapshot**; **drop stays
+    bounded (ms) when the writer is stuck**; dormant enqueue no-op.
+  - `--bin kanata layer_report`: 5 CLI tests pass — absent default, path
+    parse, `--check` coexistence, **stdin-compat rejection with actionable
+    message**, each flag alone allowed.
+  - `--features simulated_output --lib layer_report`: 16 pass, including the
+    engine tests — startup snapshot equality; overlay press/release
+    transition tracking; **default-layer switch under an unchanged held
+    overlay publishes a fresh `base_layer` (active layer constant)**;
+    opt-in absence; strict/best-effort error split (async writer logs and
+    continues on an unusable path). **No evdev grabs anywhere.**
+  - Full sim suite regression: **248 passed / 0 failed** (4 pre-existing
+    ignored) with the review-fix changes in place.
 - Built binary (debug profile; **release not built** — debug accepted per
-  commission): `target/debug/kanata`, sha256
-  `ddc81d86e36b1345e2796a39e234d16a0858ae9eb4a49aec11d9e4945fb2c8a9`,
+  commission): `target/debug/kanata`, current sha256 after the review-fix
+  stage
+  `2e9085c55e787b496e28c5ef86acf290a8cd62d882f101271821ffd16875076b`,
   reports `kanata 1.12.1-prerelease-1`. Runtime probes: `--help` documents
   the flag; `--cfg cfg_samples/minimal.kbd --check --layer-report …` exits 0
-  and writes **no** report file. The daemon was never started against real
-  input devices.
+  and writes **no** report file; `--cfg-stdin --layer-report …` exits with
+  the rejection message before constructing anything. The daemon was never
+  started against real input devices.
+
+## Review fixes (2026-10-22)
+
+Parent source review of the feature commit raised three concerns; all fixed
+in commit `unyuwxol` / `d9fc902bfb66` (owned paths:
+`src/kanata/layer_report.rs`, `src/kanata/mod.rs`, `src/main.rs`,
+`src/main_lib/args.rs`, `src/tests/sim_tests/layer_report_sim_tests.rs`):
+
+1. **Synchronous runtime writes on the processing thread** (fsync/rename
+   inside `check_handle_layer_change`) → dedicated writer thread with a
+   single-slot mailbox: enqueue only locks the mailbox (never the disk),
+   newest snapshot replaces unwritten older ones (bounded memory, newest
+   never dropped, final state always eventually published), bounded-drop
+   shutdown that still drains the final pending snapshot. Startup strict
+   validation unchanged; runtime failure logging unchanged.
+2. **Stale `base_layer`** — the hook compared only the active layer, so a
+   default-layer change under an unchanged overlay never republished → the
+   hook now compares the full (active, default) tuple; TCP `change_layer`
+   republishes through the same async path; live reload republishes and
+   records the tuple.
+3. **`--cfg-stdin` + `--layer-report` silently accepted, reporter dropped**
+   → rejected before anything is constructed with an actionable CLI error,
+   plus pure CLI tests.
+
+Also hardened: exclusive (`create_new`) unique temporaries so a foreign file
+or symlink at a temp path is never followed or overwritten (trusted
+RuntimeDirectory boundary documented in the module header).
 
 ## Activation boundary
 
@@ -150,8 +204,9 @@ status-file consumption) is a separate deliberate decision.
   is wanted; the current single-file schema deliberately leaves room.
 - Whether the flag should ever be proposed upstream (docs/config.adoc entry,
   feature-name bikeshed) — nothing upstream was contacted.
-- Whether `--cfg-stdin` should gain reporter support (currently impossible by
-  construction).
-- Shutdown semantics: the final snapshot intentionally persists after exit
-  (stale-PID caveat above); deleting on clean shutdown was considered and
-  left out to keep the slice minimal.
+- ~~`--cfg-stdin` support~~ — resolved by the review-fix stage: the
+  combination is rejected up front rather than supported or silently
+  ignored.
+- ~~Shutdown semantics~~ — resolved by the review-fix stage: bounded-grace
+  drop that drains the final pending snapshot; the file intentionally
+  persists after exit (stale-PID caveat documented for consumers).

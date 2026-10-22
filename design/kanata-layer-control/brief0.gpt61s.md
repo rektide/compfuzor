@@ -1,0 +1,85 @@
+---
+type: InquiryBrief
+title: Modular Kanata layer dispatch and file-authority policy
+description: Human-directed Astra High design, with separated engine and file-lifecycle concerns, physical-first precedence, retained selection on source loss, and conditional sequential Sol XHigh implementation.
+resource: /design/kanata-layer-control/brief0.gpt61s.md
+status: draft
+generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-22}
+sources:
+  - resource: opencode://ses_e9af7a661ffeaagXzuUaJeP4IM
+    title: Human selects physical-first default with alternate policies desired, retain/recreate source-loss behavior, Astra High separated designs and conditional Sol XHigh implementation
+  - resource: /design/kanata-layer-report/file-control0.glm53m.md
+    title: Earlier source-mode and coordinate-ownership proposal, subsequently limited by review
+  - resource: /design/kanata-layer-report/file-control-review0.glm53m.md
+    title: Independent source-backed queue/tick, priority, transparent-resolution and watcher review
+  - resource: /design/kanata-layer-report/implementation0.glm53m.md
+    title: Built isolated reporter and separate review-fix checkpoint, not installed
+  - resource: /doc/input/kanata-status.md
+    title: Completed private BlueTurn query deployment, independent of source work
+  - resource: /kanata/README.md
+    title: Reusable query/simulation tools and inert output-versus-gesture fixtures
+---
+
+# Human direction
+
+This effort extends the isolated Kanata source variant, not Compfuzor's native
+config assembly and not the Surface Dial daemon. The BlueTurn emits only
+Page Up and Page Down. Gesture detection, output definitions, runtime selection
+and reporting must remain distinct capabilities.
+
+The operator chose **physical-held layers first by default**, while wanting
+launch-selectable alternatives such as **last activation wins**. If an alternate
+is too large for the first implementation, preserve its design and backlog
+rather than hard-coding an interface that excludes it. Tracking remains
+user-shaped; this commission does not automatically create tickets.
+
+For a disappearing control source, the operator preferred **recreating the
+file or retaining the current layer**, not the earlier proposal's deactivate
+default. The working conservative interpretation is **retain last valid
+selection by default**. Automatic recreation is a separate explicit policy
+option to assess, not implied permission for unconditional reconciliation.
+Selectable fallback to lower-precedence/default behavior should also remain
+possible. Malformed or partially written input must not cause partial changes.
+
+Runtime input authorities:
+
+- An ordered layer-list file.
+- Or per-layer on/off files, with deterministic priority/order.
+- Exactly zero or one file-input authority per process; both can be disabled.
+- Status-file reporting is independently optional.
+- The pedal's chord controller should be independently present/absent and,
+  ideally, runtime-layer-controlled without inventing another hardware input.
+
+# Design and implementation commission
+
+The human explicitly requested **Astra High** to design modular dispatch,
+separating documents/concerns as useful. The parent will review whether the
+landing is direct and contained. If so, **Sol XHigh** should implement it
+sequentially in clean, layered commits. If not, retain the Markdown designs and
+surface the branch points; do not silently implement a weaker single-default
+substitute or grow an uncommissioned framework.
+
+Expected separation: native engine/precedence, external authority and lifecycle,
+and a bounded landing/test sequence. Sources, policy choices and unresolved
+alternatives should stay explicit.
+
+# Existing ground and proof obligations
+
+The isolated checkout is `~/src/kanata-layer-report`; the last reporter-fix
+checkpoint is `unyuwxol` / `d9fc902bfb66`, on the deployed upstream revision plus
+the preserved event-order fix. It has a debug build and pure tests, **no live
+installation**. Read its source rather than extrapolating old line numbers.
+
+The independent review established that queued virtual-key batches are not
+atomic, re-pressing external entries overrides already-held physical layers,
+and filesystem reads on the processing thread still stall remapping. A real
+atomic external-layer boundary and an off-thread watcher are the leading
+direction. Native held-output release ownership must survive reconciliation;
+status, action lookup and the reported active stack must agree.
+
+The already-installed private BlueTurn endpoint reports the old live `base` and
+`pedal-meta` layers. It is not permission to swap binaries or install the staged
+Pages/Alt/Win fixture. No source implementation may alter that deployment as an
+incidental consequence. Preserve every source checkpoint and make corrections
+separate; no push, archive reset, fetch, or service/device operation is needed
+for this source effort.
