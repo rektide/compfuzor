@@ -68,7 +68,9 @@
 
           # Reference-based pruning reclaims packages absent from the current
           # Release set; disk_quota is a hard backstop (suffixes k/Ki/M/Mi/G/Gi).
-          disk_quota = '5Gi'
+          # 12Gi: full-workstation image builds (~1000 pkgs) exhausted the old
+          # 5Gi mid-build (503 "Disk quota reached" on every fresh fetch).
+          disk_quota = '12Gi'
 
           allowed_mirrors = [
             '*.debian.org', 'deb.debian.org', 'security.debian.org',
