@@ -18,9 +18,29 @@ def test_opt_deployment_uses_stock_rust_lane():
     # A real 0755 file lands in GLOBAL_BINS_DIR, not a DIR-relative symlink.
     assert settings['RUST_COPY'] is True
     assert settings['RUST_LOCKED'] is True
+    # Both [[bin]] names (term-preserver and tper) install from one checkout.
+    assert settings['RUST_ALL'] is True
     # Hosts without a system C compiler supply a target linker by hand;
     # rendering must not attempt the build itself.
     assert settings['BINS_RUN_BYPASS'] is True
     # Stock rust-subsystem bins only: no per-playbook install-path shims.
     assert 'BINS' not in settings
     assert 'USERMODE' not in settings
+
+
+def test_zim_module_registers_completion_from_the_checkout():
+    settings = yaml.safe_load((ROOT / 'term-preserver.src.pb').read_text())[0]['vars']
+    modules = settings['ZIM_MODULES']
+    assert len(modules) == 1
+    module = modules[0]
+    assert module['name'] == 'tper'
+    # Checkout-owned module root (DIR/repo/shell/zsh), rendered quoted, before
+    # the host's completion phase.
+    assert module['source'] == "{{ (REPO_DIR ~ '/shell/zsh') | quote }}"
+    assert module['phase'] == 'tools'
+
+
+if __name__ == "__main__":
+    test_opt_deployment_uses_stock_rust_lane()
+    test_zim_module_registers_completion_from_the_checkout()
+    print("ok: term-preserver rust lane and zim registration")
