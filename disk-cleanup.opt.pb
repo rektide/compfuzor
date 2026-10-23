@@ -104,7 +104,7 @@
         explicit `--verify-existing` option only verifies an existing copy,
         without overwriting it, and can finish a move if full parity holds.
         SSH-created paths refresh NFS directory lookup caches before linking.
-        source is renamed to a holding path before its repo-level symlink
+        The source is renamed to a holding path before its repo-level symlink
         lands; a final checksum pass precedes removal of that holding copy.
         Failures retain local data (possibly at the reported holding path).
         DRY-RUN default; `--apply` is the only moving path. Batch use:

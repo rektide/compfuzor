@@ -21,6 +21,8 @@ test("own jj workspace is movable; external workspace and local work are protect
 	assert.deepEqual(await archivePolicy(repo), { kind: "jj", flags: [], external: false });
 	await writeFile(join(repo, "untracked"), "precious\n");
 	assert.ok((await archivePolicy(repo)).flags.includes("dirty-status"));
+	run("jj", ["-R", repo, "describe", "-m", "local intent must not be overlooked"]);
+	assert.ok((await archivePolicy(repo)).flags.includes("local-jj-commits"));
 	run("jj", ["-R", repo, "workspace", "add", join(tmp, "outside")]);
 	assert.equal((await archivePolicy(repo)).external, true);
 	const report = run("node", ["files/disk-cleanup/status-archive.ts", "--root", root, "--no-cache", "--threshold", "1"]);
