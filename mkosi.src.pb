@@ -373,11 +373,16 @@
       # defs (standard ESP + root; systemd-boot + UKI from Bootable=yes) -
       # deliberately NOT the universal-kit layout; that stays owned by the
       # disk sample. dd-able to USB for UEFI boot (see README).
+      # RootSizeMinBytes: without a floor mkosi sizes root to the package
+      # set (~9G), leaving no headroom for the in-machine provision story
+      # (machine-install-provision: source builds + Qt/wlroots dev deps +
+      # mise toolchains land INSIDE the image; 24G observed necessary).
       - name: mkosi.images/desktop/mkosi.conf
         content: |
           [Output]
           Format=disk
           Output=debos-desktop
+          RootSizeMinBytes=24G
           [Content]
           Bootable=yes
           # Console login parity (subimages are separate mkosi invocations).

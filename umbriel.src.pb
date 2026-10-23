@@ -94,7 +94,11 @@
               /usr/local/share/umbriel/config.toml \
               /usr/local/share/umbriel/shaders/reveal.glsl \
               /usr/local/share/umbriel/shaders/squash.glsl
-          systemctl --user daemon-reload
+          # Reload only when a user session exists: in image provisioning
+          # (nspawn direct-exec) there is no user manager, and the units
+          # load on first login anyway.
+          systemctl --user daemon-reload 2>/dev/null \
+              || echo "install-umbriel: no user session; units load on first login"
       - name: validate.sh
         compose: false
         content: /usr/local/bin/umbriel validate "$@"

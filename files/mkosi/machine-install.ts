@@ -17,9 +17,11 @@
  * Provision mode runs the playbooks the way the host runs them, only inside
  * the machine: systemd-nspawn --machine=NAME (no boot needed), the
  * compfuzor checkout bind-mounted read-only at /opt/compfuzor, and
- * ansible-playbook -e USERMODE=True so rendering lands in the machine
- * root's HOME. Default playbooks: mise2.opt.pb zim2.opt.pb. Composes with
- * snapshots: machinectl clone the base, provision the clone, discard.
+ * ansible-playbook in system mode so rendering lands in the machine.
+ * After the playbook loop, an install-lane phase runs each rendered
+ * deployment's bin/install.sh (build+install+user wiring) in the same
+ * nspawn context. Default playbooks: mise2.opt.pb zim2.opt.pb. Composes
+ * with snapshots: machinectl clone the base, provision the clone, discard.
  *
  * Cross-fs note: reflink/snapshot never cross btrfs filesystems — a GPT
  * raw holds its own btrfs behind a loop device; scopes raw-gpt/oci/tar are
@@ -216,6 +218,25 @@ async function resolvePlaybooks(a) {
 }
 
 /**
+ * Derive a playbook's in-machine deployment dir by house convention.
+ * Playbooks are named TYPE[.INSTANCE].SCOPE.pb; INSTANCE defaults to `git`
+ * for source checkouts (.src.pb, whose REPO lane renders under SRCS_DIR)
+ * and `main` otherwise (vars/common.yaml NAME). Deployments address as
+ * /opt/<TYPE>-<INSTANCE>: a real dir for opt/etc scopes, or the symlink the
+ * src scope renders beside its /usr/local/src/<name> home. The result is
+ * conventional — callers tolerate it not existing.
+ *
+ * @param {string} pb - playbook filename (e.g. "zim2.opt.pb")
+ * @returns {string} deployment path (e.g. "/opt/zim2-main")
+ */
+function deploymentDir(pb) {
+  const parts = pb.replace(/\.pb$/, "").split(".")
+  const scope = parts[parts.length - 1]
+  const instance = parts.length > 2 ? parts[1] : scope === "src" ? "git" : "main"
+  return `/opt/${parts[0]}-${instance}`
+}
+
+/**
  * Run compfuzor user-mode playbooks inside a machine (nspawn direct-exec;
  * no boot). The host checkout is bind-mounted read-only.
  *
@@ -293,6 +314,47 @@ async function provisionMachine(a) {
     )
     if (r.status !== 0) throw new Error(`provision failed for ${pb} (exit ${r.status})`)
   }
+  // Install lanes: playbooks RENDER deployments; each deployment's
+  // bin/install.sh composes its build+install+user-wiring lanes
+  // (install-apt, build, install-*, install-user as declared). Run them
+  // per deployment in the same nspawn context so apt installs, source
+  // builds, and dotfile wiring land in the machine. Deployments without
+  // an install.sh (mise2: user wiring lives in its own bins plus zim2's
+  // channels) skip gracefully; a failing lane fails provisioning with the
+  // same per-item semantics as the playbook loop.
+  for (const pb of playbooks) {
+    const dep = deploymentDir(pb)
+    const install = `${dep}/bin/install.sh`
+    console.error(`machine-install: ${a.name}: ${dep}: install lane`)
+    const lane = spawnSync(
+      "systemd-nspawn",
+      [
+        "--quiet", ...target,
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
+        "/bin/bash", "-c",
+        'if [ ! -f "$1" ]; then echo "machine-install: no install.sh at $1 (skip)"; exit 0; fi\nexec bash "$1"',
+        "lane", install,
+      ],
+      { stdio: "inherit" },
+    )
+    if (lane.status !== 0) throw new Error(`install lane failed for ${pb} (${install}, exit ${lane.status})`)
+  }
+  // systemd-nspawn creates missing bind targets in the image, so the node
+  // bind above leaves a 0-byte /usr/local/bin/node that shadows the distro
+  // node on PATH after provisioning (breaking pnpm/corepack shims and any
+  // `env node` shebang in the shipped machine). Remove exactly that stub —
+  // empty and non-executable — in a bind-free nspawn so the final image
+  // resolves a real node.
+  const cleanup = spawnSync(
+    "systemd-nspawn",
+    [
+      "--quiet", ...target, "--setenv=HOME=/root",
+      "/bin/sh", "-c",
+      'f=/usr/local/bin/node; if [ -f "$f" ] && [ ! -s "$f" ] && [ ! -x "$f" ]; then rm -f "$f"; echo "machine-install: removed empty node bind stub $f"; fi',
+    ],
+    { stdio: "inherit" },
+  )
+  if (cleanup.status !== 0) throw new Error(`node stub cleanup failed (exit ${cleanup.status})`)
 }
 
 /**
