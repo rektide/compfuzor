@@ -514,10 +514,10 @@
           # normal user. Extra args after the variant pass through to mkosi.
           variant=""; [ "$#" -gt 0 ] && { variant="$1"; shift; }
           [ "$variant" = disk ] || set -- --repart-offline=yes "$@"
-          # console postinst fetches the mise release from github.com: the
-          # sandbox has no DNS by default (apt only works through the
+          # console/desktop postinsts fetch the mise release from github.com:
+          # the sandbox has no DNS by default (apt only works through the
           # apt-cacher, which resolves hostnames for its clients).
-          [ "$variant" = console ] && set -- --with-network=yes "$@"
+          case "$variant" in console|desktop) set -- --with-network=yes "$@" ;; esac
           [ -n "$variant" ] && set -- --dependency "$variant" "$@"
           mkosi -B -f -C "$BUILD" "$@"
       # depsolve.ts (files/mkosi/depsolve.ts, copied raw): pre-solve the
