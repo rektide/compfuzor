@@ -27,6 +27,8 @@ sources:
     title: Fresh worker contains execution-level reload and proves selected real processing-loop and lifecycle behavior, with explicit remaining gaps
   - resource: /design/kanata-layer-control/runtime-verification2.gpt61s.md
     title: Immediate request-level rejection, wire-level TCP errors and native Result-error/bounded-detach cleanup proofs before that worker stops
+  - resource: /design/kanata-layer-control/runtime-verification3.gpt61s.md
+    title: Fresh initialization/attachment closure, exact final-tree whole regressions, eight production CLI variants and experimental native usage
 ---
 
 # Scope decision
@@ -290,3 +292,42 @@ whole-regression verification. It must distinguish meaningful disconnect cases
 from sender self-keepalive, preserve shutdown outside engine locks, and stop at
 the context bound if the proof expands. No full reload transaction, R1, gesture
 gating, recreation or adoption enters this authorization.
+
+# Guarded prototype milestone and implementation pause
+
+Parent reviewed [runtime verification 3](runtime-verification3.gpt61s.md) and
+the [native usage account](file:///home/rektide/src/kanata-layer-report/docs/layer-control.adoc).
+The fresh worker completed the bounded initialization/attachment closure and
+stopped near 141k input plus cache context, with a clean checkout and no owned
+jobs. New source checkpoints:
+
+- `26661b21`: eight initialization/lifecycle proofs, including delayed startup,
+  release-only forwarding, cancellation, simulated output-error unwind,
+  attachment errors, worker-creation validation failure and sender/disconnect
+  ownership. The only new seams are test-only; no production defect was found.
+- `1d8b3058`: reusable production help/check/rejection probes.
+- `e53c814f`: native experimental usage and precise limits, linked from config
+  documentation. AsciiDoc rendering was not available and is not claimed.
+
+Final-tree whole-regression results are tied to `e53c814f`: 390 passes for
+both adapters/report/TCP, 377 for directory/report, 325 for native defaults with
+control disabled, and 281 for minimal native; each leaves the same four existing
+ignored tests. Keyberon `external_layers` passes 104 tests with none skipped.
+All eight production CLI adapter/report combinations pass committed probes.
+These are separate feature configurations, **not additive unique test counts**.
+No ordinary remapper, host device or live service was used for this verification.
+
+Accept this as a **verified experimental, guarded runtime prototype**, not full
+I1 or production/live acceptance. Both reload guards remain required: native
+configuration changes need restart; no control-aware reload/epoch transaction
+has been implemented. Input files can select external overlays at runtime, but
+the report still exposes only current/base—not full-stack/control diagnostics.
+Runtime gesture gating, source recreation, transactional directories, arbitrary
+OS-driver/thread-spawn failure coverage and cross-platform/GUI proof remain
+outside this milestone.
+
+**Pause implementation here.** Do not consume spare context or commission
+another code slice automatically. The native ticket-surface pass remains queued
+to elaborate capability epics, optional behaviors and dependencies; selecting
+another source capability or live trial is a separate next decision. Current
+live Kanata and keymaps have not adopted this source prototype.

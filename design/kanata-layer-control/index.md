@@ -3,12 +3,13 @@
 Astra HIGH design inquiry, based on the isolated layer-report source at
 `d9fc902bfb66`. Latest human defaults: native held layers first; missing sources
 retain last-good state. Sol XHigh completed E1/E2, pure F1 and off-thread F2;
-parent accepted those boundaries. I1 is preserved as **partial, unaccepted WIP**
-after context rollover. A fresh worker has contained reload execution and proved
-selected runtime/lifecycle behavior, then closed request rejection and error/
-detach gaps. A new fresh-context slice covers initialization/attachment corners
-and broader validation. Source implementation and live adoption remain separate
-decisions; full control-aware reload remains intentionally unsupported.
+parent accepted those boundaries and the **verified experimental guarded runtime
+prototype**. Initialization/lifecycle closure, whole regressions and all eight
+production CLI combinations now pass. Full I1 reload remains intentionally
+unsupported: configuration changes require restart. Implementation is paused;
+full-stack reporting, runtime gesture gating, recreation, transactional sources
+and live adoption remain separate decisions. The native ticket-surface pass is
+queued, not completed.
 
 ## Read for the decision
 
@@ -27,6 +28,7 @@ decisions; full control-aware reload remains intentionally unsupported.
 
 ## Evidence and current capability
 
+- [Final guarded prototype verification](runtime-verification3.gpt61s.md): initialization/attachment closure, exact final-tree whole regressions, eight production CLI combinations and native experimental usage; no deployment or complete reload integration.
 - [Runtime verification 2](runtime-verification2.gpt61s.md): immediate request-level refusal and truthful TCP errors, engine-guard Result cleanup, integrated bounded detach and the stopped 190k worker's remaining proof boundaries.
 - [Fresh runtime verification 1](runtime-verification1.gpt61s.md): execution-level reload refusal, nine distinct new tests, actual-loop/lifetime proofs, precise build matrix and remaining request-bookkeeping/error/detach gaps.
 - [I1 rollover handoff](handoff-runtime0.gpt61s.md): exact startup/WIP commits, candid test coverage, known unsafe reload, lifecycle uncertainties and the stopped outgoing worker's takeover assessment.
