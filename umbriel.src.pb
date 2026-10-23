@@ -85,8 +85,10 @@
         content: |
           "${DIR}/bin/build.sh"
           sudo meson install -C "${DIR}/build-release"
-          # Some source filesystems preserve executable data-file modes.
-          sudo chmod 0644 \
+          # Some source filesystems preserve executable data-file modes;
+          # tolerate upstream layout drift (shaders have moved releases)
+          # by chmodding what exists and noting the rest.
+          for f in \
               /usr/local/lib/systemd/user/umbriel.service \
               /usr/local/lib/systemd/user/umbriel-session.target \
               /usr/local/lib/systemd/user/umbriel-shutdown.target \
@@ -94,6 +96,9 @@
               /usr/local/share/umbriel/config.toml \
               /usr/local/share/umbriel/shaders/reveal.glsl \
               /usr/local/share/umbriel/shaders/squash.glsl
+          do
+              if [ -e "$f" ]; then sudo chmod 0644 "$f"; else echo "umbriel: skip chmod (absent): $f" >&2; fi
+          done
           # Reload only when a user session exists: in image provisioning
           # (nspawn direct-exec) there is no user manager, and the units
           # load on first login anyway.
