@@ -260,7 +260,7 @@ async function provisionMachine(a) {
   const hostNode = process.env.COMPFUZOR_HOST_NODE || "/usr/bin/node"
   const nodeBind = []
   if (await fsp.stat(hostNode).then(() => true, () => false)) {
-    nodeBind.push(`--bind=${hostNode}:/usr/local/bin/node:ro`)
+    nodeBind.push(`--bind-ro=${hostNode}:/usr/local/bin/node`)
   } else {
     console.error(`machine-install: warning: no host node at ${hostNode}; .ts scripts will fail`)
   }
