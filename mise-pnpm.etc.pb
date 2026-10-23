@@ -35,15 +35,6 @@
         channel: zimenv
         phase: 12
         comment: PNPM_HOME + PATH entry, right after mise2-config (10) so it lands post-mise-activation in both shell modes.
-    ETC_FILES:
-      - name: mise-pnpm.zsh
-        content: |
-          # zimenv channel module (phase 12): pnpm's global bin dir on PATH.
-          export PNPM_HOME="${PNPM_HOME:-$HOME/.local/share/pnpm}"
-          case ":$PATH:" in
-            *":$PNPM_HOME:"*) ;;
-            *) export PATH="$PNPM_HOME:$PATH" ;;
-          esac
     BINS:
       - name: install-pnpm.sh
         action: install
