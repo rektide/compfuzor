@@ -240,13 +240,13 @@ async function provisionMachine(a) {
   } else {
     throw new Error(`no machine ${a.name} in ${MACHINES_DIR} and no ${image} (cwd-relative)`)
   }
-  // No PKGS/APT bypass: source playbooks (umbriel, vicinae) need their
-  // package lanes to install build deps inside the machine; user-mode
-  // playbooks with no PKGS of their own are unaffected. In-machine apt
-  // fetches go direct to the mirror (no cacher env inside the container).
+  // No USERMODE: system-mode inside the machine is the house-correct shape
+  // (system-scope deployment in-container + user wiring via install bins),
+  // and USERMODE currently breaks compile_artifacts content templating
+  // (play vars undefined at task-arg finalization) — ticketed separately.
   const script =
     'cd /opt/compfuzor && exec ansible-playbook -i "localhost," -c local' +
-    " -e USERMODE=True -e MODULES_BYPASS=True -e SYSTEMD_INSTALL_BYPASS=True" +
+    " -e MODULES_BYPASS=True -e SYSTEMD_INSTALL_BYPASS=True" +
     ' -e SYSTEMD_THUNK_BYPASS=True "$@"'
   const r = spawnSync(
     "systemd-nspawn",
