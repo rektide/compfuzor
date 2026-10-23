@@ -33,7 +33,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { lstat, readFile, readlink, rename, symlink, realpath } from "node:fs/promises";
+import { lstat, readFile, readlink, rename, symlink, realpath, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -73,6 +73,8 @@ the source is removed. DRY-RUN by default.
 
 options:
   --apply                actually move (default: dry-run report)
+  --verify-existing      verify an existing destination without writing it;
+                         finish the move only on full parity (explicit resume)
   --list <file>          read org/repo lines from file ('-' for stdin),
                          in addition to positional args
   --root <dir>           source archive root (default: $HOME/archive)
@@ -154,6 +156,7 @@ async function moveRepo(
 	destRoot: string,
 	host: string,
 	apply: boolean,
+	verifyExisting = false,
 ): Promise<Outcome> {
 	const start = Date.now();
 	const src = join(root, rel);
@@ -190,22 +193,23 @@ async function moveRepo(
 	}
 
 	// Stream the repo as one tar over ssh; extract server-side where the
-	// destination is local disk. Re-extraction replaces in place (resume).
+	// destination is local disk. Existing destinations are verify-only,
+	// and only with explicit --verify-existing; never re-extract over them.
 	const org = dirname(rel);
 	const repo = rel.split("/")[1] ?? "";
 	// Never overwrite an existing destination or follow an org-level symlink.
 	const destOrg = join(destRoot, org);
-	const prepare = await remote(host, `test -d ${shq(destRoot)} && test ! -L ${shq(destOrg)} && mkdir -p ${shq(destOrg)} && mkdir ${shq(dest)} && printf READY`);
-	if (prepare !== "READY") return { rel, ok: false, detail: "destination exists or preparation failed — source intact", bytes };
+	const prepare = await remote(host, `test -d ${shq(destRoot)} && test ! -L ${shq(destOrg)} && mkdir -p ${shq(destOrg)} && if test -e ${shq(dest)} || test -L ${shq(dest)}; then test -d ${shq(dest)} && test ! -L ${shq(dest)} && printf EXISTS; else mkdir ${shq(dest)} && printf READY; fi`);
+	if (prepare !== "READY" && !(prepare === "EXISTS" && verifyExisting)) return { rel, ok: false, detail: "destination exists or preparation failed — source intact", bytes };
 	const extractCmd = `tar --acls --xattrs -C ${shq(destOrg)} -xpf -`;
-	const stream = await pipeInto(
+	const stream = prepare === "EXISTS" ? { code: 0 } : await pipeInto(
 		"tar",
 		["--acls", "--xattrs", "--sparse", "-C", join(root, org), "-cf", "-", repo],
 		"ssh",
 		["-o", "BatchMode=yes", host, extractCmd],
 	);
 	if (stream.code !== 0) {
-		return { rel, ok: false, detail: `tar/ssh stream exited ${stream.code} — source intact, dest partial kept for resume`, bytes };
+		return { rel, ok: false, detail: `tar/ssh stream exited ${stream.code} — source intact, dest partial kept for inspection`, bytes };
 	}
 
 	// Server-side verification: file count, HEAD, status parity.
@@ -244,6 +248,10 @@ async function moveRepo(
 	const finalPolicy = await archivePolicy(src);
 	if (finalPolicy.external || finalPolicy.flags.length > 0) return { rel, ok: false, detail: "source eligibility changed — source intact", bytes };
 	// Ensure the mounted path is reachable before installing a link to it.
+	// SSH created these entries outside NFS: readdir refreshes negative lookup
+	// caches before the client is asked to resolve the new repo-level link.
+	await readdir(destRoot);
+	await readdir(destOrg);
 	if (!(await lstat(dest).catch(() => null))?.isDirectory()) return { rel, ok: false, detail: "NFS destination unavailable — source intact", bytes };
 	const held = `${src}.archive-move-holding`;
 	if (await lstat(held).then(() => true, (error) => { if (error.code === "ENOENT") return false; throw error; })) return { rel, ok: false, detail: "holding path exists — source intact", bytes };
@@ -260,6 +268,7 @@ async function main(argv: string[]): Promise<number> {
 		args: argv,
 		options: {
 			apply: { type: "boolean", default: false },
+			"verify-existing": { type: "boolean", default: false },
 			list: { type: "string" },
 			root: { type: "string" },
 			"dest-root": { type: "string" },
@@ -297,7 +306,7 @@ async function main(argv: string[]): Promise<number> {
 	async function worker(): Promise<void> {
 		while (cursor < queue.length) {
 			const rel = queue[cursor++];
-			const outcome = await moveRepo(rel, root, destRoot, host, values.apply === true);
+			const outcome = await moveRepo(rel, root, destRoot, host, values.apply === true, values["verify-existing"] === true);
 			outcomes.push(outcome);
 			const rate = outcome.bytes && outcome.ms && outcome.ms > 0 ? `, ${(Number(outcome.bytes) / outcome.ms / 1024).toFixed(1)} MiB/s` : "";
 			console.log(`${outcome.ok ? "ok " : "FAIL"}  ${outcome.rel}  ${outcome.detail}${outcome.ms !== undefined ? ` [${(outcome.ms / 1000).toFixed(1)}s${rate}]` : ""}`);

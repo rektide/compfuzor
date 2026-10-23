@@ -23,6 +23,9 @@ test("own jj workspace is movable; external workspace and local work are protect
 	assert.ok((await archivePolicy(repo)).flags.includes("dirty-status"));
 	run("jj", ["-R", repo, "workspace", "add", join(tmp, "outside")]);
 	assert.equal((await archivePolicy(repo)).external, true);
+	const report = run("node", ["files/disk-cleanup/status-archive.ts", "--root", root, "--no-cache", "--threshold", "1"]);
+	assert.match(report, /external\/shared|backing other workspaces/);
+	assert.match(report, /external-workspaces/);
 	// Retain fixtures for inspection, including the simulated external workspace.
 	console.log(`fixtures retained: ${tmp}`);
 });
@@ -61,5 +64,15 @@ test("mover copies ignored data and jj metadata, verifies checksums, and leaves 
 	assert.equal(result.status, 1);
 	assert.match(result.stdout, /checksum\/metadata verification failed/);
 	assert.equal(await readFile(join(repo2, "ignored"), "utf8"), "original payload\n");
+	// Explicit resume must not overwrite a mismatching destination either.
+	const resume = ["files/disk-cleanup/archive-move.ts", "--apply", "--verify-existing", "--root", root, "--dest-root", dest, "--host", "fixture", "org/repo2"];
+	const { spawnSync } = await import("node:child_process");
+	const mismatch = spawnSync("node", resume, { env, encoding: "utf8" });
+	assert.equal(mismatch.status, 1);
+	assert.match(mismatch.stdout, /checksum\/metadata verification failed/);
+	assert.equal(await readFile(join(repo2, "ignored"), "utf8"), "original payload\n");
+	run("cp", ["-p", join(repo2, "ignored"), join(dest, "org/repo2/ignored")]);
+	assert.match(run("node", resume), /1\/1 ok/);
+	assert.equal(await readlink(repo2), join(dest, "org/repo2"));
 	console.log(`fixtures retained: ${tmp}`);
 });

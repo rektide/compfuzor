@@ -11,8 +11,9 @@
  * after the whole-target hollowing ask was measured a near-noop next to
  * src-clean.ts + rust-aggressive.ts); renamed and widened 2026-10-18
  * when the operator made the archive org-centric and policy-bound:
- * the archive holds repos we have jj workspaces for, plain clones are
- * the move pool to /mnt/bitblaster/archive (nanomachine NFSv4.2,
+ * the archive keeps repositories backing external workspaces; standalone
+ * jj repos and plain clones without local work are the move pool to
+ * /mnt/bitblaster/archive (nanomachine NFSv4.2,
  * identically pathed on both hosts; the move convention mv's the repo
  * and symlinks the old path back — repo-level symlinks only, never
  * org-level). This reporter makes that policy visible.
@@ -64,7 +65,7 @@
  * traversals recount shared inodes) — same caveat as `du -s repo/*`.
  *
  * Usage:
- *   status-archive.ts [--root <dir>] [--threshold 60M] [--top N] [--dirs]
+ *   status-archive.ts [--root <dir>] [--threshold 10M] [--top N] [--dirs]
  *                     [--delta 10M] [--no-old-size] [--no-cache]
  *                     [--cache-stem <prefix>]
  *
