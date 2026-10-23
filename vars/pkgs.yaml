@@ -640,19 +640,23 @@ WORKSTATION_MEDIA:
   - megapixels
   - metadata-cleaner
 WORKSTATION_KDE_BASE:
-  - kde6
+  #- kde6 # forky: no such package; kde-plasma-desktop + kde-baseapps are the metapkgs
   - kio6
   - plasma-desktop
   - plasma-workspace
   - kde-baseapps
-  - konqueror-nsplugins
-  - kde-runtime
+  #- konqueror-nsplugins # forky: KDE SC4 nsplugin shim, removed from archive
+  #- kde-runtime # forky: KDE SC4 runtime, removed from archive
   - kwayland6-data
   #- virtuoso-minimal
   - kde-plasma-desktop
-  - lightdm-kde-greeter
-  - fonts-oxygen
+  #- lightdm-kde-greeter # forky: removed from archive; generic WORKSTATION keeps lightdm, but KDE's own sddm runs the Wayland greeter
+  - sddm
+  - kwin-wayland # Plasma 6 Wayland compositor session (the default session)
+  - qt6-wayland # Qt6 Wayland platform plugin for Qt apps
+  #- fonts-oxygen # forky: removed from archive; Plasma 6 ships Noto by default
   - xdg-desktop-portal-kde
+  - polkit-kde-agent-1
 OPENCL:
   - ocl-icd-libopencl1
   - python3-pyopencl
@@ -684,7 +688,7 @@ XPRA:
   - gstreamer1.0-plugins-bad
   - gstreamer1.0-plugins-ugly
 WORKSTATION_KDE:
-  - finger
+  #- finger # forky: removed from archive (bsd-finger); not KDE anyway
   - akregator
   #- amarok
   #- amor
@@ -695,10 +699,12 @@ WORKSTATION_KDE:
   #- choqok
   - dragonplayer
   - digikam
+  - discover
+  - dolphin
   #- granatier
   - k3b
   - kaddressbook
-  - kaddressbook-mobile
+  #- kaddressbook-mobile # forky: KDE PIM mobile variant never ported past SC4; removed from archive
   #- kaffeine
   - kalarm
   - kalgebra
@@ -706,6 +712,7 @@ WORKSTATION_KDE:
   #- kamoso
   - kate
   - kcalc
+  - kdeconnect
   #- kjots
   #- klipper
   #- kmail
@@ -714,10 +721,11 @@ WORKSTATION_KDE:
   #- knode
   #- kommander
   - kompare
+  - konsole
   - konq-plugins
   - kontact
   - korganizer
-  - korganizer-mobile
+  #- korganizer-mobile # forky: KDE PIM mobile variant never ported past SC4; removed from archive
   #- kosd
   #- kopete
   - kpat
@@ -742,11 +750,11 @@ WORKSTATION_KDE:
   - okular
   #- okteta
   #- plasma-scriptengine-superkaramba
-  - plasma-runners-addon
+  - plasma-runners-addons # forky: renamed (Plasma 6 kdeplasma-addons split, plural)
   - plasma-pa
-  - plasma-wallpapers-addon
-  - plasma-widgets-addon
-  - kdeplasma-addons
+  - plasma-wallpapers-addons # forky: renamed (Plasma 6 kdeplasma-addons split, plural)
+  - plasma-widgets-addons # forky: renamed (Plasma 6 kdeplasma-addons split, plural)
+  #- kdeplasma-addons # forky: split into plasma-{runners,wallpapers,widgets,dataengines}-addons
   #- ktimetracker
   #- quassel-kde4
   #- rsibreak
@@ -760,7 +768,7 @@ WORKSTATION_KDE:
   #- tasks-mobile
   #- tellico
   - zanshin
-  - libqt6bluetooth5-bin
+  - libqt6bluetooth6-bin # forky: renamed (was libqt6bluetooth5-bin)
   - haruna
   - polkit-kde-agent-1
   - plasma-gamemode
