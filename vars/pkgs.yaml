@@ -1003,13 +1003,17 @@ SSH:
 
 ZIM2_HOST:
   # Prereqs to run zim2.opt.pb + mise2.opt.pb user-mode INSIDE a built
-  # machine (bin/postbuild-compfuzor.sh): the Zim host packages from
+  # machine (machine-install-provision): the Zim host packages from
   # zim2.opt.pb plus the provisioning toolchain (ansible, git for module
   # fetches, jq for mise-systemd-env). Named for the playbook it serves.
+  # nodejs+corepack: block-in-file.src.pb (a provision dependency of the
+  # config subsystem) builds via pnpm and its standalone runs on stock node.
   - zsh
   - git
   - jq
   - ansible
+  - nodejs
+  - corepack
   - bat
   - eza
   - fzf

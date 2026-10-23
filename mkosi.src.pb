@@ -361,7 +361,10 @@
           # Provisioning for the desktop tier machine (mkosi.images/desktop):
           # house user setups + the Wayland source stack, built in-machine
           # (their PKGS lanes install build deps; see machine-install.ts).
+          # block-in-file precedes zim2: the config subsystem's processors
+          # exec it during config assembly.
           mise2.opt.pb
+          block-in-file.src.pb
           zim2.opt.pb
           umbriel.src.pb
           vicinae.src.pb
