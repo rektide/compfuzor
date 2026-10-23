@@ -15,9 +15,13 @@
  * archive trees are made of small files. The engine here is instead a
  * single tar stream piped over ssh to nanomachine, where /mnt/bitblaster
  * is LOCAL disk: one TCP stream at wire speed, extraction and metadata
- * ops server-side. Verification (file count, git HEAD, git status hash)
- * also runs server-side for the same reason, then the source is removed
- * and the symlink lands only after parity.
+ * ops server-side. Server-side checks (file count, git HEAD) run there
+ * for the same reason; content parity is a full checksum dry-run
+ * (rsync -aHAXnci, hardlinks/ACLs/xattrs included). A git-status hash
+ * is deliberately NOT compared: stat-cache freshness differs between a
+ * long-lived source tree and a freshly extracted one, so status can
+ * disagree across hosts even when every byte matches (seen 2026-10-23:
+ * w3c/wot-usecases, CRLF worktree vs LF index, masked on the source).
  *
  * Discipline: DRY-RUN by default; --apply is the only moving path (the
  * subsystem rule — the destructive half stays an explicit decision).
@@ -35,7 +39,6 @@
 import { spawn } from "node:child_process";
 import { lstat, readFile, readlink, rename, symlink, realpath, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { UsageError, capture, human } from "./lib.ts";
@@ -49,8 +52,8 @@ const DEFAULT_CONCURRENCY = 3;
  * ssh-side git runs as the same user; safe.directory defuses ownership
  * distrust per-invocation and excludesFile=/dev/null neutralizes the
  * hosts' DIFFERENT global gitignores (this box hides rust target/
- * globally, nanomachine does not — status parity must compare the same
- * rules on both sides; repo-local .gitignore travels with the repo).
+ * globally, nanomachine does not; repo-local .gitignore travels with
+ * the repo).
  */
 const GIT_SAFE = "git --no-optional-locks -c safe.directory='*' -c core.excludesFile=/dev/null";
 
@@ -68,7 +71,7 @@ function usage(): string {
 Move ~/archive/<org>/<repo> to the bitblaster archive and symlink the
 old path back (repo-level symlinks only — orgs are never symlinked).
 Engine: tar over ssh, extracted on the host where the destination is
-local disk; verified (file count, git HEAD, git status parity) before
+local disk; verified (file count, git HEAD, full checksum parity) before
 the source is removed. DRY-RUN by default.
 
 options:
@@ -181,8 +184,7 @@ async function moveRepo(
 		return { rel, ok: false, detail: `not eligible: ${policy.flags.join(", ") || "external workspace"}` };
 	}
 	const bytes = await localSize(src);
-	const head = await capture("git", ["-C", src, "rev-parse", "HEAD"], 60_000);
-	const status = await capture("git", ["--no-optional-locks", "-c", "core.excludesFile=/dev/null", "-C", src, "status", "--porcelain"], 120_000);
+	const head = await capture("git", ["--no-optional-locks", "-C", src, "rev-parse", "HEAD"], 60_000);
 	const count = await capture("find", [src, "-xdev"], 300_000);
 	if (count === null) {
 		return { rel, ok: false, detail: "local find failed" };
@@ -212,30 +214,25 @@ async function moveRepo(
 		return { rel, ok: false, detail: `tar/ssh stream exited ${stream.code} — source intact, dest partial kept for inspection`, bytes };
 	}
 
-	// Server-side verification: file count, HEAD, status parity.
-	const d = "__AM__";
+	// Server-side verification: file count and HEAD parity. Content parity
+	// is the rsync checksum dry-run below — strictly stronger than any
+	// status comparison, and immune to the stat-cache asymmetry that makes
+	// `git status` disagree between a live tree and a fresh extraction.
 	const verifyCmd = [
 		`c1=$(find ${shq(dest)} | wc -l)`,
 		`h1=$(${GIT_SAFE} -C ${shq(dest)} rev-parse HEAD 2>/dev/null || echo NOGIT)`,
-		`s1=$(${GIT_SAFE} -C ${shq(dest)} status --porcelain 2>/dev/null | sort | sha256sum | cut -d' ' -f1 || echo NOGIT)`,
-		`printf '%s\\n%s\\n%s\\n' "$c1" "$h1" "$s1"`,
+		`printf '%s\\n%s\\n' "$c1" "$h1"`,
 	].join("; ");
 	const verify = await remote(host, verifyCmd, 300_000);
 	if (verify === null) {
 		return { rel, ok: false, detail: "verify ssh failed — source intact, dest kept for inspection", bytes };
 	}
-	const [vCount, vHead, vStatus] = verify.trim().split("\n");
-	const localStatusHash = status === null ? "NOGIT" : await (async () => {
-		// parity with `sort | sha256sum` on the remote: sorted lines, each \n-terminated,
-		// and the EMPTY output hashes the empty string (not a bare newline).
-		const sorted = status.trim().split("\n").filter((l) => l !== "").sort().join("\n");
-		return createHash("sha256").update(sorted === "" ? "" : `${sorted}\n`).digest("hex");
-	})();
-	if (vCount !== String(countN) || vHead !== (head?.trim() ?? "NOGIT") || vStatus !== localStatusHash) {
+	const [vCount, vHead] = verify.trim().split("\n");
+	if (vCount !== String(countN) || vHead !== (head?.trim() ?? "NOGIT")) {
 		return {
 			rel,
 			ok: false,
-			detail: `verify mismatch (count ${countN}/${vCount}, head ${(head ?? "NOGIT").trim().slice(0, 8)}/${(vHead ?? "").slice(0, 8)}, status ${localStatusHash.slice(0, 8)}/${(vStatus ?? "").slice(0, 8)}) — source intact, dest kept for inspection`,
+			detail: `verify mismatch (count ${countN}/${vCount}, head ${(head ?? "NOGIT").trim().slice(0, 8)}/${(vHead ?? "").slice(0, 8)}) — source intact, dest kept for inspection`,
 			bytes,
 		};
 	}
