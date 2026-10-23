@@ -1006,10 +1006,13 @@ ZIM2_HOST:
   # machine (machine-install-provision): the Zim host packages from
   # zim2.opt.pb plus the provisioning toolchain (ansible, git for module
   # fetches, jq for mise-systemd-env). Named for the playbook it serves.
-  # nodejs+corepack: block-in-file.src.pb (a provision dependency of the
-  # config subsystem) builds via pnpm and its standalone runs on stock node.
+  # nodejs+node-corepack: block-in-file.src.pb (a provision dependency of
+  # the config subsystem) builds via pnpm and its standalone runs on stock
+  # node. jujutsu (Debian pkg "jj"): the repo-jj-archive runner deploys
+  # sources as jj-colocated workspaces, so .src.pb provisioning execs jj.
   - zsh
   - git
+  - jj
   - jq
   - ansible
   - nodejs
