@@ -225,10 +225,13 @@ async function provisionMachine(a) {
   const src = process.env.COMPFUZOR_CHECKOUT || "/home/rektide/src/compfuzor"
   const { source, playbooks } = await resolvePlaybooks(a)
   console.error(`machine-install: provisioning ${a.name} from ${source}: ${playbooks.join(" ")}`)
+  // No PKGS/APT bypass: source playbooks (umbriel, vicinae) need their
+  // package lanes to install build deps inside the machine; user-mode
+  // playbooks with no PKGS of their own are unaffected. In-machine apt
+  // fetches go direct to the mirror (no cacher env inside the container).
   const script =
     'cd /opt/compfuzor && exec ansible-playbook -i "localhost," -c local' +
-    " -e USERMODE=True -e PKGS_BYPASS=True -e APT_BYPASS=True" +
-    " -e MODULES_BYPASS=True -e SYSTEMD_INSTALL_BYPASS=True" +
+    " -e USERMODE=True -e MODULES_BYPASS=True -e SYSTEMD_INSTALL_BYPASS=True" +
     ' -e SYSTEMD_THUNK_BYPASS=True "$@"'
   const r = spawnSync(
     "systemd-nspawn",

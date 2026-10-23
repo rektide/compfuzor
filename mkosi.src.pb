@@ -86,12 +86,32 @@
       - CONTAINER_CORE
       - ZIM2_HOST
       - SSH
+    # Desktop tier: the console base plus modern KDE (g-maintained sets)
+    # and Wayland. umbriel (wlroots compositor) + vicinae (launcher) are
+    # SOURCE builds provisioned in-machine via etc/provision/debos-desktop,
+    # not pkgsets. Rendered into mkosi.images/desktop.
+    DESKTOP_PKGSETS:
+      - BASE
+      - BASE_amd64
+      - AUDIO
+      - PIPEWIRE
+      - VAAPI
+      - VAAPI_amd64
+      - BT
+      - MEDIA
+      - CONTAINER_CORE
+      - WORKSTATION_WAYLAND
+      - WORKSTATION_KDE_BASE
+      - WORKSTATION_KDE
+      - SSH
+      - ZIM2_HOST
     ETC_DIRS:
       - mkosi.images/vps-seed
       - mkosi.images/vps-seed/mkosi.extra/usr/lib/systemd/system-preset
       - mkosi.images/oci
       - mkosi.images/console
       - mkosi.images/console/mkosi.extra/usr/lib/systemd/system-preset
+      - mkosi.images/desktop
       - provision
       - mkosi.images/disk
       - mkosi.images/disk/mkosi.repart
@@ -336,6 +356,36 @@
           # Provisioning for the console tier machine (mkosi.images/console).
           mise2.opt.pb
           zim2.opt.pb
+      - name: provision/debos-desktop
+        content: |
+          # Provisioning for the desktop tier machine (mkosi.images/desktop):
+          # house user setups + the Wayland source stack, built in-machine
+          # (their PKGS lanes install build deps; see machine-install.ts).
+          mise2.opt.pb
+          zim2.opt.pb
+          umbriel.src.pb
+          vicinae.src.pb
+      # desktop: KDE Plasma 6 / Wayland tier - console base + modern KDE
+      # sets + wayland-y extras. Format=disk with mkosi's BUILT-IN partition
+      # defs (standard ESP + root; systemd-boot + UKI from Bootable=yes) -
+      # deliberately NOT the universal-kit layout; that stays owned by the
+      # disk sample. dd-able to USB for UEFI boot (see README).
+      - name: mkosi.images/desktop/mkosi.conf
+        content: |
+          [Output]
+          Format=disk
+          Output=debos-desktop
+          [Content]
+          Bootable=yes
+          # Console login parity (subimages are separate mkosi invocations).
+          RootPassword={{ENV.password}}
+          # Bootable=yes wants the split-out systemd-boot EFI binary.
+          Packages=systemd-boot-efi
+          # Runtime for the embedded repart TypeScript CLI (kit parity).
+          Packages=nodejs
+          {% for setname in DESKTOP_PKGSETS %}# {{ setname }} ({{ lookup('pkgs', setname) | length }})
+          Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
+          {% endfor %}
       # Sample subimage that consumes the compfuzor PKGSETS list.
       # This is the config-driven replacement for build-debian.sh's
       # --package "$(commaSep etc/pkgs.txt)": the same lookup('pkgs') that
@@ -658,6 +708,22 @@
 
       `mkosi --profile` (and `Profiles=`) take a **comma-separated list** — you
       are not limited to one profile at a time.
+
+      ## cutting a bootable USB (UEFI, systemd-boot)
+
+      The `desktop` and `disk` flavors are `Format=disk` GPT images whose ESP
+      carries UKIs + systemd-boot (`Bootable=yes`; `Packages=systemd-boot-efi`
+      supplies the loader — Debian splits it out of the systemd package).
+      Write the raw straight to a stick and boot it under UEFI:
+
+          sudo dd if=var/output/debos-desktop.raw of=/dev/sdX bs=4M conv=fsync status=progress
+
+      Sanity-check the ESP first if you like: `sudo systemd-dissect
+      --mount --mkdir var/output/debos-desktop.raw /mnt/x` then look for
+      `EFI/Linux/*.efi` (UKIs) and `loader/` (systemd-boot). Root grows
+      into the stick's leftover space on first boot only for the kit layout
+      (`GrowFileSystem=yes`); the desktop tier's built-in defs size root to
+      content — repartition/resize later if a fuller stick is wanted.
 
       ## see also
 
