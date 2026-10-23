@@ -43,6 +43,10 @@ const { basename } = require("node:path")
 const fsp = require("node:fs/promises")
 
 const MACHINES_DIR = "/var/lib/machines"
+// pnpm global operations (link -g, add -g) demand PNPM_HOME; without it
+// install lanes die with ERR_PNPM_NO_GLOBAL_BIN_DIR. Same value on every
+// provision exec so playbooks and lanes agree.
+const PNPM_ENV = "--setenv=PNPM_HOME=/root/.local/share/pnpm"
 const DEFAULT_PLAYBOOKS = ["mise2.opt.pb", "zim2.opt.pb"]
 
 /**
@@ -294,9 +298,9 @@ async function provisionMachine(a) {
     "systemd-nspawn",
     [
       "--quiet", ...target,
-      `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
+      `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", PNPM_ENV,
       "/bin/sh", "-c",
-      "command -v corepack >/dev/null 2>&1 && corepack enable --install-directory /usr/local/bin 2>/dev/null || true",
+      "mkdir -p /root/.local/share/pnpm && command -v corepack >/dev/null 2>&1 && corepack enable --install-directory /usr/local/bin 2>/dev/null || true",
     ],
     { stdio: "inherit" },
   )
@@ -307,7 +311,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", PNPM_ENV,
         "/bin/sh", "-c", script, "provision", pb,
       ],
       { stdio: "inherit" },
@@ -330,7 +334,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", PNPM_ENV,
         "/bin/bash", "-c",
         'if [ ! -f "$1" ]; then echo "machine-install: no install.sh at $1 (skip)"; exit 0; fi\nexec bash "$1"',
         "lane", install,
@@ -348,7 +352,7 @@ async function provisionMachine(a) {
   const cleanup = spawnSync(
     "systemd-nspawn",
     [
-      "--quiet", ...target, "--setenv=HOME=/root",
+      "--quiet", ...target, "--setenv=HOME=/root", PNPM_ENV,
       "/bin/sh", "-c",
       'f=/usr/local/bin/node; if [ -f "$f" ] && [ ! -s "$f" ] && [ ! -x "$f" ]; then rm -f "$f"; echo "machine-install: removed empty node bind stub $f"; fi',
     ],
