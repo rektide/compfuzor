@@ -241,7 +241,10 @@ function deploymentDir(pb) {
   const parts = pb.replace(/\.pb$/, "").split(".")
   const scope = parts[parts.length - 1]
   const instance = parts.length > 2 ? parts[1] : scope === "src" ? "git" : "main"
-  return `/opt/${parts[0]}-${instance}`
+  // Suffix decides the base dir (house convention): .src -> /usr/local/src,
+  // .etc -> /etc/opt, everything else (.opt/.pkg/.repo/.srv) -> /opt.
+  const base = scope === "src" ? "/usr/local/src" : scope === "etc" ? "/etc/opt" : "/opt"
+  return `${base}/${parts[0]}-${instance}`
 }
 
 /**
