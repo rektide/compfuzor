@@ -5,6 +5,7 @@ description: SteamOS deck persistence model, directory conventions, wheel permis
 resource: /doc/deck/README.md
 status: active
 generated: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-22}
+modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-27}
 sources:
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
     title: Operator request to collect deck host guidance; guide authorship and stale-reference repair
@@ -20,6 +21,8 @@ sources:
     title: Kanata-specific deck deployment and the strict-symlink decision record
   - resource: ~/archive/doc/deck.md
     title: First-generation bring-up guide, partially superseded by this document
+  - resource: opencode://ses_e86afc323ffefem1AW5rVv1iJ1
+    title: interception-tools.srv.pb repo retirement recorded in the deployment row
 ---
 
 # Deck host guide
@@ -147,7 +150,7 @@ var-lib-k3s*}` trees — are still present and the cleanup has not been executed
 | steamdeck-rw-main / steamdeck-pacman-main | /srv | installed; rerun after updates |
 | kanata-main / kanata-caps-main | /srv + /etc/opt | staged, **not activated** — see the [kanata guide](/doc/input/kanata-deck.md) |
 | ssh-agent-main, k3s-server-…, term-preserver-git | /srv, /etc/opt | present |
-| interception-tools-main | /srv | **dead weight**: `udevmon.service` disabled, nothing running, superseded by kanata; retirement pending |
+| interception-tools-main | /srv | **dead weight**: `udevmon.service` disabled, nothing running, superseded by kanata; repo playbook `interception-tools.srv.pb` deleted 2026-10-27 (see `/design/kanata-main-adoption/plan0.glm53x.md` boundaries) — deck `/srv` residue awaits direct cleanup |
 | k3s residue | /srv | `k3s-server-decker-voodoowarez-com` + shattered offload dirs; `cleanup.md` covers the offload dirs, not the `/srv` tree |
 
 ## Known tensions and unverified boundaries
