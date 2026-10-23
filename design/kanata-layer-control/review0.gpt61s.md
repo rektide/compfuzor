@@ -5,6 +5,7 @@ description: Parent architectural review selects the atomic dispatch foundation 
 resource: /design/kanata-layer-control/review0.gpt61s.md
 status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-22}
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-23}
 sources:
   - resource: opencode://ses_e9af7a661ffeaagXzuUaJeP4IM
     title: Human requests separated Astra High designs and conditional clean sequential Sol XHigh implementation; parent reviews and scopes the engine-first checkpoint
@@ -22,6 +23,8 @@ sources:
     title: Sequential commits and architectural proof gates
   - resource: /design/kanata-layer-control/handoff-runtime0.gpt61s.md
     title: Outgoing implementer stops with startup validation and honest partial runtime WIP, including the known control-unaware reload hole and unproven lifecycle
+  - resource: /design/kanata-layer-control/runtime-verification1.gpt61s.md
+    title: Fresh worker contains execution-level reload and proves selected real processing-loop and lifecycle behavior, with explicit remaining gaps
 ---
 
 # Scope decision
@@ -228,3 +231,34 @@ The successor stops before a full reload transaction, R1, or live adoption.
 It must prepare rollover at 220k, target 250k and stop by 320k even if work is
 partial. Checkpointing honest partial work is preferable to extending another
 session to finish the feature. No concurrent source writers are authorized.
+
+# Fresh runtime proof checkpoint, 2026-10-23
+
+Parent reviewed [runtime verification 1](runtime-verification1.gpt61s.md) and
+the reload-request helper/TCP paths. The fresh worker stopped at approximately
+152k input plus cache-read context, with a clean source checkout and no owned
+jobs running. Accepted source checkpoints for further verification:
+
+- `404ccc6c5217`: reject configured-control reload execution before parsing,
+  output/layout or authority mutation; keep the temporary guard.
+- `7fb4c7899abf`: common private Worker attachment seam and eight runtime tests,
+  plus the separate reload-preservation regression.
+
+The new evidence actually exercises idle/active processing boundaries, ordered
+whole-batch acknowledgement, precedence/equality, source-loss behavior,
+pre-block/full-channel delivery and selected guard-drop/outside-lock panic
+cleanup. It is not simply the earlier 59-test baseline. Production build/check
+claims remain tied to the precise trees and feature combinations in that report.
+
+**I1 is still incomplete.** Queued request helpers can change the requested
+config selector/path bookkeeping before execution-level rejection. Error-return
+unwinding with a live engine guard, integrated permanently parked-read detach,
+initialization/disconnection corners, full regressions and cross-platform builds
+remain unproved or unrun. There is no reload transaction or R1 expansion.
+
+One small same-worker follow-up is authorized while below the 220k trigger:
+reject all configured-control reload requests before selector mutation/path I/O
+and return truthful TCP errors; then, if budget permits, prove engine-guard
+error-return and integrated bounded-detach cleanup. Return around the handoff
+trigger rather than expanding to complete I1. No full reload implementation,
+guard removal, or live adoption is part of this follow-up.
