@@ -1013,7 +1013,7 @@ ZIM2_HOST:
   - jq
   - ansible
   - nodejs
-  - corepack
+  - node-corepack # forky: corepack renamed (nodejs depends on it anyway)
   - bat
   - eza
   - fzf
