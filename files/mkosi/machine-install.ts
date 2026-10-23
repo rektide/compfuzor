@@ -252,13 +252,25 @@ async function provisionMachine(a) {
   // exec): multi-playbook invocations break play-var finalization in
   // compile_artifacts under the 2.19+ templating engine (ticketed), and
   // per-playbook runs match how compfuzor natively executes playbooks.
+  // Bind the host node over /usr/local/bin/node: compfuzor's repo machinery
+  // is TypeScript and Debian's node build cannot execute .ts (type
+  // stripping removed downstream), while the host's node 26 runs it
+  // natively. /usr/local/bin precedes /usr/bin in PATH, so tasks, shebangs
+  // and pnpm all resolve to the capable node.
+  const hostNode = process.env.COMPFUZOR_HOST_NODE || "/usr/bin/node"
+  const nodeBind = []
+  if (await fsp.stat(hostNode).then(() => true, () => false)) {
+    nodeBind.push(`--bind=${hostNode}:/usr/local/bin/node:ro`)
+  } else {
+    console.error(`machine-install: warning: no host node at ${hostNode}; .ts scripts will fail`)
+  }
   for (const pb of playbooks) {
     console.error(`machine-install: ${a.name}: ${pb}`)
     const r = spawnSync(
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, "--setenv=HOME=/root",
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
         "/bin/sh", "-c", script, "provision", pb,
       ],
       { stdio: "inherit" },
