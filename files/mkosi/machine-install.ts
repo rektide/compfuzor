@@ -248,18 +248,23 @@ async function provisionMachine(a) {
     'cd /opt/compfuzor && exec ansible-playbook -i "localhost," -c local' +
     " -e MODULES_BYPASS=True -e SYSTEMD_INSTALL_BYPASS=True" +
     ' -e SYSTEMD_THUNK_BYPASS=True "$@"'
-  const r = spawnSync(
-    "systemd-nspawn",
-    [
-      "--quiet", ...target,
-      // systemd-nspawn spells read-only binds --bind-ro=; a ":ro" suffix is
-      // rejected ("Invalid bind mount option: ro").
-      `--bind-ro=${src}:/opt/compfuzor`, "--setenv=HOME=/root",
-      "/bin/sh", "-c", script, "provision", ...playbooks,
-    ],
-    { stdio: "inherit" },
-  )
-  if (r.status !== 0) throw new Error(`provision failed (exit ${r.status})`)
+  // One ansible-playbook invocation per playbook (each in its own nspawn
+  // exec): multi-playbook invocations break play-var finalization in
+  // compile_artifacts under the 2.19+ templating engine (ticketed), and
+  // per-playbook runs match how compfuzor natively executes playbooks.
+  for (const pb of playbooks) {
+    console.error(`machine-install: ${a.name}: ${pb}`)
+    const r = spawnSync(
+      "systemd-nspawn",
+      [
+        "--quiet", ...target,
+        `--bind-ro=${src}:/opt/compfuzor`, "--setenv=HOME=/root",
+        "/bin/sh", "-c", script, "provision", pb,
+      ],
+      { stdio: "inherit" },
+    )
+    if (r.status !== 0) throw new Error(`provision failed for ${pb} (exit ${r.status})`)
+  }
 }
 
 /**
