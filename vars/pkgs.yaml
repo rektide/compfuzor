@@ -1012,7 +1012,7 @@ ZIM2_HOST:
   # sources as jj-colocated workspaces, so .src.pb provisioning execs jj.
   - zsh
   - git
-  - jj
+  - jujutsu # Debian's jj package (repo-jj-archive runs jj)
   - jq
   - ansible
   - nodejs
