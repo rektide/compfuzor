@@ -43,10 +43,14 @@ const { basename } = require("node:path")
 const fsp = require("node:fs/promises")
 
 const MACHINES_DIR = "/var/lib/machines"
-// pnpm global operations (link -g, add -g) demand PNPM_HOME; without it
-// install lanes die with ERR_PNPM_NO_GLOBAL_BIN_DIR. Same value on every
-// provision exec so playbooks and lanes agree.
-const PNPM_ENV = "--setenv=PNPM_HOME=/root/.local/share/pnpm"
+// pnpm global operations (link -g, add -g) demand PNPM_HOME AND that the
+// dir be on PATH (ERR_PNPM_NO_GLOBAL_BIN_DIR / "global bin directory not
+// in PATH"); set both uniformly for prep, playbooks and install lanes so
+// they agree. Standard container paths stay on the tail.
+const PNPM_ENV = [
+  "--setenv=PNPM_HOME=/root/.local/share/pnpm",
+  "--setenv=PATH=/root/.local/share/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+]
 const DEFAULT_PLAYBOOKS = ["mise2.opt.pb", "zim2.opt.pb"]
 
 /**
@@ -298,7 +302,7 @@ async function provisionMachine(a) {
     "systemd-nspawn",
     [
       "--quiet", ...target,
-      `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", PNPM_ENV,
+      `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", ...PNPM_ENV,
       "/bin/sh", "-c",
       "mkdir -p /root/.local/share/pnpm && command -v corepack >/dev/null 2>&1 && corepack enable --install-directory /usr/local/bin 2>/dev/null || true",
     ],
@@ -311,7 +315,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", PNPM_ENV,
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", ...PNPM_ENV,
         "/bin/sh", "-c", script, "provision", pb,
       ],
       { stdio: "inherit" },
@@ -334,9 +338,13 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", PNPM_ENV,
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", ...PNPM_ENV,
         "/bin/bash", "-c",
-        'if [ ! -f "$1" ]; then echo "machine-install: no install.sh at $1 (skip)"; exit 0; fi\nexec bash "$1"',
+        // pnpm global ops (add -g/link -g) fail unless PNPM_HOME is also
+        // on PATH ("global bin directory is not in PATH"); project-local
+        // pnpm i does not care. PNPM_ENV supplies the variable.
+        'export PATH="${PNPM_HOME:-/root/.local/share/pnpm}:$PATH"\n' +
+          'if [ ! -f "$1" ]; then echo "machine-install: no install.sh at $1 (skip)"; exit 0; fi\nexec bash "$1"',
         "lane", install,
       ],
       { stdio: "inherit" },
@@ -352,7 +360,7 @@ async function provisionMachine(a) {
   const cleanup = spawnSync(
     "systemd-nspawn",
     [
-      "--quiet", ...target, "--setenv=HOME=/root", PNPM_ENV,
+      "--quiet", ...target, "--setenv=HOME=/root", ...PNPM_ENV,
       "/bin/sh", "-c",
       'f=/usr/local/bin/node; if [ -f "$f" ] && [ ! -s "$f" ] && [ ! -x "$f" ]; then rm -f "$f"; echo "machine-install: removed empty node bind stub $f"; fi',
     ],
