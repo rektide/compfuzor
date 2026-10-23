@@ -225,6 +225,21 @@ async function provisionMachine(a) {
   const src = process.env.COMPFUZOR_CHECKOUT || "/home/rektide/src/compfuzor"
   const { source, playbooks } = await resolvePlaybooks(a)
   console.error(`machine-install: provisioning ${a.name} from ${source}: ${playbooks.join(" ")}`)
+  await fsp.stat(src).catch(() => {
+    throw new Error(`no compfuzor checkout at ${src} (set COMPFUZOR_CHECKOUT)`)
+  })
+  // Installed machines address by name; raw disk outputs (Format=disk, not
+  // subvol-installable cross-fs) address by image path from var/output.
+  const image = `var/output/${a.name}.raw`
+  let target
+  if (await machineExists(a.name)) {
+    target = [`--machine=${a.name}`]
+  } else if (await fsp.stat(image).then(() => true, () => false)) {
+    target = [`--image=${image}`]
+    console.error(`machine-install: ${a.name} not in ${MACHINES_DIR}; provisioning raw ${image}`)
+  } else {
+    throw new Error(`no machine ${a.name} in ${MACHINES_DIR} and no ${image} (cwd-relative)`)
+  }
   // No PKGS/APT bypass: source playbooks (umbriel, vicinae) need their
   // package lanes to install build deps inside the machine; user-mode
   // playbooks with no PKGS of their own are unaffected. In-machine apt
@@ -236,7 +251,7 @@ async function provisionMachine(a) {
   const r = spawnSync(
     "systemd-nspawn",
     [
-      "--quiet", `--machine=${a.name}`,
+      "--quiet", ...target,
       `--bind=${src}:/opt/compfuzor:ro`, "--setenv=HOME=/root",
       "/bin/sh", "-c", script, "provision", ...playbooks,
     ],
