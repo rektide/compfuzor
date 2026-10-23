@@ -252,7 +252,9 @@ async function provisionMachine(a) {
     "systemd-nspawn",
     [
       "--quiet", ...target,
-      `--bind=${src}:/opt/compfuzor:ro`, "--setenv=HOME=/root",
+      // systemd-nspawn spells read-only binds --bind-ro=; a ":ro" suffix is
+      // rejected ("Invalid bind mount option: ro").
+      `--bind-ro=${src}:/opt/compfuzor`, "--setenv=HOME=/root",
       "/bin/sh", "-c", script, "provision", ...playbooks,
     ],
     { stdio: "inherit" },
