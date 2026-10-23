@@ -5,9 +5,10 @@ Astra HIGH design inquiry, based on the isolated layer-report source at
 retain last-good state. Sol XHigh completed E1/E2, pure F1 and off-thread F2;
 parent accepted those boundaries. I1 is preserved as **partial, unaccepted WIP**
 after context rollover. A fresh worker has contained reload execution and proved
-selected runtime/lifecycle behavior; small request-level/error/detach follow-ups
-remain before broader integration acceptance. Source implementation and live
-adoption remain separate decisions.
+selected runtime/lifecycle behavior, then closed request rejection and error/
+detach gaps. A new fresh-context slice covers initialization/attachment corners
+and broader validation. Source implementation and live adoption remain separate
+decisions; full control-aware reload remains intentionally unsupported.
 
 ## Read for the decision
 
@@ -26,6 +27,7 @@ adoption remain separate decisions.
 
 ## Evidence and current capability
 
+- [Runtime verification 2](runtime-verification2.gpt61s.md): immediate request-level refusal and truthful TCP errors, engine-guard Result cleanup, integrated bounded detach and the stopped 190k worker's remaining proof boundaries.
 - [Fresh runtime verification 1](runtime-verification1.gpt61s.md): execution-level reload refusal, nine distinct new tests, actual-loop/lifetime proofs, precise build matrix and remaining request-bookkeeping/error/detach gaps.
 - [I1 rollover handoff](handoff-runtime0.gpt61s.md): exact startup/WIP commits, candid test coverage, known unsafe reload, lifecycle uncertainties and the stopped outgoing worker's takeover assessment.
 - [F2 observer implementation](implementation-observer0.gpt61s.md): bounded source sampling, stabilization, epoch-aware worker, ordered mailbox and loss-safe wakes; explicit I1 loop-placement and teardown obligations.

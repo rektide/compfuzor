@@ -25,6 +25,8 @@ sources:
     title: Outgoing implementer stops with startup validation and honest partial runtime WIP, including the known control-unaware reload hole and unproven lifecycle
   - resource: /design/kanata-layer-control/runtime-verification1.gpt61s.md
     title: Fresh worker contains execution-level reload and proves selected real processing-loop and lifecycle behavior, with explicit remaining gaps
+  - resource: /design/kanata-layer-control/runtime-verification2.gpt61s.md
+    title: Immediate request-level rejection, wire-level TCP errors and native Result-error/bounded-detach cleanup proofs before that worker stops
 ---
 
 # Scope decision
@@ -262,3 +264,29 @@ and return truthful TCP errors; then, if budget permits, prove engine-guard
 error-return and integrated bounded-detach cleanup. Return around the handoff
 trigger rather than expanding to complete I1. No full reload implementation,
 guard removal, or live adoption is part of this follow-up.
+
+# Bounded follow-up accepted; next fresh lifecycle slice
+
+Parent reviewed [runtime verification 2](runtime-verification2.gpt61s.md).
+`d3570d9c54f5` closes request-bookkeeping mutation and false TCP acceptance:
+configured-control reload requests now fail before selector/path checks, keyboard
+actions do not requeue them, and TCP writes an actual error. Keep this request
+guard and `404ccc6c`'s execution guard until a separately reviewed transaction
+replaces both. Native no-control reload semantics remain covered separately.
+
+`aea911a249ff` adds the native Result-error unwind and integrated bounded-detach
+proofs. The former uses a test-only input failure while the real processing
+guard is live, not an actual OS-driver failure. The latter uses zero join grace
+to exercise detach deterministically; the parked reader is released afterward
+and cannot publish its late selection. Neither proves every partially completed
+driver operation or real-filesystem timing.
+
+The worker stopped cleanly at approximately 190k input plus cache context, with
+all owned work committed and no jobs remaining. Leave that bounded task/session
+closed rather than stretch it merely to reach a token count. A **fresh Sol
+XHigh** is commissioned for initialization/cancel and startup-attachment/error
+teardown, followed only if contained by current-tree feature-matrix and relevant
+whole-regression verification. It must distinguish meaningful disconnect cases
+from sender self-keepalive, preserve shutdown outside engine locks, and stop at
+the context bound if the proof expands. No full reload transaction, R1, gesture
+gating, recreation or adoption enters this authorization.
