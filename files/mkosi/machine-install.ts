@@ -264,6 +264,22 @@ async function provisionMachine(a) {
   } else {
     console.error(`machine-install: warning: no host node at ${hostNode}; .ts scripts will fail`)
   }
+  // Prep (same nspawn context): corepack-enable pnpm/yarn shims into
+  // /usr/local/bin. Source builds (nodejs subsystem) exec pnpm bare; the
+  // host gets it from user tooling, containers need the system shim.
+  // pnpm is plain JS, so Debian's node runs it; only compfuzor's .ts
+  // machinery needs the host-node bind above.
+  const prep = spawnSync(
+    "systemd-nspawn",
+    [
+      "--quiet", ...target,
+      `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
+      "/bin/sh", "-c",
+      "command -v corepack >/dev/null 2>&1 && corepack enable --install-directory /usr/local/bin 2>/dev/null || true",
+    ],
+    { stdio: "inherit" },
+  )
+  if (prep.status !== 0) throw new Error(`provision prep failed (exit ${prep.status})`)
   for (const pb of playbooks) {
     console.error(`machine-install: ${a.name}: ${pb}`)
     const r = spawnSync(
