@@ -52,18 +52,23 @@
       - `status-archive.ts` — READ-ONLY ~/archive status reporter (no
         deletion path, no --apply; born 2026-10-14 as archive-large.ts,
         renamed and widened 2026-10-18 when the operator made the
-        archive org-centric and policy-bound: archive keeps repos we
-        hold jj workspaces for; plain git clones are the move pool to
+        archive org-centric and policy-bound: archive keeps repos backing
+        external workspaces; self-contained jj repos and plain clones
+        without local work are the move pool to
         /mnt/bitblaster/archive — nanomachine NFSv4.2, identically
         pathed on both hosts — with the old path symlinked back,
         repo-level symlinks ONLY, never org-level). Every repo gets a
         class: `plain-clean` (git agrees nothing is ours — clean
         status, no non-remote-reachable commits, no stashes; move
         candidate), `plain-flagged` (local state, review first),
-        `workspace` (keep local), `nonrepo` (inspect). `--dirs` flips
+        `jj-clean` (only its own workspace, no local work; move candidate),
+        `jj-flagged` (local jj work; review), `workspace` (external/shared
+        workspaces or ownership errors; keep local), `nonrepo` (inspect).
+        Merely having .jj does NOT mean a repo backs another workspace.
+        `--dirs` flips
         to the org view with class mixes, since moves are planned
-        whole orgs at a time. Default threshold 60M (2026-10-18: the
-        old 2G only showed extremes). Repo symlinks into
+        whole orgs at a time. Default threshold 10M (2026-10-23: include
+        the long tail, not just the largest repos). Repo symlinks into
         /mnt/bitblaster count as already moved; their NFS-side bytes
         are deliberately not walked — the report is the local disk's
         truth. node_modules/ and rust target/ sizes are measured per
@@ -91,13 +96,18 @@
         the destination is LOCAL disk — rsync-over-NFS had measured
         ~0.5 MB/s (per-file temp+rename RTT storm over 44k files); the
         tar-over-ssh engine restores wire speed and server-side
-        metadata. Verify (file count, git HEAD, git status hash) runs
-        server-side too; the source is removed and the symlink lands
-        only after parity. DRY-RUN default, `--apply` is the only
-        moving path; failures keep the source intact and leave a
-        resumable dest (re-extraction replaces in place). Batch use:
+        metadata. Eligibility is rechecked by archive-policy.ts, keeping
+        repos backing external workspaces local. Verification includes
+        checksum-mode rsync of ALL files, including ignored files and .jj,
+        hardlinks, ACLs and xattrs. Destinations must be new; existing or
+        partial destinations are never overwritten automatically. The
+        source is renamed to a holding path before its repo-level symlink
+        lands; a final checksum pass precedes removal of that holding copy.
+        Failures retain local data (possibly at the reported holding path).
+        DRY-RUN default; `--apply` is the only moving path. Batch use:
         `--list <file>` + `--concurrency 3`.
       - `lib.ts` — shared helpers (imported by the bins; not a command).
+      - `archive-policy.ts` — shared fail-closed workspace/local-state checks.
 
       Status: `bin/status.sh` (subsystem) and, for the scheduled clean,
       `systemctl --user status disk-cleanup-main-pnpm-prune.{service,timer}`.
@@ -268,6 +278,9 @@
     # lib.ts is a shared module imported by the bins (explicit .ts imports,
     # node type stripping), not a command itself.
     BINS:
+      - name: archive-policy.ts
+        src: archive-policy.ts
+        raw: True
       - name: lib.ts
         src: lib.ts
         raw: True

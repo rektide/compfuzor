@@ -21,8 +21,8 @@
  *
  * Discipline: DRY-RUN by default; --apply is the only moving path (the
  * subsystem rule — the destructive half stays an explicit decision).
- * A failed or interrupted move keeps the source untouched; the dest
- * partial is safe to overwrite (re-extraction replaces files in place).
+ * Failures retain local data at the source or a reported holding path.
+ * Existing/partial destinations are never overwritten automatically.
  *
  * Usage:
  *   archive-move.ts [--apply] [--concurrency 3] [--root ~/archive]
@@ -33,12 +33,13 @@
  */
 
 import { spawn } from "node:child_process";
-import { lstat, readFile, symlink } from "node:fs/promises";
+import { lstat, readFile, readlink, rename, symlink, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { UsageError, capture, human } from "./lib.ts";
+import { archivePolicy } from "./archive-policy.ts";
 
 const PROG = "archive-move.ts";
 const DEFAULT_DEST_ROOT = "/mnt/bitblaster/archive";
@@ -51,7 +52,7 @@ const DEFAULT_CONCURRENCY = 3;
  * globally, nanomachine does not — status parity must compare the same
  * rules on both sides; repo-local .gitignore travels with the repo).
  */
-const GIT_SAFE = "git -c safe.directory='*' -c core.excludesFile=/dev/null";
+const GIT_SAFE = "git --no-optional-locks -c safe.directory='*' -c core.excludesFile=/dev/null";
 
 interface Outcome {
 	rel: string;
@@ -82,9 +83,11 @@ options:
   --concurrency <n>      repos in flight (default: ${DEFAULT_CONCURRENCY})
   --help                 this help
 
-A repo already symlinked into the destination is SKIPped. Any failure
-keeps the source intact; the partial destination is safe to overwrite
-by rerunning (tar replaces files in place).`;
+A repo already symlinked is SKIPped. External workspaces and local work
+are rejected. All contents, including ignored files and .jj metadata,
+are checksum-verified with rsync before local removal. Existing or partial
+destinations require manual review; they are never overwritten. Failures
+retain local data at the source or the reported .archive-move-holding path.`;
 }
 
 /** Shell-single-quote a string for the remote command line. */
@@ -119,14 +122,9 @@ function pipeInto(
 		a.on("error", reject);
 		b.on("error", reject);
 		a.stdout?.pipe(b.stdin);
-		let aCode: number | null = null;
-		a.on("close", (code) => {
-			aCode = code;
-			// pipe() ends b.stdin when a's stdout closes.
-		});
-		b.on("close", (code) => {
-			resolve({ code: aCode !== 0 ? aCode : code, stdout: out });
-		});
+		b.stdin?.on("error", (error: NodeJS.ErrnoException) => { if (error.code !== "EPIPE") reject(error); });
+		const closed = (child: typeof a) => new Promise<number | null>((done) => child.on("close", done));
+		void Promise.all([closed(a), closed(b)]).then(([aCode, bCode]) => resolve({ code: aCode !== 0 ? aCode : bCode, stdout: out }));
 	});
 }
 
@@ -160,13 +158,13 @@ async function moveRepo(
 	const start = Date.now();
 	const src = join(root, rel);
 	const dest = join(destRoot, rel);
-	if (!/^[^/]+\/[^/]+$/.test(rel)) {
+	if (!/^[^/]+\/[^/]+$/.test(rel) || rel.split("/").some((part) => part === "." || part === ".." || part.startsWith("-"))) {
 		return { rel, ok: false, detail: "not an <org>/<repo> path (orgs are never symlinked)" };
 	}
 	try {
 		const info = await lstat(src);
 		if (info.isSymbolicLink()) {
-			return { rel, ok: true, detail: `SKIP: already a symlink -> ${await readFile(src, "utf8").catch(() => "?")}` };
+			return { rel, ok: true, detail: `SKIP: already a symlink -> ${await readlink(src)}` };
 		}
 		if (!info.isDirectory()) {
 			return { rel, ok: false, detail: `source is not a directory: ${src}` };
@@ -174,9 +172,14 @@ async function moveRepo(
 	} catch {
 		return { rel, ok: false, detail: `source missing: ${src}` };
 	}
+	if (await realpath(dirname(src)) !== dirname(src)) return { rel, ok: false, detail: "source parent is aliased; refusing" };
+	const policy = await archivePolicy(src);
+	if (policy.kind === "nonrepo" || policy.external || policy.flags.length > 0) {
+		return { rel, ok: false, detail: `not eligible: ${policy.flags.join(", ") || "external workspace"}` };
+	}
 	const bytes = await localSize(src);
 	const head = await capture("git", ["-C", src, "rev-parse", "HEAD"], 60_000);
-	const status = await capture("git", ["-c", "core.excludesFile=/dev/null", "-C", src, "status", "--porcelain"], 120_000);
+	const status = await capture("git", ["--no-optional-locks", "-c", "core.excludesFile=/dev/null", "-C", src, "status", "--porcelain"], 120_000);
 	const count = await capture("find", [src, "-xdev"], 300_000);
 	if (count === null) {
 		return { rel, ok: false, detail: "local find failed" };
@@ -190,10 +193,14 @@ async function moveRepo(
 	// destination is local disk. Re-extraction replaces in place (resume).
 	const org = dirname(rel);
 	const repo = rel.split("/")[1] ?? "";
-	const extractCmd = `mkdir -p ${shq(join(destRoot, org))} && tar -C ${shq(join(destRoot, org))} -xpf -`;
+	// Never overwrite an existing destination or follow an org-level symlink.
+	const destOrg = join(destRoot, org);
+	const prepare = await remote(host, `test -d ${shq(destRoot)} && test ! -L ${shq(destOrg)} && mkdir -p ${shq(destOrg)} && mkdir ${shq(dest)} && printf READY`);
+	if (prepare !== "READY") return { rel, ok: false, detail: "destination exists or preparation failed — source intact", bytes };
+	const extractCmd = `tar --acls --xattrs -C ${shq(destOrg)} -xpf -`;
 	const stream = await pipeInto(
 		"tar",
-		["-C", join(root, org), "-cf", "-", repo],
+		["--acls", "--xattrs", "--sparse", "-C", join(root, org), "-cf", "-", repo],
 		"ssh",
 		["-o", "BatchMode=yes", host, extractCmd],
 	);
@@ -229,11 +236,22 @@ async function moveRepo(
 		};
 	}
 
-	// Parity: swap source for a symlink.
-	if ((await run("rm", ["-rf", src])) !== 0) {
-		return { rel, ok: false, detail: "source removal failed — dest verified; resolve manually", bytes };
-	}
-	await symlink(dest, src);
+	// All files (including ignored files and .jj), hardlinks, ACLs and xattrs:
+	// checksum dry-run only. --delete REPORTS extra destination files; it never deletes.
+	const parity = async (source: string) => capture("rsync", ["-aHAXnci", "--delete", "--out-format=%i %n%L", "-e", "ssh -o BatchMode=yes", `${source}/`, `${host}:${dest}/`], 600_000);
+	const differences = await parity(src);
+	if (differences === null || differences.trim() !== "") return { rel, ok: false, detail: `full checksum/metadata verification failed — source intact: ${differences ?? "rsync error"}`, bytes };
+	const finalPolicy = await archivePolicy(src);
+	if (finalPolicy.external || finalPolicy.flags.length > 0) return { rel, ok: false, detail: "source eligibility changed — source intact", bytes };
+	// Ensure the mounted path is reachable before installing a link to it.
+	if (!(await lstat(dest).catch(() => null))?.isDirectory()) return { rel, ok: false, detail: "NFS destination unavailable — source intact", bytes };
+	const held = `${src}.archive-move-holding`;
+	if (await lstat(held).then(() => true, (error) => { if (error.code === "ENOENT") return false; throw error; })) return { rel, ok: false, detail: "holding path exists — source intact", bytes };
+	await rename(src, held);
+	try { await symlink(dest, src); } catch (error) { await rename(held, src); throw error; }
+	const finalDifferences = await parity(held);
+	if (finalDifferences === null || finalDifferences.trim() !== "") return { rel, ok: false, detail: `final verification failed — LOCAL COPY RETAINED at ${held}`, bytes };
+	if ((await run("rm", ["-rf", "--", held])) !== 0) return { rel, ok: false, detail: `holding removal failed — verified destination and ${held} retained`, bytes };
 	return { rel, ok: true, detail: `OK ${human(bytes)} -> ${dest}`, bytes, ms: Date.now() - start };
 }
 

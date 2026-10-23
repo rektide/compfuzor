@@ -18,9 +18,11 @@
  * org-level). This reporter makes that policy visible.
  *
  * Classification: every repo dir is one class —
- *   workspace     has .jj → keep local (junk inside is REPORTED, never
+ *   workspace     backs other workspaces (or ownership unresolved) → keep local (junk inside is REPORTED, never
  *                 cleared by the move exercise: workspaces are expected
  *                 to hold stuff)
+ *   jj-clean      self-contained jj repo, only its own workspace, no local work
+ *   jj-flagged    self-contained jj repo with local work/errors → review
  *   plain-clean   git clone, no .jj, and git agrees nothing is ours:
  *                 clean status, no commits outside remote-reachable
  *                 refs, no stashes → move candidate
@@ -75,11 +77,12 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { Dirent } from "node:fs";
-import { UsageError, capture, duBytes, human, isErrnoError, isRealDir } from "./lib.ts";
+import { UsageError, duBytes, human, isErrnoError, isRealDir } from "./lib.ts";
+import { archivePolicy } from "./archive-policy.ts";
 
 const PROG = "status-archive.ts";
-/** Operator 2026-10-18: 2G only ever showed the extremes; 60M is the working floor. */
-const DEFAULT_THRESHOLD = "60M";
+/** Include the long tail for the 2026-10-23 reclaim pass. */
+const DEFAULT_THRESHOLD = "10M";
 /** 0 = no per-hit drill-down (operator preference 2026-10-14, carried over). */
 const DEFAULT_TOP = 0;
 /** Drill-down floor: children below this are irrelevant (2026-10-14). */
@@ -100,13 +103,15 @@ const MOVED_PREFIX = "/mnt/bitblaster/";
 /** Cache files: <stem>.<class>.du+jsonl under the archive root (hidden). */
 const CACHE_STEM_BASENAME = ".status-archive";
 
-type Class = "plain-clean" | "plain-flagged" | "workspace" | "nonrepo";
+type Class = "plain-clean" | "plain-flagged" | "jj-clean" | "jj-flagged" | "workspace" | "nonrepo";
 
 /** Report sections in this order; titles carry the archive policy. */
 const CLASSES: readonly { cls: Class; title: string }[] = [
+	{ cls: "jj-clean", title: "jj repos with only their own workspace, no local work (move candidates)" },
+	{ cls: "jj-flagged", title: "self-contained jj repos with local state (review before moving)" },
 	{ cls: "plain-clean", title: "plain git clones, nothing of ours (move candidates)" },
 	{ cls: "plain-flagged", title: "plain git clones with local state (review before moving)" },
-	{ cls: "workspace", title: "with jj workspace (keep local)" },
+	{ cls: "workspace", title: "backing other workspaces or unresolved workspace ownership (keep local)" },
 	{ cls: "nonrepo", title: "no .git/.jj (inspect before moving)" },
 ];
 
@@ -225,7 +230,12 @@ counted in the report.
 sizes are block usage (du -s parity: st_blocks × 512). A hit's children
 may sum past the hit itself: each child traversal recounts hardlinks
 the parent traversal counted once. Unreadable directories mark a size
-as a lower bound and are counted in the skipped line.`;
+as a lower bound and are counted in the skipped line.
+
+jj policy: .jj alone does NOT mean keep local. Repos backing other
+workspaces (including unresolved ownership) stay local. A self-contained
+repo with only its own workspace and no local changes/commits is jj-clean;
+its complete .jj metadata travels with it. jj-flagged needs review.`;
 }
 
 /** Parse "2G"/"1.5GiB"/"512M"/plain-bytes into bytes; throws UsageError. */
@@ -283,34 +293,6 @@ async function pathExists(path: string): Promise<boolean> {
 	}
 }
 
-/**
- * Kind of a repo dir. .jj (dir, or a stale file remnant) wins over .git —
- * a colocated jj repo is a workspace even though .git sits beside .jj.
- * A .git FILE (worktree/submodule pointer) still marks a git repo.
- */
-async function classifyRepo(path: string): Promise<"workspace" | "plain" | "nonrepo"> {
-	if (await pathExists(join(path, ".jj"))) return "workspace";
-	if (await pathExists(join(path, ".git"))) return "plain";
-	return "nonrepo";
-}
-
-/**
- * Live git findings for a plain clone. `git status` refreshes the index
- * (a write to .git/index) — accepted as the least-invasive honest check;
- * nothing content-bearing is touched.
- */
-async function plainFlags(path: string): Promise<readonly string[]> {
-	const flags: string[] = [];
-	const status = await capture("git", ["-C", path, "status", "--porcelain"], 60_000);
-	if (status === null) return ["git-error"];
-	if (status.trim() !== "") flags.push("dirty-status");
-	const unpushed = await capture("git", ["-C", path, "log", "--all", "--not", "--remotes", "--oneline"], 60_000);
-	if (unpushed !== null && unpushed.trim() !== "") flags.push("unpushed");
-	const stashes = await capture("git", ["-C", path, "stash", "list"], 60_000);
-	if (stashes !== null && stashes.trim() !== "") flags.push("stashes");
-	return flags;
-}
-
 async function scan(root: string, cache: CacheOutcome): Promise<ScanResult> {
 	const walk = { nonDirs: 0, unreadable: 0, aliases: 0 };
 	const repos: Repo[] = [];
@@ -335,15 +317,16 @@ async function scan(root: string, cache: CacheOutcome): Promise<ScanResult> {
 						walk.nonDirs++;
 						return;
 					}
-					const kind = await classifyRepo(path);
+					const policy = await archivePolicy(path);
 					let cls: Class;
-					let flags: readonly string[] = [];
-					if (kind === "workspace") {
+					const flags: readonly string[] = policy.flags;
+					if (policy.external) {
 						cls = "workspace";
-					} else if (kind === "nonrepo") {
+					} else if (policy.kind === "jj") {
+						cls = flags.length > 0 ? "jj-flagged" : "jj-clean";
+					} else if (policy.kind === "nonrepo") {
 						cls = "nonrepo";
 					} else {
-						flags = await plainFlags(path);
 						cls = flags.length > 0 ? "plain-flagged" : "plain-clean";
 					}
 					const { bytes, errors } = await duBytes(path);
@@ -568,7 +551,7 @@ async function report(
 		} else {
 			lines.push("       SIZE  ORG  repos (cfwsnr)");
 			for (const [org, entry] of orgList) {
-				const mix = ["plain-clean", "plain-flagged", "workspace", "nonrepo"].map(
+				const mix = CLASSES.map(({ cls }) => cls).map(
 					(cls) => entry.repos.filter((repo) => repo.cls === cls).length,
 				);
 				lines.push(`${human(entry.bytes).padStart(10)}  ${org}  ${entry.repos.length} (${mix.join("/")})`);
