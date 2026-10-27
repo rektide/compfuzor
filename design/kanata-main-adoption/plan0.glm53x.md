@@ -232,8 +232,12 @@ enrollment ([migration guide](/doc/input/kanata.md#refresh-service-material-with
   `KANATA_CONFIG_PRESERVE=True -e BINS_RUN_BYPASS=True -e
   SYSTEMD_THUNK_BYPASS=True -e PKGS_BYPASS=True -e APT_BYPASS=True -e
   GLOBAL_BINS_BYPASS=True` against live roots (no `SRVS_DIR`/`ETCS_DIR`
-  override). This generates the CONFIG helpers in `/srv/kanata-main/bin`;
-  `once: true` leaves the existing inline `kanata.kbd` untouched.
+  override). **Include `-e DIRMODE=0755` on live hosts**: the framework
+  default 0770 blocks the `_kanata` daemon from traversing
+  `/etc/opt/kanata-main` (the 2026-10-27 execution hit exactly this — see
+  the execution record). This generates the CONFIG helpers in
+  `/srv/kanata-main/bin`; `once: true` leaves the existing inline
+  `kanata.kbd` untouched.
 - **H3 — Swap the aggregate.** The old inline file has no `;; compfuzor kanata
   base-end` sentinel, so block assembly cannot adopt it in place (the area
   check fails and rolls back — the fence works in our favor). Swap
@@ -281,6 +285,73 @@ enrollment ([migration guide](/doc/input/kanata.md#refresh-service-material-with
     Kinesis appears only under main (unchanged ownership).
   - Record: new `sha256sum /etc/kanata/config.kbd`; `/etc/kanata/blueturn.kbd`
     hash must still be `0052c3a7…ae53c9`; both services `active`.
+
+# Execution record (2026-10-27, ses_e844b05e1ffeG3WXvgqXvD1Bzd)
+
+Executed per the extent ruling, hours after the v2 changes landed.
+
+**Re-stage (fresh roots):** all three renders `failed=0` (main `ok=112
+changed=13`, caps `ok=93 changed=8`, blueturn `ok=111 changed=15`); the v1
+staging evidence moved to `staged-v1/`. Roster then Caps registered through
+the real installers — each `config file is valid` before publication — and
+the independent `--check` passed. The staged manifest: roster block inside
+defcfg (exclusion + device), Caps stanza inside the base form, nothing else.
+
+**H1:** before-copies under `.test-agent/kanata-main-adoption/before-live/`
+(inline aggregate + main unit + blueturn config/unit/drop-ins + baseline
+hashes/states). Baseline: main `05c94c31…ae4698` PID 1157; blueturn
+`0052c3a7…ae53c9` PID 971889.
+
+**H2–H3:** live renders with preservation left the inline aggregate
+untouched; CONFIG tooling materialized under `/srv/kanata-main/bin` and
+`/etc/opt/kanata-main/{config,kanata,config.spec.json}`. The inline file
+moved to `kanata.kbd.pre-adoption`; the re-render seeded the v2 frame
+(0644, parses); caps + blueturn rendered live (blueturn's own unit, config,
+and drop-ins byte-identical after — hashes verified); Caps then the roster
+registered with `sudo` (`CONFIG_BLOCK_IN_FILE` pinned), each publishing a
+validated candidate. Pre-restart `--check --cfg /etc/kanata/config.kbd`
+passed. Live aggregate: `52eefa2e…53fc6c48`, identical to the staged proof
+modulo `;; source:` paths.
+
+**H5 — one deliberate restart, with an incident.** The first start
+crash-looped: **the live render had applied the framework's default DIRMODE
+0770 to `/etc/opt/kanata-main`** (group `rektide`), so `_kanata` could not
+traverse to its config — "Could not find the config file", `Restart=on-failure`
+retrying every 5s. The deck profile's `DIRMODE: 0755` exists for exactly
+this ("daemon traversal"); workhorse's 755 predated the render. Repair:
+`sudo chmod 0755 /etc/opt/kanata-main` (plus the same for
+`/etc/opt/kanata-blueturn` and `/etc/opt/kanata-caps-main`, which the day's
+renders had also left at 0770) — main came up green on the next retry, total
+outage ≈2.5 minutes of missing main remap (keyboard input itself never
+stopped; blueturn untouched throughout). **Follow-up owed:** live renders
+must not regress ETC traversal (pass `-e DIRMODE=0755` or fix the framework
+default for daemons reading ETC) — `ETC_PROP.mode 0755` on the playbook did
+not preserve it.
+
+**H6 verification:**
+- `config file is valid`; service `active` (new PID after restart;
+  blueturn PID 971889 unchanged — never restarted).
+- Main's registration list names Kinesis (event3/4), Keychron, etc. — **no
+  iRig BlueTurn**; its 11 open input fds include no pedal node.
+- The pedal itself was BLE-idle (its `/dev/input/event26` node absent, as
+  its config predicts); blueturn's journal shows it ignoring every non-pedal
+  device during the restart churn and it owned the pedal at event26 when
+  last connected — single capture by filter on reconnect.
+- `/etc/kanata/blueturn.kbd` still `0052c3a7…ae53c9`; both `/etc/kanata`
+  symlinks intact; caps stanza at manifest line 24; roster block inside
+  defcfg; receiver bookkeeping links (`basemap.d/10-caps.base.kbd`,
+  `devcfg.d/10-device-roster.devcfg.kbd`) match the published manifest.
+- Private status endpoint answers through blueturn's namespace:
+  `current active layer: base`.
+- `systemctl daemon-reload` run once after the restart so the loaded unit
+  matches the re-rendered on-disk unit (diff: two `RequiresMountsFor=` lines
+  added since Oct 13 — no-ops on workhorse).
+- **Manual checks outstanding:** physical Caps tap→Escape / hold→Ctrl feel;
+  pedal keypresses after it wakes.
+
+**Rollback readiness:** `before-live/` copies + `.pre-adoption` twin remain;
+restore `before-live/kanata.kbd` to `/etc/opt/kanata-main/kanata.kbd`
+(0644), restart main, optionally disable both receiver inputs (below).
 
 # Rollback
 

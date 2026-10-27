@@ -290,6 +290,14 @@ ansible-playbook -i 'localhost,' -c local kanata-blueturn.srv.pb \
 
 This prepares durable material; it does not install or start new units. Review and invoke the selected generated install lanes deliberately. Do not run kinata's live deployment merely because its declaration exists. Old undeclared leaves are not automatically pruned; current generated installation compositions omit the Debian apt lane.
 
+**Live-render traversal caution:** the framework's default `DIRMODE 0770`
+applies to the rendered ETC tree as well, and a sandboxed `_kanata` cannot
+traverse a group-`rektide` 0770 `/etc/opt/kanata-*` to reach its config —
+the 2026-10-27 main adoption crash-looped on this until `chmod 0755`
+restored traversal. Pass `-e DIRMODE=0755` on live renders (the deck profile
+carries it for the same reason), and re-check
+`stat -c %A /etc/opt/kanata-main` after any live render.
+
 **Adopting an existing main:** first preserve its live config while rendering the
 receiver and inspect its intended device exclusions. **Each contributor registration
 immediately replaces the on-disk aggregate**, even with the preservation flag;
