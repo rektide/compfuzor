@@ -8,16 +8,25 @@
     # seen as event1/event2 -- the number churns across replugs). kanata
     # 1.9 has no per-device keymaps on Linux, so Edge-specific semantics
     # get a device-scoped instance -- same pattern as
-    # kanata-blueturn.srv.pb. Main (kanata.srv.pb) excludes the keyboard
-    # node in the same change and keeps everything else it auto-detects:
-    # the Edge's "Kinesis Freestyle Edge RGB Keyboard Consumer Control"
-    # node (multimedia works natively on the RGB -- no kfreestyle2d
-    # needed, unlike the Freestyle 2), the Keychron dongle, and the
-    # various virtual keyboards.
+    # kanata-blueturn.srv.pb. Main does NOT exclude this keyboard: the
+    # frozen receiver frame carries no device exclusions at all (device
+    # scoping belongs to per-instance configs like this one), and the
+    # live main config (the old inline keymap, not the receiver) still
+    # owns the Edge node. Deploying this instance therefore requires the
+    # device-policy adoption blocker resolved first, or main and kinata
+    # compete for the same keyboard node
+    # (design/kanata-devices/reentry0.gpt61s.md#re-entry-sequence). The
+    # Edge's "Kinesis Freestyle Edge RGB Keyboard Consumer Control" node
+    # is a different exact name and stays with main (multimedia works
+    # natively on the RGB -- no kfreestyle2d needed, unlike the
+    # Freestyle 2), as do the Keychron dongle and the various virtual
+    # keyboards.
     #
     # What this instance maps:
-    #   caps -> tap-hold 100 100 esc lctl  (duplicated from main: the
-    #           Edge left main's keymap when it got this instance)
+    #   caps -> tap-hold 100 100 esc lctl  (same behavior as main's Caps
+    #           contributor kanata-caps.etc.pb, restated inline: this
+    #           standalone instance owns a whole config, it is not a
+    #           CONFIG receiver registration)
     #   f21  -> lalt  (Game Bank hk5)
     #   f22  -> lmet  (Game Bank hk6)
     #
@@ -45,12 +54,12 @@
     # fragment; User=/Group=/SupplementaryGroups here, no declaration of
     # its own) and the kanata.src.pb binary at /usr/local/bin/kanata --
     # no PKGS: nothing here reinstalls the Debian package. Same sandbox
-    # shape as kanata-blueturn.srv.pb and the main unit; NOT deployed
-    # yet (the live main config keeps its current topology -- it does
-    # NOT carry this instance's Kinesis exclusion; see
-    # design/kanata-source/). SYSTEMD_ALIAS: false stays load-bearing:
-    # the -kinata name would otherwise alias to kanata.service and
-    # fight the canonical unit main owns.
+    # shape as kanata-blueturn.srv.pb and the main unit; NOT deployed:
+    # no kinata unit is installed or running anywhere, and live main
+    # keeps its current broad-capture topology including the Edge node
+    # (see design/kanata-devices/reentry0.gpt61s.md). SYSTEMD_ALIAS:
+    # false stays load-bearing: the -kinata name would otherwise alias
+    # to kanata.service and fight the canonical unit main owns.
     ETC_PROP:
       mode: "0755"
     SYSTEMD_ALIAS: false
@@ -152,5 +161,30 @@
             lalt
             lmet
           )
+    README: |
+      # Kinata — declared, not deployed
+
+      A third kanata instance scoped to the Kinesis Freestyle Edge RGB
+      keyboard node (exact-name linux-dev-names-include). Nothing here is
+      installed or running: no kinata unit exists on the host, and live main
+      still owns the Edge node under its old inline config. Rendering this
+      playbook only materializes the unit, config, and installers under
+      {{DIR}}; applying them is a separate deliberate handoff.
+
+      Deployment blocker, resolve before any handoff: main's frozen CONFIG
+      receiver frame carries no device exclusions, and the old inline main
+      config does not exclude this keyboard either. Deploying this instance
+      without a deliberate device-policy decision makes main and kinata
+      compete for the same keyboard node. See
+      design/kanata-devices/reentry0.gpt61s.md.
+
+      The caps mapping restates kanata-caps.etc.pb's behavior inline: this
+      standalone instance owns a whole config, it is not a CONFIG receiver
+      registration. hk5/hk6 arrive as F21/F22 only after kinefolk programs
+      them on the keyboard's v-Drive — that on-board half is not this
+      playbook's job. Consumes the shared _kanata identity and the
+      /usr/local/bin/kanata binary that kanata.srv.pb/kanata.src.pb own;
+      KANATA_CONFIG_PRESERVE=True makes the config write-once like the
+      other helpers.
   tasks:
     - import_tasks: tasks/compfuzor.includes
