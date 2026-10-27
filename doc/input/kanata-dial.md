@@ -11,7 +11,7 @@ sources:
   - resource: opencode://ses_e9af7a661ffeaagXzuUaJeP4IM
     title: Operator direction — re-entry audit, device-policy/adoption rulings, and the 2026-10-27 dial deployment commission (deploy the modernized stack, Phase A modernize before live action)
   - resource: opencode://ses_e8168d2dcffe73Y9cNgklC6ZPz
-    title: Roster extension for the dial devices, deployment-guide correction to the adopted receiver, and live deployment execution
+    title: Roster extension for the dial devices, system-runtime include fix, guide correction, and live system-side deployment (user enhancement left unapplied)
   - resource: /design/kanata-devices/reentry0.gpt61s.md
     title: Live topology, device-policy adoption blocker, Surface Dial controls and separate status facilities
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
@@ -62,7 +62,7 @@ for the history of the blocker.
 - `KANATA_DIAL_PRECISION_STEP`: defaults to `0.003`, configurable at render time.
 - Main's `KANATA_DIAL_ENABLED`: defaults off; selects publisher/network policy, **not key mappings or device exclusions**. Main owns assembly, account, and service; this playbook owns the keyboard fragments; main's device exclusions ride the shared devcfg roster stanza above. The old `KANATA_DEV_NAMES_EXCLUDE` selection is not an interface to the current frozen frame. The current authored/live Kinesis distinction remains real.
 
-Rendering alone packages inert material. Deployment is commissioned and sequenced below against the adopted receiver; do not substitute a plain main render for the documented handoff, and do not blindly preserve a stale config while expecting the new publisher to be active.
+Rendering alone packages inert material. **Deployed 2026-10-27** (system side): the sequence below was executed — extended roster, dial registration, installed system artifacts (units left static), anchor started, main restarted once with the publisher policy; evidence and rollback under `.test-agent/kanata-dial-deploy-20261027/`. The user-session enhancement (`apply-user.mjs on`) is **not yet applied**: no authored `--umbriel-profile` receiver profile or `--apply-command` readiness hook exists on this host, and the dial/relay stay stopped until one does (running the relay against unbound compositor slots would emit precision keys nothing consumes). Precision therefore activates only after that explicit ON, not merely on dial reconnect.
 
 # Deploying against the adopted receiver
 
@@ -113,8 +113,9 @@ install or touch Caps.
 at deployment time; `surface-dial.service` keeps its virtual devices alive.
 Deployment is still fully correct without the hardware: main's exclusions
 apply regardless, the dial instance's `linux-continue-if-no-devs-found yes`
-keeps it running, and precision activates when the dial reconnects. Until the
-relay holds the precision key, legacy Shift+Volume fallback is the behavior.
+keeps it running, and the relay reconnects whenever it is started. Until the
+documented ON runs the relay, legacy Shift+Volume fallback is the behavior;
+physical dial feel remains a manual acceptance check either way.
 
 Then use the generated user apply entry with the intended receivers:
 
