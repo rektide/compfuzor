@@ -5,11 +5,13 @@ description: Independent service and native keymap contributors, CONFIG assembly
 resource: /doc/input/kanata.md
 status: stable
 generated: { by: model:gpt-6.1-sol, at: 2026-10-07 }
-modified: { by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-22}
+modified: { by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-27}
 stale_after: 2026-11-07
 sources:
+  - resource: opencode://ses_e844b05e1ffeG3WXvgqXvD1Bzd
+    title: Frame v2 implementation and staged-then-live main adoption — defcfg slot, devcfg roster namespace, blueturn roster contributor, both operator rulings recorded
   - resource: opencode://ses_e9af7a661ffeaagXzuUaJeP4IM
-    title: Re-entry inspection distinguishes the unadopted receiver from live inline configs and flags shared device-policy ownership before activation
+    title: Operator direction — re-entry inspection, device-policy and adoption-extent rulings 2026-10-27 (registered devcfg roster, stage-and-execute)
   - resource: /design/kanata-devices/reentry0.gpt61s.md
     title: October 22 live inventory, inert-content boundaries, BlueTurn layer tests and separate Dial status
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
@@ -48,7 +50,7 @@ sources:
 - [`kanata.srv.pb`](/kanata.srv.pb) owns canonical `kanata.service`, the persistent `_kanata` account declaration, input-group membership, `/etc/udev/rules.d/50-kanata-uinput.rules`, and the `kanata` CONFIG receiver. It does **not** supply Caps or dial mappings. `KANATA_BIN` defaults to `/usr/local/bin/kanata` for both execution and candidate validation.
 - [`kanata-caps.etc.pb`](/kanata-caps.etc.pb) supplies Caps tap Escape / hold left Control. Its explicit `install-kanata.sh HOST_DEPLOYMENT_DIR` registers the native fragment with the selected main instance.
 - [`kanata-dial.etc.pb`](/kanata-dial.etc.pb) separately supplies keyboard Shift mappings and a precision layer, in addition to its optional dial services/media bindings. Its keyboard registration does not install or start that stack.
-- [`kanata-blueturn.srv.pb`](/kanata-blueturn.srv.pb) and [`kinata.srv.pb`](/kinata.srv.pb) consume the source binary and shared identity. They do not install Debian Kanata or declare the account again.
+- [`kanata-blueturn.srv.pb`](/kanata-blueturn.srv.pb) and [`kinata.srv.pb`](/kinata.srv.pb) consume the source binary and shared identity. They do not install Debian Kanata or declare the account again. BlueTurn additionally contributes main's device-exclusion roster stanza (see [Device-policy roster](#device-policy-roster-frame-v2)) through its own explicit installer, without touching its own unit, config, or drop-ins.
 - The account is a normal persistent system account, not `DynamicUser=`. Sysusers preserves existing IDs; fresh machines allocate ordinary system IDs rather than pinning this host's numbers.
 
 # Existing deployment (before CONFIG adoption)
@@ -77,15 +79,21 @@ existing CONFIG `block-in-file` processor (comment prefix `;;`, so every block
 marker is a legal kanata comment):
 
 ```text
-kanata.kbd (seeded frame, write-once)
-  (defcfg process-unmapped-keys yes)
+kanata.kbd (seeded frame v2, write-once)
+  (defcfg
+    process-unmapped-keys yes
+  ;; compfuzor kanata defcfg-end   ← device-policy sentinel (column 0:
+  )                                   anchored --before regexes match the line)
   (defsrc)
   (deflayermap (base)
-    ;; compfuzor kanata base-end      ← ordering sentinel
+  ;; compfuzor kanata base-end      ← ordering sentinel
   )
 
+kanata/devcfg.d/*.kbd    registered stanzas: banner comment + defcfg
+                         device-policy keys, inserted before the defcfg
+                         sentinel (inside defcfg; filename order)
 kanata/basemap.d/*.kbd   registered stanzas: banner comment + key/action
-                         lines, inserted before the sentinel (filename order)
+                         lines, inserted before the base sentinel (filename order)
 kanata/includes.d/*.kbd  registered stanzas: banner comment + absolute
                          (include /path) lines, appended top-level
 ```
@@ -93,19 +101,64 @@ kanata/includes.d/*.kbd  registered stanzas: banner comment + absolute
 **The frame is a frozen constant.** It carries no parameterized content — no
 device excludes, no render-time knobs — so no future render can produce
 different frame bytes and a deployed manifest never needs reseeding. Device
-scoping belongs to per-instance playbooks' own configs
-(`linux-dev-names-include` in the instance that owns the device), not to the
-shared main receiver. The auto-build adopts frame-carrying outputs and refuses
-frameless ones, so a foreign file is never silently managed.
+exclusions still do not live in the frame: they arrive through registered
+`kanata/devcfg` stanzas (the roster, below), while each capturing instance's
+own config keeps its `linux-dev-names-include`. The auto-build adopts
+frame-carrying outputs and refuses frameless ones, so a foreign file is never
+silently managed.
+
+## Device-policy roster (frame v2)
+
+Main's `defcfg` has an insertion slot since the [2026-10-27 operator
+ruling](/design/kanata-main-adoption/plan0.glm53x.md#prerequisites): device
+exclusions are **registered input**, never frame content. The convention is
+deliberately one stanza:
+
+- **ONE-STANZA ROSTER.** Exactly one registered `kanata/devcfg` stanza — the
+  device roster — may set `linux-dev-names-exclude`, listing **every** device
+  main must exclude. [`kanata-blueturn.srv.pb`](/kanata-blueturn.srv.pb)
+  contributes it today (`10-device-roster.devcfg.kbd`): the device-owning
+  instance declares main's exclusion of its device, installed with
+  `bin/install-kanata.sh /srv/kanata-main`.
+- **Conflicts are loud by design.** A second devcfg stanza setting the same
+  defcfg key collides in kanata's duplicate-defcfg-key check (`Duplicate
+  defcfg option linux-dev-names-exclude`): validation fails and the
+  registration rolls back. That collision is the conflict signal — consolidate
+  by editing the single roster stanza, never by registering a second one.
+- **Removal is a deliberate act.** Disabling or removing the roster stanza
+  (`config-remote.mjs disable kanata/devcfg 10-device-roster.devcfg.kbd`)
+  removes main's exclusion at the next assembly: every separately capturing
+  instance would contend for those devices again (dual capture). Never do it
+  as cleanup.
+- **v1-seed migration.** A receiver seeded with the v1 frame (no
+  `defcfg-end` sentinel) — the deck today — keeps working for basemap and
+  includes registrations. Its first devcfg registration fails loudly: the
+  block falls outside `defcfg`, kanata rejects the candidate, and nothing
+  changes. Reseeding the frame for devcfg support is a separate deliberate
+  migration, not performed by this repo's current work.
 
 Contributors own their stanza bytes; forms files (aliases, extra layers) stay
 in the donor tree and are referenced by absolute include path. kanata itself
 composes at parse time — cross-file alias/layer references are
 order-independent. Conflicts are still caught by kanata's own parser
 (duplicate key within a layer, duplicate layer names). A published manifest
-looks like:
+looks like (the roster block rides the defcfg slot the same way the Caps
+block rides the base form):
 
 ```lisp
+(defcfg
+  process-unmapped-keys yes
+;; main/devcfg.d/2/10-device-roster.devcfg.kbd start
+;; source: /etc/opt/kanata-main/kanata/devcfg.d/10-device-roster.devcfg.kbd
+;; kanata-blueturn: the device-owning instance declares main's
+;; exclusion of the iRig BlueTurn pedal. …
+linux-dev-names-exclude (
+  "iRig BlueTurn Keyboard"
+)
+;; main/devcfg.d/2/10-device-roster.devcfg.kbd end
+;; compfuzor kanata defcfg-end
+)
+
 (deflayermap (base)
 ;; main/basemap.d/0/10-caps.base.kbd start
 ;; source: /etc/opt/kanata-main/kanata/basemap.d/10-caps.base.kbd
@@ -198,7 +251,10 @@ profile, staged artifacts, wheel directories, direct install steps, and the
 explicitly unverified reboot boundary. The receiver needs no selection
 variables on a clean host: dial stays off by default and the frame has no
 device-exclusion content. Render main and Caps, register the contributor, then
-apply the standard installers and enable the service.
+apply the standard installers and enable the service. The deck's seeded frame
+predates the defcfg slot (v1): devcfg registration against it fails loudly
+until a deliberate reseed — see the [v1-seed migration
+note](#device-policy-roster-frame-v2).
 
 # Rebuild the binary
 
@@ -238,13 +294,15 @@ This prepares durable material; it does not install or start new units. Review a
 receiver and inspect its intended device exclusions. **Each contributor registration
 immediately replaces the on-disk aggregate**, even with the preservation flag;
 it is not a deferred enrollment step. Stage a multi-contribution migration under
-separate `SRVS_DIR`/`ETCS_DIR` roots, register and validate the complete selection,
-then deliberately hand off the service/config path. For a Caps-only replacement,
-the first Caps registration supplies that behavior; match the existing device
-policy explicitly before registering. A default
-main render without registered Caps is intentionally pass-through, **not** a
-byte-preserving refresh of the old inline Caps configuration. Input links remain
-across rerenders; undeclared contributions are not automatically removed.
+separate `SRVS_DIR`/`ETCS_DIR` roots, register and validate the complete selection
+(behavior stanzas and the device roster), then deliberately hand off the
+service/config path. For a Caps-only replacement, the first Caps registration
+supplies that behavior; match the existing device policy by registering the
+[device roster](#device-policy-roster-frame-v2) stanza in the same migration.
+A default main render without registered Caps is intentionally pass-through,
+**not** a byte-preserving refresh of the old inline Caps configuration. Input
+links remain across rerenders; undeclared contributions are not automatically
+removed.
 
 # TCP and dial policy
 
@@ -263,11 +321,13 @@ keyboard contribution with `bin/install-kanata.sh /srv/kanata-main` separately;
 it installs the precision layer before the Shift mappings. Neither registration
 nor the service option alone activates the entire enhancement.
 
-The frozen main frame also supplies **no device exclusions**. The option does
-not add them. Before combining main with a separately capturing BlueTurn or
-dial instance, resolve the [device-policy adoption blocker](/design/kanata-devices/reentry0.gpt61s.md#re-entry-sequence)
-and verify disjoint capture. The old inline main's BlueTurn exclusion must not
-disappear as an accidental consequence of adopting the new frame.
+The frozen main frame also supplies **no device exclusions** — that policy is
+registered input since frame v2. Before combining main with a separately
+capturing BlueTurn or dial instance, make sure the [device roster](#device-policy-roster-frame-v2)
+stanza is registered and verify disjoint capture. An old inline main's device
+exclusion must not disappear as an accidental consequence of adopting the
+frame: register the roster in the same migration step (the [adoption
+runbook](/design/kanata-main-adoption/plan0.glm53x.md) sequences this).
 
 The [TCP scheme assessment](/design/surface-dial-layers/tcp-scheme0.gpt61s.md) distinguishes built-in layer/virtual-key commands from outbound notifications and the proposed Surface Dial consumer. A port enables the existing protocol; it does not provide an arbitrary variable setter or automatically connect the dial.
 

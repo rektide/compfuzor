@@ -1,21 +1,23 @@
 ---
 type: Runbook
 title: Staged adoption of the kanata main receiver on workhorse
-description: Validated staging procedure under .test-agent roots, the device-policy prerequisite gating handoff, explicit live handoff and rollback steps for replacing the inline main keymap with the CONFIG receiver aggregate. The handoff is not executed.
+description: Validated staging procedure under .test-agent roots, the resolved device-policy prerequisite (frame v2 devcfg roster), explicit live handoff and rollback steps for replacing the inline main keymap with the CONFIG receiver aggregate.
 resource: /design/kanata-main-adoption/plan0.glm53x.md
 status: draft
 generated: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-27}
 sources:
   - resource: opencode://ses_e9af7a661ffeaagXzuUaJeP4IM
-    title: Operator direction — live-host cruft removal and staged-adoption preparation without handoff execution
+    title: Operator direction — live-host cruft removal and staged-adoption preparation; device-policy (frame v2 + devcfg roster) and adoption-extent (stage and execute) rulings 2026-10-27
   - resource: opencode://ses_e86afc323ffefem1AW5rVv1iJ1
-    title: This session — Scope A removals, staged render/registration/check execution and evidence, runbook authorship
+    title: Scope A removals, staged render/registration/check execution and evidence, runbook authorship
+  - resource: opencode://ses_e844b05e1ffeG3WXvgqXvD1Bzd
+    title: Frame v2 implementation, roster contributor, devcfg coverage, and staged-then-live adoption per the extent ruling
   - resource: /doc/input/kanata.md
     title: Adopting-an-existing-main migration section, receiver and contributor mechanics, preservation fences
   - resource: /design/kanata-devices/reentry0.gpt61s.md
     title: October 22 live inventory, inert-content boundaries, device-policy blocker and re-entry sequence
   - resource: /kanata.srv.pb
-    title: The receiver playbook — frozen frame, CONFIG definition, validate hook, links
+    title: The receiver playbook — frozen frame v2, CONFIG definition, validate hook, links
   - resource: /kanata-caps.etc.pb
     title: The Caps contributor — donor stanza and explicit install-kanata.sh registration
   - resource: /vars/kanata-deck.yaml
@@ -38,30 +40,51 @@ cruft around it (alias-bearing `kanata-main.service`, apt-lane installer leaves)
 was removed 2026-10-26/27 with before-copies under
 `.test-agent/kanata-cruft-20261026/`.
 
-This runbook prepares, **not executes**, the adoption:
+This runbook prepared, then (after the rulings below) executed the adoption:
 
 - Staging under fresh `.test-agent` roots was **executed and validated** on
-  2026-10-27 (evidence below). Nothing live was touched.
-- The live handoff is **blocked on PREREQUISITE P1** (device policy) and is
-  written as explicit steps only.
+  2026-10-27 (pass-through + Caps; evidence below). Nothing live was touched
+  by that pass.
+- The live handoff was **blocked on PREREQUISITE P1** until the 2026-10-27
+  rulings; it is now commissioned — see P1 and the Handoff section.
+
+## Rulings (2026-10-27, operator)
+
+Recorded from operator direction in `opencode://ses_e9af7a661ffeaagXzuUaJeP4IM`
+by `opencode://ses_e844b05e1ffeG3WXvgqXvD1Bzd`:
+
+1. **Device policy — FRAME V2.** The frozen receiver frame gains an insertion
+   sentinel inside its single `defcfg` (`;; compfuzor kanata defcfg-end`), and
+   the device-exclusion roster becomes a **registered stanza** in a new
+   `kanata/devcfg.d/` namespace — NOT content baked into the frame. The frame
+   remains a frozen constant; kanata-blueturn contributes the roster stanza.
+2. **Adoption extent — STAGE AND EXECUTE.** After staged verification passes,
+   execute the live handoff per this runbook, including one deliberate
+   restart of `kanata.service`.
 
 # Prerequisites
 
-## P1 — device policy: the frame v2 defcfg slot decision (BLOCKING, separately commissioned)
+## P1 — device policy: the frame v2 defcfg slot decision (RESOLVED 2026-10-27)
 
-**PREREQUISITE — the parent commissions this decision separately; nothing about
-it is implemented here.** The frozen receiver frame carries **no device
-exclusions** — deliberately. The live inline main excludes the BlueTurn; a
-bare adoption of today's frame would let `kanata.service` and
-`kanata-blueturn.service` contend for the pedal (dual capture). A second
-`defcfg` cannot arrive as an include, and this kanata build (`1.12.1-prerelease-1`)
-has **no CLI device-filter option**. The leading design option — recorded, not
-accepted, in the [re-entry sequence](/design/kanata-devices/reentry0.gpt61s.md#re-entry-sequence)
-— is a deliberate v2 structural frame with an insertion slot inside its one
-`defcfg`. Until that decision lands and the exclusion-bearing aggregate is
-re-staged and re-validated here, **every step in "Handoff" below stays
-unexecuted**. The staged aggregate validated in this document is pass-through
-plus Caps only: it is *not* handoff-ready.
+**RESOLVED by the rulings above.** The frozen receiver frame carries **no
+device exclusions** — deliberately. The v2 frame's single `defcfg` gained the
+`;; compfuzor kanata defcfg-end` insertion sentinel (column 0, like the base
+sentinel: the anchored `--before` regexes match the whole line), and
+`kanata-blueturn.srv.pb` now contributes the roster stanza
+(`10-device-roster.devcfg.kbd`: `linux-dev-names-exclude ("iRig BlueTurn
+Keyboard")`) through the new `kanata/devcfg` namespace. ONE-STANZA ROSTER
+CONVENTION: one stanza lists all excluded devices; a second stanza setting
+the same defcfg key collides in kanata's duplicate-defcfg check and rolls
+back (the designed conflict signal). Disabling/removing the roster removes
+main's exclusion — dual-capture risk returns deliberately. Frame shape,
+convention, and the v1-seed migration note are owned by
+[doc/input/kanata.md](/doc/input/kanata.md#device-policy-roster-frame-v2).
+
+History: a second `defcfg` cannot arrive as an include, and this kanata
+build (`1.12.1-prerelease-1`) has **no CLI device-filter option** — the
+design option recorded in the [re-entry
+sequence](/design/kanata-devices/reentry0.gpt61s.md#re-entry-sequence)
+is the shape the ruling selected.
 
 ## P2 — block-in-file ≥ 1.0.2 on the target (already satisfied; verify by content, not label)
 
@@ -115,15 +138,29 @@ ansible-playbook -i 'localhost,' -c local kanata-caps.etc.pb \
   -e PKGS_BYPASS=True -e APT_BYPASS=True -e BINS_RUN_BYPASS=True \
   -e GLOBAL_BINS_BYPASS=True -e SYSTEMD_THUNK_BYPASS=True
 
+# 2b. BlueTurn roster contributor materialization (srv-typed; own config/
+#     unit stay inert under materialization bypasses)
+ansible-playbook -i 'localhost,' -c local kanata-blueturn.srv.pb \
+  -e SRVS_DIR=$STAGE/srv -e ETCS_DIR=$STAGE/etc \
+  -e PKGS_BYPASS=True -e APT_BYPASS=True -e BINS_RUN_BYPASS=True \
+  -e GLOBAL_BINS_BYPASS=True -e SYSTEMD_THUNK_BYPASS=True
+
 # 3. register Caps into the STAGED receiver (user-owned roots: no sudo).
 #    The installer's donor path is baked at render time to the staged ETC tree.
 $STAGE/etc/kanata-caps-main/bin/install-kanata.sh $STAGE/srv/kanata-main
+
+# 3b. register the device roster (frame v2 devcfg namespace) the same way.
+$STAGE/srv/kanata-blueturn/bin/install-kanata.sh $STAGE/srv/kanata-main
 
 # 4. independent native validation of the published aggregate
 /usr/local/bin/kanata --check --cfg $STAGE/etc/kanata-main/kanata.kbd
 ```
 
-## Observed results
+## Observed results (2026-10-27 pass — v1 frame, pass-through + Caps)
+
+The evidence below is the original v1-frame staging pass. The v2 aggregate
+(frame v2 + Caps + roster) was re-staged from scratch after the ruling before
+any live action; its evidence is recorded in the execution record below.
 
 - Both renders: `failed=0` (main `ok=112 changed=13`; caps `ok=93 changed=8`).
 - Registration: `put: kanata/basemap/10-caps.base.kbd` → include fence passed,
@@ -161,16 +198,21 @@ caps (tap-hold 100 100 esc lctl)
   `05c94c31…ae4698` / `0052c3a7…ae53c9`; `kanata.service` and
   `kanata-blueturn.service` still `active` (PIDs 1157 / 971889).
 
-## Re-staging after P1 lands
+## Re-staging for the v2 aggregate
 
-Once the frame v2 defcfg-slot decision exists, **repeat this procedure from
-scratch** (delete/rename the staged roots): the frame is `once: true`, and the
-decision's own migration note governs how a v2 seed supersedes it. Then verify
-the aggregate actually carries the resolved BlueTurn exclusion (its shape
-depends on the decision — a defcfg-slot insertion, not a baked frame), re-run
-step 4, and only then consider the Handoff section unblocked.
+P1 is resolved: after the frame v2 + roster contributor changes land, **repeat
+the procedure above from scratch** (delete/rename the staged roots) — the
+frame is `once: true`, so a v2 seed requires fresh roots. Verify the
+aggregate carries the BlueTurn exclusion **inside defcfg** (a devcfg block
+before the `;; compfuzor kanata defcfg-end` sentinel, not baked frame
+content), that the Caps stanza sits inside the base form, that no other
+content is present, and re-run step 4. Only a green v2 re-stage unblocks the
+Handoff section. The v1-seed migration note (an already-seeded receiver keeps
+working until a devcfg stanza is registered against it, then fails loudly)
+lives with [the roster
+convention](/doc/input/kanata.md#device-policy-roster-frame-v2).
 
-# Handoff (NOT EXECUTED — blocked on P1)
+# Handoff (commissioned by the 2026-10-27 extent ruling)
 
 Explicit steps for the operator/parent session. Each registration below
 **immediately replaces the on-disk aggregate** — it is not a deferred
@@ -199,11 +241,23 @@ enrollment ([migration guide](/doc/input/kanata.md#refresh-service-material-with
   1. `sudo mv /etc/opt/kanata-main/kanata.kbd
      /etc/opt/kanata-main/kanata.kbd.pre-adoption` (H1 already copied it);
   2. re-render H2 — with the path now absent, `once: true` seeds the frozen
-     frame at mode 0644;
+     **v2** frame (defcfg slot included) at mode 0644;
   3. render `kanata-caps.etc.pb` against live roots (same bypass flags);
-  4. register: `sudo /etc/opt/kanata-caps-main/bin/install-kanata.sh
+  3b. render `kanata-blueturn.srv.pb` against live roots with the same
+     bypass flags **plus `KANATA_CONFIG_PRESERVE=True`** (its own unit/config
+     stay authoritative; the render only materializes the roster donor
+     `10-device-roster.devcfg.kbd` and its installer — verify the unit and
+     config hashes are unchanged after);
+  4. register Caps: `sudo /etc/opt/kanata-caps-main/bin/install-kanata.sh
      /srv/kanata-main` — fence + `--check` validation runs **before**
-     publication; on failure the prior aggregate stays and the step rolls back.
+     publication; on failure the prior aggregate stays and the step rolls back;
+  4b. register the roster: `sudo /srv/kanata-blueturn/bin/install-kanata.sh
+     /srv/kanata-main`. Each registration publishes a validated candidate, so
+     after 4b the live aggregate is the staged-and-validated content (same
+     blocks; `;; source:` lines point at the live receiver). The staged
+     manifest is the pre-flight proof; these registrations are the swap.
+  5. re-verify before restart: `sudo /usr/local/bin/kanata --check --cfg
+     /etc/kanata/config.kbd`.
 - **H4 — Link check.** `/etc/kanata/config.kbd` must already target
   `/etc/opt/kanata-main/kanata.kbd` (it does today). If anything ever left it
   stale, `sudo /srv/kanata-main/bin/install-links.sh` re-applies the plan
@@ -211,6 +265,9 @@ enrollment ([migration guide](/doc/input/kanata.md#refresh-service-material-with
 - **H5 — Restart main.** `sudo systemctl restart kanata.service`. Registration
   is configuration-only; device-policy changes require the restart.
 - **H6 — Verify.**
+  - Manifest content: the live aggregate carries the Caps stanza inside the
+    base form and the roster block (BlueTurn exclusion) inside defcfg, and
+    nothing else.
   - Physical: Caps tap → Escape, hold → left Ctrl on a real keyboard (parser
     success does not establish feel).
   - BlueTurn exclusion: inspect main's post-restart journal —
@@ -219,8 +276,9 @@ enrollment ([migration guide](/doc/input/kanata.md#refresh-service-material-with
     its event node; `journalctl -u kanata-blueturn.service --since …` must
     still show that unit registering it.
   - No dual capture: the BlueTurn's event device appears in **exactly one**
-    unit's registration lines across the two journals; Kinesis appears only
-    under main (unchanged ownership).
+    unit's registration lines across the two journals (or in main's open fds
+    via `sudo ls -l /proc/$(systemctl show -p MainPID --value kanata.service)/fd`);
+    Kinesis appears only under main (unchanged ownership).
   - Record: new `sha256sum /etc/kanata/config.kbd`; `/etc/kanata/blueturn.kbd`
     hash must still be `0052c3a7…ae53c9`; both services `active`.
 
@@ -234,8 +292,9 @@ enrollment ([migration guide](/doc/input/kanata.md#refresh-service-material-with
    block assembly fails its area check and rolls back **without touching it** —
    rollback is self-fencing. Optionally also withdraw the receiver bookkeeping
    so state matches bytes: `sudo /srv/kanata-main/bin/config-remote.mjs disable
-   kanata/basemap 10-caps.base.kbd` (disable, not remove — reinstallation
-   retains disabled state; see the [ordering rules](/kanata.srv.pb)).
+   kanata/basemap 10-caps.base.kbd` and `sudo /srv/kanata-main/bin/config-remote.mjs
+   disable kanata/devcfg 10-device-roster.devcfg.kbd` (disable, not remove —
+   reinstallation retains disabled state; see the [ordering rules](/kanata.srv.pb)).
 3. `sudo systemctl restart kanata.service`; verify inline Caps behavior, the
    BlueTurn exclusion (the old config carries it), and hashes against
    `handoff-before/`.
