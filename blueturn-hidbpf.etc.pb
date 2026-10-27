@@ -104,7 +104,7 @@
           # HCI-level trace of the pedal's BLE link: connect/disconnect
           # cycles with REASON CODES (who kills the bearer). Run, wake/press
           # the pedal, Ctrl-C; full log path printed at exit.
-          LOG="${1:-/home/rektide/tmp-opencode/btmon-$(date +%H%M%S).txt}"
+          LOG="${1:-${TMPDIR:-/tmp}/btmon-$(date +%H%M%S).txt}"
           echo "== btmon -> $LOG (Ctrl-C to stop; filtered view below) =="
           sudo btmon > "$LOG" 2>&1 &
           pid=$!
