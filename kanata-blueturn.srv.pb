@@ -9,6 +9,12 @@
     # the loopback endpoint to host-local clients (including control commands).
     KANATA_BLUETURN_STATUS_ENABLED: false
     KANATA_BLUETURN_STATUS_PORT: 16666
+    # Both-pedal chord tuning (mapping deployed 2026-10-27): window in
+    # ms within which both pedals must be down to count as a chord, and
+    # how long the chord must be held to reset to pages instead of
+    # cycling. Re-render + restart kanata-blueturn to apply changes.
+    KANATA_BLUETURN_CHORD_TIMEOUT: 100
+    KANATA_BLUETURN_RESET_HOLD: 700
     _KANATA_BLUETURN_STATUS_DROPINS:
       50-layer-status:
         target: kanata-blueturn.service
@@ -36,10 +42,13 @@
     # (definputdevices/device-history is macOS-only), but
     # linux-dev-names-include scopes a whole instance -- so the pedal
     # gets this daemon and kanata.srv.pb (main) excludes it, keeping
-    # tap-hold pedal semantics off real keyboards. Mode 2 on the pedal
-    # (select: hold RIGHT pedal while flipping power on): LEFT=pgup,
-    # RIGHT=pgdn, both momentary -- tap LEFT pages back, hold LEFT
-    # enters pedal-meta (tap RIGHT there = play/pause).
+    # pedal semantics off real keyboards. Mode 2 on the pedal (select:
+    # hold RIGHT pedal while flipping power on): LEFT=pgup, RIGHT=pgdn,
+    # both momentary -- single pedals stay ordinary page keys; both
+    # pedals within the chord window cycle pages -> alt-hl -> win-hl ->
+    # pages, holding the chord resets to pages. Deployed 2026-10-27,
+    # replacing the old left-hold pedal-meta Play/Pause overlay
+    # (deliberately removed, not lost).
     #
     # CAVEAT kernel 7.1.0-debplus: hid-core drops the pedal's 7-byte
     # keyboard reports (uhid short-report regression; "Event data for
@@ -137,6 +146,22 @@
         # authoritative
         once: "{{ KANATA_CONFIG_PRESERVE | default(false) | bool }}"
         content: |
+          ;; kanata-blueturn keymap: three output layers cycled by a
+          ;; both-pedal chord (deployed 2026-10-27). This replaces the
+          ;; old left-hold pedal-meta Play/Pause overlay, deliberately.
+          ;; Hardware mode 2: LEFT=pgup RIGHT=pgdn, both momentary.
+          ;;   single pedal               Page Up / Page Down
+          ;;   tap both (chord window)    pages -> alt-hl -> win-hl -> pages
+          ;;   hold both (reset hold)     back to pages, no cycle on release
+          ;; Regression fence: kanata/fixtures/blueturn-outputs.kbd +
+          ;; blueturn-gesture.kbd mirror this mapping and their simulator
+          ;; cases must stay green:
+          ;;   node kanata/tools/simulate.ts \
+          ;;     --config kanata/fixtures/blueturn-layers.kbd \
+          ;;     --cases   kanata/fixtures/blueturn-layers.cases.json
+          ;;   node kanata/tools/simulate.ts \
+          ;;     --config kanata/fixtures/blueturn-outputs.kbd \
+          ;;     --cases   kanata/fixtures/blueturn-outputs.cases.json
           (defcfg
             process-unmapped-keys yes
             ;; whole instance scoped to the pedal: exact-name match (no
@@ -151,23 +176,36 @@
             ;; zero matching devices exist -- keep running and let the
             ;; /dev/input watcher pick it up on reconnect
             linux-continue-if-no-devs-found yes
+            ;; chord machinery: concurrent-tap-hold so the tap-hold in
+            ;; @mode defers cleanly, min-idle so chord recognition does
+            ;; not fight ordinary typing speed on the two pedal keys.
+            concurrent-tap-hold yes
+            chords-v2-min-idle 5
           )
 
-          ;; pedal mode 2: LEFT=pgup RIGHT=pgdn (momentary, held while
-          ;; pressed). tap LEFT = page back; hold LEFT (>=180ms) =
-          ;; pedal-meta layer while held.
-          (defsrc
-            pgup pgdn
+          ;; physical inputs are ONLY pgup and pgdn; the Alt/Win
+          ;; combinations below are outputs synthesized by kanata.
+          (defsrc pgup pgdn)
+
+          (deflayer pages pgup pgdn)
+          (deflayer alt-hl A-h A-l)
+          (deflayer win-hl M-h M-l)
+
+          ;; both pedals inside the chord window: tap cycles the three
+          ;; layers (switch on base-layer reads the persisted default,
+          ;; not a transiently held one); holding past the reset timeout
+          ;; lands on pages without cycling again on release.
+          (defalias
+            cycle (switch
+              ((base-layer pages)) (layer-switch alt-hl) break
+              ((base-layer alt-hl)) (layer-switch win-hl) break
+              () (layer-switch pages) break
+            )
+            mode (tap-hold {{ KANATA_BLUETURN_RESET_HOLD }} {{ KANATA_BLUETURN_RESET_HOLD }} @cycle (layer-switch pages))
           )
 
-          (deflayer base
-            (tap-hold 180 180 pgup (layer-while-held pedal-meta))
-            pgdn
-          )
-
-          (deflayer pedal-meta
-            _
-            pp
+          (defchordsv2
+            (pgup pgdn) @mode {{ KANATA_BLUETURN_CHORD_TIMEOUT }} all-released ()
           )
 
       # Device-policy roster stanza for main's kanata/devcfg namespace
