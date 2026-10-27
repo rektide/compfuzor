@@ -5,6 +5,11 @@
     INSTANCE: main
     KANATA_CAPS_TAP_TIMEOUT: 100
     KANATA_CAPS_HOLD_TIMEOUT: 100
+    # /etc/opt/kanata-caps-main must stay daemon-traversable (the _kanata
+    # receiver reads this donor tree through its ETC walk), like every other
+    # kanata receiver playbook.
+    ETC_PROP:
+      mode: "0755"
     ETC_FILES:
       # basemap stanza: bytes are donor-owned (banner + one base-form mapping;
       # raw action, no defalias needed).
