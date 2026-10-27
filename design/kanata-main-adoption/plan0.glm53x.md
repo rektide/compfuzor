@@ -12,6 +12,8 @@ sources:
     title: Scope A removals, staged render/registration/check execution and evidence, runbook authorship
   - resource: opencode://ses_e844b05e1ffeG3WXvgqXvD1Bzd
     title: Frame v2 implementation, roster contributor, devcfg coverage, and staged-then-live adoption per the extent ruling
+  - resource: opencode://ses_e840c6e87ffe5NFc3M3CzUDYUK
+    title: DIRMODE incident root cause (path-aware family PROP fix), kanata-caps ETC_PROP, regression fences
   - resource: /doc/input/kanata.md
     title: Adopting-an-existing-main migration section, receiver and contributor mechanics, preservation fences
   - resource: /design/kanata-devices/reentry0.gpt61s.md
@@ -232,10 +234,13 @@ enrollment ([migration guide](/doc/input/kanata.md#refresh-service-material-with
   `KANATA_CONFIG_PRESERVE=True -e BINS_RUN_BYPASS=True -e
   SYSTEMD_THUNK_BYPASS=True -e PKGS_BYPASS=True -e APT_BYPASS=True -e
   GLOBAL_BINS_BYPASS=True` against live roots (no `SRVS_DIR`/`ETCS_DIR`
-  override). **Include `-e DIRMODE=0755` on live hosts**: the framework
+  override). **`-e DIRMODE=0755` is belt-and-suspenders now**: the framework
   default 0770 blocks the `_kanata` daemon from traversing
   `/etc/opt/kanata-main` (the 2026-10-27 execution hit exactly this — see
-  the execution record). This generates the CONFIG helpers in
+  the execution record; the seam is since fixed, so the playbook's
+  declarative `ETC_PROP: mode 0755` governs the ETC tree on its own — the
+  flag remains a harmless extra guard for any prop-less tree on a fresh
+  host). This generates the CONFIG helpers in
   `/srv/kanata-main/bin`; `once: true` leaves the existing inline
   `kanata.kbd` untouched.
 - **H3 — Swap the aggregate.** The old inline file has no `;; compfuzor kanata
@@ -327,6 +332,34 @@ stopped; blueturn untouched throughout). **Follow-up owed:** live renders
 must not regress ETC traversal (pass `-e DIRMODE=0755` or fix the framework
 default for daemons reading ETC) — `ETC_PROP.mode 0755` on the playbook did
 not preserve it.
+
+**Follow-up resolved (2026-10-27, ses_e840c6e87ffe5NFc3M3CzUDYUK).** The
+seam is identified and fixed; `ETC_PROP` now governs. Root cause (reproduced
+in scratch against the exact live-shape render — pre-existing 0755 ETC root,
+default DIRMODE, preservation recipe; the ETC root came out 0770 before the
+fix, 0755 after): directory creation resolved mode from the *creating*
+family instead of the *owning* family. The CONFIG subsystem contributes the
+config output's parent directory — the ETC root itself — plus its remote
+input dirs as absolute `DIRS` entries, and the DIR-rooted "Create ROOT
+subdirs" task applied per-item > ROOT-family prop > DIRMODE, so bare DIRMODE
+0770 re-moded the existing `/etc/opt/kanata-main` while its `ETC_PROP.mode`
+sat invisible. `/etc/opt/kanata-caps-main` (etc-typed: DIR *is* the ETC
+root) took 0770 from the unconditional fs_base/link_plan DIR creation the
+same way. The once/parent stat-guard machinery was already correct — it was
+not the writer. Fix: a path-aware `prop_for` resolver
+(library/filter_plugins/family_prop.py) makes fs_hierarchy's subdir and
+artifact-parent creation plus fs_base and link_plan resolve
+mode/owner/group as per-item > owning-family PROP > creating-family prop >
+DIRMODE/OWNER/GROUP — prop-less deployments keep the exact prior DIRMODE
+behavior (verified: the /srv tree still lands 0770, and a caps render
+without the prop still lands 0770). `kanata-caps.etc.pb` now declares
+`ETC_PROP: mode "0755"` like every other kanata receiver. Regression fences:
+tests/integration/fs_hierarchy_prop_mode.test.py (minimal cross-family
+shape, fs_base/link_plan shape, and this playbook's live-shape render —
+verified failing on the pre-fix code at the incident assertion) and
+tests/filter_plugins/family_prop.test.py; kanata_config,
+kanata_source_services, fs_hierarchy_once_guard, container_profile, links,
+and action_placement suites all green after the change.
 
 **H6 verification:**
 - `config file is valid`; service `active` (new PID after restart;
