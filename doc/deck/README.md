@@ -19,7 +19,7 @@ sources:
     title: Srv-homed pacman package lane and post-update reinstall rule
   - resource: /doc/input/kanata-deck.md
     title: Kanata-specific deck deployment and the strict-symlink decision record
-  - resource: ~/archive/doc/deck.md
+  - resource: file:///home/rektide/archive/doc/deck.md
     title: First-generation bring-up guide, partially superseded by this document
   - resource: opencode://ses_e86afc323ffefem1AW5rVv1iJ1
     title: interception-tools.srv.pb repo retirement recorded in the deployment row
