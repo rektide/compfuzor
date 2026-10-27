@@ -276,6 +276,22 @@ def tree_state(path: Path) -> dict[str, str]:
     return state
 
 
+def fence_entry(path: Path) -> str:
+    """Glob fence value: hash readable regular files, resolve symlinks, and
+    record (not descend into) other entries. The root-only 0700 drop-in dir
+    /etc/systemd/system/kanata-blueturn.service.d (created by the 2026-10-22
+    private-status activation) matches the kanata* glob and must not crash
+    the fence; its appearance/disappearance still changes the snapshot."""
+    try:
+        if path.is_symlink():
+            return f"link:{os.readlink(path)}"
+        if not path.is_file():
+            return "non-file"
+        return sha(path)
+    except PermissionError:
+        return "unreadable"
+
+
 def live_fence_snapshot() -> dict[str, dict[str, str]]:
     snapshot: dict[str, dict[str, str]] = {}
     for name in LIVE_FENCE_DIRS:
@@ -284,7 +300,7 @@ def live_fence_snapshot() -> dict[str, dict[str, str]]:
                             (Path("/etc/systemd/system").glob("kinata*"), "unit"),
                             (Path("/etc/udev/rules.d").glob("*kanata*"), "udev")):
         for path in pattern:
-            snapshot[f"{prefix}:{path}"] = {str(path): f"link:{os.readlink(path)}" if path.is_symlink() else sha(path)}
+            snapshot[f"{prefix}:{path}"] = {str(path): fence_entry(path)}
     registry = Path.home() / ".local/share/compfuzor"
     snapshot["user-registry"] = tree_state(registry)
     return snapshot

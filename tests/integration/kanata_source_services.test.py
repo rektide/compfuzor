@@ -223,15 +223,31 @@ def tree_state(path: Path) -> dict[str, str]:
     return state
 
 
+def fence_entry(path: Path) -> str:
+    """Glob fence value: hash readable regular files, resolve symlinks, and
+    record (not descend into) other entries. The root-only 0700 drop-in dir
+    /etc/systemd/system/kanata-blueturn.service.d (created by the 2026-10-22
+    private-status activation) matches the kanata* glob and must not crash
+    the fence; its appearance/disappearance still changes the snapshot."""
+    try:
+        if path.is_symlink():
+            return f"link:{os.readlink(path)}"
+        if not path.is_file():
+            return "non-file"
+        return sha(path)
+    except PermissionError:
+        return "unreadable"
+
+
 def live_fence_snapshot() -> dict:
     dirs = {name: tree_state(Path(name)) for name in LIVE_FENCE_DIRS}
-    unit_glob = {str(p): f"link:{os.readlink(p)}" if p.is_symlink() else sha(p)
+    unit_glob = {str(p): fence_entry(p)
                  for p in Path("/etc/systemd/system").glob("kanata*")}
-    unit_glob |= {str(p): f"link:{os.readlink(p)}" if p.is_symlink() else sha(p)
+    unit_glob |= {str(p): fence_entry(p)
                   for p in Path("/etc/systemd/system").glob("kinata*")}
-    sysusers = {str(p): f"link:{os.readlink(p)}" if p.is_symlink() else sha(p)
+    sysusers = {str(p): fence_entry(p)
                 for p in Path("/etc/sysusers.d").glob("kanata*")}
-    udev = {str(p): f"link:{os.readlink(p)}" if p.is_symlink() else sha(p)
+    udev = {str(p): fence_entry(p)
             for p in Path("/etc/udev/rules.d").glob("*kanata*")}
     passwd = run("getent", "passwd", "_kanata", check=False)
     group = run("getent", "group", "_kanata", check=False)
