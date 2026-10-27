@@ -9,7 +9,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CLEANUP = ROOT / "files/opencode/cleanup.sh"
+CLEANUP = ROOT / "files/opencode/cleanup-tmp.sh"
 
 
 def build_opentui_fixture(directory: Path, name: str) -> Path:

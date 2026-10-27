@@ -10,7 +10,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CLEANUP = ROOT / "files/opencode/cleanup.sh"
+CLEANUP = ROOT / "files/opencode/cleanup-tmp.sh"
 STATUS_CLEANUP = ROOT / "files/opencode/status-cleanup.sh"
 STATUS_OK = ROOT / "files/opencode/status-opencode-ok.sh"
 
@@ -35,12 +35,12 @@ def build_opentui_fixture(directory: Path, name: str) -> Path:
 
 
 def stage_cleanup(dir_root: Path, script: str) -> Path:
-    # status-cleanup.sh resolves the dry-run target as $DIR/bin/cleanup.sh.
+    # status-cleanup.sh resolves the dry-run target as $DIR/bin/cleanup-tmp.sh.
     # files/ sources are 0644 (BINMODE applies at render), so stage an
     # executable copy the way bins.tasks would.
     bin_dir = dir_root / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    staged = bin_dir / "cleanup.sh"
+    staged = bin_dir / "cleanup-tmp.sh"
     staged.write_text(script, encoding="utf-8")
     staged.chmod(0o755)
     return staged
@@ -122,18 +122,18 @@ def test_status_cleanup_stub_failure_exits_drift() -> None:
 
         if result.returncode != 1:
             raise AssertionError(f"cleanup failure must drift:\n{result.stdout}{result.stderr}")
-        if "drift: cleanup.sh failed" not in result.stdout:
+        if "drift: cleanup-tmp.sh failed" not in result.stdout:
             raise AssertionError(f"failure verdict missing:\n{result.stdout}")
 
 
 def test_status_cleanup_without_cleanup_bin_is_not_applicable() -> None:
     with tempfile.TemporaryDirectory(prefix="compfuzor-opencode-status-") as temporary:
-        root = Path(temporary)  # no bin/cleanup.sh staged
+        root = Path(temporary)  # no bin/cleanup-tmp.sh staged
 
         result = run_status_cleanup(root)
 
         if result.returncode != 2:
-            raise AssertionError(f"missing cleanup.sh must exit 2:\n{result.stdout}{result.stderr}")
+            raise AssertionError(f"missing cleanup-tmp.sh must exit 2:\n{result.stdout}{result.stderr}")
 
 
 def ok_environment(root: Path) -> tuple[Path, Path, dict[str, str]]:
