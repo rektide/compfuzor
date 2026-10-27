@@ -1,5 +1,17 @@
 # TCP-control implementation checkpoint
 
+> **Status: SUPERSEDED (2026-10-27).** Keyboard-triggered TCP layer control is
+> superseded by the native source layer-control variant — external file-based
+> layer authority inside a kanata source fork, with a guarded runtime
+> prototype; implementation paused, not installed. Successor:
+> [design/kanata-layer-control/index.md](/design/kanata-layer-control/index.md)
+> (prior inquiry: [layer-report](/design/kanata-layer-report/index.md); host
+> context: [re-entry assessment](/design/kanata-devices/reentry0.gpt61s.md)).
+> This tree is kept as protocol and sandbox precedent — the TCP wire-format
+> and unit-analysis notes below remain accurate for kanata's built-in
+> `tcp_server` — but do not build a new deployment on these playbooks. The
+> merged (B) and SmartSet sibling examples are unaffected.
+
 Main operator guide: [Kanata alternatives](/doc/kinesis/kanata.md);
 directory entry point: [Kinesis](/kinesis/README.md). These are alternatives,
 not additions to the existing Edge/pedal owners. No live service was changed.

@@ -2,10 +2,14 @@
 type: Guide
 title: Kinesis and BlueTurn — Kanata by example
 description: Alternative playbooks for keyboard-controlled pedal layers and SmartSet-backed modifier keys.
+resource: /doc/kinesis/kanata.md
 tags: [kinesis, kanata, smartset, blueturn, layers, systemd]
 status: draft
 generated: { by: "model:gpt-6.1-sol", at: "2026-10-01" }
+modified: { by: "model:zai-coding-plan/glm-5.3#max", at: "2026-10-27" }
 sources:
+  - resource: opencode://ses_e86afc325ffeEaJ8OvnLY2Xb7A
+    title: Marks TCP-control option A superseded by the native source layer-control variant
   - resource: https://github.com/jtroo/kanata/blob/main/docs/config.adoc
     title: Kanata configuration guide
   - resource: https://github.com/jtroo/kanata/blob/main/src/tcp_server.rs
@@ -80,6 +84,16 @@ Profile** is the refresh shortcut. Close the v-Drive before testing remaps.
 Repeat assignments only in hardware profiles you intend to use.
 
 ## A — separate devices, connected by TCP
+
+> **Superseded (2026-10-27).** Option A's TCP-control experiments are
+> superseded by the native source layer-control variant — external file-based
+> layer authority inside a kanata source fork (paused, not installed); see
+> [design/kanata-layer-control/index.md](/design/kanata-layer-control/index.md).
+> The section is kept for its still-accurate Kanata DSL, TCP-protocol, and
+> sandbox teaching value, and its example tree remains runnable. Note also
+> that its packaged-binary statements (Debian 1.9.0, `/usr/bin/kanata`)
+> predate the [2026-10-07 source cutover](/doc/input/kanata.md) to
+> `/usr/local/bin/kanata`, whose `tcp_server` build does expose `--port`.
 
 Read the [TCP example notes](/kinesis/kanata/tcp-control/README.md).
 

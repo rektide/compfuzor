@@ -26,7 +26,9 @@ sources:
 Because both devices feed one keymap, a SmartSet-programmed Game Bank key can
 switch the base layer the **pedal** types into — a plain
 `(layer-switch …)`, no TCP helper, `cmd` builds, or desktop shortcuts (that is
-option A, [`../tcp-control/`](../tcp-control/README.md)).
+option A, [`../tcp-control/`](../tcp-control/README.md) — superseded by the
+native source [layer-control variant](/design/kanata-layer-control/index.md),
+though B itself is unaffected).
 
 ## Shape of the layout
 
@@ -142,6 +144,7 @@ for the full matrix and release-the-pedals-first notes.
   pedal transport caveats (kernel short-report regression) — an unresponsive
   pedal here is transport, not layering.
 - [`../tcp-control/README.md`](../tcp-control/README.md): option A, which
-  solves the shared-identity cost with two instances and IPC.
+  solves the shared-identity cost with two instances and IPC — now superseded
+  by the native source [layer-control variant](/design/kanata-layer-control/index.md).
 - [kanata `layer-switch` / `layer-while-held` reference](https://github.com/jtroo/kanata/blob/main/docs/config.adoc#layer-while-held):
   authoritative layer-stack semantics behind the repeat-everything rule.

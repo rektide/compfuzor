@@ -7,8 +7,10 @@ These examples are **alternatives, not a bundle to run simultaneously**.
 
 - [Example guide](/doc/kinesis/kanata.md): device ownership, layer semantics,
   SmartSet prerequisites, safe rendering, and explicit variant switching.
-- [TCP control (A)](/kinesis/kanata/tcp-control/README.md): separate keyboard and
-  BlueTurn services; direct command and compositor-hotkey triggers.
+- [TCP control (A)](/kinesis/kanata/tcp-control/README.md) — **superseded** by
+  the native source [layer-control variant](/design/kanata-layer-control/index.md),
+  kept as TCP protocol/sandbox precedent: separate keyboard and BlueTurn
+  services; direct command and compositor-hotkey triggers.
 - [Merged layout (B)](/kinesis/kanata/merged/README.md): one engine receives both
   devices; no IPC, but identical keycodes share meanings.
 - [SmartSet alternatives](/kinesis/kanata/smartset/README.md): native passthrough,
