@@ -169,5 +169,42 @@
             _
             pp
           )
+
+      # Device-policy roster stanza for main's kanata/devcfg namespace: the
+      # device-owning instance declares main's exclusion of its device
+      # (operator ruling 2026-10-27, frame v2). ONE-STANZA ROSTER: this file
+      # is THE roster -- add or remove excluded devices by editing it here,
+      # never by registering a second devcfg stanza (kanata's
+      # duplicate-defcfg check fails validation and rolls the registration
+      # back; that collision is the designed conflict signal). Disabling or
+      # removing the stanza drops main's exclusion at the next assembly, so
+      # this instance and main would contend for the pedal again (dual
+      # capture) -- a deliberate act only. Contribution material alone:
+      # registering it does not touch this instance's own unit, config, or
+      # drop-ins, and does not restart anything.
+      - name: 10-device-roster.devcfg.kbd
+        mode: "0644"
+        content: |
+          ;; kanata-blueturn: the device-owning instance declares main's
+          ;; exclusion of the iRig BlueTurn pedal. ONE-STANZA ROSTER: edit
+          ;; this list for every device main must exclude -- a second devcfg
+          ;; stanza setting linux-dev-names-exclude fails kanata's
+          ;; duplicate-defcfg check and rolls back.
+          linux-dev-names-exclude (
+            "iRig BlueTurn Keyboard"
+          )
+    BINS:
+      # registers the roster stanza into a main receiver's kanata/devcfg
+      # namespace. CONFIG validates (include fence + kanata --check) before
+      # publication, so a receiver seeded with the v1 frame (no defcfg
+      # sentinel) fails loudly and rolls back instead of degrading.
+      - name: install-kanata.sh
+        compose: false
+        basedir: false
+        run: false
+        content: |
+          set -eu
+          HOST=${1:?usage: install-kanata.sh HOST_DEPLOYMENT_DIR}
+          exec "$HOST/bin/config-remote.mjs" put kanata/devcfg {{ (ETC ~ '/10-device-roster.devcfg.kbd') | quote }}
   tasks:
     - import_tasks: tasks/compfuzor.includes

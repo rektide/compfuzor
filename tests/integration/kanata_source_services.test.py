@@ -114,12 +114,13 @@ MAIN_RESTART = ("Restart=on-failure", "RestartSec=5")
 
 # main's write-once bootstrap: only a missing file gets these bytes; every
 # later write belongs to explicit canonical CONFIG assembly (mode stays 0644).
-# The manifest receiver's frame is a static constant owning the sole defcfg,
-# the empty defsrc, and the base deflayermap ending in the block-in-file
-# insertion sentinel.
+# The manifest receiver's frame is a static constant owning the sole defcfg
+# (with its own device-policy insertion sentinel), the empty defsrc, and the
+# base deflayermap ending in the block-in-file insertion sentinel.
 MAIN_BOOTSTRAP = (
     "(defcfg\n"
     "  process-unmapped-keys yes\n"
+    ";; compfuzor kanata defcfg-end\n"
     ")\n"
     "\n"
     "(defsrc)\n"
@@ -521,18 +522,19 @@ def main() -> None:
         for needle in ("(defcfg",
                        "(defsrc)",
                        "(deflayermap (base)",
+                       ";; compfuzor kanata defcfg-end",
                        ";; compfuzor kanata base-end"):
             if needle not in config_path.read_text():
                 raise AssertionError(f"authored main frame changed (missing {needle!r})")
         for retired in ("kanata/header.kbd", "kanata/base-end.kbd"):
             if (main_etc / retired).exists():
                 raise AssertionError(f"concat-era receiver artifact survived: {main_etc / retired}")
-        for fragment_dir in ("kanata/basemap.d", "kanata/includes.d"):
+        for fragment_dir in ("kanata/basemap.d", "kanata/includes.d", "kanata/devcfg.d"):
             if not (main_etc / fragment_dir).is_dir():
                 raise AssertionError(f"receiver fragment directory missing: {main_etc / fragment_dir}")
         spec = json.loads((main_etc / "config/kanata/spec.json").read_text())
-        if set(spec["remotes"]) != {"basemap", "includes"}:
-            raise AssertionError(f"receiver must expose basemap+includes remote targets: {sorted(spec['remotes'])}")
+        if set(spec["remotes"]) != {"basemap", "includes", "devcfg"}:
+            raise AssertionError(f"receiver must expose basemap+includes+devcfg remote targets: {sorted(spec['remotes'])}")
         validate = spec["configs"]["main"]["validate"]
         for needle in ("include fence", "'(include '", '/usr/local/bin/kanata --check --cfg "$CONFIG_CANDIDATE"'):
             if needle not in validate:

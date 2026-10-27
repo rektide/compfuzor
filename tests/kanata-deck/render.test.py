@@ -79,11 +79,14 @@ UNIT_RECORD_ID = "system:/etc/systemd/system/kanata.service"
 SYSUSERS_RECORD_ID = "system:/etc/sysusers.d/kanata-main.conf"
 
 # The seeded frame: a static constant with no parameterized content —
-# the sole defcfg, the empty defsrc, and the base deflayermap ending in
-# the block-in-file insertion sentinel.
+# the sole defcfg (with its own device-policy insertion sentinel), the
+# empty defsrc, and the base deflayermap ending in the block-in-file
+# insertion sentinel. Both sentinels sit at column 0: the anchored
+# --before regexes match the whole line.
 BOOTSTRAP = (
     "(defcfg\n"
     "  process-unmapped-keys yes\n"
+    ";; compfuzor kanata defcfg-end\n"
     ")\n"
     "\n"
     "(defsrc)\n"
@@ -112,6 +115,22 @@ def tree_state(path: Path) -> dict[str, str]:
     return state
 
 
+def fence_entry(path: Path) -> str:
+    """Glob fence value: hash readable regular files, resolve symlinks, and
+    record (not descend into) other entries. The root-only 0700 drop-in dir
+    /etc/systemd/system/kanata-blueturn.service.d (created by the 2026-10-22
+    private-status activation) matches the kanata* glob and must not crash
+    the fence; its appearance/disappearance still changes the snapshot."""
+    try:
+        if path.is_symlink():
+            return f"link:{os.readlink(path)}"
+        if not path.is_file():
+            return "non-file"
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except PermissionError:
+        return "unreadable"
+
+
 def live_fence_snapshot() -> dict[str, dict[str, str]]:
     snapshot: dict[str, dict[str, str]] = {}
     for name in LIVE_FENCE_DIRS:
@@ -122,7 +141,7 @@ def live_fence_snapshot() -> dict[str, dict[str, str]]:
                             (Path("/usr/local/bin").glob("kanata*"), "global-bin"),
                             (Path("/usr/local/bin").glob("node"), "global-bin")):
         for path in pattern:
-            snapshot[f"{prefix}:{path}"] = {str(path): f"link:{os.readlink(path)}" if path.is_symlink() else hashlib.sha256(path.read_bytes()).hexdigest()}
+            snapshot[f"{prefix}:{path}"] = {str(path): fence_entry(path)}
     return snapshot
 
 
@@ -278,19 +297,21 @@ def test_render(tmp: Path, env: dict[str, str]) -> tuple[Path, Path]:
     assert not os.path.lexists(host / "bin" / "activate-deck.sh"), "activation helper survived the wrapper retirement"
     assert not os.path.lexists(host / "bin" / "kanata"), "staging binary alias survived; ExecStart no longer resolves through DIR/bin"
 
-    # The manifest receiver's frame: the static constant (sole defcfg, empty
-    # defsrc, base deflayermap ending in the block-in-file sentinel), 0644
-    # write-once; the concat-era header/base-end fragments are retired. The
-    # frame itself parses with the real parser.
+    # The manifest receiver's frame: the static constant (sole defcfg with
+    # its own device-policy sentinel, empty defsrc, base deflayermap ending
+    # in the block-in-file base sentinel), 0644 write-once; the concat-era
+    # header/base-end fragments are retired. The frame itself parses with
+    # the real parser.
     frame = (etc / "kanata.kbd").read_text()
     assert ";; compfuzor kanata base-end" in frame
+    assert ";; compfuzor kanata defcfg-end" in frame
     run(str(LOCAL_KANATA), "--check", "--cfg", str(etc / "kanata.kbd"), env=env)
     assert not (etc / "kanata" / "header.kbd").exists() and not (etc / "kanata" / "base-end.kbd").exists()
-    for stanza in ("basemap.d", "includes.d"):
+    for stanza in ("basemap.d", "includes.d", "devcfg.d"):
         assert (etc / "kanata" / stanza).is_dir(), f"receiver stanza directory missing: {stanza}"
     deck_spec = json.loads((host / "etc" / "config" / "kanata" / "spec.json").read_text())
     assert deck_spec["configs"]["main"]["processor"] == "block-in-file"
-    assert set(deck_spec["remotes"]) == {"basemap", "includes"}
+    assert set(deck_spec["remotes"]) == {"basemap", "includes", "devcfg"}
     assert "include fence" in deck_spec["configs"]["main"]["validate"]
 
     # Verify the unit statically (read-only, nonroot); ExecStart's binary

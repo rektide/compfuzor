@@ -20,8 +20,8 @@ manifest is itself valid kanata.
 Coverage, in execution order:
 
 - pass-through bootstrap: main alone renders the write-once 0644 frame
-  (defcfg + empty defsrc + empty deflayermap + sentinel) and it parses; the
-  retired concat artifacts (kanata/header.kbd, kanata/base-end.kbd) are gone;
+  (defcfg + empty defsrc + empty deflayermap + both sentinels) and it parses;
+  the retired concat artifacts (kanata/header.kbd, kanata/base-end.kbd) are gone;
 - Caps registration through kanata-caps.etc.pb's real install-kanata.sh
   (render-time bound producer paths, no runtime $ETC): marker block inside the
   base form, banner riding the stanza bytes;
@@ -52,6 +52,14 @@ Coverage, in execution order:
   the donor retains the disabled state, enable restores it; the documented
   config-assemble/config-status surface stays idempotent (byte-stable
   reassembly);
+- device roster (frame v2): kanata-blueturn.srv.pb's real installer
+  registers its device-exclusion roster into the fresh receiver's
+  kanata/devcfg namespace; the stanza lands INSIDE defcfg (before the
+  defcfg-end sentinel) and parses; a second devcfg stanza setting the same
+  defcfg key collides in kanata's duplicate-defcfg check, fails validation,
+  and rolls back byte-for-byte with no input link; disable drops the
+  exclusion (frame-only manifest, still valid), enable restores the exact
+  prior aggregate;
 - rerender keeps registered inputs: a default main render with bin execution
   bypassed refreshes receiver material without touching registered links or
   the published manifest bytes;
@@ -91,10 +99,13 @@ import tempfile
 # The write-once frame: a static constant with no parameterized content,
 # so a seeded frame never needs reseeding. Identical bytes to
 # tests/kanata-dial/fixtures/main-default.kbd; both fences are kept local
-# so each suite fails with its own diff.
+# so each suite fails with its own diff. Frame v2: the defcfg carries its
+# own insertion sentinel (column 0, like base-end -- the anchored --before
+# regexes match the whole line) for device-policy stanzas.
 BOOTSTRAP = (
     "(defcfg\n"
     "  process-unmapped-keys yes\n"
+    ";; compfuzor kanata defcfg-end\n"
     ")\n"
     "\n"
     "(defsrc)\n"
@@ -105,9 +116,13 @@ BOOTSTRAP = (
 )
 
 SENTINEL = ";; compfuzor kanata base-end"
+DEVCFG_SENTINEL = ";; compfuzor kanata defcfg-end"
 CAPS_BANNER = ";; kanata-caps-main: Caps tap Escape / hold left Control"
 CAPS_LINE = "caps (tap-hold 100 100 esc lctl)"
 DIAL_MARKER = ";; compfuzor kanata dial publisher enabled"
+ROSTER_FILE = "10-device-roster.devcfg.kbd"
+ROSTER_EXCLUSION = 'linux-dev-names-exclude ('
+ROSTER_DEVICE = '"iRig BlueTurn Keyboard"'
 
 # a plausible legacy authored keymap: the pre-CONFIG inline-Caps shape, and
 # also the shape of the concat-era published aggregate -- no manifest frame,
@@ -229,19 +244,26 @@ def marker(name: str, edge: str) -> str:
     return f";; {name} {edge}"
 
 
-def assert_manifest_shape(text: str, basemap: list[str], includes: list[str]) -> None:
-    """Structural oracle for the published manifest: basemap blocks live
-    inside the base form (after its opener, before the sentinel), include
-    blocks live after the form's closing paren, both in the given order."""
+def assert_manifest_shape(text: str, basemap: list[str], includes: list[str], devcfg: list[str] = ()) -> None:
+    """Structural oracle for the published manifest: devcfg blocks live
+    inside defcfg (after its opener, before the defcfg-end sentinel),
+    basemap blocks live inside the base form (after its opener, before the
+    base-end sentinel), include blocks live after the form's closing
+    paren -- all in the given order."""
     body = lines(text)
-    for needle in ("(deflayermap (base)", SENTINEL):
+    for needle in ("(defcfg", DEVCFG_SENTINEL, "(deflayermap (base)", SENTINEL):
         if needle not in body:
             raise AssertionError(f"manifest lost the frame line {needle!r}:\n{text}")
+    defcfg_open_at = body.index("(defcfg")
+    devcfg_sentinel_at = body.index(DEVCFG_SENTINEL)
     open_at = body.index("(deflayermap (base)")
     sentinel_at = body.index(SENTINEL)
     close_at = max(index for index, line in enumerate(body) if line == ")")
-    if not open_at < sentinel_at < close_at:
-        raise AssertionError(f"frame order broken: open={open_at} sentinel={sentinel_at} close={close_at}")
+    if not defcfg_open_at < devcfg_sentinel_at < open_at < sentinel_at < close_at:
+        raise AssertionError(
+            f"frame order broken: defcfg={defcfg_open_at} defcfg-end={devcfg_sentinel_at} "
+            f"open={open_at} sentinel={sentinel_at} close={close_at}"
+        )
 
     def ordered(names: list[str], section: str, index: int, lo: int, hi: int) -> None:
         starts = []
@@ -256,6 +278,7 @@ def assert_manifest_shape(text: str, basemap: list[str], includes: list[str]) ->
         if starts != sorted(starts):
             raise AssertionError(f"{section} blocks out of filename order:\n{text}")
 
+    ordered(devcfg, "devcfg", 2, defcfg_open_at, devcfg_sentinel_at)
     ordered(basemap, "basemap", 0, open_at, sentinel_at)
     ordered(includes, "includes", 1, close_at, len(body) + 1)
     for extra in (CAPS_LINE, "f14 mlft", "f15 (layer-while-held dial-precision)"):
@@ -352,6 +375,7 @@ def main() -> None:
         simple = producers / "30-simple.kbd"
         activator = producers / "30-activator.kbd"
         duplicate = producers / "90-duplicate.kbd"
+        second_roster = producers / "90-second-roster.devcfg.kbd"
         under_preserve = producers / "50-under-preserve.kbd"
         inc_missing = producers / "40-missing.includes.kbd"
         inc_relative = producers / "40-relative.includes.kbd"
@@ -360,6 +384,7 @@ def main() -> None:
         simple.write_text("f14 mlft\n")
         activator.write_text("f15 (layer-while-held dial-precision)\n")
         duplicate.write_text("caps (tap-hold 200 200 esc lctl)\n")
+        second_roster.write_text('linux-dev-names-exclude (\n  "Kinesis Freestyle Edge RGB Keyboard"\n)\n')
         under_preserve.write_text("f16 mlft\n")
         inc_missing.write_text("(include /nonexistent/kanata-probe-missing.kbd)\n")
         inc_relative.write_text("(include dial-layer.kbd)\n")
@@ -385,12 +410,14 @@ def main() -> None:
         parse_check(env, output)
         spec = json.loads((receiver / "config/kanata/spec.json").read_text())
         recipe = spec["configs"]["main"]
-        if recipe["apply"] is not True or set(spec["remotes"]) != {"basemap", "includes"}:
+        if recipe["apply"] is not True or set(spec["remotes"]) != {"basemap", "includes", "devcfg"}:
             raise AssertionError(f"receiver spec drift: {spec}")
         if recipe["processor"] != "block-in-file" or recipe["block"].get("comment") != ";;":
             raise AssertionError(f"manifest receiver must use block-in-file with ;; markers: {recipe}")
         if recipe["inputs"][0]["block"].get("before") != f"^{SENTINEL}$":
             raise AssertionError(f"basemap blocks must anchor before the frame sentinel: {recipe['inputs'][0]}")
+        if recipe["inputs"][2]["name"] != "devcfg" or recipe["inputs"][2]["block"].get("before") != f"^{DEVCFG_SENTINEL}$":
+            raise AssertionError(f"devcfg blocks must anchor before the defcfg sentinel: {recipe['inputs'][2]}")
         validate = recipe["validate"]
         for needle in ("include fence", "'(include '", "-s \"$target\"", "/usr/local/bin/kanata --check --cfg \"$CONFIG_CANDIDATE\""):
             if needle not in validate:
@@ -399,7 +426,7 @@ def main() -> None:
         for retired in ("kanata/header.kbd", "kanata/base-end.kbd", "kanata/base.d", "kanata/forms.d"):
             if (receiver / retired).exists() or (receiver / retired).is_symlink():
                 raise AssertionError(f"concat-era receiver artifact survived: {receiver / retired}")
-        for live in ("kanata/basemap.d", "kanata/includes.d"):
+        for live in ("kanata/basemap.d", "kanata/includes.d", "kanata/devcfg.d"):
             if not (receiver / live).is_dir():
                 raise AssertionError(f"receiver input directory missing: {receiver / live}")
 
@@ -494,6 +521,73 @@ def main() -> None:
         run(str(rv_remote), "put", "kanata/basemap", str(dial / "kanata-dial/20-dial-shifts.base.kbd"), env=env)
         if "lsft (multi lsft (layer-while-held dial-precision))" not in rv_output.read_text():
             raise AssertionError("second transaction must publish the Shift mappings")
+
+        # --- device roster: devcfg namespace on a fresh receiver --------
+        # kanata-blueturn's real installer registers its device-exclusion
+        # roster; the stanza must land INSIDE defcfg (before the defcfg-end
+        # sentinel), parse with the real binary, and leave blueturn's own
+        # authored config untouched in its own staged tree.
+        bt_srv = tmp / "bt-srv"
+        bt_etc = tmp / "bt-etc-opt"
+        render("kanata.srv.pb", env, bt_srv, bt_etc)
+        render("kanata-blueturn.srv.pb", env, bt_srv, bt_etc)
+        bt_host = bt_srv / "kanata-main"
+        bt_receiver = bt_etc / "kanata-main"
+        bt_output = bt_receiver / "kanata.kbd"
+        run(str(bt_srv / "kanata-blueturn" / "bin" / "install-kanata.sh"), str(bt_host), env=env)
+        roster_link = bt_receiver / f"kanata/devcfg.d/{ROSTER_FILE}"
+        if not roster_link.is_symlink() or roster_link.resolve() != (bt_etc / "kanata-blueturn" / ROSTER_FILE).resolve():
+            raise AssertionError(f"roster input must link the donor stanza: {roster_link}")
+        roster_manifest = bt_output.read_text()
+        assert_manifest_shape(roster_manifest, [], [], [ROSTER_FILE])
+        if ROSTER_EXCLUSION not in roster_manifest or ROSTER_DEVICE not in roster_manifest:
+            raise AssertionError("roster stanza (exclusion + device) missing from published manifest")
+        parse_check(env, bt_output)
+        if "linux-dev-names-include (" not in (bt_etc / "kanata-blueturn" / "kanata.kbd").read_text():
+            raise AssertionError("blueturn's own authored config must keep its device include")
+        # ONE-STANZA ROSTER: a second devcfg stanza setting the same defcfg
+        # key collides in kanata's duplicate-defcfg check -- validation
+        # fails, the manifest is retained byte-for-byte, no link appears.
+        roster_inputs = sorted(path.name for path in (bt_receiver / "kanata/devcfg.d").iterdir())
+        failure = run(str(bt_host / "bin" / "config-remote.mjs"), "put", "kanata/devcfg", str(second_roster), env=env, check=False)
+        if failure.returncode != 1 or "candidate validation failed" not in failure.stderr:
+            raise AssertionError(f"second roster stanza must collide in the duplicate-defcfg check:\n{failure.stdout}\n{failure.stderr}")
+        if bt_output.read_text() != roster_manifest:
+            raise AssertionError("rejected roster collision must retain the prior manifest byte-for-byte")
+        if sorted(path.name for path in (bt_receiver / "kanata/devcfg.d").iterdir()) != roster_inputs:
+            raise AssertionError("rejected roster collision must neither add nor remove input links")
+        # disable drops the exclusion (the manifest returns to the bare
+        # frame and stays valid); enable restores the exact prior aggregate.
+        run(str(bt_host / "bin" / "config-remote.mjs"), "disable", "kanata/devcfg", ROSTER_FILE, env=env)
+        disabled = bt_receiver / f"kanata/devcfg.d/{ROSTER_FILE}.disabled"
+        if not disabled.is_symlink() or bt_output.read_text() != BOOTSTRAP:
+            raise AssertionError("disabled roster must drop out of the manifest, leaving the bare frame")
+        parse_check(env, bt_output)
+        run(str(bt_host / "bin" / "config-remote.mjs"), "enable", "kanata/devcfg", ROSTER_FILE, env=env)
+        if bt_output.read_text() != roster_manifest:
+            raise AssertionError("re-enabling the roster must restore the prior manifest")
+
+        # --- v1-seed migration fence ------------------------------------
+        # A receiver seeded with the v1 frame (base sentinel, no defcfg
+        # sentinel -- the deck's shape) fences devcfg registration out
+        # loudly: the block falls outside defcfg, kanata rejects the
+        # candidate, and the authored bytes are retained verbatim.
+        v1_srv = tmp / "v1-srv"
+        v1_etc = tmp / "v1-etc-opt"
+        v1_receiver = v1_etc / "kanata-main"
+        v1_receiver.mkdir(parents=True)
+        v1_frame = BOOTSTRAP.replace(f"{DEVCFG_SENTINEL}\n", "")
+        (v1_receiver / "kanata.kbd").write_text(v1_frame)
+        render("kanata.srv.pb", env, v1_srv, v1_etc)
+        v1_output = v1_receiver / "kanata.kbd"
+        if v1_output.read_text() != v1_frame:
+            raise AssertionError("the authored v1 frame must survive its first render (bootstrap is write-once)")
+        failure = run(str(v1_srv / "kanata-main" / "bin" / "config-remote.mjs"), "put", "kanata/devcfg",
+                      str(bt_etc / "kanata-blueturn" / ROSTER_FILE), env=env, check=False)
+        if failure.returncode != 1 or "candidate validation failed" not in failure.stderr:
+            raise AssertionError(f"devcfg registration against a v1 frame must fail validation:\n{failure.stdout}\n{failure.stderr}")
+        if v1_output.read_text() != v1_frame:
+            raise AssertionError("the rejected v1 registration must retain the authored frame verbatim")
 
         # --- forms referenced from mapping: admission flips with the form
         run(str(remote), "put", "kanata/basemap", str(activator), env=env)
@@ -686,7 +780,9 @@ def main() -> None:
           "frame, caps + second contributor composition in deterministic block order, include-fence "
           "rejection of missing/relative/empty targets, dial includes-before-mappings across two "
           "transactions with parser-enforced reverse/pair ordering, form-referenced admission, "
-          "duplicate/invalid rejection with retained manifest and links, disable/reinstall/enable "
+          "duplicate/invalid rejection with retained manifest and links, device roster in the devcfg "
+          "namespace (inside-defcfg placement, duplicate-defcfg collision rollback, disable/enable "
+          "retention), disable/reinstall/enable "
           "persistence, rerender input retention, auto-build adoption of frame-carrying outputs and "
           "refusal of frameless ones, preserve apply-fencing with explicit rebuild, authored-frame "
           "adoption and frameless fencing, 0644 modes, live deployment and user registry untouched)")

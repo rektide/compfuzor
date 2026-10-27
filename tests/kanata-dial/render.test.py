@@ -118,7 +118,8 @@ def main() -> None:
         # bypassed here, so this is materialization only; a full render's
         # automatic assembly (apply:true) owns the on-disk manifest. The
         # frame is the static kanata-native include manifest skeleton: the
-        # sole defcfg, the empty defsrc, and the base deflayermap ending in
+        # sole defcfg (with its own device-policy sentinel), the empty
+        # defsrc, and the base deflayermap ending in
         # the block-in-file sentinel -- no parameterized content, so no
         # render knob (dial included) can change its bytes. Keys arrive
         # only through explicit remote stanza registration (exercised by
@@ -138,11 +139,13 @@ def main() -> None:
         assert main_spec["configs"]["main"]["processor"] == "block-in-file" and main_spec["configs"]["main"]["apply"] is True
         assert main_spec["configs"]["main"]["block"] == {"comment": ";;", "namespace": "main"}
         assert main_spec["configs"]["main"]["inputs"][0]["block"]["before"] == "^;; compfuzor kanata base-end$"
+        assert main_spec["configs"]["main"]["inputs"][2]["name"] == "devcfg"
+        assert main_spec["configs"]["main"]["inputs"][2]["block"]["before"] == "^;; compfuzor kanata defcfg-end$"
         assert "include fence" in main_spec["configs"]["main"]["validate"]
         assert main_spec["configs"]["main"]["validate"].endswith('/usr/local/bin/kanata --check --cfg "$CONFIG_CANDIDATE"')
-        assert set(main_spec["remotes"]) == {"basemap", "includes"}
+        assert set(main_spec["remotes"]) == {"basemap", "includes", "devcfg"}
         assert not (main_material / "kanata/header.kbd").exists() and not (main_material / "kanata/base-end.kbd").exists()
-        for stanza in ("basemap.d", "includes.d"):
+        for stanza in ("basemap.d", "includes.d", "devcfg.d"):
             assert (main_material / "kanata" / stanza).is_dir()
         main_unit = (main_material / "kanata.service").read_text()
         assert "--port" not in main_unit and "JoinsNamespaceOf" not in main_unit
@@ -180,7 +183,7 @@ def main() -> None:
         assert (main_material / "kanata.kbd").read_bytes() == default
         preserve_spec = json.loads((main_material / "config/kanata/spec.json").read_text())
         assert preserve_spec["configs"]["main"]["apply"] is False
-        assert set(preserve_spec["remotes"]) == {"basemap", "includes"}
+        assert set(preserve_spec["remotes"]) == {"basemap", "includes", "devcfg"}
         assert (material / "bin/install-keybindings.sh").is_file()
         assert "install-offer" in (material / "bin/install-keybindings.sh").read_text()
         assert before == {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in protected}

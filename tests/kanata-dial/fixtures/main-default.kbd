@@ -1,5 +1,6 @@
 (defcfg
   process-unmapped-keys yes
+;; compfuzor kanata defcfg-end
 )
 
 (defsrc)

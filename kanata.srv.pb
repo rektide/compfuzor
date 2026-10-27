@@ -8,8 +8,8 @@
     # fallback. Gates unit/network policy only (--port, Requires/BindsTo/
     # JoinsNamespaceOf, RuntimeDirectory, RestrictAddressFamilies,
     # IPAddressAllow) -- never config content: the seeded frame is a static
-    # constant, and device scoping belongs to per-instance playbooks' own
-    # configs, not this receiver.
+    # constant, and main's device exclusions arrive through registered
+    # devcfg roster stanzas, not this toggle or the frame itself.
     KANATA_DIAL_ENABLED: false
     KANATA_DIAL_KEYBOARD_PORT: 5828
     KANATA_BIN: /usr/local/bin/kanata
@@ -158,10 +158,15 @@
     #
     # Manifest receiver: kanata.kbd is a kanata-native (include ...) manifest
     # maintained by the block-in-file processor. The seeded frame (below,
-    # once: true) owns the ONLY defcfg/defsrc/base deflayermap and ends with
-    # the `;; compfuzor kanata base-end` sentinel inside the base form plus
-    # its closing paren. `basemap` blocks insert before the sentinel (inside
-    # the base form); `includes` blocks append at top level after the form.
+    # once: true) owns the ONLY defcfg/defsrc/base deflayermap. Frame v2:
+    # the defcfg carries the `;; compfuzor kanata defcfg-end` sentinel
+    # (column 0, like base-end -- the anchored --before regexes match the
+    # whole line) and the base form ends with the `;; compfuzor kanata
+    # base-end` sentinel plus its closing paren. `devcfg` blocks insert
+    # before the defcfg sentinel (inside defcfg -- device-policy keys only,
+    # ONE-STANZA ROSTER CONVENTION in the README); `basemap` blocks insert
+    # before the base sentinel (inside the base form); `includes` blocks
+    # append at top level after the form.
     # kanata resolves layer/alias references order-independently, so include
     # placement after the form is fine; donor installation order is still
     # parser-enforced per transaction (a basemap referencing a not-yet-
@@ -208,20 +213,31 @@
               - glob: kanata/includes.d/*.kbd
                 name: includes
                 remote: true
+              - glob: kanata/devcfg.d/*.kbd
+                name: devcfg
+                remote: true
+                block:
+                  before: "^;; compfuzor kanata defcfg-end$"
     ETC_FILES:
       # Bootstrap permissions once; CONFIG preserves a regular output's mode
       # when publishing. A fresh CONFIG output would otherwise be 0600 and
       # unreadable by _kanata. Never overwrite an existing authored keymap.
       # The frame is a frozen constant carrying the only defcfg (includes may
-      # not add another), the empty defsrc, and the base deflayermap with the
-      # insertion sentinel -- no parameterized content, so a seeded frame can
-      # never need reseeding.
+      # not add another) with its own defcfg insertion sentinel, the empty
+      # defsrc, and the base deflayermap with the base insertion sentinel --
+      # no parameterized content, so a seeded frame can never need reseeding.
+      # Migration: a receiver seeded with the v1 frame (no defcfg sentinel)
+      # keeps working until a devcfg stanza is registered against it -- the
+      # block then falls outside defcfg, kanata rejects the candidate, and
+      # the registration rolls back loudly (a deliberate reseed fence, not
+      # silent degradation).
       - name: kanata.kbd
         mode: "0644"
         once: true
         content: |
           (defcfg
             process-unmapped-keys yes
+          ;; compfuzor kanata defcfg-end
           )
 
           (defsrc)
@@ -256,9 +272,28 @@
       shared base deflayermap; `kanata/forms` is gone — complete layers now
       register through `kanata/includes` stanzas whose bytes are a banner plus a
       native `(include /absolute/path)` line targeting the donor's own file.
-      Inputs sort by filename inside their section (basemap blocks inside the
-      base form, includes at top level after it). Do not contribute another
-      defcfg, defsrc, or base layer; only one defcfg may exist across includes.
+      Receiver `kanata/devcfg` accepts defcfg device-policy stanzas (banner plus
+      defcfg key/value lines) inserted inside the frame's single defcfg before
+      its `;; compfuzor kanata defcfg-end` sentinel. Inputs sort by filename
+      inside their section (devcfg blocks inside defcfg, basemap blocks inside
+      the base form, includes at top level after it). Do not contribute another
+      defcfg, defsrc, or base layer; only one defcfg may exist across includes,
+      and defcfg content arrives only through devcfg stanzas.
+
+      ONE-STANZA ROSTER CONVENTION: exactly one registered stanza — the device
+      roster — may set `linux-dev-names-exclude`, listing EVERY device main must
+      exclude (kanata-blueturn's 10-device-roster.devcfg.kbd today). A second
+      devcfg stanza setting the same defcfg key collides in kanata's
+      duplicate-defcfg-key check: validation fails and the registration rolls
+      back. That collision is the designed conflict signal — consolidate by
+      editing the single roster stanza, never by registering a second one.
+      Disabling or removing the roster stanza removes main's device exclusion
+      at the next assembly: every separately capturing instance would contend
+      for those devices again (dual capture). That is a deliberate act, never
+      a cleanup side effect. A receiver seeded with the v1 frame (no defcfg
+      sentinel) fences devcfg registration out loudly — the block falls outside
+      defcfg, kanata rejects the candidate, and nothing changes; reseed the
+      frame deliberately to adopt the namespace.
 
       The receiver host needs the `block-in-file` binary on PATH (or
       CONFIG_BLOCK_IN_FILE), node, bash, and jq for assembly, plus {{KANATA_BIN}}
@@ -284,8 +319,9 @@
       render; an explicit contributor install or named assembly still changes it.
       The frame is a frozen constant — no parameterized content, so a seeded
       frame never needs reseeding and no render knob can change its bytes.
-      Device scoping (excludes/includes) belongs to per-instance playbooks'
-      own configs, never this receiver. Dial networking is opt-in unit/network
+      Main's device exclusion policy arrives through the registered devcfg
+      roster stanza, declared by the device-owning instance — the frame itself
+      still carries no device content. Dial networking is opt-in unit/network
       policy and does not itself register the dial mappings.
       See doc/input/kanata.md in the compfuzor checkout for deployment.
   tasks:
