@@ -269,6 +269,10 @@ The Node 26 scratch probe verified:
 - checkpoint/resume followed by normal execution intent;
 - tab completion for a disabled candidate under `registry enable`.
 
+The same CLI probe passed `tsgo --noEmit` with NodeNext modules, explicit Node
+types and TypeScript-extension imports. It narrows the returned `ok`, `method`
+and `route` discriminants before accessing each route-specific model.
+
 **Main differs from npm:** the checked-out Router README exports `dynamic()` and
 resumes checkpoints with a value-source array. Published 0.7.1 does not publicly
 export `dynamic`, and its checkpoint takes a `Result<ValueSource[]>`. The published
