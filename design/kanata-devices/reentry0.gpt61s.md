@@ -38,6 +38,8 @@ sources:
     title: Local archive read for native chords, layer switching, base-layer conditions, and simulator format
   - resource: https://github.com/jtroo/kanata/blob/2f84d17/src/tcp_server.rs
     title: Current-layer queries report active layer, including a held overlay
+  - resource: opencode://ses_e8143bb40ffe5McYYbfXWEmruE
+    title: Deploys the proposed both-pedal chord mapping as the live blueturn keymap pending physical test (direction ses_e9af7a661ffeaagXzuUaJeP4IM)
 ---
 
 # Decision boundary
@@ -185,6 +187,17 @@ The candidate uses `defchordsv2`, `concurrent-tap-hold yes`,
 `chords-v2-min-idle 5`, a `switch` on `base-layer`, native `layer-switch`, and
 `A-h`/`A-l` versus `M-h`/`M-l`. No TCP, external helper, desktop-specific command,
 or `cmd` build is needed for **device-only switching**.
+
+> **Deployed 2026-10-27** (session `opencode://ses_e8143bb40ffe5McYYbfXWEmruE`,
+> direction `opencode://ses_e9af7a661ffeaagXzuUaJeP4IM`): this proposal is now
+> the live `kanata-blueturn` keymap — both fixture `defcfg` stanzas merged,
+> chord window and reset hold parameterized as `KANATA_BLUETURN_CHORD_TIMEOUT`
+> (100) and `KANATA_BLUETURN_RESET_HOLD` (700) in `kanata-blueturn.srv.pb`,
+> live hash `55728f97…a3e05`, endpoint answers `pages`/`alt-hl`/`win-hl`.
+> Status: deployed pending the operator's physical chord test. The old
+> left-hold media overlay is deliberately removed. The simulator cases remain
+> the regression fence; rollback evidence lives under
+> `.test-agent/kanata-pedal-layers-20261027/`.
 
 ## Verification, deliberately without activation
 

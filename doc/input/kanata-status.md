@@ -22,6 +22,8 @@ sources:
     title: Initial live inventory and independent configuration/activation boundaries
   - resource: opencode://ses_e9af75db6ffeGTiupmiWC7KRPK
     title: G implements current-layer and known-layer queries on a shared bounded TypeScript TCP client
+  - resource: opencode://ses_e8143bb40ffe5McYYbfXWEmruE
+    title: Deploys the three-layer pedal keymap behind the existing endpoint and updates live layer expectations (direction ses_e9af7a661ffeaagXzuUaJeP4IM)
 ---
 
 # Two independent drop-ins
@@ -85,6 +87,17 @@ The main and pedal keymap SHA-256 values remained respectively
 **Pages/Alt/Win fixtures were not installed.** This status deployment verifies
 queries and isolation, not physical chord timing or the future file controller.
 
+On 2026-10-27 the staged three-layer pedal mapping was deployed as the live
+keymap (session `opencode://ses_e8143bb40ffe5McYYbfXWEmruE`, direction
+`opencode://ses_e9af7a661ffeaagXzuUaJeP4IM`): the pedal keymap SHA-256 became
+`55728f977d0b9d973f07d1a267ff933a62e550c0468b730b098ddf1d487a3e05`, the
+namespace-local queries above now answer `pages`/`alt-hl`/`win-hl` with
+current layer `pages`, and the old left-hold `pedal-meta` Play/Pause overlay
+is deliberately gone. The unit, drop-ins, device roster, and main were
+untouched by that deployment; physical chord timing remained untested at
+deployment time. The 2026-10-22 observations above describe the
+pre-deployment keymap.
+
 # Querying from the host
 
 Run from the Compfuzor checkout, using the directly executable TypeScript client:
@@ -108,16 +121,19 @@ The wire request is one newline-terminated JSON object:
 {"RequestCurrentLayerName":{}}
 ```
 
-The response contains `{"CurrentLayerName":{"name":"base"}}` (or the actual
+The response contains `{"CurrentLayerName":{"name":"pages"}}` (or the actual
 layer name). This is the **current active layer**, including a held overlay.
-It is not necessarily the default layer selected by `layer-switch`. For the
-unchanged live pedal, `base` is ordinary pages and `pedal-meta` is the held-left
-overlay. The three-layer fixture is not installed by enabling status.
+It is not necessarily the default layer selected by `layer-switch`. Since the
+2026-10-27 pedal keymap deployment (below) the live layers are
+`pages`/`alt-hl`/`win-hl`; before that they were `base` and the held-left
+`pedal-meta` overlay. Enabling status installs no keymap either way.
 
 To list all layer names in the daemon's current parsed configuration, append
 `--list` to the same namespace-local command (and `--json` for machine-readable
 output). This sends `{"RequestLayerNames":{}}` and waits for
-`{"LayerNames":{"names":["base","pedal-meta"]}}`, rather than inferring
+`{"LayerNames":{"names":["pages","alt-hl","win-hl"]}}` (the 2026-10-27
+deployed keymap; the pre-deployment answer was `["base","pedal-meta"]`),
+rather than inferring
 names from a single active-layer announcement. Known layers are **definitions**,
 not a list of enabled external overlays or an assembly inventory.
 
