@@ -3,12 +3,18 @@
   file:
     path: "{{DIR}}"
     state: directory
-    mode: "{{DIRMODE}}"
+    # Path-aware family PROP: for deployments whose DIR IS a family root
+    # (etc-typed playbooks: DIR == ETC root), that family's declared
+    # mode/owner/group governs DIR instead of bare DIRMODE/OWNER/GROUP
+    # (kanata incident 2026-10-27: /etc/opt/kanata-caps-main re-moded to
+    # DIRMODE 0770 by this task). No family prop -> DIRMODE, as before.
+    mode: "{{_prop.mode|def(DIRMODE, falsy=True)}}"
     owner: "{{ _become.owner }}"
     group: "{{ _become.group }}"
   become: "{{ _become.become }}"
   vars:
-    _become: "{{ DIR|become_calc }}"
+    _prop: "{{ {}|prop_for(DIR) }}"
+    _become: "{{ DIR|become_calc(owner=_prop.owner|def(OWNER, falsy=True), group=_prop.group|def(GROUP, falsy=True)) }}"
   when: DIR is deftruthy(True)
 # DIRS and FILES no longer have bespoke tasks here: they materialize through
 # fs_hierarchy as the DIR-rooted pseudo-family (see compfuzor.includes), the

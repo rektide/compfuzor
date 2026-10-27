@@ -3,12 +3,16 @@
   file:
     path: "{{ DIR }}"
     state: directory
-    mode: "{{ DIRMODE }}"
+    # Same path-aware family PROP as fs_base: this task re-asserts DIR every
+    # render, so for deployments whose DIR is a family root the declared
+    # prop mode must govern, not bare DIRMODE.
+    mode: "{{ _prop.mode|def(DIRMODE, falsy=True) }}"
     owner: "{{ _become.owner }}"
     group: "{{ _become.group }}"
   become: "{{ _become.become }}"
   vars:
-    _become: "{{ DIR | become_calc }}"
+    _prop: "{{ {}|prop_for(DIR) }}"
+    _become: "{{ DIR|become_calc(owner=_prop.owner|def(OWNER, falsy=True), group=_prop.group|def(GROUP, falsy=True)) }}"
 
 - name: "Compfuzor: write deferred link plan"
   copy:

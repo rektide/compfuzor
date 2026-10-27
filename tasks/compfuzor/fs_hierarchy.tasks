@@ -87,7 +87,13 @@
   file:
     path: "{{subdir}}"
     state: directory
-    mode: "{{item.mode|def(_vals.prop.mode, DIRMODE, falsy=True)}}"
+    # Per-item mode > prop(mode) > DIRMODE. _prop is path-aware: an absolute
+    # DIRS entry (config-contributed output/remote dirs) can point into
+    # ANOTHER family's tree -- including its materialized root -- so the
+    # owning family's PROP must govern, not this family's (kanata incident
+    # 2026-10-27: ROOT-family DIRS re-moded the existing ETC root to bare
+    # DIRMODE despite ETC_PROP.mode).
+    mode: "{{item.mode|def(_prop.mode, DIRMODE, falsy=True)}}"
     owner: "{{ _become.owner }}"
     group: "{{ _become.group }}"
   with_items: "{{ _subdir_items }}"
@@ -99,7 +105,8 @@
     # as-is; only relative names join under the family materialized root.
     _subdir: "{{item.name|def(item)}}"
     subdir: "{{_subdir if _subdir is match('^/') else _dir ~ '/' ~ _subdir}}"
-    _become: "{{ subdir|become_calc(owner=item.owner|def(_vals.prop.owner, OWNER, falsy=True), group=item.group|def(_vals.prop.group, GROUP, falsy=True)) }}"
+    _prop: "{{_vals.prop|prop_for(subdir)}}"
+    _become: "{{ subdir|become_calc(owner=item.owner|def(_prop.owner, OWNER, falsy=True), group=item.group|def(_prop.group, GROUP, falsy=True)) }}"
 
 # include files
 - name: "Do {{_upper}} lineinfile"
@@ -173,7 +180,10 @@
   file:
     path: "{{parent}}"
     state: directory
-    mode: "{{_vals.prop.mode|def(DIRMODE, falsy=True)}}"
+    # Path-aware prop (see the subdirs task): a nested artifact's parent can
+    # fall inside another family's tree, whose declared PROP governs the
+    # directory mode/owner/group rather than bare DIRMODE.
+    mode: "{{_prop.mode|def(DIRMODE, falsy=True)}}"
     owner: "{{ _become.owner }}"
     group: "{{ _become.group }}"
   loop: "{{ _vals.files }}"
@@ -185,7 +195,8 @@
   vars:
     item: "{{ artifact.item }}"
     parent: "{{artifact.resolved_dest|dirname}}"
-    _become: "{{ parent|become_calc(owner=item.owner|def(_vals.prop.owner, OWNER, falsy=True), group=item.group|def(_vals.prop.group, GROUP, falsy=True)) }}"
+    _prop: "{{_vals.prop|prop_for(parent)}}"
+    _become: "{{ parent|become_calc(owner=item.owner|def(_prop.owner, OWNER, falsy=True), group=item.group|def(_prop.group, GROUP, falsy=True)) }}"
 
 - name: "Create {{_upper}} files"
   copy:
