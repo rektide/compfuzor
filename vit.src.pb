@@ -9,6 +9,10 @@
     # The link is per-admin (into ~/.local/share/pnpm), which suits vit: it is
     # a personal identity CLI whose login credentials live per-user anyway.
     NODEJS: True
+    # node 24 LTS: node 26's undici breaks @atproto-labs/fetch-node's SSRF
+    # wrapper ("invalid onError method" TypeError), which kills atproto OAuth
+    # handle resolution entirely. 24 resolves cleanly.
+    NODEJS_VERSION: 24
     # pnpm 12 gates dependency build scripts and fails the install outright
     # when any were skipped. core-js (pulled by the atproto stack) only uses
     # its postinstall for a funding banner, so approve it explicitly.
