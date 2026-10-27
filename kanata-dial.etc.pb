@@ -156,6 +156,15 @@
           'ExecStopPost': false, 'Restart': 'no', 'TimeoutStartSec': 10
         }) }}
     LINKS:
+      # The precision-layer forms file rides the copied system runtime too:
+      # the includes stanza's (include) target is resolved by MAIN's daemon
+      # at every start, and main's unit hides HOME paths (ProtectHome=true)
+      # -- kanata silently skips an invisible include, which would leave the
+      # registered basemap referencing an undefined layer and crash main's
+      # parser. The system copy keeps the include target daemon-readable;
+      # registration's include fence then also enforces install-before-
+      # register ordering (a missing system copy fails the fence loudly).
+      - {src: "{{ETC}}/kanata-dial/20-dial-layer.kbd", dest: "{{KANATA_DIAL_SYSTEM_ROOT}}/20-dial-layer.kbd", scope: system, policy: replace, strategies: {available: [copy], default: copy}}
       - {src: "{{ETC}}/kanata-dial/dial.kbd", dest: "{{KANATA_DIAL_SYSTEM_ROOT}}/dial.kbd", scope: system, policy: replace, strategies: {available: [copy], default: copy}}
       - {src: "{{ETC}}/kanata-dial/protocol.ts", dest: "{{KANATA_DIAL_SYSTEM_ROOT}}/protocol.ts", scope: system, policy: replace, strategies: {available: [copy], default: copy}}
       - {src: "{{ETC}}/kanata-dial/relay.ts", dest: "{{KANATA_DIAL_SYSTEM_ROOT}}/relay.ts", scope: system, policy: replace, strategies: {available: [copy], default: copy}}
@@ -171,7 +180,10 @@
           # Publish the include (which pulls in the precision layer) before
           # the keys which activate it. These are two CONFIG transactions,
           # not an atomic group install; the reverse order fails the
-          # receiver's kanata --check and rolls back.
+          # receiver's kanata --check and rolls back. The include targets
+          # the system-runtime forms copy: run install-system.mjs first --
+          # the receiver's include fence fails registration (not the daemon)
+          # while that copy is missing.
           "$HOST/bin/config-remote.mjs" put kanata/includes {{ (ETC ~ '/kanata-dial/20-dial.includes.kbd') | quote }}
           exec "$HOST/bin/config-remote.mjs" put kanata/basemap {{ (ETC ~ '/kanata-dial/20-dial-shifts.base.kbd') | quote }}
       - name: install-dial-runtime-dirs.sh
@@ -209,8 +221,11 @@
           options: {allow-when-locked: true}
     ETC_FILES:
       # The donor-owned forms file: the include target referenced by the
-      # includes stanza below. Stays a plain ETC artifact -- registering it
-      # happens through the stanza, never by putting this file directly.
+      # includes stanza below. The stanza targets the SYSTEM-RUNTIME COPY
+      # (see LINKS) so main's sandboxed daemon can resolve it at every
+      # start; this donor copy stays the render-time source of truth.
+      # Registering happens through the stanza, never by putting this
+      # file directly.
       - name: kanata-dial/20-dial-layer.kbd
         mode: "0644"
         content: |
@@ -228,12 +243,17 @@
       # includes against the config's own directory (through the
       # /etc/kanata/config.kbd symlink that is /etc/kanata/) and silently
       # ignores unresolvable targets; the receiver's include fence enforces
-      # exactly this shape at publication time.
+      # exactly this shape at publication time. It targets the
+      # daemon-readable system-runtime copy of the forms file (installed by
+      # install-system.mjs), never the HOME-tree donor: main's
+      # ProtectHome=true hides HOME paths and kanata would silently skip
+      # the include, leaving the registered basemap's dial-precision
+      # reference undefined.
       - name: kanata-dial/20-dial.includes.kbd
         mode: "0644"
         content: |
           ;; compfuzor kanata dial publisher enabled
-          (include {{ETC}}/kanata-dial/20-dial-layer.kbd)
+          (include {{KANATA_DIAL_SYSTEM_ROOT}}/20-dial-layer.kbd)
       - name: kanata-dial/dial.kbd
         mode: "0644"
         content: "{{ lookup('file', 'files/kanata-dial/dial.kbd') }}"
@@ -257,9 +277,12 @@
 
       Generated material is inert. `install-user.mjs` registers producer bindings
       using the existing receiver selection/registry mechanism. It does NOT start
-      input services. `install-system.mjs` explicitly copies four runtime assets
+      input services. `install-system.mjs` explicitly copies five runtime assets
+      (the forms file included -- main's daemon resolves the registered include
+      against the system copy, since ProtectHome=true hides HOME trees from it)
       to {{KANATA_DIAL_SYSTEM_ROOT}} and four unit files to the system manager,
-      with daemon-reload but no enable/start. No runtime service points into HOME.
+      with daemon-reload but no enable/start. No runtime service points into
+      HOME.
 
       Keep media-keys enabled. Group `kanata-dial` (order 110) adds plain and
       Shift F23/F24 extra-fine actions; selected step is
@@ -268,8 +291,14 @@
 
       Main ownership remains `kanata.srv.pb`: opt into `KANATA_DIAL_ENABLED=true`
       there (unit/network policy only — main's seeded frame is a static
-      constant and device scoping belongs to per-instance playbooks' own
-      configs). Register the keyboard contribution (native include stanza plus Shift
+      constant). Main's device exclusions never arrive from this playbook:
+      they ride the ONE shared devcfg roster stanza hosted by
+      kanata-blueturn.srv.pb, whose donor lists the dial's raw
+      "Surface Dial Virtual Keyboard/Mouse" and normalized "kanata-surface-dial"
+      alongside the pedal. This playbook's installer registers ONLY
+      kanata/includes and kanata/basemap — a dial-owned devcfg stanza would
+      collide in kanata's duplicate-defcfg check by design. Register the
+      keyboard contribution (native include stanza plus Shift
       mappings) separately with `bin/install-kanata.sh /srv/kanata-main`.
       This calls the existing CONFIG receiver twice (include before mappings),
       not an atomic group install, and does not install/start/restart any

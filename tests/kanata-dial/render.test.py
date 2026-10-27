@@ -89,8 +89,13 @@ def main() -> None:
         assert not (area / "system-runtime").exists()
         plan = json.loads((material / "links.json").read_text())
         assets = [link for link in plan["links"] if str(area / "system-runtime") in link["dest"]]
-        assert len(assets) == 4
+        assert len(assets) == 5
         assert all(link["strategies"] == {"available": ["copy"], "default": "copy"} for link in assets)
+        # the forms file rides the copied system runtime: the registered
+        # include must target a daemon-readable location, never the
+        # HOME-tree donor (main's ProtectHome=true hides it)
+        forms = [link for link in assets if link["dest"].endswith("/20-dial-layer.kbd")]
+        assert len(forms) == 1 and forms[0]["src"] == f"{material}/kanata-dial/20-dial-layer.kbd"
         unit_links = [link for link in plan["links"] if "/etc/systemd/system/" in link["dest"]]
         assert len(unit_links) == 4 and all(link["strategies"]["default"] == "copy" for link in unit_links)
         # Exercise existing LINKS copy delivery ONLY for scratch runtime assets.
@@ -157,12 +162,18 @@ def main() -> None:
         for name in ("caps", "dial-precision", "tap-hold", "lsft"):
             assert name not in (main_material / "kanata.kbd").read_text()
         # the dial donor's registration surface: includes stanza before the
-        # basemap mappings, banner riding the includes stanza bytes
+        # basemap mappings, banner riding the includes stanza bytes. The
+        # include targets the SYSTEM-RUNTIME forms copy (daemon-readable;
+        # install-system must run first -- the fence enforces it), and the
+        # installer registers no devcfg stanza: the dial's device exclusions
+        # ride the ONE shared roster donor (kanata-blueturn), and a second
+        # devcfg stanza would collide in kanata's duplicate-defcfg check.
         installer = (material / "bin/install-kanata.sh").read_text()
         assert installer.index("put kanata/includes") < installer.index("put kanata/basemap")
+        assert "put kanata/devcfg" not in installer
         includes_stanza = (material / "kanata-dial/20-dial.includes.kbd").read_text().splitlines()
         assert includes_stanza[0] == ";; compfuzor kanata dial publisher enabled"
-        assert includes_stanza[1] == f"(include {material}/kanata-dial/20-dial-layer.kbd)"
+        assert includes_stanza[1] == f"(include {area}/system-runtime/20-dial-layer.kbd)"
         shifts_stanza = (material / "kanata-dial/20-dial-shifts.base.kbd").read_text()
         assert ";;" not in shifts_stanza and "lsft (multi lsft (layer-while-held dial-precision))" in shifts_stanza
         assert (material / "kanata-dial/20-dial-layer.kbd").read_text() == "(deflayermap (dial-precision))\n"

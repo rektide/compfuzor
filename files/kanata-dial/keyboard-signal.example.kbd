@@ -1,5 +1,9 @@
-;; Example only. Merge into the actual main owner after topology review:
-;; do not replace its device/body configuration with this demonstration.
+;; Example only. Do NOT merge this file's defcfg/body into main: since
+;; frame v2 main's exclusions ride the ONE shared devcfg roster stanza
+;; (doc/input/kanata.md, "Device-policy roster"), and the Shift signal
+;; arrives through registered kanata/includes + kanata/basemap stanzas.
+;; Kept as a parser-checkable statement of the required device policy
+;; and signal shape.
 (defcfg
   process-unmapped-keys yes
   linux-dev-names-exclude (

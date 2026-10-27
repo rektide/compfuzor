@@ -12,6 +12,8 @@ sources:
     title: Frame v2 implementation and staged-then-live main adoption — defcfg slot, devcfg roster namespace, blueturn roster contributor, both operator rulings recorded
   - resource: opencode://ses_e9af7a661ffeaagXzuUaJeP4IM
     title: Operator direction — re-entry inspection, device-policy and adoption-extent rulings 2026-10-27 (registered devcfg roster, stage-and-execute)
+  - resource: opencode://ses_e8168d2dcffe73Y9cNgklC6ZPz
+    title: Dial deployment modernization — roster extension to the dial devices, system-runtime include target, guide updates
   - resource: /design/kanata-devices/reentry0.gpt61s.md
     title: October 22 live inventory, inert-content boundaries, BlueTurn layer tests and separate Dial status
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
@@ -50,7 +52,7 @@ sources:
 - [`kanata.srv.pb`](/kanata.srv.pb) owns canonical `kanata.service`, the persistent `_kanata` account declaration, input-group membership, `/etc/udev/rules.d/50-kanata-uinput.rules`, and the `kanata` CONFIG receiver. It does **not** supply Caps or dial mappings. `KANATA_BIN` defaults to `/usr/local/bin/kanata` for both execution and candidate validation.
 - [`kanata-caps.etc.pb`](/kanata-caps.etc.pb) supplies Caps tap Escape / hold left Control. Its explicit `install-kanata.sh HOST_DEPLOYMENT_DIR` registers the native fragment with the selected main instance.
 - [`kanata-dial.etc.pb`](/kanata-dial.etc.pb) separately supplies keyboard Shift mappings and a precision layer, in addition to its optional dial services/media bindings. Its keyboard registration does not install or start that stack.
-- [`kanata-blueturn.srv.pb`](/kanata-blueturn.srv.pb) and [`kinata.srv.pb`](/kinata.srv.pb) consume the source binary and shared identity. They do not install Debian Kanata or declare the account again. BlueTurn additionally contributes main's device-exclusion roster stanza (see [Device-policy roster](#device-policy-roster-frame-v2)) through its own explicit installer, without touching its own unit, config, or drop-ins.
+- [`kanata-blueturn.srv.pb`](/kanata-blueturn.srv.pb) and [`kinata.srv.pb`](/kinata.srv.pb) consume the source binary and shared identity. They do not install Debian Kanata or declare the account again. BlueTurn additionally hosts main's shared device-exclusion roster stanza — pedal plus the Surface Dial stack's two devices (see [Device-policy roster](#device-policy-roster-frame-v2)) — through its own explicit installer, without touching its own unit, config, or drop-ins.
 - The account is a normal persistent system account, not `DynamicUser=`. Sysusers preserves existing IDs; fresh machines allocate ordinary system IDs rather than pinning this host's numbers.
 
 # Existing deployment (before CONFIG adoption)
@@ -117,8 +119,10 @@ deliberately one stanza:
 - **ONE-STANZA ROSTER.** Exactly one registered `kanata/devcfg` stanza — the
   device roster — may set `linux-dev-names-exclude`, listing **every** device
   main must exclude. [`kanata-blueturn.srv.pb`](/kanata-blueturn.srv.pb)
-  contributes it today (`10-device-roster.devcfg.kbd`): the device-owning
-  instance declares main's exclusion of its device, installed with
+  hosts it today (`10-device-roster.devcfg.kbd`): the shared list, extended
+  by each device-owning playbook's deployment — the pedal by BlueTurn
+  itself, the Surface Dial stack's raw virtual keyboard and normalized
+  output device by the dial deployment (2026-10-27) — installed with
   `bin/install-kanata.sh /srv/kanata-main`.
 - **Conflicts are loud by design.** A second devcfg stanza setting the same
   defcfg key collides in kanata's duplicate-defcfg-key check (`Duplicate
@@ -150,10 +154,12 @@ block rides the base form):
   process-unmapped-keys yes
 ;; main/devcfg.d/2/10-device-roster.devcfg.kbd start
 ;; source: /etc/opt/kanata-main/kanata/devcfg.d/10-device-roster.devcfg.kbd
-;; kanata-blueturn: the device-owning instance declares main's
-;; exclusion of the iRig BlueTurn pedal. …
+;; main's shared device roster, maintained through the
+;; kanata-blueturn installer: …
 linux-dev-names-exclude (
   "iRig BlueTurn Keyboard"
+  "Surface Dial Virtual Keyboard/Mouse"
+  "kanata-surface-dial"
 )
 ;; main/devcfg.d/2/10-device-roster.devcfg.kbd end
 ;; compfuzor kanata defcfg-end

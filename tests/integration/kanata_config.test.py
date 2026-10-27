@@ -36,7 +36,9 @@ Coverage, in execution order:
   itself silently ignores missing include targets), rolling back identically;
 - dial registration through kanata-dial.etc.pb's real installer: two separate
   CONFIG transactions publishing kanata/includes (banner + native include of
-  the donor's precision layer) before the kanata/basemap Shift mappings that
+  the SYSTEM-RUNTIME copy of the donor's precision layer -- daemon-readable;
+  the copy is applied through the real links records first) before the
+  kanata/basemap Shift mappings that
   reference it, so the published manifest carries the dial marker line the
   dial unit's ExecStartPre greps; on a fresh receiver the reverse order
   (mappings before the include) fails kanata --check and rolls back, and the
@@ -54,7 +56,8 @@ Coverage, in execution order:
   reassembly);
 - device roster (frame v2): kanata-blueturn.srv.pb's real installer
   registers its device-exclusion roster into the fresh receiver's
-  kanata/devcfg namespace; the stanza lands INSIDE defcfg (before the
+  kanata/devcfg namespace; the shared stanza (pedal plus both dial-stack
+  devices) lands INSIDE defcfg (before the
   defcfg-end sentinel) and parses; a second devcfg stanza setting the same
   defcfg key collides in kanata's duplicate-defcfg check, fails validation,
   and rolls back byte-for-byte with no input link; disable drops the
@@ -123,6 +126,9 @@ DIAL_MARKER = ";; compfuzor kanata dial publisher enabled"
 ROSTER_FILE = "10-device-roster.devcfg.kbd"
 ROSTER_EXCLUSION = 'linux-dev-names-exclude ('
 ROSTER_DEVICE = '"iRig BlueTurn Keyboard"'
+# the ONE shared roster also carries the dial stack's devices (added by the
+# kanata-dial deployment through the same blueturn-hosted stanza)
+ROSTER_DIAL_DEVICES = ('"Surface Dial Virtual Keyboard/Mouse"', '"kanata-surface-dial"')
 
 # a plausible legacy authored keymap: the pre-CONFIG inline-Caps shape, and
 # also the shape of the concat-era published aggregate -- no manifest frame,
@@ -481,12 +487,21 @@ def main() -> None:
             raise AssertionError("fenced include registration must leave no input link")
 
         # --- dial registration: includes before mappings, two transactions
+        # install-system precondition, faithfully: apply the runtime-asset
+        # copy records so the system-runtime forms copy exists. The
+        # includes stanza targets that copy (never the HOME-tree donor --
+        # main's daemon cannot read HOME under ProtectHome=true), and the
+        # receiver's include fence fails registration while it is missing.
+        plan = json.loads((dial / "links.json").read_text())
+        assets = [link for link in plan["links"] if str(tmp / "system-runtime") in link["dest"]]
+        run("/usr/bin/node", "files/links/links.ts", "apply", str(dial / "links.json"),
+            "--scope", "system", "--id", ",".join(link["id"] for link in assets), "--sudo", "never", env=env)
         run(str(dial / "bin" / "install-kanata.sh"), str(host), env=env)
         includes_link = receiver / "kanata/includes.d/20-dial.includes.kbd"
         if not includes_link.is_symlink():
             raise AssertionError("dial includes stanza must be registered under kanata/includes")
         text = output.read_text()
-        dial_include = f"(include {dial}/kanata-dial/20-dial-layer.kbd)"
+        dial_include = f"(include {tmp}/system-runtime/20-dial-layer.kbd)"
         for needle in (DIAL_MARKER, dial_include, "lsft (multi lsft (layer-while-held dial-precision))"):
             if needle not in text:
                 raise AssertionError(f"dial contribution missing from manifest: {needle}")
@@ -542,6 +557,8 @@ def main() -> None:
         assert_manifest_shape(roster_manifest, [], [], [ROSTER_FILE])
         if ROSTER_EXCLUSION not in roster_manifest or ROSTER_DEVICE not in roster_manifest:
             raise AssertionError("roster stanza (exclusion + device) missing from published manifest")
+        if any(device not in roster_manifest for device in ROSTER_DIAL_DEVICES):
+            raise AssertionError("shared roster must list the dial stack's devices alongside the pedal")
         parse_check(env, bt_output)
         if "linux-dev-names-include (" not in (bt_etc / "kanata-blueturn" / "kanata.kbd").read_text():
             raise AssertionError("blueturn's own authored config must keep its device include")
