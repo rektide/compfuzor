@@ -43,6 +43,7 @@
       - cmake
       - ninja-build
       - qt6-base-dev
+      - qt6-declarative-dev
       - qt6-svg-dev
       - qt6-wayland-dev
       - libqt6svg6
