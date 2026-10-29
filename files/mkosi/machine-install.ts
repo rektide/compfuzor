@@ -44,12 +44,15 @@ const fsp = require("node:fs/promises")
 
 const MACHINES_DIR = "/var/lib/machines"
 // pnpm global operations (link -g, add -g) demand PNPM_HOME AND that the
-// global bin dir be on PATH; pnpm >= 12 uses $PNPM_HOME/bin (older layout
-// was PNPM_HOME itself) -- carry both ahead of the standard container
-// paths so playbooks and lanes agree across pnpm versions.
+// global bin dir be somewhere on PATH; pnpm >= 12 uses $PNPM_HOME/bin
+// (older layout was PNPM_HOME itself). They go AFTER /usr/local/bin and
+// the standard paths: pnpm add -g writes cmd-shims (npx tsx ...) that die
+// in lane envs without npx, and they must not shadow compfuzor's own
+// deployment bins at /usr/local/bin. Presence, not priority, satisfies
+// pnpm's check.
 const PNPM_ENV = [
   "--setenv=PNPM_HOME=/root/.local/share/pnpm",
-  "--setenv=PATH=/root/.local/share/pnpm/bin:/root/.local/share/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+  "--setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/share/pnpm/bin:/root/.local/share/pnpm",
 ]
 const DEFAULT_PLAYBOOKS = ["mise2.opt.pb", "zim2.opt.pb"]
 
