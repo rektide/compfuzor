@@ -21,6 +21,12 @@
   with_items: "{{ REPOS|normalize(to='list') }}"
   when: REPOS is sequence and not lookup('deftruthy', item) and item.key is deftruthy
 - name: "create src directory if get_urls"
+  # SRC_DIRS is the SRC family's SUBDIRECTORY LIST (fs_hierarchy creates one
+  # dir per entry), not an on/off flag: a boolean here materializes a literal
+  # directory named "True" beside every get_urls payload (observed on
+  # workhorse 2026-03 and nanomachine 2026-10). The family's top-dir task
+  # plus fs_get_urls' own dest-parent creation already guarantee SRC exists;
+  # the list stays empty.
   set_fact:
-    SRC_DIRS: True
+    SRC_DIRS: []
   when: GET_URLS is deftruthy and SRC_DIR is deffalsy
