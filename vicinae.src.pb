@@ -52,6 +52,8 @@
       - libkf6syntaxhighlighting-dev
       - libxcb-keysyms1-dev
       - libxcb-xkb-dev
+      - libxkbcommon-dev
+      - libxkbcommon-x11-dev
       - libqt6svg6
       - libprotobuf-dev 
       - cmark-gfm
