@@ -24,6 +24,12 @@
 # niri-off provider is unusable here; the idle side needs no IPC at all
 # (ext-idle-notify-v1 over the session socket, WAYLAND_DISPLAY defaults to
 # wayland-1 in-code).
+#
+# Staged idle since 2026-10-29 (afk-dim 0.3.0): dim at timeout_ms, then
+# power every enabled output off at power_timeout_ms through the umbriel-msg
+# provider (IPC msg dpms-off/dpms-on — stock-umbriel stopgap until a
+# series-carrying build hosts zwlr_output_power_manager_v1 for wlr-power).
+# Bare key = all enabled outputs; wake on input or daemon restore.
 - hosts: all
   vars:
     TYPE: afk-dim
@@ -51,6 +57,7 @@
 
           [wayland-idle]
           timeout_ms = 300000
+          power_timeout_ms = 1800000
           track = "idle"
 
           [brightness.acer-xv275k]
@@ -58,5 +65,8 @@
           key = "/dev/i2c-8"
           register = "0x10"
           dim_level = 5
+
+          [brightness.umbriel-dpms]
+          provider = "umbriel-msg"
   tasks:
     - import_tasks: tasks/compfuzor.includes
