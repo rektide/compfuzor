@@ -36,21 +36,36 @@
         phase: 12
         comment: PNPM_HOME + PATH entry, right after mise2-config (10) so it lands post-mise-activation in both shell modes.
     BINS:
+      # Runs at PLAYBOOK time (not an install lane): later playbooks'
+      # build bins call `mise exec -- pnpm` and mise's PATH fallback must
+      # never be exercised -- the /usr/local/bin/pnpm wrapper is on PATH.
       - name: install-pnpm.sh
-        action: install
+        run: True
+        phase: packages
+        bypass: [MISE]
         basedir: False
         content: |
           set -e
           export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise2_config_dir}}}"
           mise use -g pnpm
       # System-visible pnpm for non-login execs: one wrapper, mise stays
-      # the single source of truth (no parallel corepack shim).
+      # the single source of truth (no parallel corepack shim). Resolves
+      # the REAL tool binary and execs it; `mise exec -- pnpm` here would
+      # PATH-fallback to this very wrapper and exec-loop forever when
+      # pnpm is not an installed tool (observed: same pid, ~250 hops/s,
+      # hours of spin). Absent tool fails loudly instead.
       - name: pnpm
         global: True
         compose: False
         content: |
           #!/bin/sh
           export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-$HOME/.config/mise2/config}"
-          exec mise exec -- pnpm "$@"
+          export PNPM_HOME="${PNPM_HOME:-$HOME/.local/share/pnpm}"
+          pnpm_bin="$(mise which pnpm 2>/dev/null)" || pnpm_bin=""
+          if [ -z "$pnpm_bin" ] || [ "$pnpm_bin" = "/usr/local/bin/pnpm" ] || [ ! -x "$pnpm_bin" ]; then
+              echo "mise-pnpm: pnpm is not installed as a mise tool under MISE_CONFIG_DIR=$MISE_CONFIG_DIR (run: mise use -g pnpm)" >&2
+              exit 127
+          fi
+          exec "$pnpm_bin" "$@"
   tasks:
     - import_tasks: tasks/compfuzor.includes
