@@ -160,14 +160,16 @@
         content: |
           cd "{{DIR}}/repo"
           mkdir -p build
-          #cmake -G Ninja .. \
-          #  -DLTO=ON
-          #  -DCMAKE_BUILD_TYPE=Release \
-          #  -DVICINAE_PROVENANCE=compfuzor \
-          #  -B build
-          #cmake --build build
-          #make release
-          make host-optimized
+          # Portable default: Release+LTO without -march=native -- the
+          # image is a USB traveler and native pins binaries to the build
+          # host's CPU. VICINAE_BUILD_NATIVE=1 restores upstream's
+          # host-optimized target (adds -march=native).
+          if [ -n "${VICINAE_BUILD_NATIVE:-}" ]; then
+            make host-optimized
+          else
+            cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DLTO=ON -B build
+            cmake --build build
+          fi
       - name: install.sh
         content: |
           cd "{{DIR}}/repo"
