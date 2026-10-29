@@ -72,5 +72,35 @@
               exit 127
           fi
           exec "$pnpm_bin" "$@"
+      # npm/npx travel with mise's node installs (bundled); build systems
+      # (cmake/ninja steps, pnpm cmd-shims) exec them bare, so they must
+      # be system-visible for non-login execs. Same resolve-and-exec shape
+      # and the same basedir False cwd guarantee as pnpm.
+      - name: npm
+        global: True
+        compose: False
+        basedir: False
+        content: |
+          #!/bin/sh
+          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-$HOME/.config/mise2/config}"
+          npm_bin="$(mise which npm 2>/dev/null)" || npm_bin=""
+          if [ -z "$npm_bin" ] || [ "$npm_bin" = "/usr/local/bin/npm" ] || [ ! -e "$npm_bin" ]; then
+              echo "mise-pnpm: npm is not available under MISE_CONFIG_DIR=$MISE_CONFIG_DIR (install node via mise first)" >&2
+              exit 127
+          fi
+          exec "$npm_bin" "$@"
+      - name: npx
+        global: True
+        compose: False
+        basedir: False
+        content: |
+          #!/bin/sh
+          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-$HOME/.config/mise2/config}"
+          npx_bin="$(mise which npx 2>/dev/null)" || npx_bin=""
+          if [ -z "$npx_bin" ] || [ "$npx_bin" = "/usr/local/bin/npx" ] || [ ! -e "$npx_bin" ]; then
+              echo "mise-pnpm: npx is not available under MISE_CONFIG_DIR=$MISE_CONFIG_DIR (install node via mise first)" >&2
+              exit 127
+          fi
+          exec "$npx_bin" "$@"
   tasks:
     - import_tasks: tasks/compfuzor.includes
