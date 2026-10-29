@@ -175,7 +175,12 @@
           # build.sh, and cmake --install needs the configured tree.
           "${DIR}/bin/build.sh"
           cmake --install build
-          sudo systemctl daemon-reload
+          # daemon-reload only when a real systemd runs: direct-exec
+          # provision containers have no PID 1; the booted machine picks
+          # the unit up on first boot regardless.
+          if [ -d /run/systemd/system ]; then
+            sudo systemctl daemon-reload
+          fi
       - name: install-user.sh
         content: |
           systemctl --user enable vicinae.service
