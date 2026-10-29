@@ -386,6 +386,15 @@
           [Output]
           Format=disk
           Output=debos-desktop
+          # Root headroom floor: without it mkosi sizes the image to the
+          # package set (~10G), leaving no room for the in-machine provision
+          # story (source builds + dev deps + mise toolchains land INSIDE;
+          # 24G observed necessary). OutputSize floors the whole disk; root
+          # is the trailing growable partition so it absorbs the remainder.
+          # (RootSizeMinBytes= was rejected by mkosi 27 "Unknown setting";
+          # a custom mkosi.repart/ dir REPLACES the built-in defs -- losing
+          # the ESP -- so neither route works here.)
+          OutputSize=24G
           [Content]
           Bootable=yes
           # Console login parity (subimages are separate mkosi invocations).
@@ -397,18 +406,6 @@
           {% for setname in DESKTOP_PKGSETS %}# {{ setname }} ({{ lookup('pkgs', setname) | length }})
           Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
           {% endfor %}
-      # Root partition floor: same filename as mkosi's built-in root def
-      # (10-root.conf) merges into it. Without a floor mkosi sizes root to
-      # the package set (~10G), leaving no headroom for the in-machine
-      # provision story (source builds + Qt/wlroots dev deps + mise
-      # toolchains land INSIDE the image; 24G observed necessary). The
-      # earlier RootSizeMinBytes= in the subimage conf was rejected by
-      # mkosi ("Unknown setting") and silently ignored.
-      - name: mkosi.images/desktop/mkosi.repart/10-root.conf
-        content: |
-          [Partition]
-          Type=root
-          SizeMinBytes=24G
       # Same mise release install as the console subimage (mkosi postinsts
       # are per-image; src provisioning pins nodejs via mise .tool-versions
       # and execs `mise install`, so the binary must exist at build time).
