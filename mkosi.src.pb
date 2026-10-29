@@ -388,6 +388,15 @@
           Output=debos-desktop
           [Content]
           Bootable=yes
+          # Console login parity (subimages are separate mkosi invocations).
+          RootPassword={{ENV.password}}
+          # Bootable=yes wants the split-out systemd-boot EFI binary.
+          Packages=systemd-boot-efi
+          # Runtime for the embedded repart TypeScript CLI (kit parity).
+          Packages=nodejs
+          {% for setname in DESKTOP_PKGSETS %}# {{ setname }} ({{ lookup('pkgs', setname) | length }})
+          Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
+          {% endfor %}
       # Root partition floor: same filename as mkosi's built-in root def
       # (10-root.conf) merges into it. Without a floor mkosi sizes root to
       # the package set (~10G), leaving no headroom for the in-machine
@@ -400,15 +409,6 @@
           [Partition]
           Type=root
           SizeMinBytes=24G
-          # Console login parity (subimages are separate mkosi invocations).
-          RootPassword={{ENV.password}}
-          # Bootable=yes wants the split-out systemd-boot EFI binary.
-          Packages=systemd-boot-efi
-          # Runtime for the embedded repart TypeScript CLI (kit parity).
-          Packages=nodejs
-          {% for setname in DESKTOP_PKGSETS %}# {{ setname }} ({{ lookup('pkgs', setname) | length }})
-          Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
-          {% endfor %}
       # Same mise release install as the console subimage (mkosi postinsts
       # are per-image; src provisioning pins nodejs via mise .tool-versions
       # and execs `mise install`, so the binary must exist at build time).
