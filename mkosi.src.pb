@@ -86,6 +86,7 @@
       - CONTAINER_CORE
       - ZIM2_HOST
       - SSH
+      - WORKSTATION
     # Desktop tier: the console base plus modern KDE (g-maintained sets)
     # and Wayland. umbriel (wlroots compositor) + vicinae (launcher) are
     # SOURCE builds provisioned in-machine via etc/provision/debos-desktop,
@@ -93,6 +94,7 @@
     DESKTOP_PKGSETS:
       - BASE
       - BASE_amd64
+      - WORKSTATION
       - AUDIO
       - PIPEWIRE
       - VAAPI
