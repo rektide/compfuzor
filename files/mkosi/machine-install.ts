@@ -357,6 +357,32 @@ async function provisionMachine(a) {
     )
     if (lane.status !== 0) throw new Error(`install lane failed for ${pb} (${install}, exit ${lane.status})`)
   }
+  // Zim contributor imports: ZIM_MODULES materializes fragments plus a
+  // register/import bridge per deployment (bin/install-zim-user.sh -> the
+  // zim2 host's install-zim-context.sh import). Nothing else invokes that
+  // bridge; without this sweep provider fragments never reach
+  // ~/.config/zsh/zim2 (observed: providers.d empty, no 90-atuin.conf,
+  // no 12-mise-pnpm.conf while catalog modules assembled fine). Runs
+  // after ALL lanes so the zim2 host deployment is fully assembled.
+  for (const pb of playbooks) {
+    const dep = deploymentDir(pb)
+    const zimUser = `${dep}/bin/install-zim-user.sh`
+    const z = spawnSync(
+      "systemd-nspawn",
+      [
+        "--quiet", ...target,
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", ...PNPM_ENV,
+        "--setenv=ZIM_HOST_DIR=/opt/zim2-main",
+        "/bin/bash", "-c",
+        'if [ ! -f "$1" ] || [ ! -d "${ZIM_HOST_DIR:-}" ]; then exit 0; fi\n' +
+          `echo "machine-install: ${dep}: zim user import"\n` +
+          'exec bash "$1"',
+        "zim", zimUser,
+      ],
+      { stdio: "inherit" },
+    )
+    if (z.status !== 0) throw new Error(`zim user import failed for ${pb} (${zimUser}, exit ${z.status})`)
+  }
   // systemd-nspawn creates missing bind targets in the image, so the node
   // bind above leaves a 0-byte /usr/local/bin/node that shadows the distro
   // node on PATH after provisioning (breaking pnpm/corepack shims and any
