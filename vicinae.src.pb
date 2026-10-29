@@ -162,7 +162,9 @@
       - name: install.sh
         content: |
           cd "{{DIR}}/repo"
-          #ln -s $(pwd)/build/vicinae/vicinae $GLOBAL_BINS_DIR/
+          # Build first (umbriel lane pattern): nothing else triggers
+          # build.sh, and cmake --install needs the configured tree.
+          "${DIR}/bin/build.sh"
           cmake --install build
           sudo systemctl daemon-reload
       - name: install-user.sh
