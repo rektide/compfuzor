@@ -48,6 +48,13 @@
           set -e
           export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise2_config_dir}}}"
           mise use -g pnpm
+          # Pin node globally too: `mise which` is project-aware, so
+          # npm/npx (bundled with node) only resolve inside a node-pinned
+          # tree unless the global config carries the pin. Non-login
+          # execs run from anywhere; the wrappers depend on this.
+          # (mise wants tool@version; bare "nodejs 26" is registry-parsed
+          # as tool "26" and fails.)
+          mise use -g nodejs@26
       # System-visible pnpm for non-login execs: one wrapper, mise stays
       # the single source of truth (no parallel corepack shim). Resolves
       # the REAL tool binary and execs it; `mise exec -- pnpm` here would
