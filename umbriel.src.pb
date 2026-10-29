@@ -47,6 +47,7 @@
       - libinput-dev
       - libjemalloc-dev
       - liblcms2-dev
+      - libeis-dev
       - libpango1.0-dev
       - libpixman-1-dev
       - libtomlplusplus-dev
