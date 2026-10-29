@@ -39,7 +39,8 @@
 
 const { parseArgs } = require("node:util")
 const { spawnSync } = require("node:child_process")
-const { basename } = require("node:path")
+const { basename, join } = require("node:path")
+const os = require("node:os")
 const fsp = require("node:fs/promises")
 
 const MACHINES_DIR = "/var/lib/machines"
@@ -272,6 +273,23 @@ async function provisionMachine(a) {
   } else if (await fsp.stat(image).then(() => true, () => false)) {
     target = [`--image=${image}`]
     console.error(`machine-install: ${a.name} not in ${MACHINES_DIR}; provisioning raw ${image}`)
+    // Grow the root partition into the image's full size before anything
+    // runs inside: mkosi (OutputSize=) sizes the DISK but repart sizes
+    // partitions to content (observed: 11G root in a 24G disk, 353M free
+    // -- provisioning's in-image builds then run on fumes). One offline
+    // systemd-repart pass grows partition + ext4 in place. Def file matches
+    // the existing root by type; --empty=allow leaves the other partitions
+    // (ESP/swap) untouched.
+    const defs = join(os.tmpdir(), "machine-install-grow.d")
+    await fsp.mkdir(defs, { recursive: true })
+    await fsp.writeFile(join(defs, "10-root.conf"), "[Partition]\nType=root\n")
+    const { size } = await fsp.stat(image)
+    const grow = spawnSync(
+      "systemd-repart",
+      ["--dry-run=no", `--size=${size}`, `--definitions=${defs}`, "--empty=allow", "--offline=yes", image],
+      { stdio: "inherit" },
+    )
+    if (grow.status !== 0) throw new Error(`root grow failed for ${image} (systemd-repart exit ${grow.status})`)
   } else {
     throw new Error(`no machine ${a.name} in ${MACHINES_DIR} and no ${image} (cwd-relative)`)
   }
