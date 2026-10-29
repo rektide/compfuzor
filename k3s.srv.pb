@@ -116,6 +116,25 @@
         ExecStart: "{{DIR}}/bin/snapshot-sync.sh {{ETCD_SNAPSHOT_SINK}}"
         # script sources lib.sh -> env itself; no unit env inheritance
         EnvironmentFile: false
+        # The hourly timer is the retry mechanism: an on-failure restart
+        # loop (the generator default, every 5s) only spams the journal for
+        # the duration of an outage -- one unreachable sink produced 72k+
+        # restarts. "no" stays quoted: a bare YAML no is boolean false,
+        # which the unit renderer drops entirely.
+        Restart: "no"
+        # ETCD_SNAPSHOT_SINK_USER runs the sync as the sink's owner instead
+        # of root (e.g. rektide for a rektide-owned NFS sink under
+        # root_squash, where root arrives squashed as anonymous and cannot
+        # enter the 0770 dir). CAP_DAC_READ_SEARCH lets the unprivileged
+        # sync read k3s's root-only snapshots and DR token files without
+        # loosening them; the bounding set holds the grant to exactly that
+        # one capability, so the unit gains read-anywhere but no writes
+        # beyond its own uid. lib.sh's as_root passes commands through
+        # under AS_ROOT_PASSTHROUGH=1 (writes carry the caller's uid).
+        User: "{{ETCD_SNAPSHOT_SINK_USER if ETCD_SNAPSHOT_SINK_USER else false}}"
+        AmbientCapabilities: "{{'CAP_DAC_READ_SEARCH' if ETCD_SNAPSHOT_SINK_USER else false}}"
+        CapabilityBoundingSet: "{{'CAP_DAC_READ_SEARCH' if ETCD_SNAPSHOT_SINK_USER else false}}"
+        Environment: "{{'AS_ROOT_PASSTHROUGH=1' if ETCD_SNAPSHOT_SINK_USER else false}}"
     snapSyncTimer:
       SYSTEMD_TIMER: "{{NAME}}-snapshot-sync"
       SYSTEMD_UNITS:
@@ -221,6 +240,14 @@
     ETCD_SNAPSHOT_SINK: "{{k3s_etcd_snapshot_sink|default('')}}"
     ETCD_SNAPSHOT_SINK_KEEP: "{{k3s_etcd_snapshot_sink_keep|default(120)}}"
     ETCD_SNAPSHOT_SINK_CREDS: "{{k3s_etcd_snapshot_sink_creds|default('false')}}"
+    # Unprivileged identity for the sync unit (empty = root, the historical
+    # behavior). Set it to a user owning the sink when the sink is an NFS
+    # export under root_squash: there root arrives as anonymous and cannot
+    # enter a 0770 owner-only sink, while a matching uid passes through
+    # unsquashed. The unit pairs this with CAP_DAC_READ_SEARCH (see
+    # snapSyncService) so the unprivileged sync can still read k3s's
+    # root-only snapshot and DR-token sources.
+    ETCD_SNAPSHOT_SINK_USER: "{{k3s_etcd_snapshot_sync_user|default('')}}"
     SECRETS_ENCRYPTION: true
     SECRETS_ENCRYPTION_PROVIDER: secretbox
     # Recovery headroom above eviction-hard thresholds. k3s 1.37 defaults to

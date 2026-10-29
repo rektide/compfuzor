@@ -39,9 +39,13 @@ CRED_DIR="$DATA/server/cred"
 
 # --- root --------------------------------------------------------------------
 # Run a command as root: directly under the unit (ExecStartPre/ExecStart run
-# as root), via sudo when invoked by hand.
+# as root), via sudo when invoked by hand. A unit granted CAP_DAC_READ_SEARCH
+# instead of root (snapshot sync as a share-aligned user; see snapSyncService
+# in k3s.srv.pb) exports AS_ROOT_PASSTHROUGH=1 so commands run in place: the
+# capability substitutes for root's read/search bypass, and writes land under
+# the caller's own uid.
 as_root() {
-  if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi
+  if [ "$(id -u)" -eq 0 ] || [ "${AS_ROOT_PASSTHROUGH:-}" = "1" ]; then "$@"; else sudo "$@"; fi
 }
 
 # --- node IP -----------------------------------------------------------------

@@ -76,6 +76,10 @@ does **not** change an existing directory's ownership or permissions. With
 cannot write this user-owned directory. NFS AUTH_SYS uses numeric UID/GID
 credentials; unlike CIFS, there is no credentials file or forced client-side
 `uid=`/`gid=` ownership. Align identities before using separate machines.
+When a root-run producer must write into a user-owned sink, running that one
+service as the owner's uid (granting `CAP_DAC_READ_SEARCH` where it must also
+read root-only sources) keeps `root_squash` intact — see the k3s snapshot
+sync in [k3s-drift-recovery.md](/doc/k3s-drift-recovery.md).
 
 ## Configure another export or client
 

@@ -76,8 +76,15 @@ root units.
 
 Snapshots: 12h cadence (`0 */12 * * *`), `--etcd-snapshot-compress`
 (~2.7 MB zips), retention 28. With `ETCD_SNAPSHOT_SINK` set (e.g. the
-autofs CIFS mount `/mnt/bitblaster/backup/kube-workhorse`), the playbook
-generates an hourly `<NAME>-snapshot-sync.service` + `.timer` pair.
+autofs NFS mount `/mnt/bitblaster/backup/kube-workhorse`), the playbook
+generates an hourly `<NAME>-snapshot-sync.service` + `.timer` pair. The
+sync normally runs as root; `k3s_etcd_snapshot_sync_user` runs it as the
+sink's owner instead — the answer for `root_squash` NFS sinks, where root
+arrives as anonymous and cannot enter an owner-only dir, while the
+owner's uid passes through unsquashed. That user's unit carries
+`CAP_DAC_READ_SEARCH` so it can still read k3s's root-only snapshot and
+DR-token sources; `Restart: no` leaves retries to the hourly timer (a
+restart loop once produced 72k+ restarts during one sink outage).
 
 ## Recovery (single-server)
 
@@ -162,6 +169,7 @@ workhorse:
     k3s_etcd_snapshot_sink: /mnt/bitblaster/backup/kube-workhorse
     k3s_etcd_snapshot_sink_keep: 120
     k3s_etcd_snapshot_sink_creds: "true"
+    k3s_etcd_snapshot_sync_user: rektide
 ```
 
 ```sh
