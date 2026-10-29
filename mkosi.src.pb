@@ -365,9 +365,11 @@
           # exec it during config assembly. mise-pnpm precedes all source
           # builds: it owns PNPM_HOME/PATH + a system pnpm (via mise), so
           # lanes stop depending on runner-injected env (retire PNPM_ENV in
-          # machine-install.ts once this is proven in-machine).
+          # machine-install.ts once this is proven in-machine). atuin rides
+          # mise2's config too; its zsh module lands via the zimrc channel.
           mise2.opt.pb
           mise-pnpm.etc.pb
+          atuin.opt.pb
           block-in-file.src.pb
           zim2.opt.pb
           umbriel.src.pb
