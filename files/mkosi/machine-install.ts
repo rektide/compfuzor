@@ -44,12 +44,12 @@ const fsp = require("node:fs/promises")
 
 const MACHINES_DIR = "/var/lib/machines"
 // pnpm global operations (link -g, add -g) demand PNPM_HOME AND that the
-// dir be on PATH (ERR_PNPM_NO_GLOBAL_BIN_DIR / "global bin directory not
-// in PATH"); set both uniformly for prep, playbooks and install lanes so
-// they agree. Standard container paths stay on the tail.
+// global bin dir be on PATH; pnpm >= 12 uses $PNPM_HOME/bin (older layout
+// was PNPM_HOME itself) -- carry both ahead of the standard container
+// paths so playbooks and lanes agree across pnpm versions.
 const PNPM_ENV = [
   "--setenv=PNPM_HOME=/root/.local/share/pnpm",
-  "--setenv=PATH=/root/.local/share/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+  "--setenv=PATH=/root/.local/share/pnpm/bin:/root/.local/share/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 ]
 const DEFAULT_PLAYBOOKS = ["mise2.opt.pb", "zim2.opt.pb"]
 
