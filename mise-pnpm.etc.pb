@@ -57,6 +57,11 @@
       - name: pnpm
         global: True
         compose: False
+        # basedir False is load-bearing: the bin preface otherwise cds to
+        # $DIR before the body runs, and pnpm resolves its PROJECT from
+        # cwd -- every `pnpm i`/`pnpm run` through the wrapper would act
+        # on the mise-pnpm deployment dir instead of the caller's repo.
+        basedir: False
         content: |
           #!/bin/sh
           export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-$HOME/.config/mise2/config}"
