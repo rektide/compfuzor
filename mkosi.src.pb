@@ -800,12 +800,13 @@
         ZIM2_HOST carries the prereq packages. Open next steps: no nspawn
         (postinst/chroot against a tree), offline/proxy-aware fetches, a
         provision lane in `install.sh`.
-      - **build-dep cleanup for in-image src builds**: a `clean.ts`-style
-        routine to drop build deps after a src-lane playbook (RUST etc.) runs
-        inside a machine — release-binary opts (mise) avoid the problem
-        today; src builds would drag whole toolchains into the image.
-        (Noted 2026-10-22; nothing to clean until postbuild-compfuzor runs
-        src playbooks.)
+      - **build-dep cleanup for in-image src builds** (DECLINED 2026-10-29):
+        the idea was a `clean.ts`-style routine to strip build deps after
+        src-lane playbooks run inside a machine. Dropped: images should
+        stay able to rebuild themselves, and auto-pruning is against
+        house rules — release-binary routes (mise, e.g. atuin) keep
+        toolchains out where it matters. Nothing shipped ever dropped
+        packages; this stays a non-feature.
       - **OCI ⇄ tree interchange**: produce OCI from a btrfs tree, or run an
         OCI, mutate, and commit back a clean/flattened layer (buildah/podman
         commit territory; would let the oci subimage and console tier share
