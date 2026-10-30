@@ -508,6 +508,9 @@ async function statusMachined() {
   }
   const outdir = join(process.cwd(), "var", "output")
   for (const entry of await fsp.readdir(outdir, { withFileTypes: true }).catch(() => [])) {
+    // mkosi's Output= leaves a symlink (debos-desktop -> debos-desktop.raw);
+    // stat() follows it, double-counting the artifact. Skip same-dir links.
+    if (entry.isSymbolicLink()) continue
     const p = join(outdir, entry.name)
     const st = await fsp.stat(p).catch(() => null)
     if (!st) continue
