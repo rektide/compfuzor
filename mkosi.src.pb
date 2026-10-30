@@ -376,6 +376,7 @@
           zim2.opt.pb
           umbriel.src.pb
           vicinae.src.pb
+          resolved-mdns.etc.pb
       # desktop: KDE Plasma 6 / Wayland tier - console base + modern KDE
       # sets + wayland-y extras. Format=disk with mkosi's BUILT-IN partition
       # defs (standard ESP + root; systemd-boot + UKI from Bootable=yes) -
@@ -811,9 +812,11 @@
 
       ## parked research threads (do not lose)
 
-      - **avahi → systemd-native mDNS**: we keep skipping AVAHI for lean
-        tiers; research systemd-side service-discovery alternatives (sol-m
-        research commissioned 2026-10-22).
+      - **avahi → systemd-native mDNS** (`compfuzor-mdns`): hostname/NSS and
+        explicit trusted-link baseline is `resolved-mdns.etc.pb`, provisioned
+        after vicinae on desktop. No Avahi packages is the target; application
+        DNS-SD migrations and dependency/recommendation closure are later work.
+        Research: `design/mdns/research0.sol61m.md` in the compfuzor checkout.
       - **post-build compfuzor against built images**: **v0 exists —
         `machine-install-provision` (multi-call `machine-install`)**
         runs the user-mode playbooks (default mise2+zim2) inside a machine

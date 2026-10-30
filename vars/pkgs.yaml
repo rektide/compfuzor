@@ -108,7 +108,10 @@ BASE:
   - libmount1
   - libncurses6
   - libncursesw6
-  - libnss-mdns
+  # Fleet hostname mDNS uses resolved, not Avahi's NSS client. Keep both
+  # packages in BASE so lean and desktop tiers share the same NSS backend.
+  - libnss-resolve
+  - systemd-resolved
   - libpam-systemd
   - libpam-modules
   - libpam-modules-bin
