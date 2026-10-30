@@ -8,10 +8,14 @@
 # what Debian owns cleanly -- udev rules and a JRE for sdkmanager -- via
 # PKGS (skippable with -e PKGS_BYPASS=True).
 #
-#   bin/android-sdk-install.sh (run manually): idempotent bootstrap of
-#     $ANDROID_HOME (default ~/Android/Sdk) -- cmdline-tools from
-#     CMDLINE_TOOLS_URL, license acceptance, then SDK_PKGS via sdkmanager.
-#     Override the package set with -e sdk_pkgs='[...]'.
+#   bin/android-sdk-install.sh (composed via install.sh; run: False so it
+#     never auto-runs): lane-aware, self-understanding -- user lane
+#     (direct call or install.sh as a user) bootstraps $ANDROID_HOME
+#     (default ~/Android/Sdk) with cmdline-tools from CMDLINE_TOOLS_URL,
+#     licenses, SDK_PKGS, and adb/fastboot symlinks in ~/.local/bin;
+#     system lane (sudo install.sh / --system) only exposes adb/fastboot
+#     symlinks into /usr/local/bin. Override the package set with
+#     -e sdk_pkgs='[...]'.
 #   zim zimenv channel, phase 10/11: ANDROID_HOME/ANDROID_SDK_ROOT exports
 #     (android-sdk-env, explicit env-kind module) then path prepends
 #     (android-sdk-path, from files/android-sdk/). Import into the account's
@@ -69,23 +73,91 @@
       - default-jre-headless
     BINS:
       - name: android-sdk-install.sh
+        # Rides install.sh's run_all (like install-apt.sh) but never
+        # auto-runs (run: False) -- composed invocation only. The script
+        # self-understands its lane: euid 0 (sudo install.sh) or --system
+        # exposes binaries into /usr/local/bin; user invocation (install.sh
+        # as a user, or direct) bootstraps the SDK into ~/.local/bin links.
+        # Declared scope would fork a separate install-system.sh root, so
+        # scope stays undeclared to keep one system entrypoint.
+        action: install
+        run: False
         content: |
-          # Idempotent Android SDK bootstrap -- user-lane replacement for
-          # the retired google-android-*-installer apt family. Ensures
-          # cmdline-tools/latest, accepts licenses, installs the SDK
-          # package set, and refreshes adb/fastboot symlinks. Existing
-          # pieces are left alone. --refresh-cmdline-tools forces a
-          # re-download of the manager (old managers cannot parse new
-          # repository XML and silently fail to self-upgrade).
+          # Idempotent Android SDK bootstrap + tool exposure -- user-lane
+          # replacement for the retired google-android-*-installer apt
+          # family. One script, two lanes, self-understanding:
+          #
+          #   user lane (default; direct call, install-user.sh, or
+          #     install.sh as a non-root user): full bootstrap of
+          #     $ANDROID_HOME (cmdline-tools from the pinned URL, license
+          #     acceptance, sdkmanager packages) + adb/fastboot symlinks
+          #     into $HOME/.local/bin.
+          #   system lane (--system, or euid 0 e.g. sudo install.sh):
+          #     symlink EXPOSURE ONLY into /usr/local/bin -- the SDK tree
+          #     is user-owned and root never writes into it.
+          #
+          # Flags: --user / --system override the euid default;
+          # --refresh-cmdline-tools (user lane) re-downloads the manager
+          # (old managers cannot parse new repository XML and silently
+          # fail to self-upgrade). LOCAL_BINS overrides the symlink
+          # target for either lane. If flags grow past this, migrate to
+          # a ts bin with parse-args.
+          MODE=""
+          REFRESH=0
+          for arg in "$@"; do
+            case "$arg" in
+              --system) MODE="system" ;;
+              --user) MODE="user" ;;
+              --refresh-cmdline-tools) REFRESH=1 ;;
+              *)
+                echo "android-sdk-install: unknown argument: $arg" >&2
+                echo "usage: android-sdk-install.sh [--user|--system] [--refresh-cmdline-tools]" >&2
+                exit 2
+                ;;
+            esac
+          done
+          if [ -z "$MODE" ]; then
+            if [ "$(id -u)" = 0 ]; then MODE="system"; else MODE="user"; fi
+          fi
+
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
           URL='{{ cmdline_tools_url }}'
           PKGS="{{ sdk_pkgs | join(' ') }}"
-          LOCAL_BINS="${LOCAL_BINS:-$HOME/.local/bin}"
+          LOCAL_BINS="${LOCAL_BINS:-}"
 
-          if [ "$#" -gt 0 ] && [ "$1" = "--refresh-cmdline-tools" ]; then
-            rm -rf "$SDK/cmdline-tools/latest"
+          # adb/fastboot symlinks: mise rebuilds zsh's path array, so
+          # symlinks -- not PATH prepends -- are the durable mechanism;
+          # same convention the retired apt installer used with /usr/bin.
+          # sdkmanager is NOT symlink-safe (it resolves its SDK root
+          # relative to $0), so it stays reachable via the
+          # android-sdk-path zsh module or $ANDROID_HOME.
+          link_tools() {
+            target_dir="$1"
+            if [ "$MODE" = system ] && [ ! -w "$target_dir" ]; then
+              sudo mkdir -p "$target_dir"
+              for tool in adb fastboot; do
+                sudo ln -sf "$SDK/platform-tools/$tool" "$target_dir/$tool"
+              done
+            else
+              mkdir -p "$target_dir"
+              for tool in adb fastboot; do
+                ln -sf "$SDK/platform-tools/$tool" "$target_dir/$tool"
+              done
+            fi
+          }
+
+          if [ "$MODE" = system ]; then
+            [ "$REFRESH" = 0 ] || { echo "android-sdk-install: --refresh-cmdline-tools is user-lane only" >&2; exit 2; }
+            [ -x "$SDK/platform-tools/adb" ] || {
+              echo "android-sdk-install: no SDK at $SDK -- run the user lane first (install-user.sh or this script as a user)" >&2
+              exit 1
+            }
+            link_tools "${LOCAL_BINS:-/usr/local/bin}"
+            echo "android-sdk-install: system exposure ready in ${LOCAL_BINS:-/usr/local/bin}"
+            exit 0
           fi
 
+          # ---- user lane: full bootstrap ----
           if ! command -v java >/dev/null 2>&1; then
             echo "android-sdk-install: java is required for sdkmanager" >&2
             echo "  (apt install default-jre-headless, or -e PKGS_BYPASS=True handled it)" >&2
@@ -95,6 +167,9 @@
           command -v unzip >/dev/null 2>&1 || { echo "android-sdk-install: unzip is required" >&2; exit 1; }
 
           mkdir -p "$SDK/cmdline-tools"
+          if [ "$REFRESH" = 1 ]; then
+            rm -rf "$SDK/cmdline-tools/latest"
+          fi
           if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
             tmp="$(mktemp -d)"
             echo "android-sdk-install: fetching cmdline-tools from $URL"
@@ -116,16 +191,7 @@
           # shellcheck disable=SC2086 -- PKGS entries carry no spaces
           "$SVM" --install $PKGS
 
-          # adb/fastboot on PATH for every context (mise rebuilds zsh's
-          # path array, so symlinks -- not PATH prepends -- are the durable
-          # user-lane mechanism; same convention the retired apt installer
-          # used with /usr/bin). sdkmanager is NOT symlink-safe (it
-          # resolves its SDK root relative to $0), so it stays reachable
-          # via the android-sdk-path zsh module or $ANDROID_HOME.
-          mkdir -p "$LOCAL_BINS"
-          for tool in adb fastboot; do
-            ln -sf "$SDK/platform-tools/$tool" "$LOCAL_BINS/$tool"
-          done
+          link_tools "${LOCAL_BINS:-$HOME/.local/bin}"
           echo "android-sdk-install: SDK ready at $SDK"
   tasks:
     - import_tasks: tasks/compfuzor.includes
