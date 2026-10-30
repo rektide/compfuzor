@@ -35,9 +35,9 @@
 
 /** @typedef {"subvolume" | "directory" | "raw-gpt" | "oci" | "tar"} SourceScope */
 
-/** @typedef {"image" | "provision" | "all" | "status" | "personalize"} Mode */
+/** @typedef {"image" | "provision" | "all" | "status" | "personalize" | "tree-install" | "tree-replicate"} Mode */
 
-/** @typedef {{mode: Mode, force: boolean, link: boolean, name: string, source: string, playbooks: string[], hostname: string}} Args */
+/** @typedef {{mode: Mode, force: boolean, link: boolean, name: string, source: string, playbooks: string[], hostname: string, into: string, from: string, to: string}} Args */
 
 const { parseArgs } = require("node:util")
 const { spawnSync } = require("node:child_process")
@@ -94,6 +94,8 @@ function dispatchMode(invokedPath, positionals) {
   if (name === "machine-install-provision") return { mode: "provision", rest: positionals }
   if (name === "status-machined") return { mode: "status", rest: positionals }
   if (name === "machine-install-personalize") return { mode: "personalize", rest: positionals }
+  if (name === "tree-install") return { mode: "tree-install", rest: positionals }
+  if (name === "tree-replicate") return { mode: "tree-replicate", rest: positionals }
   const explicit = positionals[0]
   if (explicit === "image" || explicit === "provision" || explicit === "all" || explicit === "status") {
     return { mode: explicit, rest: positionals.slice(1) }
@@ -116,6 +118,9 @@ function parse(argv) {
       force: { type: "boolean" },
       link: { type: "boolean" },
       hostname: { type: "string" },
+      into: { type: "string" },
+      from: { type: "string" },
+      to: { type: "string" },
     },
   })
   const { mode, rest } = dispatchMode(process.argv[1], positionals)
@@ -131,7 +136,15 @@ function parse(argv) {
   }
   if (mode === "personalize") {
     if (rest.length < 1) throw new Error(usage(mode))
-    return { mode, force: false, link: false, name: rest[0], source: "", playbooks: [], hostname: values.hostname || rest[0] }
+    return { mode, force: false, link: false, name: rest[0], source: "", playbooks: [], hostname: values.hostname || rest[0], into: "", from: "", to: "" }
+  }
+  if (mode === "tree-install") {
+    if (rest.length < 2) throw new Error(usage(mode))
+    return { mode, force: !!values.force, link: false, name: rest[0], source: rest[1], playbooks: [], hostname: "", into: values.into || "", from: "", to: "" }
+  }
+  if (mode === "tree-replicate") {
+    if (rest.length < 1) throw new Error(usage(mode))
+    return { mode, force: false, link: false, name: rest[0], source: "", playbooks: [], hostname: "", into: "", from: values.from || "", to: values.to || "" }
   }
   if (rest.length < 2) throw new Error(usage(mode))
   const playbooks = mode === "all" ? rest.slice(2) : []
@@ -149,6 +162,8 @@ function usage(mode) {
     all: "machine-install [--force] NAME SOURCE_DIR [PLAYBOOK.pb ...]  (or: --link)",
     status: "status-machined   (list machined stores + mkosi raws; read-only)",
     personalize: "machine-install-personalize [--hostname H] NAME  (hostname + fresh machine-id + fresh ssh host keys)",
+    "tree-install": "tree-install [--force] --into DIR NAME SOURCE   (subvolume install onto any btrfs)",
+    "tree-replicate": "tree-replicate --from DIR --to [USER@HOST:]DIR NAME   (snapshot-chain btrfs send|receive; receive side needs only btrfs)",
   }
   return `usage: ${forms[mode]}`
 }
@@ -199,14 +214,84 @@ async function machineExists(name) {
  * @returns {string} mechanism description
  */
 function installByScope(scope, a) {
-  const dest = `${MACHINES_DIR}/${a.name}`
+  return installTree(scope, a.source, `${MACHINES_DIR}/${a.name}`, a)
+}
+
+/**
+ * Install a built tree as a subvolume at an arbitrary destination on any
+ * btrfs filesystem -- the general form behind both machined installs
+ * (machine-install-image) and tree-model deployment (tree-install).
+ *
+ * @param {string} scope - source scope from detectScope
+ * @param {string} source - the built tree path
+ * @param {string} dest - destination subvolume path
+ * @param {Args} a - args (force)
+ * @returns {string} mechanism description
+ */
+function installTree(scope, source, dest, a) {
   if (scope === "subvolume") {
-    run("btrfs", ["subvolume", "snapshot", a.source, dest])
+    run("btrfs", ["subvolume", "snapshot", source, dest])
     return "btrfs subvolume snapshot (O(1))"
   }
   run("btrfs", ["subvolume", "create", dest])
-  run("cp", ["-a", "--reflink=always", `${a.source}/.`, `${dest}/`])
+  run("cp", ["-a", "--reflink=always", `${source}/.`, `${dest}/`])
   return "subvolume + cp --reflink=always (~zero bytes)"
+}
+
+/**
+ * tree-install NAME SOURCE --into DIR: install a built tree as subvolume
+ * DIR/NAME on any btrfs filesystem. Explicit --into by design -- the tree
+ * model is general btrfs delivery, not the machined store.
+ *
+ * @param {Args} a
+ * @returns {Promise<string>} mechanism description
+ */
+async function treeInstall(a) {
+  assertNativeBacking()
+  if (!a.into) throw new Error(usage("tree-install"))
+  const dest = `${a.into}/${a.name}`
+  if (await fsp.stat(dest).then(() => true, () => false)) {
+    if (!a.force) throw new Error(`${dest} exists (use --force to replace)`)
+    run("btrfs", ["subvolume", "delete", dest])
+  }
+  const scope = await detectScope(a.source)
+  return installTree(scope, a.source, dest, a)
+}
+
+/**
+ * tree-replicate NAME --from DIR (--to [USER@HOST:]DIR): snapshot-chain
+ * send/receive of subvolume DIR/NAME. Creates a readonly snapshot
+ * DIR/NAME@<stamp>, sends it (full, or -p delta against the snapshot in
+ * the DIR/.tree-replicate/NAME.last marker) piped into a local or ssh
+ * `btrfs receive`, and advances the marker only on success. Receive side
+ * needs no compfuzor tooling -- plain btrfs.
+ *
+ * @param {Args} a
+ */
+async function treeReplicate(a) {
+  if (!a.from || !a.to) throw new Error(usage("tree-replicate"))
+  const src = `${a.from}/${a.name}`
+  await fsp.stat(src).then(() => true, () => {
+    throw new Error(`no subvolume ${src}`)
+  })
+  const markerDir = `${a.from}/.tree-replicate`
+  await fsp.mkdir(markerDir, { recursive: true })
+  const marker = `${markerDir}/${a.name}.last`
+  const prev = (await fsp.readFile(marker, "utf8").catch(() => "")).trim()
+  const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 12)
+  const snap = `${src}@${stamp}`
+  if (await fsp.stat(snap).then(() => true, () => false)) throw new Error(`snapshot ${snap} exists already`)
+  run("btrfs", ["subvolume", "snapshot", "-r", src, snap])
+  const sendArgs = prev ? ["send", "-p", `${a.from}/${prev}`, snap] : ["send", snap]
+  const [sshHost, recvDir] = a.to.includes(":") ? [a.to.slice(0, a.to.indexOf(":")), a.to.slice(a.to.indexOf(":") + 1)] : ["", a.to]
+  const send = spawnSync("btrfs", sendArgs, { stdio: ["ignore", "pipe", "inherit"] })
+  if (send.status !== 0) throw new Error(`btrfs send failed (exit ${send.status})`)
+  const recv = sshHost
+    ? spawnSync("ssh", [sshHost, "--", "btrfs", "receive", recvDir], { input: send.stdout, stdio: ["pipe", "inherit", "inherit"] })
+    : spawnSync("btrfs", ["receive", recvDir], { input: send.stdout, stdio: ["pipe", "inherit", "inherit"] })
+  if (recv.status !== 0) throw new Error(`btrfs receive failed (exit ${recv.status}); marker not advanced`)
+  await fsp.writeFile(marker, snap.slice(a.from.length + 1) + "\n")
+  console.error(`tree-replicate: ${prev ? `delta from ${prev}` : "full"} ${snap} -> ${a.to}`)
 }
 
 /**
@@ -283,9 +368,15 @@ async function provisionMachine(a) {
   // Installed machines address by name; raw disk outputs (Format=disk, not
   // subvol-installable cross-fs) address by image path from var/output.
   const image = `var/output/${a.name}.raw`
+  const tree = `var/output/${a.name}`
   let target
   if (await machineExists(a.name)) {
     target = [`--machine=${a.name}`]
+  } else if (await fsp.stat(tree).then((s) => s.isDirectory()).catch(() => false)) {
+    // Tree-model output (Format=directory): provision runs against the
+    // bare tree via nspawn --directory -- same binds, same playbooks.
+    target = [`--directory=${tree}`]
+    console.error(`machine-install: ${a.name} not in ${MACHINES_DIR}; provisioning tree ${tree}`)
   } else if (await fsp.stat(image).then(() => true, () => false)) {
     target = [`--image=${image}`]
     console.error(`machine-install: ${a.name} not in ${MACHINES_DIR}; provisioning raw ${image}`)
@@ -444,7 +535,7 @@ async function linkModes(invokedPath) {
   const self = await fsp.realpath(invokedPath)
   const dir = basename(self)
   const here = self.slice(0, self.length - dir.length)
-  for (const mode of ["machine-install-image", "machine-install-provision", "status-machined", "machine-install-personalize"]) {
+  for (const mode of ["machine-install-image", "machine-install-provision", "status-machined", "machine-install-personalize", "tree-install", "tree-replicate"]) {
     await fsp.symlink(basename(self), here + mode).catch((e) => {
       if (e.code !== "EEXIST") throw e
     })
@@ -513,9 +604,12 @@ async function statusMachined() {
  */
 async function personalizeMachine(a) {
   const image = `var/output/${a.name}.raw`
+  const tree = `var/output/${a.name}`
   let target
   if (await machineExists(a.name)) {
     target = [`--machine=${a.name}`]
+  } else if (await fsp.stat(tree).then((s) => s.isDirectory()).catch(() => false)) {
+    target = [`--directory=${tree}`]
   } else if (await fsp.stat(image).then(() => true, () => false)) {
     target = [`--image=${image}`]
   } else {
@@ -552,6 +646,10 @@ async function main() {
     await statusMachined()
   } else if (a.mode === "personalize") {
     await personalizeMachine(a)
+  } else if (a.mode === "tree-install") {
+    console.error(`tree-install: ${a.name} -> ${a.into} via ${await treeInstall(a)}`)
+  } else if (a.mode === "tree-replicate") {
+    await treeReplicate(a)
   } else if (a.mode === "provision") {
     await provisionMachine(a)
     console.error(`machine-install: provisioned ${a.name}`)

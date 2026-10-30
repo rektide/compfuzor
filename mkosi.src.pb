@@ -111,6 +111,7 @@
       - mkosi.images/vps-seed
       - mkosi.images/vps-seed/mkosi.extra/usr/lib/systemd/system-preset
       - mkosi.images/oci
+      - mkosi.images/desktop-tree
       - mkosi.images/console
       - mkosi.images/console/mkosi.extra/usr/lib/systemd/system-preset
       - mkosi.images/desktop
@@ -381,6 +382,20 @@
           vicinae.src.pb
           resolved-mdns.etc.pb
           ssh-key.etc.pb
+      # Tree-model twin of the above: identical playbook chain, addressed
+      # at the directory output (provision resolves var/output/<name>/ as
+      # a directory target). Keep both lists in lockstep.
+      - name: provision/debos-desktop-tree
+        content: |
+          mise2.opt.pb
+          mise-pnpm.etc.pb
+          atuin.opt.pb
+          block-in-file.src.pb
+          zim2.opt.pb
+          umbriel.src.pb
+          vicinae.src.pb
+          resolved-mdns.etc.pb
+          ssh-key.etc.pb
       # desktop: KDE Plasma 6 / Wayland tier - console base + modern KDE
       # sets + wayland-y extras. Format=disk with mkosi's BUILT-IN partition
       # defs (standard ESP + root; systemd-boot + UKI from Bootable=yes) -
@@ -473,6 +488,24 @@
           GrowFileSystem=yes
           CopyFiles=/:/
           MountPoint=/:compress=zstd,noatime,lazytime
+      # Tree-model output: the same desktop (pkgsets, postinst) as a
+      # PLAIN DIRECTORY tree -- the send/receive-native artifact for the
+      # btrfs tree deploy model (tree-install/tree-replicate; not a
+      # machined concern). Boots nothing by itself: consumers install it
+      # as a subvolume, replicate, and personalize. Deliberate parity
+      # with the raw variant above -- same DESKTOP_PKGSETS loop.
+      - name: mkosi.images/desktop-tree/mkosi.conf
+        content: |
+          [Output]
+          Format=directory
+          Output=debos-desktop-tree
+          [Content]
+          Bootable=yes
+          RootPassword={{ENV.password}}
+          Packages=nodejs
+          {% for setname in DESKTOP_PKGSETS %}# {{ setname }} ({{ lookup('pkgs', setname) | length }})
+          Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
+          {% endfor %}
       # Same mise release install as the console subimage (mkosi postinsts
       # are per-image; src provisioning pins nodejs via mise .tool-versions
       # and execs `mise install`, so the binary must exist at build time).
