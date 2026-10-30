@@ -1,56 +1,112 @@
 ---
-# adb server -- the Android Debug Bridge daemon as a managed USER systemd
-# service, replacing the CLI's silent auto-spawn (any adb client that finds
-# no server on tcp:5037 double-forks a detached, unsupervised daemon that
-# lives until kill-server or reboot).
+# adb server -- SOCKET-ACTIVATED Android Debug Bridge daemon.
 #
-# HYBRID DEPLOY (watchman.srv.pb style): artifacts live once in system dirs
-# (/srv); every user activates the service themselves via bin/install-user.sh
-# (no sudo). Per-user semantics are the point: the server authenticates to
-# devices with ~/.android/adbkey -- a system-scope unit would present root's
-# key (new device authorization prompts) and share one device channel across
-# all users.
+# adb has no native systemd socket-activation support (no LISTEN_FDS/
+# sd_notify anywhere in the binary -- probed), but systemd-socket-proxyd
+# bridges that: systemd holds the public tcp:5037 listener at rest with
+# ZERO adb processes; the first client connection cold-starts the chain.
+# adb's own client-spawn can never take the port (connect() lands in the
+# systemd backlog and succeeds), which kills the auto-spawn problem at
+# the root instead of fighting it.
+#
+# Topology (three units, hybrid watchman.srv.pb style -- system artifacts
+# at /srv/adb-main, per-user activation via bin/install-user.sh, no sudo):
+#
+#   adb.socket        public 127.0.0.1:5037, WantedBy=default.target.
+#                     Same-stem pairing: triggers adb.service.
+#   adb.service       socket-activated proxyd bridging 5037 -> the real
+#                     server's private port. Requires= + BindsTo= +
+#                     After= adb-server.service: BindsTo is what makes
+#                     `adb kill-server` take the WHOLE pair down (Requires
+#                     alone leaves a running proxy RST-ing clients against
+#                     a dead server -- found live in the POC). No [Install]
+#                     -- it exists only as the socket's trigger target.
+#   adb-server.service  the real daemon: `adb -L tcp:<private> server
+#                     nodaemon` (genuinely foreground -- verified), private
+#                     port no client ever targets, Restart=on-failure so
+#                     crashes self-heal while clean kill-server exits stay
+#                     down. Also no [Install] -- pulled by the proxy.
+#
+# Lazy lifecycle: rest -> connection -> (server starts, wait-server.sh
+# gates on its port, proxyd accepts) -> served. kill-server -> both units
+# inactive, socket re-arms -> next client cold-starts again. The in-band
+# stop remains `systemctl --user stop adb.socket` (releasing the port
+# reopens the CLI-spawn window; bin/takeover.sh sweeps any squatter
+# before re-enabling).
 #
 # ASSUMES the android-sdk deployment's shared tree (android-sdk.etc.pb):
 # the binary is /opt/android-sdk/platform-tools/adb, same tree the client
 # symlinks resolve through, so server and clients cannot version-drift.
-# Cross-deployment assumption in the watchman.srv.pb tradition.
-#
-# SUPERVISION: `adb -L tcp:5037 server nodaemon` runs genuinely foreground
-# (verified: port lives with the process, no orphan on death). Restart=always
-# makes `adb kill-server` a 2s blip instead of a return to the unmanaged
-# spawn -- the in-band stop is `systemctl --user stop adb`. ExecStartPre
-# takeover.sh evicts any CLI-spawned server squatting on the port (clients
-# cannot be stopped from auto-spawning; the unit pre-empts and reclaims).
-# After a platform-tools refresh, `systemctl --user try-restart adb`
-# replaces the stale-inode server.
 - hosts: all
   vars:
     TYPE: adb
     ADB_BIN: /opt/android-sdk/platform-tools/adb
-    ADB_SOCKET: tcp:5037
+    adb_public_port: 5037
+    adb_server_port: 5049
+    adb_server_unit: adb-server
     SYSTEMD_SCOPE: user
     SYSTEMD_INSTALL: user
-    SYSTEMD_SERVICE: adb
-    SYSTEMD_UNITS:
-      Description: Android Debug Bridge server (shared SDK tree, per-user device keys)
-      Documentation: https://developer.android.com/tools/adb
-    SYSTEMD_SERVICES:
-      Type: exec
-      ExecStart: "{{ADB_BIN}} -L {{ADB_SOCKET}} server nodaemon"
-      ExecStartPre: "{{BINS_DIR}}/takeover.sh"
-      Restart: always
-      RestartSec: 2s
-    SYSTEMD_INSTALLS:
-      WantedBy: default.target
+    SYSTEMD_ROOTS: [ADB_SOCKET, ADB_PROXY, ADB_SERVER]
+    ADB_SOCKET:
+      SYSTEMD_SOCKET: adb
+      # Start at login (default.target), not at install time: the install
+      # lanes run socket-first, and the socket's start would fail while
+      # the proxy/server units are not yet linked in the same composite.
+      SYSTEMD_START: false
+      SYSTEMD_UNITS:
+        Description: Android Debug Bridge socket (public 127.0.0.1:{{adb_public_port}})
+        Documentation: https://developer.android.com/tools/adb
+      SYSTEMD_SOCKETS:
+        ListenStream: "127.0.0.1:{{adb_public_port}}"
+      SYSTEMD_INSTALLS:
+        WantedBy: default.target
+    ADB_PROXY:
+      SYSTEMD_SERVICE: adb
+      SYSTEMD_ENABLE: false
+      SYSTEMD_START: false
+      SYSTEMD_INSTALLS: false
+      SYSTEMD_UNITS:
+        Description: Android Debug Bridge socket proxy ({{adb_public_port}} -> {{adb_server_port}})
+        Requires: "{{adb_server_unit}}.service"
+        BindsTo: "{{adb_server_unit}}.service"
+        After: "{{adb_server_unit}}.service"
+      SYSTEMD_SERVICES:
+        ExecStart: "/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:{{adb_server_port}}"
+        ExecStartPre: "{{BINS_DIR}}/wait-server.sh"
+    ADB_SERVER:
+      SYSTEMD_SERVICE: "{{adb_server_unit}}"
+      SYSTEMD_ENABLE: false
+      SYSTEMD_START: false
+      SYSTEMD_INSTALLS: false
+      SYSTEMD_UNITS:
+        Description: Android Debug Bridge server (shared SDK tree, per-user device keys, private port)
+        Documentation: https://developer.android.com/tools/adb
+      SYSTEMD_SERVICES:
+        Type: exec
+        ExecStart: "{{ADB_BIN}} -L tcp:{{adb_server_port}} server nodaemon"
+        Restart: on-failure
+        RestartSec: 1s
     BINS:
-      # Orphan takeover (ExecStartPre): a CLI-spawned detached server holding
-      # the socket would make the unit fail to bind. Evict it first -- same
-      # user, same keys, so kill-server is always legitimate here. Failure
-      # (no server running) is the normal case: exit 0 either way.
+      # Cold-start gate (proxy ExecStartPre): Type=exec counts "started"
+      # at exec, not bind -- wait for the real server's port to accept
+      # before proxyd accept()s the inherited listener, or the first
+      # proxied connection races the daemon and gets RST'd.
+      - name: wait-server.sh
+        content: |
+          for _ in $(seq 1 50); do
+            if (exec 3<>/dev/tcp/127.0.0.1/{{adb_server_port}}) 2>/dev/null; then
+              exit 0
+            fi
+            sleep 0.1
+          done
+          echo "wait-server: real adb server never listened on {{adb_server_port}}" >&2
+          exit 1
+      # Manual sweep: if the socket unit was stopped and a CLI-spawned
+      # server squatted 127.0.0.1:{{adb_public_port}}, evict it before
+      # (re)enabling adb.socket, which would otherwise fail to bind.
       - name: takeover.sh
         content: |
-          "{{ADB_BIN}}" -L {{ADB_SOCKET}} kill-server >/dev/null 2>&1 || true
+          "{{ADB_BIN}}" -L tcp:{{adb_public_port}} kill-server >/dev/null 2>&1 || true
           exit 0
   tasks:
     - import_tasks: tasks/compfuzor.includes
