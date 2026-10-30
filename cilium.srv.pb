@@ -9,6 +9,11 @@
     # pre-release as of 2026-10-29; newest stable is 1.20.4). Keep agent and
     # operator versions matched when moving this.
     cilium_version: v1.21.0-pre.3
+    # Mirror k3s.srv.pb's derivation (this playbook must render standalone;
+    # a previous reference to CLUSTER_DOMAIN without defining it failed the
+    # whole render).
+    DOMAIN: "{{domain|default('base.yoyodyne.example.net')}}"
+    CLUSTER_DOMAIN: "cluster.{{DOMAIN}}"
     BINS:
       - name: install-cilium
         content: |
