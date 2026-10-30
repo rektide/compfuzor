@@ -463,13 +463,16 @@
           # flat btrfs (compress on mount, not mkfs-level), no SizeMaxBytes
           # so root grows by weight into what ESP leaves. First boot grows
           # it further (shipped repart.d defs) and appends swap.
+          # MountPoint= splits PATH:OPTIONS on COLONS -- compress=zstd:3
+          # parses as extra args and the whole option is dropped; plain
+          # compress=zstd (level 3 is the default anyway).
           [Partition]
           Type=root
           Format=btrfs
           Label=root
           GrowFileSystem=yes
           CopyFiles=/:/
-          MountPoint=/:compress=zstd:3,noatime,lazytime
+          MountPoint=/:compress=zstd,noatime,lazytime
       # Same mise release install as the console subimage (mkosi postinsts
       # are per-image; src provisioning pins nodejs via mise .tool-versions
       # and execs `mise install`, so the binary must exist at build time).
