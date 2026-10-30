@@ -461,12 +461,12 @@ async function linkModes(invokedPath) {
   const self = await fsp.realpath(invokedPath)
   const dir = basename(self)
   const here = self.slice(0, self.length - dir.length)
-  for (const mode of ["machine-install-image", "machine-install-provision"]) {
+  for (const mode of ["machine-install-image", "machine-install-provision", "status-machined"]) {
     await fsp.symlink(basename(self), here + mode).catch((e) => {
       if (e.code !== "EEXIST") throw e
     })
   }
-  console.error(`machine-install: linked image/provision modes beside ${here}`)
+  console.error(`machine-install: linked image/provision/status modes beside ${here}`)
 }
 
 main().catch((e) => {
