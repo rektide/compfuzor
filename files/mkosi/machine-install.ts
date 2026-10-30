@@ -359,7 +359,7 @@ async function provisionMachine(a) {
     "systemd-nspawn",
     [
       "--quiet", ...target,
-      `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root"
+      `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
       "/bin/sh", "-c",
       "mkdir -p /root/.local/share/pnpm && command -v corepack >/dev/null 2>&1 && corepack enable --install-directory /usr/local/bin 2>/dev/null || true",
     ],
@@ -372,7 +372,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root"
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
         "/bin/sh", "-c", script, "provision", pb,
       ],
       { stdio: "inherit" },
@@ -421,7 +421,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root"
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
         "--setenv=ZIM_HOST_DIR=/opt/zim2-main",
         "/bin/bash", "-c",
         'if [ ! -f "$1" ] || [ ! -d "${ZIM_HOST_DIR:-}" ]; then exit 0; fi\n' +
@@ -442,7 +442,7 @@ async function provisionMachine(a) {
   const cleanup = spawnSync(
     "systemd-nspawn",
     [
-      "--quiet", ...target, "--setenv=HOME=/root"
+      "--quiet", ...target, "--setenv=HOME=/root",
       "/bin/sh", "-c",
       'f=/usr/local/bin/node; if [ -f "$f" ] && [ ! -s "$f" ] && [ ! -x "$f" ]; then rm -f "$f"; echo "machine-install: removed empty node bind stub $f"; fi',
     ],
