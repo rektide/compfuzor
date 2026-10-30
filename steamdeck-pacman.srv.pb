@@ -43,6 +43,15 @@
       - pkgconfig
       - irssi
       - mosh
+      # fonts (post-reimage deck had zero nerd fonts):
+      # IosevkaTerm Nerd Font Mono — best measured coverage of opencode's
+      # 57-glyph set (1 miss); terminal-focused variant, not the full
+      # ttf-iosevka-nerd family.
+      # Berkeley Mono: proprietary/paid (berkeleygraphics.com), no repo
+      # package on any distro — licensed files would drop into
+      # /usr/local/share/fonts instead (offload-persistent here).
+      - ttf-iosevkaterm-nerd
+      - ttf-nerd-fonts-symbols
     BINS:
       - name: install-pkgs.sh
         content: |
