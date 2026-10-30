@@ -391,16 +391,13 @@
           [Output]
           Format=disk
           Output=debos-desktop
-          # Disk floor sized for provisioning comfort, NOT a ceiling: the
-          # image ships a first-boot repart def (usr/lib/repart.d) that
-          # grows root to fill whatever it is written to. 18G gives ~8G
-          # headroom over the ~10G provisioned contents; the provision
-          # runner grows the root partition to this floor offline before
-          # its first exec (mkosi itself sizes partitions to content).
-          # (RootSizeMinBytes= is rejected by mkosi 27 "Unknown setting";
-          # a custom mkosi.repart/ dir REPLACES the built-in defs -- losing
-          # the ESP -- so neither route works here.)
-          OutputSize=18G
+          # Artifact sizing: content + ~1G provisioning headroom (the
+          # "+500M-ish spare" philosophy -- no offline grow pass; first
+          # boot creates swap and grows root to the real disk via the
+          # shipped repart.d defs). ESP(1G fixed) + btrfs root take the
+          # rest at build. (RootSizeMinBytes= is rejected by mkosi 27
+          # "Unknown setting"; sizing lives in mkosi.repart/50-root.conf.)
+          OutputSize=12G
           [Content]
           Bootable=yes
           # Console login parity (subimages are separate mkosi invocations).
@@ -416,16 +413,63 @@
           Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
           {% endfor %}
       # First-boot root growth: systemd-repart.service applies
-      # /usr/lib/repart.d defs once at first boot. A type-matched root
-      # def with no size constraints grows the root partition (and its
-      # ext4) into all space the disk offers -- an 18G image dd-ed to a
-      # 128G stick boots as a 128G machine. Composes with mkosi's own
-      # boot-time ESP/XBOOTLDR growth defs; provisioning-time headroom is
-      # handled separately (offline grow in machine-install.ts prep).
+      # /usr/lib/repart.d defs once at first boot. The root def carries
+      # Weight=10 so growth favors root over the 20-swap def (Weight=1):
+      # both partitions grow, root gets the lion's share. Provisioning-
+      # time headroom is just the build's OutputSize margin -- no offline
+      # grow pass (deliberately dropped 2026-10-30: smaller artifact,
+      # first boot does real sizing).
       - name: mkosi.images/desktop/mkosi.extra/usr/lib/repart.d/50-grow-root.conf
         content: |
           [Partition]
           Type=root
+          Weight=10
+      # First-boot swap: created from free space (appended after root) on
+      # first boot, keeping the BUILT artifact at ESP+content. Discoverable
+      # `swap` type => systemd-gpt-auto-generator activates it with no
+      # fstab. 16G floor ("lots more on lots of systems"), 64G ceiling so
+      # huge disks don't hand half themselves to swap; Weight=1 vs root 10.
+      - name: mkosi.images/desktop/mkosi.extra/usr/lib/repart.d/20-swap.conf
+        content: |
+          [Partition]
+          Type=swap
+          Format=swap
+          Label=swap
+          SizeMinBytes=16G
+          SizeMaxBytes=64G
+          Weight=1
+      # Build-time partition defs (a custom mkosi.repart/ REPLACES mkosi's
+      # built-ins -- previously avoided, now deliberate: we want a bigger
+      # fixed ESP and a btrfs root, neither of which the built-ins offer).
+      # Shapes mirror the universal-kit disk sample minus its BIOS-grub and
+      # A/B subvolume machinery: desktop is UEFI-only with a flat root.
+      - name: mkosi.images/desktop/mkosi.repart/10-esp.conf
+        content: |
+          # EFI System Partition, 1G fixed: one UKI is ~238M, so 512M
+          # (the built-in sizing) holds barely one kernel -- 1G fits
+          # three-plus UKIs plus fwupd bits. Fixed so it never fights
+          # root for growth weight.
+          [Partition]
+          Type=esp
+          Format=vfat
+          Label=esp
+          SizeMinBytes=1G
+          SizeMaxBytes=1G
+          CopyFiles=/boot:/
+          CopyFiles=/efi:/
+      - name: mkosi.images/desktop/mkosi.repart/50-root.conf
+        content: |
+          # Discoverable root (auto-mounted by systemd-gpt-auto-generator),
+          # flat btrfs (compress on mount, not mkfs-level), no SizeMaxBytes
+          # so root grows by weight into what ESP leaves. First boot grows
+          # it further (shipped repart.d defs) and appends swap.
+          [Partition]
+          Type=root
+          Format=btrfs
+          Label=root
+          GrowFileSystem=yes
+          CopyFiles=/:/
+          MountPoint=/:compress=zstd:3,noatime,lazytime
       # Same mise release install as the console subimage (mkosi postinsts
       # are per-image; src provisioning pins nodejs via mise .tool-versions
       # and execs `mise install`, so the binary must exist at build time).
