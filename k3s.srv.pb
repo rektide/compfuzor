@@ -209,10 +209,14 @@
     # k3s server
     # `k3s_*` names are inventory-facing inputs. Ansible play vars outrank
     # inventory vars, so inventory must not try to override these derived
-    # uppercase runtime names directly.
-    CLUSTER_CIDR: "{{k3s_cluster_cidr|default('10.39.0.0/16')}}"
-    SERVICE_CIDR: "{{k3s_service_cidr|default('10.40.0.0/16')}}"
-    CLUSTER_DNS: "{{k3s_cluster_dns|default('10.40.0.2')}}"
+    # uppercase runtime names directly. Resolution order per input:
+    #   explicit k3s_* split (workhorse keeps k3s control-plane distinct)
+    #   > lowercase planning vars (cluster_id-derived in the inventory)
+    #   > playbook fallback. This keeps single-clusters from having to
+    # statically restate the same CIDRs under two names.
+    CLUSTER_CIDR: "{{k3s_cluster_cidr|default(cluster_cidr|default('10.39.0.0/16'))}}"
+    SERVICE_CIDR: "{{k3s_service_cidr|default(service_cidr|default('10.40.0.0/16'))}}"
+    CLUSTER_DNS: "{{k3s_cluster_dns|default(cluster_dns|default('10.40.0.2'))}}"
     FLANNEL_BACKEND: none
     LOCAL_PROVISIONER_PATH: "{{VAR}}/local-provisioner"
     DISABLE:
@@ -254,6 +258,18 @@
     # 10%, which demands hundreds of GiB on large shared host filesystems.
     # Inventory can override either signal with a percentage or fixed quantity.
     KUBELET_EVICTION_MINIMUM_RECLAIM: "{{k3s_kubelet_eviction_minimum_reclaim|default('nodefs.available=3%,imagefs.available=3%')}}"
+    # Kubelet DISK eviction policy (nodefs = host filesystem, imagefs =
+    # container images; on most of our hosts they are the same filesystem).
+    # Both thresholds are absolute-Gi floors by default: a percentage of a
+    # large shared filesystem demands hundreds of GiB (observed on
+    # workhorse). Soft trips first, must hold for the grace period, then
+    # evicts gracefully; hard evicts immediately. Empty string disables a
+    # threshold. Inventory overrides keep the same shape, e.g.:
+    #   k3s_disk_eviction_hard: "nodefs.available<25Gi,imagefs.available<30Gi"
+    #   k3s_disk_eviction_soft: "nodefs.available<30Gi,imagefs.available<35Gi"
+    KUBELET_DISK_EVICTION_HARD: "{{k3s_disk_eviction_hard|default('nodefs.available<10Gi,imagefs.available<10Gi')}}"
+    KUBELET_DISK_EVICTION_SOFT: "{{k3s_disk_eviction_soft|default('nodefs.available<15Gi,imagefs.available<15Gi')}}"
+    KUBELET_DISK_EVICTION_SOFT_GRACE: "{{k3s_disk_eviction_soft_grace_period|default('2m')}}"
     # Kubelet pass-through arguments. Accepts either one string (backwards
     # compatible) or a list; every item becomes its own repeated
     # `--kubelet-arg <item>`. Keep host/storage-specific policy in inventory.
@@ -318,6 +334,8 @@
     - "{{ '--private-registry $PRIVATE_REGISTRY' if PRIVATE_REGISTRY|default(False) else '' }}"
     # ExecStart needs %% to pass a literal percent through systemd specifiers.
     - "--kubelet-arg eviction-minimum-reclaim={{KUBELET_EVICTION_MINIMUM_RECLAIM|replace('%', '%%')}}"
+    - "{{ ('--kubelet-arg eviction-hard=' ~ KUBELET_DISK_EVICTION_HARD|replace('%', '%%')) if KUBELET_DISK_EVICTION_HARD else '' }}"
+    - "{{ ('--kubelet-arg eviction-soft=' ~ KUBELET_DISK_EVICTION_SOFT|replace('%', '%%') ~ ' --kubelet-arg eviction-soft-grace-period=nodefs.available=' ~ KUBELET_DISK_EVICTION_SOFT_GRACE ~ ',imagefs.available=' ~ KUBELET_DISK_EVICTION_SOFT_GRACE) if KUBELET_DISK_EVICTION_SOFT else '' }}"
     - "{{ _KUBELET_ARGS | map('regex_replace', '^(.*)$', '--kubelet-arg \\1') | join(' ') }}"
     agentArgs: {}
     serverArgs:
