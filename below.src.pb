@@ -41,10 +41,13 @@
 
     # ENV lands in {{DIR}}/env; SYSTEMD_SERVICES_DEFAULT injects it into the
     # unit as EnvironmentFile=-{{DIR}}/env, so daemon env is declared once.
-    # CLANG: below's bpf bits want clang at build time (proven on this host).
-    # RUST_LIB_BACKTRACE: ported from upstream's unit (backtraces on error).
+    # CLANG: below's bpf build compiles exitstat.bpf.c via libbpf-cargo, which
+    # reads $CLANG for the compiler binary. Hardcoding clang-18 broke hosts
+    # whose default clang is newer (n: clang 19) -- default to plain clang and
+    # let a host override via CLANG_NAME. RUST_LIB_BACKTRACE: ported from
+    # upstream's unit (backtraces on error).
     ENV:
-      CLANG: clang-18
+      CLANG: "{{ CLANG_NAME|default('clang') }}"
       RUST_LIB_BACKTRACE: "1"
 
     SYSTEMD_UNITS:
