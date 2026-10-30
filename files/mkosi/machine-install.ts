@@ -10,6 +10,8 @@
  *                               or subvol create + reflink copy ~zero bytes)
  *   machine-install-provision   run compfuzor user-mode playbooks INSIDE a
  *                               machine (nspawn direct-exec, checkout RO)
+ *   status-machined             list machined images + built raws with
+ *                               sizes and dates (read-only; cleanup aid)
  * Run `machine-install --link` once to create the sibling symlinks beside
  * this file. Invoked as machine-install.ts (development), the first
  * positional names the mode: image | provision | all (default all).
@@ -33,7 +35,7 @@
 
 /** @typedef {"subvolume" | "directory" | "raw-gpt" | "oci" | "tar"} SourceScope */
 
-/** @typedef {"image" | "provision" | "all"} Mode */
+/** @typedef {"image" | "provision" | "all" | "status"} Mode */
 
 /** @typedef {{mode: Mode, force: boolean, link: boolean, name: string, source: string, playbooks: string[]}} Args */
 
@@ -44,17 +46,19 @@ const os = require("node:os")
 const fsp = require("node:fs/promises")
 
 const MACHINES_DIR = "/var/lib/machines"
-// pnpm global operations (link -g, add -g) demand PNPM_HOME AND that the
-// global bin dir be somewhere on PATH; pnpm >= 12 uses $PNPM_HOME/bin
-// (older layout was PNPM_HOME itself). They go AFTER /usr/local/bin and
-// the standard paths: pnpm add -g writes cmd-shims (npx tsx ...) that die
-// in lane envs without npx, and they must not shadow compfuzor's own
-// deployment bins at /usr/local/bin. Presence, not priority, satisfies
-// pnpm's check.
-const PNPM_ENV = [
-  "--setenv=PNPM_HOME=/root/.local/share/pnpm",
-  "--setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/share/pnpm/bin:/root/.local/share/pnpm",
-]
+// RETIRED (2026-10-30): the runner used to inject PNPM_HOME and a PATH
+// with the pnpm bin dirs into every nspawn exec. mise-pnpm.etc.pb now
+// owns that env end to end: the /usr/local/bin pnpm wrapper exports
+// PNPM_HOME and puts $PNPM_HOME/bin on PATH itself, the zim module
+// carries it into shells, and env.export records it. If mise ever stops
+// being the tool source, restore an explicit env here -- pnpm global
+// operations (add -g/link -g) demand PNPM_HOME set AND its bin dir on
+// PATH (ERR_PNPM_GLOBAL_BIN_DIR_NOT_IN_PATH; pnpm >= 12 uses
+// $PNPM_HOME/bin, older layouts PNPM_HOME itself).
+// const PNPM_ENV = [
+//   "--setenv=PNPM_HOME=/root/.local/share/pnpm",
+//   "--setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/share/pnpm/bin:/root/.local/share/pnpm",
+// ]
 const DEFAULT_PLAYBOOKS = ["mise2.opt.pb", "zim2.opt.pb"]
 
 /**
@@ -88,8 +92,9 @@ function dispatchMode(invokedPath, positionals) {
   const name = basename(invokedPath)
   if (name === "machine-install-image") return { mode: "image", rest: positionals }
   if (name === "machine-install-provision") return { mode: "provision", rest: positionals }
+  if (name === "status-machined") return { mode: "status", rest: positionals }
   const explicit = positionals[0]
-  if (explicit === "image" || explicit === "provision" || explicit === "all") {
+  if (explicit === "image" || explicit === "provision" || explicit === "all" || explicit === "status") {
     return { mode: explicit, rest: positionals.slice(1) }
   }
   return { mode: "all", rest: positionals }
@@ -119,6 +124,9 @@ function parse(argv) {
     if (rest.length < 1) throw new Error(usage(mode))
     return { mode, force: !!values.force, link: !!values.link, name: rest[0], source: "", playbooks: rest.slice(1) }
   }
+  if (mode === "status") {
+    return { mode, force: false, link: false, name: "", source: "", playbooks: [] }
+  }
   if (rest.length < 2) throw new Error(usage(mode))
   const playbooks = mode === "all" ? rest.slice(2) : []
   return { mode, force: !!values.force, link: !!values.link, name: rest[0], source: rest[1], playbooks }
@@ -133,6 +141,7 @@ function usage(mode) {
     image: "machine-install-image [--force] NAME SOURCE_DIR",
     provision: "machine-install-provision NAME [PLAYBOOK.pb ...]",
     all: "machine-install [--force] NAME SOURCE_DIR [PLAYBOOK.pb ...]  (or: --link)",
+    status: "status-machined   (list machined stores + mkosi raws; read-only)",
   }
   return `usage: ${forms[mode]}`
 }
@@ -290,6 +299,30 @@ async function provisionMachine(a) {
       { stdio: "inherit" },
     )
     if (grow.status !== 0) throw new Error(`root grow failed for ${image} (systemd-repart exit ${grow.status})`)
+    // Bake the operator key for headless root login (ticket
+    // compfuzor-mkosi-ssh-key): default ~/.ssh/dynabook.pub (proven
+    // headless); MACHINE_INSTALL_SSH_PUBKEY overrides with a path or a
+    // literal "ssh-..." key. Idempotent: appends only when absent.
+    const keySrc = process.env.MACHINE_INSTALL_SSH_PUBKEY || join(os.homedir(), ".ssh", "dynabook.pub")
+    let pubkey = keySrc.startsWith("ssh-") ? keySrc : await fsp.readFile(keySrc, "utf8").catch(() => "")
+    pubkey = pubkey.trim()
+    if (pubkey) {
+      console.error(`machine-install: baking ${basename(keySrc)} into /root/.ssh/authorized_keys`)
+      const key = spawnSync(
+        "systemd-nspawn",
+        [
+          "--quiet", ...target, "--setenv=HOME=/root", `--setenv=BAKED_KEY=${pubkey}`,
+          "/bin/sh", "-c",
+          'mkdir -p /root/.ssh && chmod 700 /root/.ssh\n' +
+            'touch /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys\n' +
+            'grep -qF "$BAKED_KEY" /root/.ssh/authorized_keys || echo "$BAKED_KEY" >> /root/.ssh/authorized_keys',
+        ],
+        { stdio: "inherit" },
+      )
+      if (key.status !== 0) throw new Error(`ssh-key bake failed (exit ${key.status})`)
+    } else {
+      console.error("machine-install: note: no ssh pubkey found to bake (set MACHINE_INSTALL_SSH_PUBKEY)")
+    }
   } else {
     throw new Error(`no machine ${a.name} in ${MACHINES_DIR} and no ${image} (cwd-relative)`)
   }
@@ -326,7 +359,7 @@ async function provisionMachine(a) {
     "systemd-nspawn",
     [
       "--quiet", ...target,
-      `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", ...PNPM_ENV,
+      `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root"
       "/bin/sh", "-c",
       "mkdir -p /root/.local/share/pnpm && command -v corepack >/dev/null 2>&1 && corepack enable --install-directory /usr/local/bin 2>/dev/null || true",
     ],
@@ -339,7 +372,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", ...PNPM_ENV,
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root"
         "/bin/sh", "-c", script, "provision", pb,
       ],
       { stdio: "inherit" },
@@ -362,13 +395,12 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", ...PNPM_ENV,
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
         "/bin/bash", "-c",
-        // pnpm global ops (add -g/link -g) fail unless PNPM_HOME is also
-        // on PATH ("global bin directory is not in PATH"); project-local
-        // pnpm i does not care. PNPM_ENV supplies the variable.
-        'export PATH="${PNPM_HOME:-/root/.local/share/pnpm}:$PATH"\n' +
-          'if [ ! -f "$1" ]; then echo "machine-install: no install.sh at $1 (skip)"; exit 0; fi\nexec bash "$1"',
+        // pnpm env (PNPM_HOME + bin dirs on PATH) used to be injected
+        // here by the runner; mise-pnpm's /usr/local/bin wrapper now
+        // supplies it at exec time (see the RETIRED note above).
+        'if [ ! -f "$1" ]; then echo "machine-install: no install.sh at $1 (skip)"; exit 0; fi\nexec bash "$1"',
         "lane", install,
       ],
       { stdio: "inherit" },
@@ -389,7 +421,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root", ...PNPM_ENV,
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root"
         "--setenv=ZIM_HOST_DIR=/opt/zim2-main",
         "/bin/bash", "-c",
         'if [ ! -f "$1" ] || [ ! -d "${ZIM_HOST_DIR:-}" ]; then exit 0; fi\n' +
@@ -410,7 +442,7 @@ async function provisionMachine(a) {
   const cleanup = spawnSync(
     "systemd-nspawn",
     [
-      "--quiet", ...target, "--setenv=HOME=/root", ...PNPM_ENV,
+      "--quiet", ...target, "--setenv=HOME=/root"
       "/bin/sh", "-c",
       'f=/usr/local/bin/node; if [ -f "$f" ] && [ ! -s "$f" ] && [ ! -x "$f" ]; then rm -f "$f"; echo "machine-install: removed empty node bind stub $f"; fi',
     ],
@@ -445,10 +477,48 @@ main().catch((e) => {
 /**
  * Entry point.
  */
+/**
+ * status-machined: inventory our machine images and build artifacts.
+ * Two pools: machined's store (imported/bootable machines) and the mkosi
+ * deployment's var/output (built raws). Both accrue over iterations; this
+ * lists name, apparent size, on-disk (sparse) size, and mtime so stale
+ * artifacts can be deleted deliberately. Read-only -- deletion stays a
+ * human decision (machinectl remove <name>; rm var/output/<file>).
+ */
+async function statusMachined() {
+  const fmt = (n) => (n < 1024 ? `${n}M` : `${(n / 1024).toFixed(1)}G`)
+  const row = (pool, name, apparent, disk, mtime) =>
+    console.log(`${pool}\t${name}\t${fmt(apparent)}\t${fmt(disk)}\t${mtime.toISOString().slice(0, 16).replace("T", " ")}`)
+  console.log("POOL\tNAME\tSIZE\tON-DISK\tMODIFIED")
+  for (const entry of await fsp.readdir(MACHINES_DIR, { withFileTypes: true }).catch(() => [])) {
+    if (entry.name === "raw") continue
+    const p = join(MACHINES_DIR, entry.name)
+    const st = await fsp.stat(p).catch(() => null)
+    if (!st) continue
+    const du = spawnSync("du", ["-sm", p], { encoding: "utf8" })
+    const disk = Number(du.stdout?.split("\t")[0] || 0)
+    row("machine", entry.name, Math.round(st.size / 1048576), disk, st.mtime)
+  }
+  const outdir = join(process.cwd(), "var", "output")
+  for (const entry of await fsp.readdir(outdir, { withFileTypes: true }).catch(() => [])) {
+    const p = join(outdir, entry.name)
+    const st = await fsp.stat(p).catch(() => null)
+    if (!st) continue
+    let disk = Math.round(st.size / 1048576)
+    if (entry.isDirectory()) {
+      const du = spawnSync("du", ["-sm", p], { encoding: "utf8" })
+      disk = Number(du.stdout?.split("\t")[0] || 0)
+    }
+    row("artifact", entry.name, Math.round(st.size / 1048576), disk, st.mtime)
+  }
+}
+
 async function main() {
   const a = parse(process.argv.slice(2))
   if (a.link) return linkModes(process.argv[1])
-  if (a.mode === "provision") {
+  if (a.mode === "status") {
+    await statusMachined()
+  } else if (a.mode === "provision") {
     await provisionMachine(a)
     console.error(`machine-install: provisioned ${a.name}`)
   } else if (a.mode === "image") {

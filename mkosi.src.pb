@@ -386,15 +386,16 @@
           [Output]
           Format=disk
           Output=debos-desktop
-          # Root headroom floor: without it mkosi sizes the image to the
-          # package set (~10G), leaving no room for the in-machine provision
-          # story (source builds + dev deps + mise toolchains land INSIDE;
-          # 24G observed necessary). OutputSize floors the whole disk; root
-          # is the trailing growable partition so it absorbs the remainder.
-          # (RootSizeMinBytes= was rejected by mkosi 27 "Unknown setting";
+          # Disk floor sized for provisioning comfort, NOT a ceiling: the
+          # image ships a first-boot repart def (usr/lib/repart.d) that
+          # grows root to fill whatever it is written to. 18G gives ~8G
+          # headroom over the ~10G provisioned contents; the provision
+          # runner grows the root partition to this floor offline before
+          # its first exec (mkosi itself sizes partitions to content).
+          # (RootSizeMinBytes= is rejected by mkosi 27 "Unknown setting";
           # a custom mkosi.repart/ dir REPLACES the built-in defs -- losing
           # the ESP -- so neither route works here.)
-          OutputSize=24G
+          OutputSize=18G
           [Content]
           Bootable=yes
           # Console login parity (subimages are separate mkosi invocations).
@@ -403,9 +404,23 @@
           Packages=systemd-boot-efi
           # Runtime for the embedded repart TypeScript CLI (kit parity).
           Packages=nodejs
+          # First-boot root growth (see the mkosi.extra repart.d def below):
+          # dd-ed sticks larger than the image grow root on first boot.
+          Packages=systemd-repart
           {% for setname in DESKTOP_PKGSETS %}# {{ setname }} ({{ lookup('pkgs', setname) | length }})
           Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
           {% endfor %}
+      # First-boot root growth: systemd-repart.service applies
+      # /usr/lib/repart.d defs once at first boot. A type-matched root
+      # def with no size constraints grows the root partition (and its
+      # ext4) into all space the disk offers -- an 18G image dd-ed to a
+      # 128G stick boots as a 128G machine. Composes with mkosi's own
+      # boot-time ESP/XBOOTLDR growth defs; provisioning-time headroom is
+      # handled separately (offline grow in machine-install.ts prep).
+      - name: mkosi.images/desktop/mkosi.extra/usr/lib/repart.d/50-grow-root.conf
+        content: |
+          [Partition]
+          Type=root
       # Same mise release install as the console subimage (mkosi postinsts
       # are per-image; src provisioning pins nodejs via mise .tool-versions
       # and execs `mise install`, so the binary must exist at build time).

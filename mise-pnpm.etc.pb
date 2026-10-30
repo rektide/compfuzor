@@ -73,6 +73,14 @@
           #!/bin/sh
           export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-$HOME/.config/mise2/config}"
           export PNPM_HOME="${PNPM_HOME:-$HOME/.local/share/pnpm}"
+          # Self-sufficient since the provision runner retired its env
+          # injection: pnpm global ops demand PNPM_HOME's bin dirs ON PATH
+          # (ERR_PNPM_GLOBAL_BIN_DIR_NOT_IN_PATH; pnpm >= 12 uses
+          # $PNPM_HOME/bin, older layouts PNPM_HOME itself). /usr/local/bin
+          # stays ahead: pnpm add -g cmd-shims must not shadow deployment
+          # bins.
+          case ":$PATH:" in *":$PNPM_HOME/bin:"*) ;; *) export PATH="$PATH:$PNPM_HOME/bin" ;; esac
+          case ":$PATH:" in *":$PNPM_HOME:"*) ;; *) export PATH="$PATH:$PNPM_HOME" ;; esac
           pnpm_bin="$(mise which pnpm 2>/dev/null)" || pnpm_bin=""
           if [ -z "$pnpm_bin" ] || [ "$pnpm_bin" = "/usr/local/bin/pnpm" ] || [ ! -x "$pnpm_bin" ]; then
               echo "mise-pnpm: pnpm is not installed as a mise tool under MISE_CONFIG_DIR=$MISE_CONFIG_DIR (run: mise use -g pnpm)" >&2
