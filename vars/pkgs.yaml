@@ -1580,6 +1580,16 @@ OPENSTACK_NODE:
   - quantum-plugin-openvswitch
   - quantum-plugin-openvswitch-agent
 ANDROID:
+  # 2026-10-30 cleanup: the apt-side android SDK era is over. The
+  # google-android-*-installer family was purged (platform-tools
+  # half-configure collision; every Google bit redundant with the
+  # user SDK -- see android-sdk.etc.pb), Debian's adb/fastboot/adbd
+  # went with it (user SDK + symlinks provide adb/fastboot), and
+  # several listed names no longer exist in the archive at all
+  # (android-sdk-helpers, android-platform-tools, apkgsigner,
+  # google-android-build-tools-installer, google-android-ndk-installer).
+  # What remains: AOSP/NDK build tooling and Debian-maintained
+  # headers/libs. udev rules + JRE ride android-sdk.etc.pb's PKGS.
   - git-core
   - gnupg
   - flex
@@ -1600,35 +1610,19 @@ ANDROID:
   - libxml2-utils
   - xsltproc
   - g++-multilib
-  - fastboot
-  - adb
   - libgradle-android-plugin-java
   - libgradle-android-plugin-java-doc
   - android-libnativehelper
   - android-libnativehelper-dev
   - gradle
-  - android-sdk-helpers
-  - android-sdk
-  - android-sdk-build-tools
-  - android-sdk-build-tools-common
-  - android-sdk-common
-  - android-platform-tools
   - android-platform-frameworks-native-headers
   - android-platform-libcore-headers
   - android-platform-system-core-headers
-  - android-platform-tools-base
-  - android-sdk-platform-tools-common
-  - google-android-build-tools-installer
-  - google-android-platform-24-installer
-  - google-android-m2repository-installer
-  - google-android-ndk-installer
-  - google-android-sdk-docs-installer
   - apktool
-  - apkgsigner
+  - apksigner
   - androguard
   #- fdroidserver
   #- fdroidcl
-  #- gradle
   - abootimg
   - enjarify
 CRYPTAGENT:

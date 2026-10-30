@@ -1,44 +1,34 @@
 ---
+# scrcpy -- display and control Android devices, built from source.
+# Runtime adb comes from the android-sdk deployment's user SDK
+# (~/Android/Sdk) via its ~/.local/bin or /usr/local/bin symlinks -- no
+# apt-side android packages remain (2026-10-30: the google-android-*
+# installer family and Debian's adb/adbd stack were retired after the
+# platform-tools half-configure collision; see android-sdk.etc.pb).
+# scrcpy's build itself needs no SDK: it bundles scrcpy-server.
 - hosts: all
   vars:
     TYPE: scrcpy
     INSTANCE: git
     REPO: https://github.com/Genymobile/scrcpy
     ENV:
-      ANDROID_SDK_ROOT: /usr/lib/android-sdk
+      ANDROID_SDK_ROOT: "{{ lookup('env', 'HOME') }}/Android/Sdk"
     PKGS:
       # runtime
       - ffmpeg
       - libsdl2-dev
-      - adb
-      - adbd
       - libusb-1.0-0-dev
-      # client
+      # client build
       - gcc
       - git
       - pkg-config
       - meson
       - ninja-build
-      - libsdl2-dev
       - libavcodec-dev
       - libavdevice-dev
       - libavformat-dev
       - libavutil-dev
       - libswresample-dev
-      - libusb-1.0-0-dev
-      # android
-      - android-sdk-platform-tools
-      - android-sdk-platform-tools-base
-      - android-sdk-platform-tools-common
-      # ed: i'm just throwing this in for no reason?
-      - libandroid-ddms-java
-      - etc1tool
-      #- google-android-platform-35-installer
-      #- google-android-platform-tools-installer
-      - google-android-build-tools-34.0.0-installer
-      - google-android-platform-34-ext12-installer
-      - gradle
-      - google-android-m2repository-installer
     BINS:
       - name: build.sh
         exec: |
