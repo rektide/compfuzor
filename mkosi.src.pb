@@ -369,6 +369,9 @@
           # lanes stop depending on runner-injected env (retire PNPM_ENV in
           # machine-install.ts once this is proven in-machine). atuin rides
           # mise2's config too; its zsh module lands via the zimrc channel.
+          # Policy roles run as playbooks, not runner plumbing:
+          # resolved-mdns.etc.pb (fleet mDNS) and ssh-key.etc.pb
+          # (operator authorized_keys) close out the list.
           mise2.opt.pb
           mise-pnpm.etc.pb
           atuin.opt.pb
@@ -377,6 +380,7 @@
           umbriel.src.pb
           vicinae.src.pb
           resolved-mdns.etc.pb
+          ssh-key.etc.pb
       # desktop: KDE Plasma 6 / Wayland tier - console base + modern KDE
       # sets + wayland-y extras. Format=disk with mkosi's BUILT-IN partition
       # defs (standard ESP + root; systemd-boot + UKI from Bootable=yes) -

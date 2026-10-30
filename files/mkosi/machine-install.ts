@@ -306,32 +306,10 @@ async function provisionMachine(a) {
       { stdio: "inherit" },
     )
     if (grow.status !== 0) throw new Error(`root grow failed for ${image} (systemd-repart exit ${grow.status})`)
-    // Bake the operator key for headless root login (ticket
-    // compfuzor-mkosi-ssh-key): default the invoking user's
-    // ~/.ssh/dynabook.pub (sudo resets HOME, so resolve via SUDO_USER);
-    // MACHINE_INSTALL_SSH_PUBKEY overrides with a path or a literal
-    // "ssh-..." key. Idempotent: appends only when absent.
-    const keyHome = process.env.SUDO_USER ? join("/home", process.env.SUDO_USER) : os.homedir()
-    const keySrc = process.env.MACHINE_INSTALL_SSH_PUBKEY || join(keyHome, ".ssh", "dynabook.pub")
-    let pubkey = keySrc.startsWith("ssh-") ? keySrc : await fsp.readFile(keySrc, "utf8").catch(() => "")
-    pubkey = pubkey.trim()
-    if (pubkey) {
-      console.error(`machine-install: baking ${basename(keySrc)} into /root/.ssh/authorized_keys`)
-      const key = spawnSync(
-        "systemd-nspawn",
-        [
-          "--quiet", ...target, "--setenv=HOME=/root", `--setenv=BAKED_KEY=${pubkey}`,
-          "/bin/sh", "-c",
-          'mkdir -p /root/.ssh && chmod 700 /root/.ssh\n' +
-            'touch /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys\n' +
-            'grep -qF "$BAKED_KEY" /root/.ssh/authorized_keys || echo "$BAKED_KEY" >> /root/.ssh/authorized_keys',
-        ],
-        { stdio: "inherit" },
-      )
-      if (key.status !== 0) throw new Error(`ssh-key bake failed (exit ${key.status})`)
-    } else {
-      console.error("machine-install: note: no ssh pubkey found to bake (set MACHINE_INSTALL_SSH_PUBKEY)")
-    }
+    // Operator authorized_keys moved to the ssh-key.etc.pb playbook
+    // (machine policy, consumed via etc/provision; the runner's old
+    // inline bake was exec plumbing doing policy work). MACHINE_INSTALL_
+    // SSH_PUBKEY and the SUDO_USER home dance are gone with it.
   } else {
     throw new Error(`no machine ${a.name} in ${MACHINES_DIR} and no ${image} (cwd-relative)`)
   }
