@@ -360,6 +360,23 @@
     - "{{ '--container-runtime-endpoint $CONTAINER_RUNTIME_ENDPOINT' if CONTAINER_RUNTIME_ENDPOINT|default(False) else '' }}"
     - "{{ '--etcd-snapshot-retention $ETCD_SNAPSHOT_RETENTION' if ETCD_SNAPSHOT_RETENTION|default(False) else '' }}" # at 12 hour interval
     - "--etcd-snapshot-compress"
+    # etcd timing tolerance (milliseconds). Absent = k3s internal defaults
+    # (election 5000, heartbeat 500). On an io-starved disk, fsync stalls
+    # past 5s cost etcd its leadership and crash-cycle the server; workhorse
+    # runs 30000/3000 (2026-10-30). Integer-typed values only: string
+    # durations crash k3s's managed-database config decode (see the NOTE
+    # above on warning-apply-duration).
+    - "{{ '--etcd-arg election-timeout=' ~ k3s_etcd_election_timeout if k3s_etcd_election_timeout|default(False) else '' }}"
+    - "{{ '--etcd-arg heartbeat-interval=' ~ k3s_etcd_heartbeat_interval if k3s_etcd_heartbeat_interval|default(False) else '' }}"
+    # Controller-manager leader lease: a separate clock from etcd's election
+    # (defaults 15s lease / 10s renew deadline). During io stalls it expires
+    # well inside etcd's raised tolerance and takes the whole server down
+    # with "leaderelection lost" -- raise it alongside the etcd timing.
+    # These are component flags with native duration parsing (30s form);
+    # no managed-database decode involved.
+    - "{{ '--kube-controller-manager-arg leader-elect-lease-duration=' ~ k3s_cm_leader_lease_duration if k3s_cm_leader_lease_duration|default(False) else '' }}"
+    - "{{ '--kube-controller-manager-arg leader-elect-renew-deadline=' ~ k3s_cm_leader_renew_deadline if k3s_cm_leader_renew_deadline|default(False) else '' }}"
+    - "{{ '--kube-controller-manager-arg leader-elect-retry-period=' ~ k3s_cm_leader_retry_period if k3s_cm_leader_retry_period|default(False) else '' }}"
     - "--secrets-encryption"
     - "--secrets-encryption-provider {{SECRETS_ENCRYPTION_PROVIDER}}"
     - "{{ '--disable $DISABLE_LIST' if DISABLE_LIST|length > 0 else ''}}"
