@@ -223,6 +223,13 @@
         TasksAccounting: true
         IPAccounting: true
         LimitNOFILE: 1048576
+        # io scheduling: best-effort, bottom rung (7). Not idle class — that
+        # only issues io when the disk is otherwise quiet and would stall the
+        # server outright. Effective only under a scheduler that honors
+        # ioprio (bfq/cfq); inert under none/mq-deadline (workhorse's nvme
+        # runs [none] as of 2026-10-30, so this is dormant posture there).
+        IOSchedulingClass: best-effort
+        IOSchedulingPriority: 7
         StandardOutput: journal
         StandardError: journal
         SyslogIdentifier: "{{OPENCODE_UNIT}}"
