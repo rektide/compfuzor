@@ -3,10 +3,16 @@
   vars:
     TYPE: cilium
     INSTANCE: main
+    # Chart/image version, pinned -- never ride the cilium-cli default. We
+    # run the 1.21 prerelease line deliberately: the 1.20 operator omits
+    # named-port identity labels (#47214), fixed only in 1.21 (still
+    # pre-release as of 2026-10-29; newest stable is 1.20.4). Keep agent and
+    # operator versions matched when moving this.
+    cilium_version: v1.21.0-pre.3
     BINS:
       - name: install-cilium
         content: |
-          cilium install $(./bin/yaml2args etc/settings.yaml) $*
+          cilium install --version {{cilium_version}} $(./bin/yaml2args etc/settings.yaml) $*
       - name: yaml2args
         src: ../yaml2args
         raw: True
@@ -124,13 +130,29 @@
               clusterPoolIPv4MaskSize: 27
               autoCreateCiliumPodIPPools:
                 default:
+                  # The default pool IS the cluster's planned pod CIDR
+                  # (inventory cluster_cidr, cluster_id-derived). A previous
+                  # hardcoded 10.10.0.0/16 ignored the inventory and would
+                  # collide LAN-wide between clusters under L2 pod
+                  # announcements. ipv6 assumes the universal inventory fix
+                  # defines cluster_cidr_ipv6 for every cluster.
                   ipv4:
                     cidrs:
-                      - 10.10.0.0/16
-                    maskSize: 27
+                      - "{{cluster_cidr}}"
+                    maskSize: "{{cilium_pool_v4_mask_size|default(24)}}"
+                  ipv6:
+                    cidrs:
+                      - "{{cluster_cidr_ipv6}}"
+                    maskSize: "{{cilium_pool_v6_mask_size|default(48)}}"
           #ipMasqAgent.enabled: true
-          ipv4NativeRoutingCIDR: "{{ipv4Route}}"
-          ipv6NativeRoutingCIDR: "{{ipv6Route}}"
+          # Native-routing ranges = the pod CIDRs: traffic to these ranges
+          # routes as-is (consistent with enableIPv4Masquerade=false and
+          # routingMode native). The old derivation from the host interface
+          # froze the deploy-day DHCP lease into the chart (workhorse still
+          # carries 192.168.0.173/22 from three leases ago) and a link-local
+          # for v6 -- the same failure class as the old tls-san aggregation.
+          ipv4NativeRoutingCIDR: "{{cluster_cidr}}"
+          ipv6NativeRoutingCIDR: "{{cluster_cidr_ipv6}}"
           ipv6:
             enabled: true
           kubeProxyReplacement: true
