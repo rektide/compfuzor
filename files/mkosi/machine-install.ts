@@ -35,9 +35,9 @@
 
 /** @typedef {"subvolume" | "directory" | "raw-gpt" | "oci" | "tar"} SourceScope */
 
-/** @typedef {"image" | "provision" | "all" | "status"} Mode */
+/** @typedef {"image" | "provision" | "all" | "status" | "personalize"} Mode */
 
-/** @typedef {{mode: Mode, force: boolean, link: boolean, name: string, source: string, playbooks: string[]}} Args */
+/** @typedef {{mode: Mode, force: boolean, link: boolean, name: string, source: string, playbooks: string[], hostname: string}} Args */
 
 const { parseArgs } = require("node:util")
 const { spawnSync } = require("node:child_process")
@@ -93,6 +93,7 @@ function dispatchMode(invokedPath, positionals) {
   if (name === "machine-install-image") return { mode: "image", rest: positionals }
   if (name === "machine-install-provision") return { mode: "provision", rest: positionals }
   if (name === "status-machined") return { mode: "status", rest: positionals }
+  if (name === "machine-install-personalize") return { mode: "personalize", rest: positionals }
   const explicit = positionals[0]
   if (explicit === "image" || explicit === "provision" || explicit === "all" || explicit === "status") {
     return { mode: explicit, rest: positionals.slice(1) }
@@ -114,6 +115,7 @@ function parse(argv) {
     options: {
       force: { type: "boolean" },
       link: { type: "boolean" },
+      hostname: { type: "string" },
     },
   })
   const { mode, rest } = dispatchMode(process.argv[1], positionals)
@@ -126,6 +128,10 @@ function parse(argv) {
   }
   if (mode === "status") {
     return { mode, force: false, link: false, name: "", source: "", playbooks: [] }
+  }
+  if (mode === "personalize") {
+    if (rest.length < 1) throw new Error(usage(mode))
+    return { mode, force: false, link: false, name: rest[0], source: "", playbooks: [], hostname: values.hostname || rest[0] }
   }
   if (rest.length < 2) throw new Error(usage(mode))
   const playbooks = mode === "all" ? rest.slice(2) : []
@@ -142,6 +148,7 @@ function usage(mode) {
     provision: "machine-install-provision NAME [PLAYBOOK.pb ...]",
     all: "machine-install [--force] NAME SOURCE_DIR [PLAYBOOK.pb ...]  (or: --link)",
     status: "status-machined   (list machined stores + mkosi raws; read-only)",
+    personalize: "machine-install-personalize [--hostname H] NAME  (hostname + fresh machine-id + fresh ssh host keys)",
   }
   return `usage: ${forms[mode]}`
 }
@@ -461,7 +468,7 @@ async function linkModes(invokedPath) {
   const self = await fsp.realpath(invokedPath)
   const dir = basename(self)
   const here = self.slice(0, self.length - dir.length)
-  for (const mode of ["machine-install-image", "machine-install-provision", "status-machined"]) {
+  for (const mode of ["machine-install-image", "machine-install-provision", "status-machined", "machine-install-personalize"]) {
     await fsp.symlink(basename(self), here + mode).catch((e) => {
       if (e.code !== "EEXIST") throw e
     })
@@ -513,11 +520,59 @@ async function statusMachined() {
   }
 }
 
+/**
+ * machine-install-personalize: give a cloned image its own identity.
+ * For spawning many hosts from one built image -- run on each copy
+ * before first boot: sets the hostname (/etc/hostname + a 127.0.1.1
+ * hosts entry, which also cures the sudo "unable to resolve host"
+ * noise), re-forms the machine-id (empty /etc/machine-id + removed dbus
+ * link -> systemd generates a fresh one on first boot), and regenerates
+ * ssh host keys (old ones would be shared by every clone). Offline
+ * (nspawn direct-exec, no boot), idempotent to re-run.
+ *
+ * @param {Args} a
+ */
+async function personalizeMachine(a) {
+  const image = `var/output/${a.name}.raw`
+  let target
+  if (await machineExists(a.name)) {
+    target = [`--machine=${a.name}`]
+  } else if (await fsp.stat(image).then(() => true, () => false)) {
+    target = [`--image=${image}`]
+  } else {
+    throw new Error(`no machine ${a.name} in ${MACHINES_DIR} and no ${image} (cwd-relative)`)
+  }
+  console.error(`machine-install: personalizing ${a.name} (hostname=${a.hostname})`)
+  const p = spawnSync(
+    "systemd-nspawn",
+    [
+      "--quiet", ...target, `--setenv=HOSTNEW=${a.hostname}`,
+      "/bin/sh", "-c",
+      'set -e\n' +
+        // hostname + hosts entry
+        'echo "$HOSTNEW" > /etc/hostname\n' +
+        "sed -i '/^127\\.0\\.1\\.1[[:space:]]/d' /etc/hosts 2>/dev/null || true\n" +
+        'echo "127.0.1.1 $HOSTNEW" >> /etc/hosts\n' +
+        // fresh machine-id (empty file = unformed; dbus link removed)
+        ': > /etc/machine-id\n' +
+        'rm -f /var/lib/dbus/machine-id\n' +
+        // fresh ssh host keys (clones must not share them)
+        'rm -f /etc/ssh/ssh_host_*\n' +
+        'ssh-keygen -A >/dev/null\n' +
+        'echo "machine-install: personalized: hostname=$HOSTNEW machine-id reformed ssh host keys regenerated"',
+    ],
+    { stdio: "inherit" },
+  )
+  if (p.status !== 0) throw new Error(`personalize failed for ${a.name} (exit ${p.status})`)
+}
+
 async function main() {
   const a = parse(process.argv.slice(2))
   if (a.link) return linkModes(process.argv[1])
   if (a.mode === "status") {
     await statusMachined()
+  } else if (a.mode === "personalize") {
+    await personalizeMachine(a)
   } else if (a.mode === "provision") {
     await provisionMachine(a)
     console.error(`machine-install: provisioned ${a.name}`)
