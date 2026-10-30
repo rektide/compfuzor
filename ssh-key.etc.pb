@@ -15,7 +15,10 @@
     RUNTIME_FLOW_EXECUTION: true
     ETC_FILES:
       - name: keys
-        copyDir: files/ssh-key/keys
+        # src names files/ssh-key/keys/ (one pubkey per file, filename =
+        # provenance); copyDir true routes the whole directory through.
+        src: keys
+        copyDir: true
     BINS:
       - name: install.sh
         content: |
