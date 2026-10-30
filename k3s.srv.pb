@@ -228,13 +228,17 @@
     DISABLE_NETWORK_POLICY: "{{ DISABLE|default([], true)|intersect(['network-policy'])|length() == 0}}"
     DISABLE_KUBE_PROXY:     "{{ DISABLE|default([], true)|intersect(['kube-proxy']    )|length() == 1}}"
     ETCD_SNAPSHOT_RETENTION: "{{k3s_etcd_snapshot_retention|default(28)}}"
-    # NOTE: duration-typed etcd tunables (warning-apply-duration et al) must
-    # NOT be passed via --etcd-arg string values: k3s's managed-database
-    # start decodes its config with encoding/json, where a string like
-    # "500ms" cannot unmarshal into time.Duration -- the server crash-loops
-    # with "cannot unmarshal string into Go struct field
-    # configYAML.Config.warning-apply-duration" (workhorse outage 2026-10-29;
-    # recovery = drop the arg). The upstream 100ms warn threshold stands.
+    # etcd slow-apply warning threshold, INTEGER NANOSECONDS. Upstream etcd
+    # default is 100000000 (100ms); this iops-starved box wants 500ms =
+    # 500000000. MUST stay an integer: k3s's ToConfigFile
+    # (pkg/daemons/executor/executor.go) keeps only strconv.Atoi-parseable
+    # values numeric through the yaml->json round-trip into etcd's
+    # time.Duration field -- a duration string like "500ms" becomes a YAML
+    # string and crash-loops server start with "cannot unmarshal string
+    # into Go struct field configYAML.Config.warning-apply-duration"
+    # (workhorse outage 2026-10-29; corroborated: shelken/home-ops#1482,
+    # etcd-io/etcd#20342). No first-class k3s flag/env exists for this.
+    ETCD_WARN_APPLY_DURATION_NS: "{{k3s_etcd_warn_apply_duration_ns|default('500000000')}}"
     # Off-box snapshot sync: set inventory input k3s_etcd_snapshot_sink (e.g.
     # an autofs CIFS mount like /mnt/bitblaster/backup/<name>); an hourly
     # <NAME>-snapshot-sync.{service,timer} pair copies new snapshot zips
@@ -359,6 +363,7 @@
     - "--default-local-storage-path {{LOCAL_PROVISIONER_PATH}}"
     - "{{ '--container-runtime-endpoint $CONTAINER_RUNTIME_ENDPOINT' if CONTAINER_RUNTIME_ENDPOINT|default(False) else '' }}"
     - "{{ '--etcd-snapshot-retention $ETCD_SNAPSHOT_RETENTION' if ETCD_SNAPSHOT_RETENTION|default(False) else '' }}" # at 12 hour interval
+    - "--etcd-arg warning-apply-duration={{ETCD_WARN_APPLY_DURATION_NS}}"
     - "--etcd-snapshot-compress"
     # etcd timing tolerance (milliseconds). Absent = k3s internal defaults
     # (election 5000, heartbeat 500). On an io-starved disk, fsync stalls
