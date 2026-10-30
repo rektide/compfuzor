@@ -112,7 +112,14 @@ def test_compile_contexts():
     check("ordinary install uses explicit action metadata", bins["config-install.sh"]["action"], "install")
     check("ordinary install is unscoped", "scope" in bins["config-install.sh"], False)
     check("non-install actions do not compose", all(bins[name].get("compose") is False for name in fixed - {"config-install.sh"}), True)
-    check("context status is registered", compiled["statuses"], [{"name": "config-status.sh", "exit2": "error"}])
+    check(
+        "status lane reporter is registered",
+        compiled["statuses"],
+        [{"name": "status-config.sh", "exit2": "error"}],
+    )
+    check("status lane reporter wraps the fixed status command", bins["status-config.sh"]["content"], 'exec "$DIR/bin/config-status.sh" "$@"')
+    check("status lane reporter never composes", bins["status-config.sh"]["compose"], False)
+    check("status lane reporter is not a link alias", "link" in bins["status-config.sh"], False)
     forbidden = re.compile(r"^(?:config-(?:user|system-test)|install-config-|status-config-context-)")
     check("no context or strategy wrappers", [name for name in bins if forbidden.match(name)], [])
 
@@ -203,6 +210,23 @@ def test_validation():
         "/opt/example/etc", "/opt/example/bin", "user", "zim",
     )
     check("other domain ownership suppresses config composition", {item["name"]: item for item in owned["bins"]}["config-install.sh"]["compose"], False)
+
+    identified = compile_config_contexts(
+        base_plan(), {"user": {"scope": "user", "root": "config"}},
+        "/opt/example/etc", "/opt/example/bin", "user", identity="kanata",
+    )
+    identified_bins = {item["name"]: item for item in identified["bins"]}
+    check("identified status command stays fixed-surface", identified_bins["config-kanata-status.sh"]["link"], "config/command.mjs")
+    check(
+        "identified status lane reporter wraps the identified command",
+        identified_bins["status-config-kanata.sh"]["content"],
+        'exec "$DIR/bin/config-kanata-status.sh" "$@"',
+    )
+    check(
+        "identified status lane reporter is registered",
+        identified["statuses"],
+        [{"name": "status-config-kanata.sh", "exit2": "error"}],
+    )
 
 
 if __name__ == "__main__":

@@ -154,14 +154,15 @@ def test_config_context_toolkit() -> None:
         assert bins["install.sh"]["run_all"].count("config-install.sh") == 1, bins["install.sh"]
         assert "config-install.sh" not in bins["install-user.sh"]["run_all"]
         assert {
-            "id": "legacy:config-status.sh",
-            "name": "config-status.sh",
+            "id": "legacy:status-config.sh",
+            "name": "status-config.sh",
             "exit2": "error",
             "contributors": ["deployment:config-toolkit-test", "subsystem:config"],
         } in plan["statuses"]
         fixed = {f"config-{action}.sh" for action in ("install", "assemble", "sync-inputs", "publish", "inputs", "status")}
         assert fixed.issubset(bins)
         assert all((payload / "bin" / name).is_symlink() for name in fixed)
+        assert bins["status-config.sh"]["content"] == 'exec "$DIR/bin/config-status.sh" "$@"'
         assert not any(name.startswith(("install-config-", "status-config-context-")) for name in bins)
         assert not any(name in {"config.sh", "config-context.sh"} for name in bins)
         assert (payload / "bin" / "status.sh").is_file()
@@ -318,7 +319,7 @@ def test_config_context_toolkit() -> None:
         dangling_raw = run([*raw_status, "main", "--json-array"], cwd=temporary, env=env_one, check=False)
         assert dangling_raw.returncode == 2
         aggregate = run([str(payload / "bin" / "status.sh")], cwd=temporary, env=env_one | {"DIR": str(payload)}, check=False)
-        assert aggregate.returncode == 1 and "config-status.sh" in aggregate.stdout
+        assert aggregate.returncode == 1 and "status-config.sh" in aggregate.stdout
         run([str(inputs), "remove", "main/main", "40-dangling.conf"], cwd=temporary, env=env_one)
         (donor / "40-dangling.conf").unlink()
 

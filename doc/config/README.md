@@ -121,6 +121,12 @@ composition/status envelopes; see [the baseline](/doc/config/definitions.md).
 The context defaults to `user`; a playbook may change `CONTEXT_DEFAULT` or a
 domain-specific default. Copy/link/assembly remain runtime options.
 
+Each CONFIG deployment also receives one status-lane reporter,
+`status-config.sh` (`status-config-<definition>.sh` for named definitions): a
+thin wrapper over the fixed `config-status.sh` registered in aggregate
+`status.sh`, matching the `status-<domain>.sh` reporter convention of the other
+subsystems. See [the toolkit](/doc/config/consumer-toolkit.md#safe-delivery-and-status).
+
 ## The `config-*` compositor lane
 
 The `config-` prefix is also a generic compositor action, alongside `build`,

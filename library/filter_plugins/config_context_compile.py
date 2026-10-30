@@ -293,8 +293,26 @@ def compile_config_contexts(compiled, contexts, etc, bins_dir=None, default_cont
     spec["contexts"] = normalized_contexts
     spec["installOwner"] = install_owner
     compiled["spec"] = spec
+    # Aggregate status lane reporter. Every other STATUSES contributor names
+    # its reporter after the domain (status-apt.sh, status-links.sh,
+    # status-zim.sh); CONFIG keeps the fixed config-ACTION.sh command for
+    # direct use and registers this thin domain-named wrapper instead, so
+    # aggregate status.sh sections read uniformly. A symlink alias cannot do
+    # this: the runtime hands CONFIG the *original* invoked basename, so a
+    # status-config.sh -> config-status.sh link would fail alias parsing.
+    status_command = "config-{}status.sh".format((identity + "-") if identity else "")
+    reporter_name = "status-config{}.sh".format(("-" + identity) if identity else "")
+    if reporter_name in occupied_bins:
+        _error("generated command collision: {}".format(reporter_name))
+    bins.append({
+        "name": reporter_name,
+        "content": 'exec "$DIR/bin/{}" "$@"'.format(status_command),
+        "basedir": False,
+        "compose": False,
+    })
+    occupied_bins.add(reporter_name)
     compiled["bins"] = bins
-    compiled["statuses"] = [{"name": "config-{}status.sh".format((identity + "-") if identity else ""), "exit2": "error"}]
+    compiled["statuses"] = [{"name": reporter_name, "exit2": "error"}]
     legacy_processors = posixpath.join(bins_dir, "processors")
     dirs = [directory for directory in compiled.get("dirs", []) if directory != legacy_processors]
     for module_dir in [posixpath.join(bins_dir, "config"), posixpath.join(bins_dir, "config/processors")]:

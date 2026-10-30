@@ -472,11 +472,20 @@ as historical “not applicable.” The human table calls its two identity colum
 `recipe` and `item`: they intentionally coincide for whole outputs and differ
 for named fragments.
 
+CONFIG deployments also receive `status-config.sh`
+(`status-config-<definition>.sh` for named definitions): a thin lane reporter
+that `exec`s the fixed status command and is the name registered in aggregate
+`status.sh`, matching the `status-<domain>.sh` reporter convention every other
+subsystem uses (`status-apt.sh`, `status-links.sh`, `status-zim.sh`). The fixed
+`config-status.sh` remains the direct operator command; a symlink alias cannot
+serve the lane because the runtime hands CONFIG the original invoked basename,
+which would fail alias parsing.
+
 Structured status records may also bind fixed arguments without creating a
-wrapper. On a Zim host, aggregate status runs generic `config-status.sh` once,
-then invokes `status-zim.sh --activation-only`; direct `status-zim.sh` remains
-complete. String reporter records retain their historical exit-2
-not-applicable behavior and receive caller arguments unchanged.
+wrapper. On a Zim host, aggregate status runs the generic CONFIG lane reporter
+`status-config.sh` once, then invokes `status-zim.sh --activation-only`; direct
+`status-zim.sh` remains complete. String reporter records retain their historical
+exit-2 not-applicable behavior and receive caller arguments unchanged.
 
 ## Zim complete installation
 
