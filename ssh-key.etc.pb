@@ -26,10 +26,10 @@
           umask 077
           mkdir -p /root/.ssh
           tmp="$(mktemp /root/.ssh/authorized_keys.new.XXXXXX)"
-          for f in "${DIR}"/etc/keys/*; do
-              [ -f "$f" ] || continue
-              cat "$f" >> "$tmp"
-          done
+          # collect every key file under the deployed dir (the copyDir
+          # materialization nests by name; find is convention-proof)
+          find "${DIR}/etc/keys" -type f -print0 | sort -z |
+            while IFS= read -r -d '' f; do cat "$f" >> "$tmp"; done
           if [ ! -s "$tmp" ]; then
               echo "ssh-key: no keys under ${DIR}/etc/keys; leaving authorized_keys untouched" >&2
               rm -f "$tmp"
