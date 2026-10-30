@@ -43,15 +43,11 @@
       - pkgconfig
       - irssi
       - mosh
-      # fonts (post-reimage deck had zero nerd fonts):
-      # IosevkaTerm Nerd Font Mono — best measured coverage of opencode's
-      # 57-glyph set (1 miss); terminal-focused variant, not the full
-      # ttf-iosevka-nerd family.
-      # Berkeley Mono: proprietary/paid (berkeleygraphics.com), no repo
-      # package on any distro — licensed files would drop into
-      # /usr/local/share/fonts instead (offload-persistent here).
-      - ttf-iosevkaterm-nerd
-      - ttf-nerd-fonts-symbols
+      # NOTE: font packages deliberately NOT here. ttf-iosevkaterm-nerd
+      # alone is ~1.0 GiB installed (full variant family) and / is a 5 GB
+      # update-wiped partition — fonts belong in the sidepkg/confext lane
+      # on the offload partition (see sidepkg.opt.pb and the confext
+      # rebase quest), not in /usr.
     BINS:
       - name: install-pkgs.sh
         content: |
