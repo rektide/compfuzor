@@ -40,9 +40,11 @@ while IFS= read -r -d '' snapshot; do
   as_root cp -n --preserve=timestamps "$snapshot" "$SINK/"
 done < <(as_root find "$SNAPSHOTS_DIR" -maxdepth 1 -type f -name '*.zip' -print0)
 
-# Prune only snapshot zips. The sink can also contain cold-db archives,
-# checksum manifests, and creds/; none of those are retention candidates.
-as_root sh -c "cd '$SINK' && find . -maxdepth 1 -type f -name '*.zip' -printf '%T@ %f\\n' | sort -nr | tail -n +$((SINK_KEEP + 1)) | cut -d' ' -f2- | xargs -r rm -f --"
+# Prune only k3s's cadence snapshots (etcd-snapshot-*.zip), matching k3s's
+# own retention, which provably spares non-standard names. Named milestone
+# snapshots (post-ip-recovery et al), cold-db archives, checksum manifests,
+# and creds/ are never retention candidates.
+as_root sh -c "cd '$SINK' && find . -maxdepth 1 -type f -name 'etcd-snapshot-*.zip' -printf '%T@ %f\\n' | sort -nr | tail -n +$((SINK_KEEP + 1)) | cut -d' ' -f2- | xargs -r rm -f --"
 
 if [ "$SINK_CREDS" = "true" ]; then
   as_root mkdir -p "$SINK/creds"
@@ -54,8 +56,8 @@ if [ "$SINK_CREDS" = "true" ]; then
   done
 fi
 
-count="$(as_root find "$SINK" -maxdepth 1 -type f -name '*.zip' | wc -l)"
-newest="$(as_root find "$SINK" -maxdepth 1 -type f -name '*.zip' -printf '%T@ %f\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
+count="$(as_root find "$SINK" -maxdepth 1 -type f -name 'etcd-snapshot-*.zip' | wc -l)"
+newest="$(as_root find "$SINK" -maxdepth 1 -type f -name 'etcd-snapshot-*.zip' -printf '%T@ %f\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
 creds_note=""
 [ "$SINK_CREDS" = "true" ] && creds_note="; creds mirrored"
 echo "synced: $count snapshot(s) in $SINK; newest: ${newest:-(none)}${creds_note}"

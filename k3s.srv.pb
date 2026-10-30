@@ -239,7 +239,8 @@
     # an autofs CIFS mount like /mnt/bitblaster/backup/<name>); an hourly
     # <NAME>-snapshot-sync.{service,timer} pair copies new snapshot zips
     # there (no-clobber; sink pruned to the newest ETCD_SNAPSHOT_SINK_KEEP
-    # entries). Empty disables the units entirely. ETCD_SNAPSHOT_SINK_CREDS
+    # etcd-snapshot-*.zip entries -- named milestone snapshots are never
+    # pruned). Empty disables the units entirely. ETCD_SNAPSHOT_SINK_CREDS
     # additionally mirrors the DR secrets (cluster token, agent token,
     # secrets-encryption key) into <sink>/creds/ -- without them a snapshot
     # cannot be restored on fresh hardware.

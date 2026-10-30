@@ -72,7 +72,7 @@ root units.
 | `reset.sh` | manual cluster-reset to a target IP (`reset.sh --yes 192.168.1.8`); refuses multi-server |
 | `restore.sh` | snapshot restore (`restore.sh latest`); lists snapshots when run bare; refuses multi-server (HA restore is a different procedure) |
 | `etcd.sh` | `list` / `status <snap>` (offline) / `members` / `health` (live) / `save` / `remove-member <id>` (HA stale-peer remedy) |
-| `snapshot-sync.sh` | no-clobber copy of snapshot zips to the sink, pruned to newest `ETCD_SNAPSHOT_SINK_KEEP`; optional DR-credential mirror |
+| `snapshot-sync.sh` | no-clobber copy of snapshot zips to the sink, pruned to newest `ETCD_SNAPSHOT_SINK_KEEP` (scoped to `etcd-snapshot-*.zip`; named milestone snapshots are never pruned); optional DR-credential mirror |
 
 Snapshots: 12h cadence (`0 */12 * * *`), `--etcd-snapshot-compress`
 (~2.7 MB zips), retention 60 (30-day local window; ~340MB at the
