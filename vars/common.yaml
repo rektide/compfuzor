@@ -318,6 +318,15 @@ SUBSYSTEM:
           basedir: repo
           generated: |
             {{ NODEJS_COMMENT | join2(prefix='# ') }}
+            # pnpm bootstrap: official node dists ship corepack, whose shims
+            # land in the active node install's bin (user-owned under mise;
+            # system node needs root). Without this, any host without a
+            # preinstalled pnpm -- exactly the fresh-host chicken-and-egg --
+            # fails the whole nodejs lane on `pnpm: command not found`.
+            if ! command -v pnpm >/dev/null 2>&1 && command -v corepack >/dev/null 2>&1; then
+              echo "pnpm not found; bootstrapping via corepack"
+              corepack enable pnpm
+            fi
             if [ -f package-lock.json ] && [ ! -f pnpm-lock.yaml ]; then
               pnpm import
             fi
