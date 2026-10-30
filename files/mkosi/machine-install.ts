@@ -359,6 +359,17 @@ async function provisionMachine(a) {
   } else {
     console.error(`machine-install: warning: no host node at ${hostNode}; .ts scripts will fail`)
   }
+  // Provision DNS: images shipping systemd-resolved carry a stub-symlink
+  // /etc/resolv.conf (and an nsswitch `resolve` entry). In direct-exec
+  // nspawn resolved never runs, /run is empty, the stub dangles, and
+  // every name lookup dies -- apt survives only via the bare-IP cacher,
+  // mise/pnpm/github fetches do not. Bind a working resolver config over
+  // it: the host's real upstream file when the host itself runs resolved,
+  // else the host's /etc/resolv.conf.
+  const resolvSrc = await fsp.stat("/run/systemd/resolve/resolv.conf").then(() => true, () => false)
+    ? "/run/systemd/resolve/resolv.conf"
+    : "/etc/resolv.conf"
+  const RESOLV_BIND = [`--bind-ro=${resolvSrc}:/etc/resolv.conf`]
   // Prep (same nspawn context): corepack-enable pnpm/yarn shims into
   // /usr/local/bin. Source builds (nodejs subsystem) exec pnpm bare; the
   // host gets it from user tooling, containers need the system shim.
@@ -368,7 +379,7 @@ async function provisionMachine(a) {
     "systemd-nspawn",
     [
       "--quiet", ...target,
-      `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
+      `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, ...RESOLV_BIND, "--setenv=HOME=/root",
       "/bin/sh", "-c",
       "mkdir -p /root/.local/share/pnpm && command -v corepack >/dev/null 2>&1 && corepack enable --install-directory /usr/local/bin 2>/dev/null || true",
     ],
@@ -381,7 +392,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, ...RESOLV_BIND, "--setenv=HOME=/root",
         "/bin/sh", "-c", script, "provision", pb,
       ],
       { stdio: "inherit" },
@@ -404,7 +415,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, ...RESOLV_BIND, "--setenv=HOME=/root",
         "/bin/bash", "-c",
         // pnpm env (PNPM_HOME + bin dirs on PATH) used to be injected
         // here by the runner; mise-pnpm's /usr/local/bin wrapper now
@@ -430,7 +441,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, "--setenv=HOME=/root",
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, ...RESOLV_BIND, "--setenv=HOME=/root",
         "--setenv=ZIM_HOST_DIR=/opt/zim2-main",
         "/bin/bash", "-c",
         'if [ ! -f "$1" ] || [ ! -d "${ZIM_HOST_DIR:-}" ]; then exit 0; fi\n' +
