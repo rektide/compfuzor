@@ -307,10 +307,12 @@ async function provisionMachine(a) {
     )
     if (grow.status !== 0) throw new Error(`root grow failed for ${image} (systemd-repart exit ${grow.status})`)
     // Bake the operator key for headless root login (ticket
-    // compfuzor-mkosi-ssh-key): default ~/.ssh/dynabook.pub (proven
-    // headless); MACHINE_INSTALL_SSH_PUBKEY overrides with a path or a
-    // literal "ssh-..." key. Idempotent: appends only when absent.
-    const keySrc = process.env.MACHINE_INSTALL_SSH_PUBKEY || join(os.homedir(), ".ssh", "dynabook.pub")
+    // compfuzor-mkosi-ssh-key): default the invoking user's
+    // ~/.ssh/dynabook.pub (sudo resets HOME, so resolve via SUDO_USER);
+    // MACHINE_INSTALL_SSH_PUBKEY overrides with a path or a literal
+    // "ssh-..." key. Idempotent: appends only when absent.
+    const keyHome = process.env.SUDO_USER ? join("/home", process.env.SUDO_USER) : os.homedir()
+    const keySrc = process.env.MACHINE_INSTALL_SSH_PUBKEY || join(keyHome, ".ssh", "dynabook.pub")
     let pubkey = keySrc.startsWith("ssh-") ? keySrc : await fsp.readFile(keySrc, "utf8").catch(() => "")
     pubkey = pubkey.trim()
     if (pubkey) {
