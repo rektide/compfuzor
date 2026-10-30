@@ -75,7 +75,8 @@ root units.
 | `snapshot-sync.sh` | no-clobber copy of snapshot zips to the sink, pruned to newest `ETCD_SNAPSHOT_SINK_KEEP`; optional DR-credential mirror |
 
 Snapshots: 12h cadence (`0 */12 * * *`), `--etcd-snapshot-compress`
-(~2.7 MB zips), retention 28. With `ETCD_SNAPSHOT_SINK` set (e.g. the
+(~2.7 MB zips), retention 60 (30-day local window; ~340MB at the
+current ~5.7MB/zip). With `ETCD_SNAPSHOT_SINK` set (e.g. the
 autofs NFS mount `/mnt/bitblaster/backup/kube-workhorse`), the playbook
 generates an hourly `<NAME>-snapshot-sync.service` + `.timer` pair. The
 sync normally runs as root; `k3s_etcd_snapshot_sync_user` runs it as the
