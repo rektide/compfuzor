@@ -102,8 +102,9 @@ fall back to TYPE. Generated compositors remain unguarded parent runners.
 
 [`bin_composers`](/library/filter_plugins/bin_composers.py) builds action
 compositor bins from explicitly named scripts. It recognizes `build*.sh`,
-`install*.sh`, and `apply*.sh`, groups by action, scope, and subsystem, and
-emits canonical entry points whose `run_all` lists invoke child scripts.
+`install*.sh`, `apply*.sh`, and `uninstall*.sh` (which composes like install
+but runs its phase lanes in reverse), groups by action, scope, and subsystem,
+and emits canonical entry points whose `run_all` lists invoke child scripts.
 
 ```jinja2
 BINS: "{{ BINS | bin_composers }}"

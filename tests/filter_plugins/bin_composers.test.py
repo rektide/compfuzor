@@ -635,6 +635,115 @@ def test_config_install_explicit_action_beats_filename():
     check("no config compositor from explicit install action", "config.sh" in names, False)
 
 
+def test_composes_uninstall_actions():
+    # Rough parity with install: uninstall-*.sh leaves aggregate into an
+    # uninstall.sh scope compositor; deployments without uninstall leaves
+    # generate nothing (every other test's result list demonstrates that).
+    result = bin_composers([{"name": "uninstall-app.sh"}])
+    check(
+        "composes uninstall actions",
+        result,
+        [
+            {
+                "name": "uninstall.sh",
+                "action": "uninstall",
+                "generated_by": "gen_bins",
+                "run_all": ["uninstall-app.sh"],
+                "base_helpers": ["env", "setopts", "loud"],
+            },
+        ],
+    )
+
+
+def test_uninstall_user_scope_inference():
+    result = bin_composers(
+        [
+            {"name": "uninstall-service-user.sh"},
+            {"name": "uninstall-user-shell.sh"},
+            {"name": "uninstall-system.sh"},
+        ]
+    )
+    by_name = {item["name"]: item for item in result}
+    check(
+        "user-suffixed and user-prefixed uninstall leaves join user scope",
+        by_name["uninstall-user.sh"]["run_all"],
+        ["uninstall-service-user.sh", "uninstall-user-shell.sh"],
+    )
+    check(
+        "plain uninstall leaf stays unscoped",
+        by_name["uninstall.sh"]["run_all"],
+        ["uninstall-system.sh"],
+    )
+
+
+def test_uninstall_phase_lanes_reverse():
+    # Install's invariant is packages -> identity -> main -> units -> records;
+    # teardown inverts it: records first, packages last.
+    result = bin_composers(
+        [
+            {"name": "uninstall-pkgs.sh", "phase": "packages"},
+            {"name": "uninstall-account.sh", "phase": "identity"},
+            {"name": "uninstall-artifacts.sh"},
+            {"name": "uninstall-units.sh", "phase": "units"},
+            {"name": "uninstall-links.sh", "phase": "records"},
+        ]
+    )
+    by_name = {item["name"]: item for item in result}
+    check(
+        "uninstall runs the lanes in reverse",
+        by_name["uninstall.sh"]["run_all"],
+        [
+            "uninstall-links.sh",
+            "uninstall-units.sh",
+            "uninstall-artifacts.sh",
+            "uninstall-account.sh",
+            "uninstall-pkgs.sh",
+        ],
+    )
+
+
+def test_uninstall_keeps_install_lane_order():
+    # Reversal is per-action: uninstall leaves in the same BINS list must not
+    # disturb install's forward lane schedule.
+    result = bin_composers(
+        [
+            {"name": "uninstall-links.sh", "phase": "records"},
+            {"name": "uninstall-units.sh", "phase": "units"},
+            {"name": "install-units.sh", "phase": "units"},
+            {"name": "install-links.sh", "phase": "records"},
+        ]
+    )
+    by_name = {item["name"]: item for item in result}
+    check(
+        "install keeps forward lane order",
+        by_name["install.sh"]["run_all"],
+        ["install-units.sh", "install-links.sh"],
+    )
+    check(
+        "uninstall keeps reversed lane order",
+        by_name["uninstall.sh"]["run_all"],
+        ["uninstall-links.sh", "uninstall-units.sh"],
+    )
+
+
+def test_explicit_uninstall_action_beats_filename():
+    # The reclassification path for existing inverse-operation bins (for
+    # example a future uninstall-lane remove-link-records.sh): explicit
+    # action metadata joins the lane without renaming the script.
+    result = bin_composers(
+        [
+            {"name": "remove-link-records.sh", "action": "uninstall", "phase": "records"},
+            {"name": "uninstall-service.sh", "phase": "units"},
+        ]
+    )
+    by_name = {item["name"]: item for item in result}
+    check(
+        "explicit uninstall action composes filename-independent commands",
+        by_name["uninstall.sh"]["run_all"],
+        ["remove-link-records.sh", "uninstall-service.sh"],
+    )
+
+
 if __name__ == "__main__":
     test_composes_unscoped_actions()
     test_composes_explicit_and_filename_user_scopes()
@@ -661,3 +770,8 @@ if __name__ == "__main__":
     test_composes_config_actions()
     test_config_subsystem_fixed_commands_stay_out_of_config_lane()
     test_config_install_explicit_action_beats_filename()
+    test_composes_uninstall_actions()
+    test_uninstall_user_scope_inference()
+    test_uninstall_phase_lanes_reverse()
+    test_uninstall_keeps_install_lane_order()
+    test_explicit_uninstall_action_beats_filename()

@@ -19,12 +19,21 @@ from ansible.template import accept_args_markers
 # safe by construction: config_context_compile emits them with `compose: False`
 # except `config-install.sh`, whose explicit `action: install` classifies it
 # into the install lane ahead of filename grammar.
-BIN_ACTIONS: tuple[str, ...] = ("build", "install", "apply", "config")
+#
+# `uninstall` is rough parity with `install` for teardown: `uninstall-*.sh`
+# leaves aggregate into `uninstall.sh` / `uninstall-user.sh` exactly as
+# install leaves compose, and its phase schedule runs the lanes in reverse
+# (records -> units -> main -> identity -> packages), because teardown
+# inverts the install invariant. A deployment with no uninstall leaves
+# generates nothing.
+BIN_ACTIONS: tuple[str, ...] = ("build", "install", "apply", "config", "uninstall")
 
 # Ordered scheduling lanes for compositor `run_all`. Leaves sort by lane
 # (stable: within a lane, BINS list order decides); an untagged bin is
 # `main`, so all-untagged configurations render exactly as before. A
-# subsystem compositor takes the earliest lane of its leaves.
+# subsystem compositor takes the earliest lane of its leaves. `uninstall`
+# leaves sort by the same lanes reversed: teardown runs records first and
+# packages last.
 BIN_PHASES: tuple[str, ...] = ("packages", "identity", "main", "units", "records")
 
 _PHASE_INDEX = {p: i for i, p in enumerate(BIN_PHASES)}
@@ -145,10 +154,12 @@ def bin_composers(bins, actions=None):
     ``phase`` is a scheduling lane from ``BIN_PHASES`` (default ``main``):
     leaves are stably sorted by lane before compositor assembly, so
     ``identity`` (account creation) precedes ``main`` (artifact installs),
-    ``units`` (enable/start), and ``records`` (bookkeeping). A subsystem
-    compositor lands in the earliest lane of its leaves. Lanes exist so
-    ordering constraints live on the bin record rather than in task-file
-    geography or merge-call flags; untagged configurations are unaffected.
+    ``units`` (enable/start), and ``records`` (bookkeeping). ``uninstall``
+    leaves sort by the same lanes reversed, so teardown undoes installation
+    order. A subsystem compositor lands in the earliest lane of its leaves.
+    Lanes exist so ordering constraints live on the bin record rather than in
+    task-file geography or merge-call flags; untagged configurations are
+    unaffected.
     """
     if actions:
         _actions = tuple(actions)
@@ -191,8 +202,8 @@ def bin_composers(bins, actions=None):
         else:
             continue
         scopes = _arrayitize(item.get("scope"))
-        if action == "install" and (
-            name.startswith("install-user")
+        if action in ("install", "uninstall") and (
+            name.startswith("{}-user".format(action))
             or name.endswith("-user.sh")
             or (match and match.group("user"))
         ):
@@ -217,7 +228,9 @@ def bin_composers(bins, actions=None):
     # This drives both subsystem-compositor run_all and scope-compositor
     # run_all, so `identity` leaves (sysusers) precede `main` artifact
     # installs, which precede `units` (enable/start), then `records`.
-    leaves.sort(key=lambda lf: _PHASE_INDEX[lf["phase"]])
+    # `uninstall` leaves negate the lane index: teardown runs the same lanes
+    # in reverse (records -> units -> main -> identity -> packages).
+    leaves.sort(key=lambda lf: _PHASE_INDEX[lf["phase"]] * (-1 if lf["action"] == "uninstall" else 1))
 
     # Bucket every (leaf, scope) by (action, subsystem, scope).
     sub_buckets: dict[tuple, list[str]] = {}

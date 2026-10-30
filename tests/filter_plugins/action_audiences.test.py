@@ -39,7 +39,7 @@ def test_families():
     assert families["assemble"]["entry"] == "assemble-user.mjs"
     assert families["build"]["entry"] == "build-system.mjs"
     assert families["build"]["aliases"] == [] and "default" not in families["build"]
-    assert BIN_ACTIONS == ("build", "install", "apply", "config")
+    assert BIN_ACTIONS == ("build", "install", "apply", "config", "uninstall")
     assert bin_composers([{"name": "assemble-leaf.sh"}]) == []
     assert bins[0] == {"name": "install-packages.sh", "phase": "packages"}  # no mutation
 

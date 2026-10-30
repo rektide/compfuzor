@@ -246,9 +246,9 @@ label, for example `apply-network.sh: apply network (direct-tools)`.
 
 ## Action runner: `_cf_action`
 
-Every rendered action script (`build*.sh`, `install*.sh`, `apply*.sh`) follows
-the same four-phase shape: announce, evaluate guards, run body, announce
-completion. The `_cf_action` runner provides one composition point for all four,
+Every rendered action script (`build*.sh`, `install*.sh`, `apply*.sh`,
+`uninstall*.sh`) follows the same four-phase shape: announce, evaluate guards,
+run body, announce completion. The `_cf_action` runner provides one composition point for all four,
 replacing ad-hoc bypass checks and inline progress reporting.
 
 ### Shell primitives
@@ -383,7 +383,8 @@ the temporary `SYSTEMD_BYPASS_LINK` alias.
 The [`bin_composers`](../library/filter_plugins/bin_composers.py) filter:
 
 1. Selects records with explicit recognized `action` metadata, otherwise scans
-   filenames matching `build*.sh`, `install*.sh`, or `apply*.sh`.
+   filenames matching `build*.sh`, `install*.sh`, `apply*.sh`, or
+   `uninstall*.sh`.
 2. Groups by action (`build`, `install`, or `apply`) and scope.
 3. For each group, emits a compositor that retains the canonical name
    (`build.sh`, `install.sh`, `install-user.sh`).
@@ -412,6 +413,15 @@ of its leaves. Unknown phase values fail generation.
 | `records` | bookkeeping applied last (links.json records) | links |
 
 The invariant the lanes encode: packages → identity → artifacts → enable/start → records.
+
+`uninstall` is rough parity with `install` for teardown: `uninstall-*.sh`
+leaves aggregate into `uninstall.sh` / `uninstall-user.sh` exactly as install
+leaves compose (user-scope inference included), but the lane schedule runs
+reversed — records → units → main → identity → packages — because teardown
+inverts the install invariant. A deployment with no uninstall leaves
+generates nothing; most deployments need none. Explicit `action: uninstall`
+metadata lets an existing inverse-operation script join the lane without
+renaming (the same mechanism `config-install.sh` uses for the install lane).
 
 `aptlane` and `archlane` are the two package lanes. Each self-gates on the
 package manager binary (`apt-get` / `pacman`) inside its lane script, so a
