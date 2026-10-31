@@ -147,7 +147,11 @@ function mcpRecord(value: unknown): ObjectValue | undefined {
   if (typeof source.timeout === "number") {
     if (!Number.isSafeInteger(source.timeout) || source.timeout <= 0)
       throw new Error("invalid MCP timeout");
-    result.timeout = { catalog: source.timeout, execution: source.timeout };
+    result.timeout = {
+      startup: source.timeout,
+      catalog: source.timeout,
+      execution: source.timeout,
+    };
   } else if (source.timeout !== undefined) {
     const timeout = object(source.timeout, "MCP timeout");
     if (
@@ -247,8 +251,6 @@ export async function adoptConfig(options: AdoptionOptions): Promise<AdoptionRec
   ])
     if (Object.hasOwn(server, key))
       throw new Error(`unsupported legacy ${key}; migrate explicitly`);
-  if (typeof server.model === "string")
-    throw new Error("unsupported legacy model; migrate explicitly");
   if (server.skills !== undefined && !Array.isArray(server.skills))
     throw new Error("unsupported legacy skills; migrate explicitly");
   for (const [parent, keys] of [
@@ -285,11 +287,10 @@ export async function adoptConfig(options: AdoptionOptions): Promise<AdoptionRec
   if (server.permissions !== undefined || server.permission !== undefined)
     outputs.set(
       "server/permissions/90-personal.json",
-      json(
-        server.permissions !== undefined
-          ? array(server.permissions, "permissions")
-          : permissions(server.permission),
-      ),
+      json([
+        ...(server.permission === undefined ? [] : permissions(server.permission)),
+        ...(server.permissions === undefined ? [] : array(server.permissions, "permissions")),
+      ]),
     );
   delete serverFacet.permissions;
   if (server.plugins !== undefined || server.plugin !== undefined)

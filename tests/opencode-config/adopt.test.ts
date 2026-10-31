@@ -34,6 +34,8 @@ describe("strict personal configuration capture", () => {
     await sources(
       {
         update: "notify",
+        model: "openai/gpt-6.1#high",
+        default_agent: "build",
         custom: { x: 1 },
         providers: { example: { settings: { apiKey: "private" } } },
         permissions: perms,
@@ -59,6 +61,8 @@ describe("strict personal configuration capture", () => {
     expect(await readFile(join(destination, "archive/cli.json"))).toEqual(originalCli);
     expect(await readJson("server/facets/90-personal.json")).toEqual({
       update: "notify",
+      model: "openai/gpt-6.1#high",
+      default_agent: "build",
       custom: { x: 1 },
       mcp: { timeout: { execution: 19 } },
     });
@@ -141,7 +145,7 @@ describe("strict personal configuration capture", () => {
       type: "local",
       command: ["npx", "one"],
       environment: { TOKEN: "literal" },
-      timeout: { catalog: 30000, execution: 30000 },
+      timeout: { startup: 30000, catalog: 30000, execution: 30000 },
     });
     expect(await readJson("server/mcp/replaced.json.disabled")).toEqual({
       type: "remote",
@@ -163,20 +167,25 @@ describe("strict personal configuration capture", () => {
     expect(await readJson("cli/facets/90-personal.json")).toEqual({ keybinds: { current: "yes" } });
   });
 
-  it("uses native plugins and permissions over legacy counterparts", async () => {
+  it("appends native permissions after legacy rules, preserving wildcard and alias ordering", async () => {
     await sources(
       {
         plugins: ["native"],
         plugin: ["legacy"],
-        permissions: [{ action: "x", resource: "*", effect: "ask" }],
-        permission: "allow",
+        permissions: [{ action: "shell", resource: "git *", effect: "ask" }],
+        permission: { bash: "deny", write: "allow", patch: "ask", task: "deny", "*": "allow" },
       },
       {},
     );
     await adoptConfig({ server, cli, destination });
     expect(await readJson("server/plugins/90-personal.json")).toEqual(["native"]);
     expect(await readJson("server/permissions/90-personal.json")).toEqual([
-      { action: "x", resource: "*", effect: "ask" },
+      { action: "shell", resource: "*", effect: "deny" },
+      { action: "edit", resource: "*", effect: "allow" },
+      { action: "edit", resource: "*", effect: "ask" },
+      { action: "subagent", resource: "*", effect: "deny" },
+      { action: "*", resource: "*", effect: "allow" },
+      { action: "shell", resource: "git *", effect: "ask" },
     ]);
   });
 
