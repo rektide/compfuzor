@@ -3,18 +3,31 @@
   vars:
     REPO: https://github.com/philschmid/mcp-cli
     BUN: True
+    ACTION_AUDIENCES: {available: [user]}
     ETC_DIRS:
-      - mcp
       - mcp-portable
+    ETC_FILES:
+      - name: mcp-base.json
+        json: {mcpServers: {}}
+    CONFIG_CONTEXTS:
+      user:
+        scope: user
+        root: config
+        subpath: mcp
+        install: copy
+        configs:
+          mcp-cli:
+            # One selected input inventory, whether assembling canonically or
+            # at the receiver. Copy publication does not seed another input tree.
+            inputs:
+              0: "{{ETC}}/mcp-base.json"
+              mcp-portable: "{{ETC}}/mcp-portable"
     CONFIGS:
       mcp_servers.json:
         name: mcp-cli
         processor: json-deep-merge
         inputs:
-          # Pre-wrapped fragments keep {"mcpServers": {...}} shape.
-          - glob: mcp/*.json
-            name: mcp
-            remote: true
+          - file: mcp-base.json
           # Portable producer records (etc/mcp.json). mcp-cli's own schema
           # wants `command` as a string with separate `args` and names the
           # environment map `env` (src/config.ts: StdioServerConfig), so the
@@ -38,11 +51,25 @@
       - link: ../dist/mcp-cli
         phase: postRun
         global: True
-      - name: install-user.sh
-        content: |
-          mkdir -p ~/.config/mcp
-          # Bake the deployment path at render time: $(pwd) would follow an
-          # ambient DIR exported by unrelated deployments' env.export files.
-          ln -sfn {{DIR}}/etc/mcp_servers.json ~/.config/mcp/mcp_servers.json
+    README: |
+      # MCP CLI receiver
+
+      This is philschmid/mcp-cli, not mcp2cli. Producers offer portable JSON
+      records through gen_mcp; register a chosen record explicitly:
+
+          bin/config-remote.mjs put mcp-portable /producer/etc/mcp.json context7.json
+          bin/config-assemble.sh --context canonical
+          bin/publish.mjs --strategy copy
+
+      The user receiver is ~/.config/mcp/mcp_servers.json. Native action aliases
+      also expose bin/assemble.mjs --check and bin/assemble.mjs for checking or
+      committing directly at that receiver. All paths use the same registered
+      inputs; bin/install-user.mjs copies the canonical result.
+
+      New registrations are active here. OpenCode's initial-disabled selection
+      policy is specific to its own receiver. ${VAR} remains a runtime reference
+      for mcp-cli; no producer env file or secret expansion occurs at assembly.
+      Old pre-wrapped mcp/*.json inputs are retired from this recipe; harvest
+      wanted entries as portable records before explicitly archiving old files.
   tasks:
     - import_tasks: tasks/compfuzor.includes
