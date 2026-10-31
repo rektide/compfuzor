@@ -4,8 +4,10 @@ title: Consumer configuration toolkit
 description: Shared CONFIG context, assembly, input delivery, publication, ZIM, and status operations, with pointers to complete-definition extensions.
 resource: /doc/config/consumer-toolkit.md
 status: active
-modified: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-10-12}
+modified: {by: 'model:openai/gpt-6-astra', at: 2026-10-31}
 sources:
+  - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
+    title: Integrate receiver-owned initial registration state and runtime-reference translation for the OpenCode/Context7 pilot
   - resource: opencode://ses_ed21877fbffeK90YzBIZKC1jHb
     title: Add complete-definition/env.d pointer; prior toolkit account retained
   - resource: /doc/config/definitions.md
@@ -392,8 +394,31 @@ no longer needed. Changing a producer record or env file changes assembly
 results, but the consumer must reassemble and restart/reload its application
 when appropriate.
 
+A remote glob can declare `initial: disabled` to park **new** registrations using
+its disabled suffix. The default remains `enabled`; existing registrations keep
+their current state on update. This is receiver-owned selection, not a field
+added to portable producer records. OpenCode opts in; mcp-cli does not. Explicit
+enable/disable remains available through the remote interface (links) or the
+generic input interface (copies and links).
+
+For clients with native runtime variable references, use the mutually exclusive
+reference form instead of `envsubst.file`:
+
+```yaml
+envsubst:
+  reference: "{env:%s}"
+```
+
+The template must contain exactly one `%s`. `${NAME}` in JSON string values
+becomes `{env:NAME}` in this example; variable values are never read and no env
+file is sourced. Literal strings and existing native expressions remain intact.
+The client process must receive the referenced environment at runtime. Keep
+deployment-time paths literal when using reference mode; it intentionally does
+not resolve them from a producer env file.
+
 The OpenCode and `mcp-cli` playbooks opt into portable input placement.
-OpenCode consumes records as-is (`mcp.servers`, command arrays);
+OpenCode consumes command arrays at `mcp.servers`, translating variable references
+through the declared reference template;
 `mcp-cli` declares `command_args: true` plus `rename: {environment: env}` for
 its `command`/`args`/`env` schema and relies on its own runtime `${VAR}`
 substitution instead of `envsubst`, keeping secrets out of the assembled file.

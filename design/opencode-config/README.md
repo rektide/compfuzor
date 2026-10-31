@@ -6,6 +6,8 @@ resource: /design/opencode-config/README.md
 status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-10-31}
 sources:
+  - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
+    title: Integrate the two design studies and link the implemented one-definition, two-recipe architecture
   - resource: opencode://ses_e6c5d705fffeki3Fe1jNQvqK8K
     title: kind-circuit — establish cleanup design reading map and connect maintained CONFIG, Playwright, and ENV evidence
   - resource: /design/opencode-config/cleanup0.gpt61sol.md
@@ -16,6 +18,17 @@ sources:
 
 # OpenCode configuration modernization
 
+## Implemented selection
+
+- [Native facets and adoption guide](/doc/opencode/config.md) — the parent
+  implementation selects two recipes in one CONFIG definition so both independent
+  selection and combined transactional assembly work with native action routing.
+- [Assembly design](/design/opencode-config/assembly0.gpt61sol.md) — explains that
+  choice and the typed apply/publication alias; supersedes the initial cleanup
+  proposal's two-definition suggestion.
+- [Retired CORS helper](/design/opencode-config/legacy-cors.md) — source-established
+  launch/application boundary and retirement receipt.
+
 ## Commissioned cleanup proposal
 
 - [Legacy-to-facet cleanup map](/design/opencode-config/cleanup0.gpt61sol.md) —
@@ -23,7 +36,7 @@ sources:
   archival ledger, and the prospective two-file adoption procedure. No runtime,
   playbook, live configuration, or installed artifact changed by this design.
 - [Parent handoff](/design/opencode-config/cleanup0.gpt61sol.md#parent-handoff-and-acceptance-gates) —
-  two complete `server`/`cli` definitions, canonical assembly and user-file copy,
+  original two-definition proposal, canonical assembly and user-file copy,
   MCP-off boundary, tests, and unresolved CORS/activation decisions.
 
 ## Existing mechanism and evidence

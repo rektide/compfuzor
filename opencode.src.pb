@@ -9,7 +9,7 @@
     TYPE: opencode
     # INSTANCE selects the deployment variant. `git` is the primary instance:
     # it owns the un-suffixed surface (opencode.service, /usr/local/bin/
-    # opencode, the ~/.config/opencode link, and the interactive
+    # opencode, file-level ~/.config/opencode delivery, and the interactive
     # client-env ZIM module). Run any other instance side by side
     # with `-e INSTANCE=<name>`: every generated name, path, port, and
     # credential is instance-suffixed and isolated by default.
@@ -48,6 +48,7 @@
     # line overrides (-e GLOBAL_BINS_DIR/-e ETCS_DIR) are visible directly.
     OPENCODE_GLOBAL_BINS: "{{ lookup('vars', 'GLOBAL_BINS_DIR', default='/usr/local/bin') }}"
     OPENCODE_INSTANCE_ETC: "{{ lookup('vars', 'ETCS_DIR', default='/etc/opt') }}/opencode{{OPENCODE_SUFFIX}}"
+    ACTION_AUDIENCES: {available: [user]}
     BUN: True
     BUN_BINS: False
     NODEJS: True
@@ -72,17 +73,14 @@
     BACKUP_TARGETS:
       - /mnt/fu/backup/opencode-2026-5
       - /mnt/bitblaster/backup/opencode/
-    # The primary stores its credential under ~/.config/opencode/secrets
-    # (which is the symlink to the primary ETC dir); secondaries get their
-    # own suffixed directory because ~/.config/opencode stays primary-owned.
+    # Config delivery manages individual files, not this directory or its secrets.
+    # Secondaries keep their own credential and existing server-config routing.
     PASSWORDS_DIR: "{{ OPENCODE_PRIMARY_PASSWORDS_DIR if OPENCODE_PRIMARY else ansible_user_dir ~ '/.config/opencode' ~ OPENCODE_SUFFIX ~ '/secrets' }}"
     PASSWORDS:
       - name: OPENCODE_PASSWORD
         format: "python3 -c 'import secrets; print(secrets.token_urlsafe(32))'"
         per_host: true
-        # Never persisted at render: credential.sh owns the source at install
-        # time (through the ~/.config/opencode link). Render-time persistence
-        # pre-created the config dir and blocked that link on fresh accounts.
+        # Never persisted at render: credential.sh owns the source at install.
         file: false
     ENV:
       OPENCODE_PRINT_LOGS: 1
@@ -165,10 +163,9 @@
         # the publisher replaces a prior valid record, even a live one on
         # another port. Secondaries omit
         # --publish: the slot is primary-owned, and their clients route via
-        # the instance launcher's prepended --server. CORS origins are
-        # host-dynamic and deliberately not here: with no --cors flags the
-        # server falls back to the config `cors` array maintained by
-        # bin/config-cors.sh.
+        # the instance launcher's prepended --server. Foreground V2 serve does
+        # not read CORS from application opencode.json. The old config-cors
+        # generator is retired; origin policy is a separate launch-plane concern.
         #
         # Credential: LoadCredential= copies the 0600 password to
         # /run/user/<uid>/credentials/<unit>/ on tmpfs at each start, and the
@@ -342,7 +339,7 @@
       `opencode.service` / `opencode-cleanup-tmp.timer`, global links `opencode`
       and `opencode2-node` (plus `opencode-status-ok`, `opencode-last`,
       `opencode-live`, `opencode-restart-clients`), the `~/.config/opencode`
-      symlink, the interactive
+      file-level config receiver, the interactive
       `opencode` client-env ZIM module, port {{OPENCODE_PRIMARY_PORT}}, wildcard bind, and
       the server's default database.
 
@@ -461,8 +458,8 @@
       themselves are literal in the unit — `ExecStart=<binary> serve
       --hostname <addr> --port <port> --publish` (secondaries omit
       `--publish`; their clients route through the instance launcher's
-      explicit `--server`) — and CORS origins live in the assembled config
-      (see CORS origins below). There is no wrapper: the former
+      explicit `--server`). CORS is a foreground-launch setting, not an
+      application-config facet (see retired configuration below). There is no wrapper: the former
       `serve.sh` word-split adapter existed only because systemd cannot
       split an env var across `ExecStart` argv, and died once nothing
       needed to ride a variable. The credential is fully environment-based
@@ -729,31 +726,19 @@
           {{DIR}}/bin/backup.sh --snapshot  # consistent DB snapshot
           BACKUP_ROOT=user@host:/path {{DIR}}/bin/backup.sh  # ad-hoc target
 
-      ## CORS origins (config-cors.sh)
+      ## Retired configuration
 
-      The serve unit carries no `--cors` flags. With none given, the
-      server falls back to the top-level `cors` array in the assembled
-      `etc/opencode.json`, and that array is host-owned:
+      Legacy etc_d/*.json, mcp/*.json and mcp-disabled/ are no longer inputs.
+      The old portable collection is replaced by server/mcp/ so an existing
+      active Playwright link cannot silently bypass the new initial-off choice.
+      Capture wanted settings before explicitly archiving those old artifacts.
+      Rendering does not prune old files or run a migration.
 
-          {{DIR}}/bin/config-cors.sh              # write etc_d/cors.json + reassemble
-          {{DIR}}/bin/config-cors.sh --restart    # ... and restart the unit to apply
-
-      `config-cors.sh` recomputes the origins from live host state —
-      `<short hostname>.local` plus every name from `hostname -A`, trailing
-      dots stripped, deduplicated in first-seen order, each
-      `http://<name>:{{OPENCODE_SERVER_PORT}}` — writes them to the
-      host-owned `etc_d/cors.json` fragment (deliberately not a playbook
-      ETC_FILES entry: Ansible re-renders never touch it), and reassembles
-      the config recipe. Run it whenever hostnames change; new origins
-      apply on the next server start. `localhost:`/`127.0.0.1:` origins
-      are always allowed by the server and never need listing, and an
-      origin whose host matches the request's own Host header is accepted
-      without listing.
-
-      The former two-phase env bake (build-env-cors.sh writing
-      OPENCODE_SERVER_CORS, build-env-serve-args.sh folding it into a baked
-      serve vector) is gone: it had already drifted once in production,
-      leaving the running server without any of its origins.
+      The former config-cors.sh wrote top-level application `cors`, which the
+      inspected V2 foreground server does not read. That helper is retired.
+      Preserve any wanted origin list for a separate launch-plane configuration;
+      do not restore the ignored field in server facets. Legacy server.mdns and
+      automatic Codex-auth plugin registration are also retired.
 
       ## Native-library cleanup
 
@@ -789,31 +774,61 @@
       it also verifies the timer is active and enabled. `--no-timer` skips the
       timer half; `--min-age`/`--tmp-dir` pass through to the dry run.
 
+      ## Server and terminal configuration
+
+      Two recipes share one CONFIG transaction: `server` writes opencode.json;
+      `cli` writes cli.json. Server facets hold providers, ordered permission and
+      plugin arrays, runtime settings, and portable MCP records. CLI facets hold
+      terminal preferences and dotted keybinding IDs. Personal 90-* facets follow
+      generated defaults. JSONC/JSON5 parsing is deferred; inputs are strict JSON.
+
+          {{DIR}}/bin/config-assemble.sh --context canonical server cli
+          {{DIR}}/bin/assemble-config.mjs --check server cli
+          {{DIR}}/bin/apply-config.mjs --strategy copy server cli
+
+      Canonical assembly stages both files in this deployment's ETC. `--check`
+      compares a newly assembled candidate with the installed user files; it does
+      not write. Apply copies the staged files using CONFIG publication. The
+      underlying `publish.mjs --strategy copy|link` also exposes the delivery
+      choice. A plain `assemble-config.mjs server` instead assembles and commits
+      directly at the user receiver from the same canonical input inventory.
+      Individual recipes are independently selectable. Publication is per-file;
+      it does not claim the multi-output rollback boundary of assembly.
+
+      User delivery is primary-only and never replaces ~/.config/opencode itself.
+      Normal unit/binary installation does not apply these files. Adopt handmade
+      settings before first publication using the explicit capture helper:
+
+          node {{DIR}}/bin/adopt-config.ts \
+            --server ~/.config/opencode/opencode.json \
+            --cli ~/.config/opencode/cli.json --destination /private/new-capture
+
+      The destination must be new. It holds byte-exact private archives and
+      portable facets; all captured MCPs are inactive .json.disabled members.
+      Import the facets into the corresponding canonical input sets, assemble,
+      and inspect before applying. The full adoption/cleanup procedure lives in
+      compfuzor's doc/opencode/config.md. Native TUI edits to cli.json must be
+      recaptured before replacing that file; publication is not an additive merge.
+
       ## Portable MCP records
 
-      Existing hand-authored `etc/mcp/*.json` fragments are already wrapped
-      for OpenCode and remain untouched. Portable producer `etc/mcp.json`
-      records go to a separate input, whose JSON assembler places each record
-      under `mcp.servers.<filename stem>` (OpenCode V2):
-
           {{DIR}}/bin/config-remote.mjs put mcp-portable \
-            /usr/local/src/cratedocs-mcp-git/etc/mcp.json cratedocs.json
-          {{DIR}}/bin/config-remote.mjs disable mcp-portable cratedocs.json
+            /usr/local/src/context7-git/etc/mcp.json context7.json
+          {{DIR}}/bin/config-remote.mjs enable mcp-portable context7.json
+          {{DIR}}/bin/config-assemble.sh --context canonical server
+          {{DIR}}/bin/apply-config.mjs --strategy copy server
 
-      The symlink points at the producer's original record. On each assembly,
-      `${VAR}` in JSON strings is expanded from that producer's `env.export`
-      and the invoking environment; unresolved names fail assembly. Literal
-      records do not load or require `env.export`. Legacy variable-bearing
-      records require the declared relative env file next to their physical
-      source layout; split ETC deployments should prefer literal records or
-      OpenCode-native environment references. The producer file is never
-      rewritten. For runtime secrets, prefer OpenCode's
-      native `{env:VAR}` expression and ensure the server has that variable;
-      `${VAR}` expansion writes the value into the assembled config. To avoid
-      a stale server configuration, restart the service after changing MCPs.
-      Previously deployed `bin/mcp-dropin.ts` and `bin/mcp-dropin-core.ts`
-      may remain on disk: Compfuzor does not prune undeclared artifacts. They
-      are no longer generated or used; remove them deliberately if desired.
+      Registration starts disabled only for this OpenCode receiver. Re-registering
+      a producer preserves its current choice. Enable/disable changes selected
+      membership; a disabled member is absent from the assembled server config.
+      Other clients, including mcp-cli, retain their own active default.
+      Named producer collections use etc/mcp/<name>.json; single-record producers
+      retain etc/mcp.json. The filename supplied on import owns the consumer name.
+
+      OpenCode's assembler translates ${VAR} to native {env:VAR} references
+      without reading secrets or sourcing producer env.export. Runtime credentials
+      must reach the server separately. Applying files and activating them in a
+      running server are distinct; use the managed restart path when required.
 
       ## Operational notes
 
@@ -835,28 +850,79 @@
       service deployment. `OOMPolicy=stop` keeps an OOM failure coherent, and
       `Restart=always` recovers process exits with bounded backoff.
     ETC_DIRS:
-      - agent
-      - etc_d
-      - mcp
-      - mcp-portable
+      - server/facets
+      - server/providers
+      - server/permissions
+      - server/plugins
+      - server/mcp
+      - cli/facets
+      - cli/plugins
+    # Primary-only file delivery. Secondaries keep reading their own ETC through
+    # OPENCODE_CONFIG_DIR; they never write the account-global CLI configuration.
+    # Both recipes bind the same canonical inputs at the user receiver. There is
+    # no second editable input tree to drift after copy publication.
+    OPENCODE_CONFIG_CONTEXTS:
+      user:
+        scope: user
+        root: config
+        subpath: opencode
+        install: copy
+        configs:
+          server:
+            inputs:
+              0: "{{ETC}}/server/base.json"
+              server-facets: "{{ETC}}/server/facets"
+              providers: "{{ETC}}/server/providers"
+              permissions: "{{ETC}}/server/permissions"
+              server-plugins: "{{ETC}}/server/plugins"
+              mcp-portable: "{{ETC}}/server/mcp"
+          cli:
+            inputs:
+              0: "{{ETC}}/cli/base.json"
+              cli-facets: "{{ETC}}/cli/facets"
+              cli-plugins: "{{ETC}}/cli/plugins"
+    CONFIG_CONTEXTS: "{{ OPENCODE_CONFIG_CONTEXTS if OPENCODE_PRIMARY else {} }}"
+    # Applying an adopted config is explicit, not a side effect of installing
+    # unrelated units/binaries. The shared publish/assemble operations stay usable.
+    CONFIG_INSTALL_OWNER: opencode
     CONFIGS:
       opencode.json:
+        name: server
         processor: json-deep-merge
+        validate: "{{BINS_DIR}}/validate-config.sh server"
         inputs:
-          - file: base.json
-          - glob: etc_d/*.json
-            name: opencode-core
-          - glob: mcp/*.json
-            name: mcp
-            remote: true
-          - glob: mcp-portable/*.json
+          - file: server/base.json
+          - glob: server/facets/*.json
+            name: server-facets
+          - glob: server/providers/*.json
+            name: providers
+            place: {at: providers, as: object}
+          - glob: server/permissions/*.json
+            name: permissions
+            place: {at: permissions, as: array}
+          - glob: server/plugins/*.json
+            name: server-plugins
+            place: {at: plugins, as: array}
+          - glob: server/mcp/*.json
             name: mcp-portable
             remote: true
+            initial: disabled
             place:
               at: mcp.servers
               as: object
             envsubst:
-              file: ../env.export
+              reference: "{env:%s}"
+      cli.json:
+        name: cli
+        processor: json-deep-merge
+        validate: "{{BINS_DIR}}/validate-config.sh cli"
+        inputs:
+          - file: cli/base.json
+          - glob: cli/facets/*.json
+            name: cli-facets
+          - glob: cli/plugins/*.json
+            name: cli-plugins
+            place: {at: plugins, as: array}
     ETC_FILES:
       # Unit-scoped service environment file. Contains ONLY the keys this
       # deployment declares for the service (ENV_PRIO + ENV + ENV_LIST names,
@@ -897,47 +963,30 @@
           # this path against $CREDENTIALS_DIRECTORY, so a layout drift
           # fails the boot loudly. This file contains no secret.
           OPENCODE_PASSWORD_FILE=/run/user/{{ ansible_user_uid }}/credentials/{{OPENCODE_UNIT}}.service/OPENCODE_PASSWORD
-      - name: base.json
+      - name: server/base.json
         json:
           "$schema": "https://opencode.ai/config.json"
+          update: disable
+          permissions:
+            - {action: '*', resource: '*', effect: allow}
+          providers:
+            zai-coding-plan:
+              settings: {timeout: 600000}
+          mcp: {servers: {}}
+      - name: cli/base.json
+        json:
+          "$schema": "https://opencode.ai/v2/cli.json"
       # Replace the former active wrapper import in place on ZIM context
       # install. The wrapper is gone; the client-env module exports the
       # credential only and routing rides --publish discovery.
       - name: zim/zimrc/active/55-opencode-service.conf
         content: |
           # Legacy shell helper-wrapper removed.
-      - name: etc_d/keybind-tabs.json
+      - name: cli/facets/10-navigation.json
         json:
           keybinds:
-            session_tab_previous: ctrl+h
-            session_tab_next: ctrl+l
-      - name: etc_d/gsd.json
-        json:
-          permission:
-            read:
-              "~/.config/opencode/get-shit-done/*": "allow"
-            external_directory:
-              "~/.config/opencode/get-shit-done/*": "allow"
-      - name: etc_d/permission.json
-        json:
-          permission:
-            "*": "allow"
-            external_directory:
-              "*": "allow"
-            doom_loop: "allow"
-      - name: etc_d/openai-codex.json
-        json:
-          plugin:
-            - "opencode-openai-codex-auth"
-      - name: etc_d/zai-coding-plan.json
-        json:
-          provider:
-            zai-coding-plan:
-              options:
-                timeout: 600000
-      - name: etc_d/autoupdate.json
-        json:
-          autoupdate: false
+            session.tab.previous: ctrl+h
+            session.tab.next: ctrl+l
       #- name: agent/mcp-gathering.md
       #  content: |
       #    ---
@@ -1006,27 +1055,32 @@
       - name: credential.sh
         basedir: False
         compose: False
-      - name: install-config-user.sh
-        # The XDG config entry, alone: ~/.config/opencode becomes the link to
-        # this deployment's etc (the password source resolves through it).
-        # Standalone-runnable for re-pointing an account without the rest of
-        # the user lane.
-        scope: [user]
-        phase: identity
+      - name: adopt-config.ts
+        raw: True
+        compose: False
         basedir: False
-        content: |
-          {% if OPENCODE_PRIMARY %}
-          TARGET="${TARGET:-$HOME/.config/opencode}"
-          mkdir -p "$(dirname "$TARGET")"
-          if [ -e "$TARGET" ] && [ ! -L "$TARGET" ]; then
-            echo "opencode: $TARGET exists and is not a symlink; refusing to replace" >&2
-            exit 1
-          fi
-          ln -svfn "${DIR}/etc" "$TARGET"
-          {% else %}
-          echo "opencode: secondary instance {{INSTANCE}} has no primary config link" >&2
-          exit 0
-          {% endif %}
+      - name: validate-config.sh
+        raw: True
+        compose: False
+        basedir: False
+      - name: config-user-publish.sh
+        dest: config-user-publish.sh
+        state: "{{ 'present' if OPENCODE_PRIMARY else 'absent' }}"
+        link: config/command.mjs
+        force: True
+        compose: False
+        basedir: False
+        action_operations:
+          - action: apply
+            subsystem: config
+            audiences:
+              user:
+                kind: domain
+                domain: config
+                operation: publish
+                context: user
+                envelope: bin/config-user-publish.sh
+                spec: etc/config.spec.json
       - name: install-credential-user.sh
         phase: identity
         basedir: False
@@ -1064,7 +1118,7 @@
         content: |
           dir={{DIR}}
           mkdir -p ~/.local/share/opencode/log
-          # Config link, credential, Zim import, and units are each standalone
+          # Credential, Zim import, and units are each standalone
           # install-*-user.sh targets; this aggregate runs them in order.
       # TODO: compfuzor helpers for installing content, automate this in install-user
       - name: restart.sh
@@ -1127,14 +1181,6 @@
         basedir: False
         raw: True
         global: "{{ 'opencode-restart-clients' if OPENCODE_PRIMARY else False }}"
-      # Host-side CORS regeneration. The serve unit passes no --cors flags,
-      # so the server falls back to the config `cors` array; this bin writes
-      # the host-owned etc_d/cors.json fragment from live host names and
-      # reassembles the config. --restart applies it immediately; a plain
-      # run leaves the restart to the operator (a build lane must never
-      # restart the live server, which is why this is not a build* leaf).
-      - name: config-cors.sh
-        basedir: False
       - name: cleanup-tmp.sh
         basedir: False
       # status.sh reporter: leaked native libraries + timer state. Local bin

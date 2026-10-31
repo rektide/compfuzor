@@ -6,6 +6,8 @@ resource: /doc/playwright/README.md
 status: active
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-18}
 sources:
+  - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
+    title: Connect the October 31 explicit facet-adoption and default-off OpenCode receiver to the earlier live browser evidence
   - resource: opencode://ses_eaf8225bdffePtIv2dlUZgAGb3
     title: brave-sailor — commissioned Firefox investigation, refreshed archives/tools, repaired native configuration and CONFIG integration, verified OpenCode browser control; commissioned branded-Chrome Google-SSO variant after the masked Firefox build still failed Google's email step
   - resource: /design/playwright/live-firefox0.glm53m.md
@@ -204,6 +206,12 @@ opencode mcp add playwright-chrome --global \
 ```
 
 ## OpenCode V2 and Compfuzor CONFIG
+
+**Current managed configuration:** the [server/CLI facet guide](/doc/opencode/config.md)
+now owns adoption and apply. New OpenCode registrations start disabled in the
+fresh `server/mcp/` inventory; enabling membership and applying the resulting
+server file are separate operations. The account below records the earlier
+October 18 direct registration and live activation, not the new default.
 
 OpenCode's native shape is `mcp.servers.playwright`, with `disabled: true` to
 prevent connection. Compfuzor's existing portable consumer already had this

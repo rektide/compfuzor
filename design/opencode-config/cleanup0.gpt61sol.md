@@ -9,7 +9,7 @@ sources:
   - resource: opencode://ses_e6c5d705fffeki3Fe1jNQvqK8K
     title: kind-circuit — inspect source and redacted live/deployed configuration, map native facets and retirement artifacts, and design a no-live-effects adoption boundary
   - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
-    title: Parent commission — cleanup map before implementing separate server and CLI recipes; no live migration
+    title: Parent commission and retirement-reference repair after removing the obsolete CORS generator; no live migration
   - resource: /doc/config/README.md
     title: Shared toolkit reading map and separation of controller declarations from deployed runtime
   - resource: /doc/config/consumer-toolkit.md
@@ -40,8 +40,8 @@ sources:
     title: Separately installed old auth plugin; presence is not V2 compatibility
   - resource: /opencode-skills.src.pb
     title: Legacy plugin declaration is not needed to preserve native skill directories
-  - resource: /files/opencode/config-cors.sh
-    title: Current host generator writes an application-config field not read by inspected foreground serve
+  - resource: /design/opencode-config/legacy-cors.md
+    title: Retirement receipt for the inspected host generator that wrote an application-config field not read by foreground serve
   - resource: /vars/opencode.yaml
     title: Existing shared ports, credential-source location, and discovery contract stay owned here
   - resource: file:///home/rektide/.config/opencode/opencode.json

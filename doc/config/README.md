@@ -6,6 +6,8 @@ resource: /doc/config/README.md
 status: active
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20}
 sources:
+  - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
+    title: Connect native OpenCode server/CLI facets, private adoption, and client-specific MCP receiver defaults
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
     title: Connect Kanata's native fragment receiver and independently installed Caps/dial contributions
   - resource: opencode://ses_eaf8225bdffePtIv2dlUZgAGb3
@@ -27,6 +29,10 @@ installs a small built runtime that can assemble, publish, inspect, and update
 configuration for a selected consumer context.
 
 ## Start here
+
+- [OpenCode server and CLI facets](/doc/opencode/config.md) — two selectable
+  recipes, private adoption of handmade settings, modern assemble/apply actions,
+  and portable MCP records shared with mcp-cli.
 
 - [Independent CONFIGs and env.d](/doc/config/definitions.md) — complete named
   definitions, separate normal ZIM ownership, bound remote fanout, and opt-in
@@ -126,6 +132,8 @@ Each CONFIG deployment also receives one status-lane reporter,
 thin wrapper over the fixed `config-status.sh` registered in aggregate
 `status.sh`, matching the `status-<domain>.sh` reporter convention of the other
 subsystems. See [the toolkit](/doc/config/consumer-toolkit.md#safe-delivery-and-status).
+
+<a id="the-config-compositor-lane"></a>
 
 ## The `config-*` compositor lane
 
