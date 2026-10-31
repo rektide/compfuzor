@@ -1,0 +1,45 @@
+---
+type: Index
+title: OpenCode configuration modernization
+description: Reading map for the concrete legacy-to-native cleanup proposal before separate server and CLI CONFIG implementation and deliberate live adoption.
+resource: /design/opencode-config/README.md
+status: draft
+generated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-10-31}
+sources:
+  - resource: opencode://ses_e6c5d705fffeki3Fe1jNQvqK8K
+    title: kind-circuit — establish cleanup design reading map and connect maintained CONFIG, Playwright, and ENV evidence
+  - resource: /design/opencode-config/cleanup0.gpt61sol.md
+    title: Read-only inventory, native facet mapping, deliberate retirement, and parent implementation interface
+  - resource: /doc/config/README.md
+    title: Maintained CONFIG reading map
+---
+
+# OpenCode configuration modernization
+
+## Commissioned cleanup proposal
+
+- [Legacy-to-facet cleanup map](/design/opencode-config/cleanup0.gpt61sol.md) —
+  observed user/deployment divergence, exact retained native settings, scoped
+  archival ledger, and the prospective two-file adoption procedure. No runtime,
+  playbook, live configuration, or installed artifact changed by this design.
+- [Parent handoff](/design/opencode-config/cleanup0.gpt61sol.md#parent-handoff-and-acceptance-gates) —
+  two complete `server`/`cli` definitions, canonical assembly and user-file copy,
+  MCP-off boundary, tests, and unresolved CORS/activation decisions.
+
+## Existing mechanism and evidence
+
+- [CONFIG home](/doc/config/README.md) and
+  [complete definitions](/doc/config/definitions.md) — maintained mechanism;
+  design names above do not replace the shared command contract.
+- [Consumer toolkit](/doc/config/consumer-toolkit.md) — strict JSON placement,
+  array semantics, canonical/publication operations and deliberate cleanup.
+- [Playwright/OpenCode evidence](/doc/playwright/README.md#opencode-v2-and-compfuzor-config) —
+  earlier real application use and proof that deployment assembly is not live
+  user-config installation.
+- [Unit-scoped ENV repair](/design/env-pollution/opencode-fix0.glm53fx.md) —
+  constraint on future runtime-credential delivery; do not reload deployment
+  identity into the server or publish secrets manager-wide.
+
+JSONC/JSON5 input support is separately deferred under
+`compfuzor-config-json-family`. The current modernization continues to use
+strict JSON facets.
