@@ -167,7 +167,7 @@ describe("strict personal configuration capture", () => {
     expect(await readJson("cli/facets/90-personal.json")).toEqual({ keybinds: { current: "yes" } });
   });
 
-  it("appends native permissions after legacy rules, preserving wildcard and alias ordering", async () => {
+  it("appends native permissions and plugins after legacy entries, preserving order", async () => {
     await sources(
       {
         plugins: ["native"],
@@ -178,7 +178,7 @@ describe("strict personal configuration capture", () => {
       {},
     );
     await adoptConfig({ server, cli, destination });
-    expect(await readJson("server/plugins/90-personal.json")).toEqual(["native"]);
+    expect(await readJson("server/plugins/90-personal.json")).toEqual(["legacy", "native"]);
     expect(await readJson("server/permissions/90-personal.json")).toEqual([
       { action: "shell", resource: "*", effect: "deny" },
       { action: "edit", resource: "*", effect: "allow" },

@@ -296,9 +296,10 @@ export async function adoptConfig(options: AdoptionOptions): Promise<AdoptionRec
   if (server.plugins !== undefined || server.plugin !== undefined)
     outputs.set(
       "server/plugins/90-personal.json",
-      json(
-        server.plugins !== undefined ? array(server.plugins, "plugins") : plugins(server.plugin),
-      ),
+      json([
+        ...(server.plugin !== undefined ? plugins(server.plugin) : []),
+        ...(server.plugins !== undefined ? array(server.plugins, "plugins") : []),
+      ]),
     );
   delete serverFacet.plugins;
   if (server.providers !== undefined) {
