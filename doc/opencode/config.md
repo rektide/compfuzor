@@ -20,6 +20,8 @@ sources:
     title: Real declaration render, adoption, independent apply, shared assembly rollback, and secondary isolation
   - resource: /tests/integration/mcp_cli_config.test.py
     title: Other-client activation default, command/environment adaptation, and file-copy proof
+  - resource: /tests/integration/context7_consumers.test.py
+    title: Same real Context7 producer rendered and applied through both client recipes, then refreshed with unevaluated runtime credential references
   - resource: /doc/config/consumer-toolkit.md
     title: Shared assembly, publication, input toggles, and representation semantics
   - resource: https://opencode.ai/v2/docs/cli/keybinds
@@ -160,6 +162,9 @@ recurring merge into the installed config. Native TUI or manual edits made later
 must be incorporated into personal facets before another whole-file replacement.
 
 ## Portable MCP selection
+
+The [producer/receiver guide](/doc/mcp/README.md) describes `gen_mcp` shorthand,
+named collections, Context7, and the mcp-cli projection.
 
 Register a producer using its portable record and an explicit consumer name:
 

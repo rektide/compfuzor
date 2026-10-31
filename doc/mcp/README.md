@@ -1,0 +1,145 @@
+---
+type: Guide
+title: Portable MCP producers and client receivers
+description: Declare one or several service records with gen_mcp, register them explicitly with CONFIG consumers, and keep client activation and runtime credentials separate.
+resource: /doc/mcp/README.md
+status: active
+generated: {by: 'model:openai/gpt-6-astra', at: 2026-10-31}
+sources:
+  - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
+    title: Commission producer modernization, review portable argument/reference behavior, and integrate the Context7 two-client pilot
+  - resource: /tasks/compfuzor/gen_mcp.tasks
+    title: Single-record shorthand and named connection records
+  - resource: /context7.src.pb
+    title: Hosted Context7 with optional runtime bearer reference
+  - resource: /playwright-mcp.src.pb
+    title: Local browser commands and separately configured profiles
+  - resource: /mcp-cli.src.pb
+    title: Active-by-default CLI receiver and native command/environment projection
+  - resource: /doc/opencode/config.md
+    title: Default-off OpenCode receiver, adoption and assemble/apply workflow
+  - resource: /tests/integration/mcp_servers.test.py
+    title: Isolated producer generation and invalid declaration coverage
+  - resource: /tests/integration/context7_consumers.test.py
+    title: Real Context7 record consumed by both client recipes
+---
+
+# Producer data, consumer selection
+
+`gen_mcp.tasks` contributes portable records to `ETC_FILES`. It does not modify
+OpenCode or another client. A consumer explicitly registers a record with its
+CONFIG input, chooses a name, assembles its native representation, and applies
+the output. These use the existing CONFIG runtime, not a separate MCP installer.
+
+## One service
+
+For a remote service:
+
+```yaml
+MCP_URL: https://mcp.example.test/mcp
+MCP_HEADERS:
+  Authorization: 'Bearer ${DOCS_API_KEY}'
+```
+
+For a local process:
+
+```yaml
+MCP_COMMAND: [node, '{{REPO_DIR}}/server.js']
+MCP_ENV:
+  DISPLAY: ':0'
+  API_TOKEN: '${API_TOKEN}'
+```
+
+Both emit `etc/mcp.json`. Declare only one of `MCP_URL` and `MCP_COMMAND` in the
+shorthand. Local `MCP_ENV` may also be a list of names, producing `${NAME}`
+references for those values. Remote headers belong with `MCP_URL`.
+
+Legacy `ENV.mcp_arg_*` declarations append `--flag=value` arguments. Declared
+static values are rendered into argv, so a profile path or channel does not
+depend on exporting a synthetic variable into the consuming process. An explicit
+`${NAME}` value remains a runtime reference. Prefer explicit command arrays or
+the service's own configuration file when expressing complex arguments.
+
+## Several services
+
+```yaml
+MCP_SERVERS:
+  docs:
+    type: remote
+    url: https://mcp.example.test/mcp
+  browser:
+    type: local
+    command: [node, '{{REPO_DIR}}/cli.js', --config, '{{ETC}}/browser.json']
+    environment: {DISPLAY: ':0'}
+```
+
+These become `etc/mcp/docs.json` and `etc/mcp/browser.json`. A collection may
+coexist with shorthand where an existing single-record path is retained. Names
+are filename-safe identities. Records carry connection data; producer-side
+`enabled`/`disabled` fields are rejected. The consumer owns activation.
+
+Use the producer playbook's native browser/service configuration for profiles,
+paths and runtime behavior. A service being represented in JSON does not prove
+its executable, endpoint or credentials work.
+
+## Context7 pilot
+
+`context7.src.pb` describes the hosted `https://mcp.context7.com/mcp` endpoint.
+It no longer runs a global package installation for that remote connection.
+The default record needs no credential. Setting
+`CONTEXT7_AUTHENTICATED=true` emits an `Authorization: Bearer ${CONTEXT7_API_KEY}`
+header reference; the receiving process must supply that key at runtime.
+
+Import the same `etc/mcp.json` separately into each receiver:
+
+```sh
+/usr/local/src/opencode-git/bin/config-remote.mjs put mcp-portable \
+  /usr/local/src/context7-git/etc/mcp.json context7.json
+/usr/local/src/mcp-cli-git/bin/config-remote.mjs put mcp-portable \
+  /usr/local/src/context7-git/etc/mcp.json context7.json
+```
+
+| Consumer | Projection | New registration | Runtime references |
+|---|---|---|---|
+| OpenCode | `mcp.servers.context7` | Disabled membership | `${NAME}` translated to `{env:NAME}` |
+| philschmid/mcp-cli | `mcpServers.context7` | Active membership | `${NAME}` retained |
+
+OpenCode requires explicit enablement before assembly includes the record:
+
+```sh
+/usr/local/src/opencode-git/bin/config-remote.mjs enable mcp-portable context7.json
+/usr/local/src/opencode-git/bin/config-assemble.sh --context canonical server
+/usr/local/src/opencode-git/bin/apply-config.mjs --strategy copy server
+/usr/local/src/mcp-cli-git/bin/publish-config.mjs --strategy copy
+```
+
+Remote put/enable/disable rebuild the selected canonical recipe. Publication
+applies those bytes to the receiver; loading them in a running application is
+another operation. Re-registering an existing source preserves its membership
+state. Default-off is an OpenCode input policy, not a portable-record flag or a
+new default imposed on other clients.
+
+For Playwright, the OpenCode command array and `environment` pass through; the
+mcp-cli receiver splits it into `command` plus `args` and renames `environment`
+to `env`. Both consumers preserve literal display values. The same browser
+profile should not be opened concurrently by competing clients.
+
+The old client-specific Otel, Rustdocs and Z.ai wrapper generators/installers
+are replaced by portable records. Old installed artifacts require deliberate
+cleanup; new playbook runs do not prune them. See the
+[OpenCode cleanup inventory](/design/opencode-config/cleanup0.gpt61sol.md#retired-producers-and-installed-artifact-ledger)
+and [CONFIG receiver operations](/doc/config/consumer-toolkit.md#portable-json-inputs).
+
+## Verification
+
+The isolated cross-client test renders the real Context7 playbook, registers its
+record with both real client recipes, proves OpenCode starts inactive while
+mcp-cli starts active, and applies both files into a disposable HOME. Refreshing
+the same producer with authentication enabled preserves selection and yields
+client-native references without a key in the test environment. No network
+connection or live user configuration is needed for that test.
+
+A separate credential-free live smoke test through installed mcp-cli succeeded
+at tool discovery, library lookup, and documentation retrieval. Authentication
+with a real API key and activation in the running OpenCode server are not claimed
+by those receipts.
