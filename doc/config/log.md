@@ -1,5 +1,21 @@
 # Configuration deployment log
 
+## 2026-11-01
+
+### mcp-cli receiver publication transitioned link to copy
+
+The mcp-cli-git receiver `~/.config/mcp/mcp_servers.json` had been a symlink
+into the deployment's canonical output. After a fresh modernized render of
+`mcp-cli.src.pb` and a put/assemble of the fresh Context7 producer record,
+`config-publish.sh --strategy copy` replaced the symlink with a real copied
+file, byte-identical to the canonical assembly; `config-assemble.sh --check`
+exits 0 for both the user and canonical contexts, so receiver and canonical
+output are byte-stable against reassembly. Pre-modernization inputs (the
+`etc/mcp/` wrapped fragments, the intermediate assembly and spec) were
+archived under the deployment's `var/archive/` with a manifest rather than
+deleted; the live `mcp-portable/codanna-mcp.json` registration and the
+build-time `.tool-versions` pin were kept in place.
+
 ## 2026-10-21
 
 ### Scriptable fresh-account fixture in user-test.etc.pb

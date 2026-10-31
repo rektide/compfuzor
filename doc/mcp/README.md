@@ -22,6 +22,8 @@ sources:
     title: Isolated producer generation and invalid declaration coverage
   - resource: /tests/integration/context7_consumers.test.py
     title: Real Context7 record consumed by both client recipes
+  - resource: opencode://ses_e66e8bb4bffe6tA83NeIWhZ1jX
+    title: Deployed-path proof of the fresh producer-to-receiver chain (2026-11-01)
 ---
 
 # Producer data, consumer selection
@@ -154,3 +156,27 @@ A separate credential-free live smoke test through installed mcp-cli succeeded
 at tool discovery, library lookup, and documentation retrieval. Authentication
 with a real API key and activation in the running OpenCode server are not claimed
 by those receipts.
+
+### Deployed-path proof (2026-11-01)
+
+The whole modernized chain was then proven live on the deployed paths, fresh:
+`context7.src.pb` and `mcp-cli.src.pb` were re-rendered with the
+repository/package/module/systemd-thunk/bin-run bypasses (the existing
+`node_modules`/`dist` stood in for the skipped `bun install`/build runs), the
+fresh credential-free producer record — exactly `type: remote` plus the hosted
+URL, no headers — was registered with `config-remote.mjs put mcp-portable`,
+assembled with `config-assemble.sh --context canonical`, and published with
+`config-publish.sh --strategy copy`. The `~/.config/mcp/mcp_servers.json`
+receiver transitioned from a deployment symlink to a copied regular file,
+byte-identical to the canonical output, and the `mcpServers.context7` entry
+matches the producer record verbatim (url only: no args, no env). With the
+installed `mcp-cli` binary reading that default receiver — no `-c` flag —
+`mcp-cli info context7` listed exactly `resolve-library-id` and `query-docs`,
+and a live `resolve-library-id` call for `nodejs` returned `/websites/nodejs_api`
+and `/nodejs/node` among its library matches. `config-assemble.sh --check`
+exits 0 in both the user and canonical contexts: the published receiver and
+the canonical output are byte-stable against reassembly. Retired
+pre-modernization artifacts (the `etc/mcp/` wrapped fragments, the
+intermediate assembly and spec) were archived under each deployment's
+`var/archive/` with manifests instead of deleted. The authenticated
+(`CONTEXT7_AUTHENTICATED=true`) path of this deployed chain remains untested.
