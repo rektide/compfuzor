@@ -184,10 +184,21 @@
           daemon; TimeoutStopSec bounds a pathological graceful drain.
           SyslogIdentifier stays `watchwoman`: the journal tag names the
           real implementation, while the alias keeps the classic name.
+          Type=notify readiness fires only after the full root crawl, and
+          this host's crawls are enormous — one 90s activation window
+          burned 11.5min CPU at a 10.5G memory peak without finishing, so
+          the stock 90s TimeoutStartSec killed every activation
+          ("start operation timed out", restart counter climbing). The
+          start timeout is therefore greatly expanded: a giant cold crawl
+          must be allowed to outlast it. Keep socket activation in mind
+          when shrinking: a client connecting mid-crawl queues at the
+          socket either way, so the cost of headroom is small next to the
+          cost of a kill-and-recrawl loop.
         Type: notify
         ExecStart: "{{GLOBAL_BINS_DIR}}/watchwoman --sockname %S/watchman/%u-state/sock --foreground-daemon"
         Restart: on-failure
         RestartSec: 1
+        TimeoutStartSec: 30min
         TimeoutStopSec: 15s
         # One inotify watch per dir plus fds per root during crawl
         # (notify-rs inotify backend). LimitNOFILE only covers fds;
@@ -302,7 +313,9 @@
                               enabled at sockets.target
           watchwoman.service  Type=notify, activated by the socket through
                               the watchman.service alias; Restart=on-failure
-                              if it dies; TimeoutStopSec=15s
+                              if it dies; TimeoutStopSec=15s;
+                              TimeoutStartSec=30min (READY waits out the
+                              full root crawl — giant cold crawls)
           watchman-facebook.service
                               the C++ fallback (link-only, deliberately
                               started); conflicts with watchman.socket and

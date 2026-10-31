@@ -112,6 +112,15 @@
       WATCHMAN_CONFIG_FILE: "{{SHELL_ETC_FILE}}"
 
     SYSTEMD_SERVICES:
+      comments: |
+        Type=simple (the C++ daemon backgrounds its own crawl), so
+        TimeoutStartSec mostly bounds takeover.sh: the ExecStartPre
+        handover that evicts the incumbent endpoint owner and waits out
+        its drain before the fallback binds the canonical socket. On
+        this host a giant crawl can outlast the stock 90s easily, so the
+        start timeout is greatly expanded to parity with
+        watchwoman.service (30min): a deliberate handover to the C++
+        daemon must not race a default budget.
       ExecStart: "{{WATCHMAN_BIN}} --persistent --foreground --statefile={{UNIT_VAR}}/state --pidfile={{UNIT_VAR}}/pid --sockname={{UNIT_SOCK}} --logfile={{UNIT_VAR}}/log"
       ExecStartPre: "{{BINS_DIR}}/takeover.sh"
       Environment:
@@ -120,6 +129,7 @@
       LimitNOFILE: 524288
       Restart: always
       RestartSec: "2s"
+      TimeoutStartSec: 30min
 
     # Interactive shells: ZIM_ENV promotes the two client-facing vars into
     # an env module (don't-stomp) -- python/node/rust clients honor
