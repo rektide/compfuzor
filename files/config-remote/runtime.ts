@@ -11,6 +11,8 @@ type Remote = {
   directory: string;
   pattern: string;
   disabled_suffix: string | null;
+  /** Opt-in initial placement for new registrations; only `disabled` is honored. */
+  initial?: string;
 };
 type LinkState = { path: string; target: string } | undefined;
 
@@ -40,6 +42,22 @@ function validateName(remote: Remote, target: string, name: string): void {
   }
   if (!matches(remote.pattern, name))
     throw new Error(`${name} does not match ${target} pattern ${remote.pattern}`);
+}
+
+/**
+ * Suffix for a new registration's initial placement, or undefined for the
+ * enabled default. Compiled remote specs own admission; this only guards the
+ * states this runtime can honor. The recipe default governs the remote
+ * put/put-matching paths; config-inputs.sh put keeps its explicit --disabled
+ * flag and is not driven by the recipe default.
+ */
+function initialSuffix(remote: Remote): string | undefined {
+  if (!remote.initial) return undefined;
+  if (remote.initial !== "disabled")
+    throw new Error(`unsupported remote initial state: ${remote.initial}`);
+  if (!remote.disabled_suffix)
+    throw new Error("remote initial disabled requires a disabled suffix");
+  return remote.disabled_suffix;
 }
 
 async function atomicLink(source: string, destination: string): Promise<void> {
@@ -89,7 +107,10 @@ async function putRemote(
 ): Promise<void> {
   const { active, disabled } = pair;
   const previous = active ?? disabled;
-  const destination = previous?.path ?? join(remote.directory, name);
+  const initial = initialSuffix(remote);
+  // Existing links keep their enabled/disabled placement; only a brand-new
+  // registration consults the opt-in initial policy.
+  const destination = previous?.path ?? join(remote.directory, name + (initial ?? ""));
   await mkdir(remote.directory, { recursive: true });
   await atomicLink(source, destination);
   try {
@@ -99,7 +120,8 @@ async function putRemote(
     else await rm(destination, { force: true });
     throw error;
   }
-  console.log(`put: ${target}/${name}${disabled ? " (disabled)" : ""} -> ${source}`);
+  const placedDisabled = previous ? disabled !== undefined : initial !== undefined;
+  console.log(`put: ${target}/${name}${placedDisabled ? " (disabled)" : ""} -> ${source}`);
 }
 
 type Target = { id: string; name: string; remote: Remote; spec: ConfigSpec; specPath: string };

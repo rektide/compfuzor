@@ -46,6 +46,20 @@ def fixture():
             "validate": 'test -s "$CONFIG_CANDIDATE"',
             "inputs": [{"glob": "policy.d/*.conf"}],
         },
+        "bookmarks.json": {
+            "processor": "json-deep-merge",
+            "inputs": [
+                {"file": "bm-base.json"},
+                {
+                    "glob": "shelf/*.json",
+                    "name": "shelf",
+                    "remote": True,
+                    "initial": "disabled",
+                    "place": {"at": "mcp.servers", "as": "object"},
+                    "envsubst": {"reference": "{env:%s}"},
+                },
+            ],
+        },
     }
 
 
@@ -53,11 +67,27 @@ def test_compile():
     plan = compile_config(fixture(), "/srv/app/etc", "/srv/app/bin", ".disabled")
     configs = plan["spec"]["configs"]
 
-    check("config names", list(configs), ["opencode", "zimfw", "policy"])
+    check("config names", list(configs), ["opencode", "zimfw", "policy", "bookmarks"])
     check("filename output", configs["opencode"]["output"], "/srv/app/etc/opencode.json")
     check("file canonicalization", configs["opencode"]["inputs"][0]["file"], "/srv/app/etc/base.json")
     check("glob canonicalization", configs["opencode"]["inputs"][1]["glob"], "/srv/app/etc/core/*.json")
     check("common disabled suffix", configs["opencode"]["inputs"][1]["disabled_suffix"], ".disabled")
+    check("initial disabled compiled", configs["bookmarks"]["inputs"][1]["initial"], "disabled")
+    check("remote registry initial", plan["spec"]["remotes"]["shelf"]["initial"], "disabled")
+    check(
+        "remote registry keeps suffix",
+        plan["spec"]["remotes"]["shelf"]["disabled_suffix"],
+        ".disabled",
+    )
+    check(
+        "envsubst reference compiled",
+        configs["bookmarks"]["inputs"][1]["envsubst"],
+        {"reference": "{env:%s}"},
+    )
+    recipe_remote = compile_config({
+        "x.json": {"processor": "json-deep-merge", "remote": True, "inputs": [{"glob": "d/*.json", "initial": "disabled"}]}
+    }, "/etc")
+    check("recipe remote honors initial", recipe_remote["spec"]["configs"]["x"]["inputs"][0]["initial"], "disabled")
     check("inferred glob", configs["zimfw"]["inputs"][0]["glob"], "/srv/app/etc/zimfw.conf.d/*.conf")
     check("derived namespace", configs["zimfw"]["block"]["namespace"], "zimfw")
     check("config remote chooses first glob", configs["zimfw"]["inputs"][0]["remote"], True)
@@ -111,9 +141,26 @@ def test_validation():
         ({"place": {"at": "mcp", "as": "object", "rename": {"environment": ""}}}, "non-empty names"),
         ({"place": {"at": "mcp", "as": "object", "split": True}}, "unknown settings"),
         ({"envsubst": {"file": ""}}, "non-empty file path"),
+        ({"envsubst": {"file": "a", "reference": "{env:%s}"}}, "exactly one of file or reference"),
+        ({"envsubst": {"reference": "{env}"}}, "exactly one %s placeholder"),
+        ({"envsubst": {"reference": "%s%s"}}, "exactly one %s placeholder"),
+        ({"envsubst": {"reference": ""}}, "exactly one %s placeholder"),
+        ({"envsubst": {"reference": 7}}, "exactly one %s placeholder"),
     ]:
         check_raises("invalid JSON input transform", lambda item=item: compile_config({
             "app.json": {"processor": "json-deep-merge", "inputs": [{"glob": "d/*.json", **item}]}
+        }, "/etc"), message)
+    for item, message in [
+        ({"glob": "d/*.json", "initial": "disabled"}, "requires a remote input"),
+        ({"glob": "d/*.json", "remote": True, "initial": "enabled"}, "must be 'disabled'"),
+        (
+            {"glob": "d/*.json", "remote": True, "initial": "disabled", "disabled_suffix": False},
+            "requires a disabled suffix",
+        ),
+        ({"file": "x.json", "initial": "disabled"}, "unknown settings"),
+    ]:
+        check_raises("invalid initial setting", lambda item=item: compile_config({
+            "x.json": {"processor": "json-deep-merge", "inputs": [item]}
         }, "/etc"), message)
     check_raises("non-JSON placement", lambda: compile_config({
         "app.conf": {"processor": "concat", "inputs": [{"glob": "d/*.conf", "place": {"at": "x", "as": "object"}}]}

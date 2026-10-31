@@ -2130,6 +2130,19 @@ function validateName(remote, target, name) {
 	if (remote.disabled_suffix && name.endsWith(remote.disabled_suffix)) throw new Error(`remote filename must not include disabled suffix ${remote.disabled_suffix}: ${name}`);
 	if (!matches(remote.pattern, name)) throw new Error(`${name} does not match ${target} pattern ${remote.pattern}`);
 }
+/**
+* Suffix for a new registration's initial placement, or undefined for the
+* enabled default. Compiled remote specs own admission; this only guards the
+* states this runtime can honor. The recipe default governs the remote
+* put/put-matching paths; config-inputs.sh put keeps its explicit --disabled
+* flag and is not driven by the recipe default.
+*/
+function initialSuffix(remote) {
+	if (!remote.initial) return void 0;
+	if (remote.initial !== "disabled") throw new Error(`unsupported remote initial state: ${remote.initial}`);
+	if (!remote.disabled_suffix) throw new Error("remote initial disabled requires a disabled suffix");
+	return remote.disabled_suffix;
+}
 async function atomicLink(source, destination) {
 	const temporary = join(dirname(destination), `.${basename(destination)}.tmp-${process.pid}-${Date.now()}`);
 	await symlink(source, temporary);
@@ -2161,7 +2174,8 @@ async function inspect(remote, target, name) {
 async function putRemote(remote, target, name, source, spec, runner, pair) {
 	const { active, disabled } = pair;
 	const previous = active ?? disabled;
-	const destination = previous?.path ?? join(remote.directory, name);
+	const initial = initialSuffix(remote);
+	const destination = previous?.path ?? join(remote.directory, name + (initial ?? ""));
 	await mkdir(remote.directory, { recursive: true });
 	await atomicLink(source, destination);
 	try {
@@ -2171,7 +2185,7 @@ async function putRemote(remote, target, name, source, spec, runner, pair) {
 		else await rm(destination, { force: true });
 		throw error;
 	}
-	console.log(`put: ${target}/${name}${disabled ? " (disabled)" : ""} -> ${source}`);
+	console.log(`put: ${target}/${name}${(previous ? disabled !== void 0 : initial !== void 0) ? " (disabled)" : ""} -> ${source}`);
 }
 async function targets(deploymentDir, specs, definitions) {
 	if (specs && definitions) throw new Error("--spec and --definition are mutually exclusive");

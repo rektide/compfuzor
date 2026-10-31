@@ -40,9 +40,10 @@ case "$processor" in
     printf '{}\n' > "$CONFIG_CANDIDATE"
     while IFS=$'\t' read -r _kind identity path settings; do
       next=$(mktemp "$CONFIG_TRANSACTION/json.XXXXXX") || exit 1
-      # Only records containing ${VAR} need the declared producer environment.
-      # Literal/native records work without an env.export (including split ETC
-      # deployments). Keep expansion scoped to this input's subshell.
+      # Only file-mode records containing ${VAR} need the declared producer
+      # environment; reference mode stays purely textual. Literal/native
+      # records work without an env.export (including split ETC deployments).
+      # Keep expansion scoped to this input's subshell.
       (
         env_file=$(jq -r '.envsubst.file // empty' <<<"$settings") || exit 1
         if [ -n "$env_file" ] && jq -e 'any(.. | strings; test("\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}"))' "$path" >/dev/null; then
@@ -59,10 +60,20 @@ case "$processor" in
         fi
         jq -s --argjson settings "$settings" --arg identity "$identity" '
           def substitute:
-            walk(if type == "string" then
-              gsub("\\$\\{(?<key>[A-Za-z_][A-Za-z0-9_]*)\\}";
-                env[.key] // error("missing environment variable: " + .key))
-            else . end);
+            if $settings.envsubst.file != null then
+              walk(if type == "string" then
+                gsub("\\$\\{(?<key>[A-Za-z_][A-Za-z0-9_]*)\\}";
+                  env[.key] // error("missing environment variable: " + .key))
+              else . end)
+            else
+              # Portable reference mode: ${VAR} in string values (never keys)
+              # becomes the declared native template with VAR; no environment
+              # is read, so absent secrets remain portable references.
+              ($settings.envsubst.reference | split("%s")) as $parts |
+              walk(if type == "string" then
+                gsub("\\$\\{(?<key>[A-Za-z_][A-Za-z0-9_]*)\\}"; $parts[0] + .key + $parts[1])
+              else . end)
+            end;
           def adapt:
             if type != "object" then .
             else

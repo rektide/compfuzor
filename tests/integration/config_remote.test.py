@@ -25,6 +25,7 @@ def test_config_remote() -> None:
         root = Path(tmp)
         host = root / "host"
         target = host / "etc" / "fragments"
+        late_target = host / "etc" / "late-dropins"
         sources = root / "producer" / "etc"
         (host / "bin").mkdir(parents=True)
         sources.mkdir(parents=True)
@@ -35,10 +36,23 @@ def test_config_remote() -> None:
         manager.chmod(0o770)
         (host / "etc").mkdir(exist_ok=True)
         (host / "etc" / "config.spec.json").write_text(json.dumps({"version": 2, "defaultContext": "canonical",
-            "configs": {"app": {"output": str(host / "etc/app.json"), "inputs": []}},
-            "contexts": {"canonical": {"scope": "system", "canonical": True, "root": {"path": "/"}, "configs": {"app": {"output": {"path": str(host / "etc/app.json")}, "inputs": []}}}}, "remotes": {"servers": {
-            "config": "app", "directory": str(target), "pattern": "*.json", "disabled_suffix": ".disabled"
-        }}}), encoding="utf-8")
+            "configs": {
+                "app": {"output": str(host / "etc/app.json"), "inputs": []},
+                "late": {"output": str(host / "etc/late.json"), "inputs": []},
+            },
+            "contexts": {"canonical": {"scope": "system", "canonical": True, "root": {"path": "/"}, "configs": {
+                "app": {"output": {"path": str(host / "etc/app.json")}, "inputs": []},
+                "late": {"output": {"path": str(host / "etc/late.json")}, "inputs": []},
+            }}},
+            "remotes": {
+                "servers": {
+                    "config": "app", "directory": str(target), "pattern": "*.json", "disabled_suffix": ".disabled"
+                },
+                "late-dropins": {
+                    "config": "late", "directory": str(late_target), "pattern": "*.json",
+                    "disabled_suffix": ".disabled", "initial": "disabled"
+                },
+            }}), encoding="utf-8")
         rebuild_log = root / "rebuild.log"
         command = host / "bin" / "config" / "run.sh"
         command.parent.mkdir()
@@ -101,18 +115,71 @@ def test_config_remote() -> None:
         assert "enabled" in dangling.stdout
         run([str(manager), "remove", "servers", "dangling.json"])
 
+        # Opt-in initial-disabled remote: a first put lands at .disabled, and
+        # every later put preserves the registered enabled/disabled state.
+        three = sources / "three.json"
+        three.write_text('{"version": 3}\n')
+        late_active = late_target / "three.json"
+        late_disabled = late_target / "three.json.disabled"
+        run([str(manager), "put", "late-dropins", str(three)])
+        assert late_disabled.is_symlink() and late_disabled.resolve() == three
+        assert not os.path.lexists(late_active)
+        assert "late" in rebuild_log.read_text().splitlines()
+        status = run([str(manager), "status", "late-dropins", "three.json"])
+        assert "disabled" in status.stdout and str(three.resolve()) in status.stdout
+
+        four = sources / "four.json"
+        four.write_text('{"version": 4}\n')
+        run([str(manager), "put", "late-dropins", str(four), "three.json"])
+        assert late_disabled.resolve() == four and not os.path.lexists(late_active)
+        run([str(manager), "enable", "late-dropins", "three.json"])
+        run([str(manager), "put", "late-dropins", str(three), "three.json"])
+        assert late_active.resolve() == three and not os.path.lexists(late_disabled)
+        run([str(manager), "disable", "late-dropins", "three.json"])
+        run([str(manager), "put", "late-dropins", str(four), "three.json"])
+        assert late_disabled.resolve() == four and not os.path.lexists(late_active)
+
+        # put-matching honors each matching remote's own initial policy.
+        five = sources / "five.json"
+        five.write_text('{"version": 5}\n')
+        run([str(manager), "put-matching", str(five)])
+        assert (target / "five.json").is_symlink()
+        assert (late_target / "five.json.disabled").is_symlink()
+        assert not os.path.lexists(late_target / "five.json")
+
+        # Failed rebuilds roll back a new initial-disabled registration and
+        # preserve an existing disabled registration.
+        failed_initial = subprocess.run(
+            [str(manager), "put", "late-dropins", str(two), "six.json"], text=True, capture_output=True, env=env
+        )
+        assert failed_initial.returncode == 1
+        assert not os.path.lexists(late_target / "six.json.disabled")
+        assert not os.path.lexists(late_target / "six.json")
+        failed_update = subprocess.run(
+            [str(manager), "put", "late-dropins", str(two), "three.json"], text=True, capture_output=True, env=env
+        )
+        assert failed_update.returncode == 1 and late_disabled.resolve() == four
+
+        # A remote without the opt-in keeps registering enabled.
+        run([str(manager), "put", "servers", str(four), "fresh.json"])
+        assert (target / "fresh.json").is_symlink()
+        assert not os.path.lexists(target / "fresh.json.disabled")
+
 
 def test_remote_symlink_assembly_and_toggle() -> None:
     with tempfile.TemporaryDirectory(prefix="compfuzor-config-remote-assembly-") as tmp:
         root = Path(tmp)
         host = root / "host"
         target = host / "etc" / "fragments"
+        late_target = host / "etc" / "late-dropins"
         source = root / "producer" / "fragment.conf"
+        late_source = root / "producer" / "late-fragment.conf"
         output = host / "etc" / "app.conf"
         internal = host / "bin" / "internal" / "config"
         internal.mkdir(parents=True)
         source.parent.mkdir(parents=True)
         source.write_text("remote=true\n", encoding="utf-8")
+        late_source.write_text("late=true\n", encoding="utf-8")
 
         spec = {
             "version": 2, "defaultContext": "canonical",
@@ -132,7 +199,24 @@ def test_remote_symlink_assembly_and_toggle() -> None:
                     ],
                     "validate": None,
                     "apply": True,
-                }
+                },
+                "late": {
+                    "output": str(host / "etc" / "late.conf"),
+                    "processor": "concat",
+                    "inputs": [
+                        {
+                            "glob": str(late_target / "*.conf"),
+                            "directory": str(late_target),
+                            "pattern": "*.conf",
+                            "name": "late-dropins",
+                            "disabled_suffix": ".disabled",
+                            "initial": "disabled",
+                            "remote": True,
+                        }
+                    ],
+                    "validate": None,
+                    "apply": True,
+                },
             },
             "remotes": {
                 "fragments": {
@@ -140,11 +224,21 @@ def test_remote_symlink_assembly_and_toggle() -> None:
                     "directory": str(target),
                     "pattern": "*.conf",
                     "disabled_suffix": ".disabled",
-                }
+                },
+                "late-dropins": {
+                    "config": "late",
+                    "directory": str(late_target),
+                    "pattern": "*.conf",
+                    "disabled_suffix": ".disabled",
+                    "initial": "disabled",
+                },
             },
         }
         spec["contexts"] = {"canonical": {"scope": "system", "canonical": True, "root": {"path": "/"},
-            "configs": {"app": {"output": {"path": str(output)}, "inputs": [{"path": str(target)}]}}}}
+            "configs": {
+                "app": {"output": {"path": str(output)}, "inputs": [{"path": str(target)}]},
+                "late": {"output": {"path": str(host / "etc" / "late.conf")}, "inputs": [{"path": str(late_target)}]},
+            }}}
         (host / "etc").mkdir(exist_ok=True)
         (host / "etc" / "config.spec.json").write_text(json.dumps(spec), encoding="utf-8")
 
@@ -177,6 +271,9 @@ done < "$CONFIG_INPUTS_FILE"
             encoding="utf-8",
         )
         leaf.chmod(0o770)
+        late_leaf = internal / "late"
+        late_leaf.write_text(leaf.read_text(encoding="utf-8"), encoding="utf-8")
+        late_leaf.chmod(0o770)
         assemble = host / "bin" / "config-assemble.sh"
         assemble.symlink_to("config/command.mjs")
         run([str(manager), "put", "fragments", str(source)])
@@ -192,6 +289,16 @@ done < "$CONFIG_INPUTS_FILE"
         run([str(manager), "enable", "fragments", source.name])
         assert active.is_symlink() and not os.path.lexists(disabled)
         assert output.read_text(encoding="utf-8") == "remote=true\n"
+
+        # An initial-disabled registration lands at .disabled and the disabled
+        # record is excluded from the assembled output until enabled.
+        run([str(manager), "put", "late-dropins", str(late_source)])
+        late_disabled = late_target / f"{late_source.name}.disabled"
+        assert late_disabled.is_symlink() and not os.path.lexists(late_target / late_source.name)
+        assert (host / "etc" / "late.conf").read_text(encoding="utf-8") == ""
+        run([str(manager), "enable", "late-dropins", late_source.name])
+        assert (late_target / late_source.name).is_symlink() and not os.path.lexists(late_disabled)
+        assert (host / "etc" / "late.conf").read_text(encoding="utf-8") == "late=true\n"
 
 
 if __name__ == "__main__":

@@ -209,8 +209,16 @@ def _json_input_settings(item, label, processor):
         result["place"] = place
     if "envsubst" in item:
         subst = _mapping(item["envsubst"], "{}.envsubst".format(label))
-        if set(subst) != {"file"} or not isinstance(subst["file"], str) or not subst["file"]:
-            _error("{}.envsubst requires exactly a non-empty file path".format(label))
+        keys = set(subst)
+        if keys == {"file"}:
+            if not isinstance(subst["file"], str) or not subst["file"]:
+                _error("{}.envsubst.file must be a non-empty file path".format(label))
+        elif keys == {"reference"}:
+            reference = subst["reference"]
+            if not isinstance(reference, str) or reference.count("%s") != 1:
+                _error("{}.envsubst.reference must be a string with exactly one %s placeholder".format(label))
+        else:
+            _error("{}.envsubst requires exactly one of file or reference".format(label))
         result["envsubst"] = subst
     return result
 
@@ -316,7 +324,7 @@ def compile_config(configs, etc, bins_dir=None, disabled_suffix=".disabled", tra
                     _error("file input has unknown settings: {}".format(", ".join(sorted(unknown))))
                 normalized_input = {"file": _path(input_base, value, "config file input")}
             else:
-                unknown = set(item) - {"glob", "dir", "name", "remote", "disabled_suffix", "block", "place", "envsubst", "fuzings"}
+                unknown = set(item) - {"glob", "dir", "name", "remote", "disabled_suffix", "initial", "block", "place", "envsubst", "fuzings"}
                 if unknown:
                     _error("glob input has unknown settings: {}".format(", ".join(sorted(unknown))))
                 glob_path = _path(input_base, value, "config glob input")
@@ -329,12 +337,23 @@ def compile_config(configs, etc, bins_dir=None, disabled_suffix=".disabled", tra
                     suffix = None
                 if suffix is not None and (not isinstance(suffix, str) or not suffix.startswith(".")):
                     _error("glob disabled_suffix must start with '.' or be false")
+                initial = item.get("initial")
+                if initial is not None:
+                    # Opt-in initial placement is remote-only: the remote put
+                    # paths honor it, and toggling needs a disabled suffix.
+                    if not (item.get("remote", False) or (raw.get("remote", False) and not glob_indices)):
+                        _error("glob initial requires a remote input")
+                    if initial != "disabled":
+                        _error("glob initial must be 'disabled'")
+                    if suffix is None:
+                        _error("glob initial disabled requires a disabled suffix")
                 normalized_input = {
                     "glob": glob_path,
                     "directory": directory,
                     "pattern": pattern,
                     "name": input_name,
                     "disabled_suffix": suffix,
+                    "initial": initial,
                     "remote": bool(item.get("remote", False)),
                 }
                 if "fuzings" in item:
@@ -398,6 +417,7 @@ def compile_config(configs, etc, bins_dir=None, disabled_suffix=".disabled", tra
                     "directory": item["directory"],
                     "pattern": item["pattern"],
                     "disabled_suffix": item["disabled_suffix"],
+                    "initial": item["initial"],
                 }
 
         normalized[name] = {

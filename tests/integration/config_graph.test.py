@@ -81,6 +81,11 @@ output.write_text(text)
             remote: true
             place: {{at: mcp.servers, as: object}}
             envsubst: {{file: ../env.export}}
+          - glob: refs/*.json
+            name: refs
+            remote: true
+            place: {{at: mcp.servers, as: object}}
+            envsubst: {{reference: '{{env:%s}}'}}
           - glob: plugins/*.json
             name: plugins
             place: {{at: plugins, as: array}}
@@ -106,7 +111,7 @@ output.write_text(text)
         path: "{{{{ item }}}}"
         state: directory
         mode: '0770'
-      loop: "{{{{ SUBSYSTEM.config.contrib.DIRS + [ETC, BINS_DIR, ETC + '/core', ETC + '/mcp', ETC + '/portable', ETC + '/plugins', ETC + '/commands', ETC + '/shell.conf.d', ETC + '/policy.d'] }}}}"
+      loop: "{{{{ SUBSYSTEM.config.contrib.DIRS + [ETC, BINS_DIR, ETC + '/core', ETC + '/mcp', ETC + '/portable', ETC + '/refs', ETC + '/plugins', ETC + '/commands', ETC + '/shell.conf.d', ETC + '/policy.d'] }}}}"
     - copy:
         dest: "{{{{ ETC }}}}/config.spec.json"
         content: "{{{{ SUBSYSTEM.config.spec | to_nice_json }}}}"
@@ -190,6 +195,34 @@ output.write_text(text)
         assert failed.returncode != 0 and "missing JSON input environment file" in failed.stderr
         assert (payload / "etc" / "app.json").read_text() == literal_original
         run([str(payload / "bin" / "config-remote.mjs"), "remove", "portable", "literal.json"], cwd=payload, env=runtime_env)
+        # Portable reference envsubst rewrites ${VAR} in string values to the
+        # declared native template without reading any environment: this
+        # producer directory has no env.export at all, the referenced token is
+        # unset, object keys stay literal, and non-strings are untouched.
+        refs = temporary / "refs-producer"
+        refs.mkdir(parents=True)
+        (refs / "native.json").write_text(json.dumps({
+            "type": "remote",
+            "command": ["${GRAPH_REFERENCE_TEST_TOKEN}"],
+            "headers": {"Authorization": "Bearer ${GRAPH_REFERENCE_TEST_TOKEN}"},
+            "mixed": "pre ${GRAPH_REFERENCE_TEST_TOKEN} post",
+            "count": 3,
+            "${GRAPH_REFERENCE_TEST_TOKEN}": "keys stay literal",
+        }), encoding="utf-8")
+        run([str(payload / "bin" / "config-remote.mjs"), "put", "refs", str(refs / "native.json"), "native.json"], cwd=payload, env=runtime_env)
+        native = json.loads((payload / "etc" / "app.json").read_text())["mcp"]["servers"]["native"]
+        assert native["command"] == ["{env:GRAPH_REFERENCE_TEST_TOKEN}"]
+        assert native["headers"]["Authorization"] == "Bearer {env:GRAPH_REFERENCE_TEST_TOKEN}"
+        assert native["mixed"] == "pre {env:GRAPH_REFERENCE_TEST_TOKEN} post"
+        assert native["count"] == 3
+        assert native["${GRAPH_REFERENCE_TEST_TOKEN}"] == "keys stay literal"
+        # A replacement violating placement still rolls back the assembled output.
+        reference_original = (payload / "etc" / "app.json").read_text()
+        (refs / "native.json").write_text('["not", "an", "object"]\n', encoding="utf-8")
+        failed = run([str(payload / "bin" / "config-assemble.sh"), "app"], cwd=payload, check=False, env=runtime_env)
+        assert failed.returncode != 0 and "expected JSON object" in failed.stderr
+        assert (payload / "etc" / "app.json").read_text() == reference_original
+        run([str(payload / "bin" / "config-remote.mjs"), "remove", "refs", "native.json"], cwd=payload, env=runtime_env)
         run([str(payload / "bin" / "config-remote.mjs"), "disable", "portable", "docs.json"], cwd=payload, env=runtime_env)
         assert (payload / "etc" / "portable" / "docs.json.disabled").is_symlink()
         assert json.loads((payload / "etc" / "app.json").read_text())["mcp"]["servers"]["docs"]["command"] == ["stale"]
