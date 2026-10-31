@@ -54,7 +54,11 @@
             crate=$(echo "$line" | awk '{print $1}')
             features=$(echo "$line" | awk '{$1=""; print $0}' | xargs)
 
-            ./target/release/rustdocs_mcp_server $crate ${feature:+$feature} </dev/null
+            if [ -n "$features" ]; then
+              ./target/release/rustdocs_mcp_server "$crate" --features "$features" </dev/null
+            else
+              ./target/release/rustdocs_mcp_server "$crate" </dev/null
+            fi
             echo
           done < "$CRATES_FILE"
       - name: install-user.sh
@@ -62,6 +66,6 @@
           cargo install --path .
       - name: install.sh
         content: |
-          ln -sfv "$(pwd)/target/release/cratedocs" $GLOBAL_BINS_DIR
+          ln -sfv "$(pwd)/target/release/rustdocs_mcp_server" $GLOBAL_BINS_DIR
   tasks:
     - import_tasks: tasks/compfuzor.includes

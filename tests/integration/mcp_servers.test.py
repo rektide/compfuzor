@@ -407,16 +407,22 @@ def test_zai_producer() -> None:
 def test_otel_producer() -> None:
     SCRATCH.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="render-otel-", dir=SCRATCH) as tmp:
-        deployment = render_playbook("otel-mcp-server.src.pb", Path(tmp))
+        directory = Path(tmp)
+        deployment = render_playbook("otel-mcp-server.src.pb", directory)
+        # Invokes the project script upstream defines (pyproject.toml:
+        # opentelemetry-mcp = opentelemetry_mcp.server:main, stdio default)
+        # against the checked-out repo, not the deployment root; env names
+        # follow src/opentelemetry_mcp/config.py (BACKEND_TYPE/BACKEND_URL).
         assert json.loads((deployment / "etc/mcp.json").read_text()) == {
             "type": "local",
-            "command": ["uv", "run", "--project", str(deployment)],
+            "command": ["uv", "run", "--project", str(deployment / "repo"),
+                        "opentelemetry-mcp"],
             "environment": {
-                "OTEL_MCP_BACKEND": "jaeger",
-                "OTEL_MCP_URL": "http://localhost:16686/",
+                "BACKEND_TYPE": "jaeger",
+                "BACKEND_URL": "http://localhost:16686/",
             },
         }
-        # env2mcp config generation and the cwd-dependent installer are gone.
+        # uv sync and the cwd-dependent installer leftovers are gone.
         assert "uv sync --frozen" in (deployment / "bin/build.sh").read_text()
         assert not (deployment / "bin/config.sh").exists()
         assert not (deployment / "bin/install-opencode.sh").exists()
@@ -442,6 +448,19 @@ def test_rustdocs_producer() -> None:
         assert not list((deployment / "etc").glob("opencode-*"))
         assert not (deployment / "bin/config.sh").exists()
         assert not (deployment / "bin/install-opencode.sh").exists()
+        # install.sh links the binary the package actually builds
+        # (Cargo.toml: package rustdocs_mcp_server, no custom bin), and
+        # build-cache.sh passes parsed features safely as --features with a
+        # quoted value (the old ${feature:+...} expanded an unset variable).
+        install = (deployment / "bin/install.sh").read_text()
+        assert "target/release/rustdocs_mcp_server" in install
+        assert "cratedocs" not in install
+        cache = (deployment / "bin/build-cache.sh").read_text()
+        assert '--features "$features"' in cache
+        assert "${feature" not in cache
+        for script in (deployment / "bin").glob("*.sh"):
+            assert subprocess.run(
+                ["bash", "-n", str(script)]).returncode == 0, script
 
         # Features ride the record argv and the crates.txt second column
         # (fresh tree: renders never prune previously written artifacts).
