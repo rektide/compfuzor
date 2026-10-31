@@ -116,6 +116,7 @@ def test_collection_renders_named_records() -> None:
         command: ["{{probe_dir}}/bin/docs-mcp", stdio]
         environment:
           DOCS_API_KEY: "${DOCS_API_KEY}"
+        cwd: "{{probe_dir}}/work"
       search:
         type: remote
         url: https://example.test/mcp
@@ -128,6 +129,7 @@ def test_collection_renders_named_records() -> None:
             # nested templates materialize at the generator's scope
             "command": ["/opt/probe/bin/docs-mcp", "stdio"],
             "environment": {"DOCS_API_KEY": "${DOCS_API_KEY}"},
+            "cwd": "/opt/probe/work",
         }},
         {"name": "mcp/search.json", "json": {
             "type": "remote",
@@ -138,13 +140,63 @@ def test_collection_renders_named_records() -> None:
 
 
 def test_collection_coexists_with_shorthand() -> None:
+    # Empty-string argv is legal past the executable word.
     entries = run_gen_mcp("""    MCP_COMMAND: [main-mcp]
     MCP_SERVERS:
       extra:
         type: local
-        command: [extra-mcp]
+        command: [extra-mcp, ""]
 """)
-    assert [entry["name"] for entry in entries] == ["mcp.json", "mcp/extra.json"]
+    assert entries == [
+        {"name": "mcp.json", "json": {"type": "local", "command": ["main-mcp"]}},
+        {"name": "mcp/extra.json",
+         "json": {"type": "local", "command": ["extra-mcp", ""]}},
+    ]
+
+
+def test_mcp_arg_values_render_literally() -> None:
+    # Declared mcp_arg_* values are connection data rendered from ENV, not
+    # synthesized ${MCP_ARG_*} references — the OpenCode consumer no longer
+    # sources producer env.export, so synthesized refs would dangle. An
+    # explicit ${VAR} value stays a runtime reference; empty omits the flag.
+    entries = run_gen_mcp("""    MCP_COMMAND: [probe-mcp]
+    ENV:
+      mcp_arg_channel: "dev"
+      mcp_arg_user_data_dir: "{{probe_dir}}/var/profile"
+      mcp_arg_headless: ""
+      mcp_arg_token: "${MCP_TOKEN}"
+""")
+    assert entries == [{
+        "name": "mcp.json",
+        "json": {"type": "local", "command": [
+            "probe-mcp",
+            "--channel=dev",
+            "--user-data-dir=/opt/probe/var/profile",
+            "--token=${MCP_TOKEN}",
+        ]},
+    }]
+
+
+def test_chrome_devtools_materialization() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="render-cdt-", dir=SCRATCH) as tmp:
+        directory = Path(tmp)
+        deployment = render_playbook("chrome-devtools-mcp.src.pb", directory)
+        record = json.loads((deployment / "etc/mcp.json").read_text())
+        assert record.pop("type") == "local"
+        command = record["command"]
+        assert command[0] == "chrome-devtools-mcp"
+        # Static channel/profile/log/viewport args arrive as literals.
+        assert "--channel=dev" in command
+        assert f"--user-data-dir={deployment}/var/profile" in command
+        assert f"--log-file={directory}/log/chrome-devtools-mcp-git/chrome-devtools.log" in command
+        assert "--viewport=1024x1356" in command
+        assert "--category-performance=true" in command
+        assert "--category-network=true" in command
+        # Empty-value flags are omitted; no synthesized env references remain.
+        assert "--headless" not in command and "--isolated" not in command
+        assert "--proxy-server" not in command
+        assert "${MCP_ARG_" not in json.dumps(record)
 
 
 def test_boolean_env_with_local_command() -> None:
@@ -176,11 +228,19 @@ def test_shorthand_validation() -> None:
     run_gen_mcp_fails(
         '    MCP_COMMAND: [probe-mcp, 42]\n', "MCP_COMMAND entries must be strings")
     run_gen_mcp_fails(
+        '    MCP_COMMAND: ["", arg]\n', "MCP_COMMAND executable (first entry) must not be empty")
+    run_gen_mcp_fails(
         "    MCP_COMMAND: [probe-mcp]\n    MCP_HEADERS: {X: y}\n",
         "MCP_HEADERS is remote-connection data")
     run_gen_mcp_fails(
         "    MCP_URL: https://example.test/mcp\n    MCP_ENV: [A]\n",
         "MCP_ENV is local-connection data")
+    run_gen_mcp_fails(
+        "    MCP_URL: https://example.test/mcp\n    MCP_HEADERS: {X: 42}\n",
+        "MCP_HEADERS values must be strings")
+    run_gen_mcp_fails(
+        "    MCP_COMMAND: [probe-mcp]\n    MCP_ENV: {A: 42}\n",
+        "MCP_ENV mapping values must be strings")
 
 
 def test_collection_validation() -> None:
@@ -215,6 +275,24 @@ def test_collection_validation() -> None:
     run_gen_mcp_fails("""    MCP_SERVERS:
       probe:
         type: local
+        command: [probe-mcp]
+        headers: {X: y}
+""", "headers are remote-connection data")
+    run_gen_mcp_fails("""    MCP_SERVERS:
+      probe:
+        type: remote
+        url: https://example.test/mcp
+        environment: {A: b}
+""", "environment is local-connection data")
+    run_gen_mcp_fails("""    MCP_SERVERS:
+      probe:
+        type: remote
+        url: https://example.test/mcp
+        cwd: /tmp
+""", "cwd is local-connection data")
+    run_gen_mcp_fails("""    MCP_SERVERS:
+      probe:
+        type: local
         command: probe-mcp
 """, "command must be a list of argv strings")
     run_gen_mcp_fails("""    MCP_SERVERS:
@@ -225,14 +303,77 @@ def test_collection_validation() -> None:
     run_gen_mcp_fails("""    MCP_SERVERS:
       probe:
         type: local
+        command: ["", arg]
+""", "command executable (first entry) must not be empty")
+    run_gen_mcp_fails("""    MCP_SERVERS:
+      probe:
+        type: local
         command: [probe-mcp]
         environment: [A]
 """, "environment must be a mapping")
+    run_gen_mcp_fails("""    MCP_SERVERS:
+      probe:
+        type: local
+        command: [probe-mcp]
+        environment: {A: 42}
+""", "environment values must be strings")
+    run_gen_mcp_fails("""    MCP_SERVERS:
+      probe:
+        type: remote
+        url: https://example.test/mcp
+        headers: {Authorization: 42}
+""", "headers values must be strings")
     run_gen_mcp_fails("""    MCP_SERVERS:
       bad/name:
         type: local
         command: [probe-mcp]
 """, "filename-safe")
+
+
+def test_stale_collection_fact_does_not_reemit() -> None:
+    # _mcp_servers is a set_fact that survives later generator invocations
+    # (multi-subsystem materialization). A shorthand-only follow-up must not
+    # reemit the prior producer's collection: the named tasks gate on the
+    # authored MCP_SERVERS as well as the fact.
+    with tempfile.TemporaryDirectory(prefix="compfuzor-mcp-stale-") as tmp:
+        playbook = Path(tmp) / "render.pb"
+        result_file = Path(tmp) / "result.json"
+        playbook.write_text(f"""---
+- hosts: all
+  gather_facts: false
+  vars:
+    TYPE: probe-mcp
+    ETC_FILES: []
+  tasks:
+    - ansible.builtin.import_tasks: {str(ROOT / 'tasks/compfuzor/gen_mcp.tasks')!r}
+      vars:
+        MCP_SERVERS:
+          stale:
+            type: local
+            command: [stale-mcp]
+    - ansible.builtin.import_tasks: {str(ROOT / 'tasks/compfuzor/gen_mcp.tasks')!r}
+      vars:
+        MCP_COMMAND: [probe-mcp]
+    - ansible.builtin.copy:
+        dest: {str(result_file)!r}
+        content: "{{{{ ETC_FILES | to_json }}}}"
+""", encoding="utf-8")
+        result = subprocess.run(
+            ["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook)],
+            cwd=ROOT,
+            env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg")},
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+        # Import 1 legitimately emits its collection; import 2 (shorthand
+        # only, MCP_SERVERS not authored there) must not reemit it — the
+        # shorthand build prepends its record to the surviving ETC_FILES.
+        assert json.loads(result_file.read_text()) == [
+            {"name": "mcp.json", "json": {"type": "local", "command": ["probe-mcp"]}},
+            {"name": "mcp/stale.json",
+             "json": {"type": "local", "command": ["stale-mcp"]}},
+        ]
 
 
 def test_zai_producer() -> None:
@@ -341,10 +482,13 @@ def test_context7_producer() -> None:
 if __name__ == "__main__":
     test_collection_renders_named_records()
     test_collection_coexists_with_shorthand()
+    test_mcp_arg_values_render_literally()
     test_boolean_env_with_local_command()
     test_empty_headers_are_dropped()
     test_shorthand_validation()
     test_collection_validation()
+    test_stale_collection_fact_does_not_reemit()
+    test_chrome_devtools_materialization()
     test_zai_producer()
     test_otel_producer()
     test_rustdocs_producer()
