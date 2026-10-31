@@ -134,16 +134,26 @@ in the manifest and original archives. Every complete captured MCP is parked
 as `server/mcp/<name>.json.disabled`, including previously active records.
 
 For first adoption into the new facet directories, review the manifest and copy
-the selected capture facets into the corresponding deployment inputs:
+the selected settings facets into the corresponding deployment inputs. Register
+wanted captured MCP records separately as links so a later producer refresh can
+replace their source while preserving their disabled/enabled choice:
 
 ```sh
-cp -a "$capture/server/." etc/server/
+cp -a "$capture/server/facets/." etc/server/facets/
+cp -a "$capture/server/providers/." etc/server/providers/
+cp -a "$capture/server/permissions/." etc/server/permissions/
+cp -a "$capture/server/plugins/." etc/server/plugins/
 cp -a "$capture/cli/." etc/cli/
+bin/config-remote.mjs put mcp-portable \
+  "$capture/server/mcp/context7.json.disabled" context7.json
 bin/config-assemble.sh --context canonical server cli
 bin/assemble-config.mjs --check --quiet server cli
 ```
 
-The last check normally reports drift until publication. A non-quiet check shows
+The example selects captured Context7 only; other old records remain available
+in the private capture until chosen. Keep that capture while registrations point
+at it, or update their sources to maintained producer records. The last check
+normally reports drift until publication. A non-quiet check shows
 values, potentially including captured credentials. Capture files are private
 host state, not repository content. This copy is a one-time adoption, not a
 recurring merge into the installed config. Native TUI or manual edits made later
@@ -165,7 +175,7 @@ Only this OpenCode receiver declares `initial: disabled`. New imports are parked
 updating an existing registration preserves its choice. Enabling selects the
 record for assembly; disabling omits it entirely. A native `disabled:true` inside
 a record would be a second independent gate, so new portable producers do not
-carry one. Copied captured records use the generic input toggles instead of the
+carry one. Deliberately authored/copied local records use generic input toggles instead of the
 symlink-only remote interface:
 
 ```sh
@@ -200,3 +210,9 @@ combined assembly rollback, and secondary isolation. A separate live smoke test
 used the installed mcp-cli with an isolated credential-free Context7 config:
 tool discovery, `resolve-library-id`, and `query-docs` succeeded. It did not
 activate Context7 in the running OpenCode server.
+
+A private rehearsal also captured the actual account's two JSON files and
+assembled their facets in an isolated fake deployment. The resulting providers,
+server plugin options/order, experimental settings, and every original CLI
+field matched the capture; the assembled MCP map was empty. The private capture
+and rehearsal are under `.test-agent/opencode-config/`, outside tracked sources.

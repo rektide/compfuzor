@@ -395,11 +395,14 @@ results, but the consumer must reassemble and restart/reload its application
 when appropriate.
 
 A remote glob can declare `initial: disabled` to park **new** registrations using
-its disabled suffix. The default remains `enabled`; existing registrations keep
+its disabled suffix. Omit `initial` for the existing active default; `disabled`
+is the only explicit value. Existing registrations keep
 their current state on update. This is receiver-owned selection, not a field
 added to portable producer records. OpenCode opts in; mcp-cli does not. Explicit
 enable/disable remains available through the remote interface (links) or the
-generic input interface (copies and links).
+generic input interface (copies and links). The initial policy governs remote
+`put`/`put-matching`; generic `config-inputs.sh put` continues to use its explicit
+`--disabled` flag, and direct filesystem copies carry their chosen filenames.
 
 For clients with native runtime variable references, use the mutually exclusive
 reference form instead of `envsubst.file`:

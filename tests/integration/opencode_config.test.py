@@ -54,8 +54,11 @@ def test_primary():
         before_server, before_cli = (user / "opencode.json").read_bytes(), (user / "cli.json").read_bytes()
         capture = temporary / "capture"
         run(["node", bins / "adopt-config.ts", "--server", user / "opencode.json", "--cli", user / "cli.json", "--destination", capture], deployment, env=env)
-        for domain in ("server", "cli"):
-            shutil.copytree(capture / domain, etc / domain, dirs_exist_ok=True)
+        for group in ("facets", "providers", "permissions", "plugins"):
+            shutil.copytree(capture / "server" / group, etc / "server" / group, dirs_exist_ok=True)
+        shutil.copytree(capture / "cli", etc / "cli", dirs_exist_ok=True)
+        run([bins / "config-remote.mjs", "put", "mcp-portable", capture / "server/mcp/old.json.disabled", "old.json"], deployment, env=env)
+        assert (etc / "server/mcp/old.json.disabled").is_symlink()
         for retired in ("etc_d", "mcp", "mcp-portable"):
             (etc / retired).mkdir()
             (etc / retired / "stale.json").write_text('{"plugin":["obsolete"],"mcp":{"stale":{"enabled":true}}}')
@@ -72,6 +75,8 @@ def test_primary():
         producer = temporary / "context7.json"
         producer.write_text(json.dumps({"type": "remote", "url": "https://mcp.context7.com/mcp",
                                        "headers": {"Authorization": "Bearer ${CONTEXT7_API_KEY}"}}))
+        run([bins / "config-remote.mjs", "put", "mcp-portable", producer, "old.json"], deployment, env=env)
+        assert (etc / "server/mcp/old.json.disabled").resolve() == producer
         run([bins / "config-remote.mjs", "put", "mcp-portable", producer], deployment, env=env)
         assert (etc / "server/mcp/context7.json.disabled").is_symlink()
         assert "context7" not in json.loads((etc / "opencode.json").read_text())["mcp"]["servers"]
