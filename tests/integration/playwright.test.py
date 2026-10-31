@@ -86,7 +86,8 @@ def test_playwright_mcp() -> None:
         assert "npm ci" in install and "pnpm link" not in install
         download = (deployment / "bin/install-browser.sh").read_text()
         assert 'node cli.js install-browser firefox "$@"' in download
-        chrome_record = json.loads((deployment / "etc/mcp-chrome.json").read_text())
+        chrome_record = json.loads(
+            (deployment / "etc/mcp/playwright-chrome.json").read_text())
         assert chrome_record.pop("environment") == display
         assert chrome_record == {
             "type": "local",
@@ -112,7 +113,11 @@ def test_playwright_mcp() -> None:
         assert json.loads((deployment / "etc/mcp.json").read_text())["environment"] == {
             "DISPLAY": ":test", "XDG_RUNTIME_DIR": "/runtime/test",
         }
-        assert json.loads((deployment / "etc/mcp-chrome.json").read_text())["environment"] == {
+        # The chrome record rides the named MCP_SERVERS collection under
+        # etc/mcp/ (it was etc/mcp-chrome.json before that form existed).
+        assert not (deployment / "etc/mcp-chrome.json").exists()
+        assert json.loads(
+            (deployment / "etc/mcp/playwright-chrome.json").read_text())["environment"] == {
             "DISPLAY": ":test", "XDG_RUNTIME_DIR": "/runtime/test",
         }
         # The branded-Chrome variant stays headful regardless of the knob:

@@ -6,25 +6,34 @@
     REPO: https://github.com/Govcraft/rust-docs-mcp-server
     TOOL_VERSIONS:
       rust: True
+    # Tracked crates drive both etc/crates.txt (build-cache input) and one
+    # portable record per crate: mcp/rustdocs-<crate>.json with the crate
+    # baked literally into the command. Entries are plain crate names or
+    # mappings with optional features. Replaces the OpenCode-native
+    # ${CRATE} envsubst template, its config.sh writer, and the
+    # cwd-dependent install-opencode.sh installer.
+    CRATES:
+      - name: pipewire
+      - name: fuser
+    MCP_SERVERS: >-
+      {%- set servers = {} -%}
+      {%- for entry in CRATES -%}
+      {%- set crate = entry.name if entry is mapping else entry -%}
+      {%- set command = ['rustdocs_mcp_server', crate] -%}
+      {%- if entry is mapping and entry.features is defined -%}
+      {%- set _ = command.extend(['--features', entry.features|string]) -%}
+      {%- endif -%}
+      {%- set _ = servers.update({'rustdocs-' ~ crate: {'type': 'local', 'command': command}}) -%}
+      {%- endfor -%}
+      {{ servers }}
     ENV:
       CRATES_FILE: etc/crates.txt
-      OPENCODE_TEMPLATE_FILE: etc/opencode-rustdocs-mcp.json.template
     ETC_FILES:
       - name: crates.txt
         content: |
-          pipewire
-          fuser
-      - name: opencode-rustdocs-mcp.json.template
-        content: |
-          {
-            "mcp": {
-              "rustdocs-${CRATE}": {
-                "enabled": true,
-                "type": "local",
-                "command": ["rustdocs_mcp_server", "${CRATE}"]
-              }
-            }
-          }
+          {%- for entry in CRATES -%}
+          {{ entry.name if entry is mapping else entry }}{{ ' ' ~ entry.features if entry is mapping and entry.features is defined else '' }}
+          {% endfor %}
     BINS:
       - name: build.sh
         # slow
@@ -48,18 +57,11 @@
             ./target/release/rustdocs_mcp_server $crate ${feature:+$feature} </dev/null
             echo
           done < "$CRATES_FILE"
-      # create opencode configs with this
-      - name: config.sh
       - name: install-user.sh
         content: |
           cargo install --path .
       - name: install.sh
         content: |
           ln -sfv "$(pwd)/target/release/cratedocs" $GLOBAL_BINS_DIR
-      - name: install-opencode.sh
-        basedir: False
-        content: |
-          ln -sv $DIR/etc/opencode*json etc/mcp/
-          [ -e 'bin/config.sh' ] && ./bin/config.sh
   tasks:
     - import_tasks: tasks/compfuzor.includes

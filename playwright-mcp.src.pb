@@ -19,6 +19,18 @@
       {{ ansible_env | dict2items |
          selectattr('key', 'in', ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'XAUTHORITY']) |
          items2dict }}
+    # Named collection: the branded-Chrome server record renders as
+    # etc/mcp/playwright-chrome.json (it was etc/mcp-chrome.json before the
+    # named-collection form; main stays the etc/mcp.json shorthand record).
+    MCP_SERVERS:
+      playwright-chrome:
+        type: local
+        command:
+          - node
+          - "{{REPO_DIR}}/cli.js"
+          - --config
+          - "{{ETC}}/playwright-chrome.json"
+        environment: "{{ MCP_ENV }}"
     # Native JSON avoids shell expansion and --boolean=true flag synthesis.
     # No sandbox override, automatic recording, HTTP listener, or profile sharing.
     ETC_FILES:
@@ -61,8 +73,6 @@
             contextOptions:
               viewport: {width: 1356, height: 1356}
           outputDir: "{{VAR}}/output-chrome"
-      - name: mcp-chrome.json
-        json: "{{ {'type': 'local', 'command': ['node', REPO_DIR ~ '/cli.js', '--config', ETC ~ '/playwright-chrome.json']} | combine({'environment': MCP_ENV} if MCP_ENV is defined else {}) }}"
     VAR_DIRS:
       - profile
       - output
@@ -90,10 +100,11 @@
       navigator.webdriver so Google SSO (OpenAI login) accepts the profile;
       the user agent and other markers already match the regular build.
       Google still fingerprint-rejects the patched Firefox build at the email
-      step, so `etc/playwright-chrome.json` and `etc/mcp-chrome.json` deploy a
-      second headful branded-Chrome server (`channel: chrome`, own profile at
-      `{{VAR}}/profile-chrome`), which passes to the password step. Register
-      the chrome record under its own server name.
+      step, so `etc/playwright-chrome.json` and `etc/mcp/playwright-chrome.json`
+      deploy a second headful branded-Chrome server (`channel: chrome`, own
+      profile at `{{VAR}}/profile-chrome`), which passes to the password step.
+      Register the chrome record under its own server name (the collection
+      name, `playwright-chrome`, replaces the old `etc/mcp-chrome.json` path).
       The MCP record carries the rendering session's display coordinates so
       headed Firefox also works from a background OpenCode service. Rerender
       from the graphical session if its display/socket paths change.
@@ -102,6 +113,8 @@
 
           /usr/local/src/opencode-git/bin/config-remote.mjs put mcp-portable \
             {{ETC}}/mcp.json playwright.json
+          /usr/local/src/opencode-git/bin/config-remote.mjs put mcp-portable \
+            {{ETC}}/mcp/playwright-chrome.json playwright-chrome.json
 
       See compfuzor's `doc/playwright/README.md` for the CLI/MCP distinction,
       live Firefox limitations, usage, and verification evidence.

@@ -1,8 +1,77 @@
 ---
 # gen_mcp.tasks — portable MCP server records.
 #
-# Clients declare CONFIGS for importing records. MCP_COMMAND/MCP_URL only
-# contribute producer data; the generic config-remote command links it.
+# Producers describe servers; clients import the records through their own
+# CONFIG inputs (e.g. a json-deep-merge `mcp-portable/*.json` glob placed
+# under `mcp.servers`). Two declaration forms:
+#
+#   Shorthand — one server per deployment, rendered as `etc/mcp.json`:
+#     MCP_COMMAND: [argv...]  -> {'type': 'local', 'command': [...]} with
+#                                optional MCP_ENV environment (a list of
+#                                variable names becomes ${VAR} references;
+#                                a mapping passes through) and `mcp_arg_*`
+#                                ENV keys appended as --flags.
+#     MCP_URL: <url>          -> {'type': 'remote', 'url': ...} with
+#                                optional MCP_HEADERS.
+#
+#   Collection — several servers per deployment, each rendered as
+#   `etc/mcp/<name>.json` from native portable fields with no translation:
+#     MCP_SERVERS:
+#       <name>: {type: local, command: [argv...], environment: {...}}
+#       <name>: {type: remote, url: <url>, headers: {...}}
+#
+# Records carry type and connection data only — activation fields (enabled,
+# disabled, ...) belong to the importing client, never the producer.
+# `${VAR}` strings stay literal for the consumer's runtime expansion; the
+# producer never stores or expands secret values itself.
+
+- name: 'Validate shorthand MCP declarations'
+  fail:
+    msg: >-
+      Invalid MCP shorthand: {{ _mcp_shorthand_problems | join('; ') }}.
+  when: _mcp_shorthand_problems | length > 0
+  vars:
+    _mcp_shorthand_problems: >-
+      {%- set problems = [] -%}
+      {%- if MCP_COMMAND is defined and MCP_URL is defined -%}
+      {%- set _ = problems.append('MCP_COMMAND and MCP_URL are both defined; the shorthand describes one server — pick local (MCP_COMMAND) or remote (MCP_URL) and move extra servers into MCP_SERVERS') -%}
+      {%- endif -%}
+      {%- if MCP_COMMAND is defined -%}
+      {%- if MCP_COMMAND is mapping or MCP_COMMAND is string or MCP_COMMAND is not sequence -%}
+      {%- set _ = problems.append('MCP_COMMAND must be a list of argv strings') -%}
+      {%- elif MCP_COMMAND | length == 0 -%}
+      {%- set _ = problems.append('MCP_COMMAND must not be an empty list') -%}
+      {%- elif MCP_COMMAND | reject('string') | list | length > 0 -%}
+      {%- set _ = problems.append('MCP_COMMAND entries must be strings (quote non-string argv words)') -%}
+      {%- elif MCP_COMMAND | select('eq', '') | list | length > 0 -%}
+      {%- set _ = problems.append('MCP_COMMAND entries must not be empty strings') -%}
+      {%- endif -%}
+      {%- if MCP_HEADERS is defined -%}
+      {%- set _ = problems.append('MCP_HEADERS is remote-connection data and pairs with MCP_URL, not MCP_COMMAND') -%}
+      {%- endif -%}
+      {%- if MCP_ENV is defined -%}
+      {%- if MCP_ENV is mapping -%}
+      {%- elif MCP_ENV is sequence and MCP_ENV is not string -%}
+      {%- if MCP_ENV | reject('string') | list | length > 0 -%}
+      {%- set _ = problems.append('MCP_ENV list entries must be variable-name strings') -%}
+      {%- endif -%}
+      {%- else -%}
+      {%- set _ = problems.append('MCP_ENV must be a list of variable names or a mapping of environment values') -%}
+      {%- endif -%}
+      {%- endif -%}
+      {%- endif -%}
+      {%- if MCP_URL is defined -%}
+      {%- if MCP_URL is not string or MCP_URL | length == 0 -%}
+      {%- set _ = problems.append('MCP_URL must be a non-empty string') -%}
+      {%- endif -%}
+      {%- if MCP_ENV is defined -%}
+      {%- set _ = problems.append('MCP_ENV is local-connection data and pairs with MCP_COMMAND, not MCP_URL') -%}
+      {%- endif -%}
+      {%- if MCP_HEADERS is defined and MCP_HEADERS is not mapping -%}
+      {%- set _ = problems.append('MCP_HEADERS must be a mapping of header names to values') -%}
+      {%- endif -%}
+      {%- endif -%}
+      {{ problems }}
 
 - name: 'Build vars for remote MCP server'
   set_fact:
@@ -10,14 +79,16 @@
   vars:
     mcp_file:
       name: mcp.json
-      json: "{{ {'type': 'remote', 'url': MCP_URL} | combine({'headers': MCP_HEADERS} if MCP_HEADERS is defined else {}) }}"
+      json: "{{ {'type': 'remote', 'url': MCP_URL} | combine({'headers': MCP_HEADERS} if MCP_HEADERS is defined and MCP_HEADERS | length > 0 else {}) }}"
   when: MCP_URL is defined
 
 - name: 'Compute local MCP invocation'
   set_fact:
     _mcp_command_with_args: >-
+      {%- set mcp_arg_env = ENV|default({}) -%}
+      {%- set mcp_arg_env = mcp_arg_env if mcp_arg_env is mapping else {} -%}
       {%- set args = [] -%}
-      {%- for key in (ENV|default({})).keys() -%}
+      {%- for key in mcp_arg_env.keys() -%}
         {%- if key.startswith('mcp_arg_') and ENV[key] | string | length > 0 -%}
           {%- set _ = args.append('--' + key.replace('mcp_arg_', '').replace('_', '-') + '=${' + key.upper() + '}') -%}
         {%- endif -%}
@@ -47,3 +118,89 @@
       name: mcp.json
       json: "{{ {'type': 'local', 'command': _mcp_command_with_args} | combine({'environment': _mcp_environment} if MCP_ENV is defined else {}) }}"
   when: MCP_COMMAND is defined
+
+- name: 'Materialize named MCP server declarations'
+  # template_value renders each record's nested templates ({{REPO_DIR}},
+  # {{ETC}}, var references, ...) at THIS task's scope now, so validation
+  # and the ETC_FILES writer see plain data instead of deferred markers
+  # (the documented lazy-template trap; the `resolve` filter can swallow
+  # MarkerError in rich task scopes — library/lookup_plugins/template_value.py).
+  set_fact:
+    _mcp_servers: "{{ lookup('template_value', MCP_SERVERS) }}"
+  when: MCP_SERVERS is defined
+
+- name: 'Validate named MCP server declarations'
+  fail:
+    msg: >-
+      Invalid MCP_SERVERS declarations:
+      {{ _mcp_server_problems | join('; ') }}.
+  when: _mcp_servers is defined and _mcp_server_problems | length > 0
+  vars:
+    _mcp_server_problems: >-
+      {%- set problems = [] -%}
+      {%- if _mcp_servers is not mapping -%}
+      {%- set _ = problems.append('MCP_SERVERS must be a mapping of server records, got ' ~ _mcp_servers | type_debug) -%}
+      {%- else -%}
+      {%- set allowed = ['type', 'command', 'url', 'environment', 'headers'] -%}
+      {%- for entry in _mcp_servers | dict2items -%}
+      {%- set name = entry.key -%}
+      {%- set record = entry.value -%}
+      {%- if name is not match('^[A-Za-z0-9][A-Za-z0-9._-]*$') -%}
+      {%- set _ = problems.append(name ~ ': server names become mcp/<name>.json files and must be filename-safe (letters, digits, ., _, -)') -%}
+      {%- endif -%}
+      {%- if record is not mapping -%}
+      {%- set _ = problems.append(name ~ ': record must be a mapping') -%}
+      {%- else -%}
+      {%- set extra = record.keys() | difference(allowed) | list -%}
+      {%- if extra | length > 0 -%}
+      {%- set _ = problems.append(name ~ ': records carry type and connection data only; unsupported fields: ' ~ extra | join(', ')) -%}
+      {%- endif -%}
+      {%- if 'command' in record and 'url' in record -%}
+      {%- set _ = problems.append(name ~ ': command and url are mutually exclusive (local vs remote)') -%}
+      {%- endif -%}
+      {%- if record.type is not defined -%}
+      {%- set _ = problems.append(name ~ ': type is required (local or remote)') -%}
+      {%- elif record.type not in ['local', 'remote'] -%}
+      {%- set _ = problems.append(name ~ ': type must be local or remote, not ' ~ record.type | string) -%}
+      {%- elif record.type == 'local' and 'command' not in record -%}
+      {%- set _ = problems.append(name ~ ': local records need command') -%}
+      {%- elif record.type == 'remote' and 'url' not in record -%}
+      {%- set _ = problems.append(name ~ ': remote records need url') -%}
+      {%- endif -%}
+      {%- if 'command' in record -%}
+      {%- if record.command is mapping or record.command is string or record.command is not sequence -%}
+      {%- set _ = problems.append(name ~ ': command must be a list of argv strings') -%}
+      {%- elif record.command | length == 0 -%}
+      {%- set _ = problems.append(name ~ ': command must not be an empty list') -%}
+      {%- elif record.command | reject('string') | list | length > 0 -%}
+      {%- set _ = problems.append(name ~ ': command entries must be strings (quote non-string argv words)') -%}
+      {%- elif record.command | select('eq', '') | list | length > 0 -%}
+      {%- set _ = problems.append(name ~ ': command entries must not be empty strings') -%}
+      {%- endif -%}
+      {%- endif -%}
+      {%- if 'url' in record and (record.url is not string or record.url | length == 0) -%}
+      {%- set _ = problems.append(name ~ ': url must be a non-empty string') -%}
+      {%- endif -%}
+      {%- if 'environment' in record and record.environment is not mapping -%}
+      {%- set _ = problems.append(name ~ ': environment must be a mapping') -%}
+      {%- endif -%}
+      {%- if 'headers' in record and record.headers is not mapping -%}
+      {%- set _ = problems.append(name ~ ': headers must be a mapping') -%}
+      {%- endif -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endif -%}
+      {{ problems }}
+
+- name: 'Build vars for named MCP servers'
+  set_fact:
+    ETC_FILES: "{{ ETC_FILES | merge_list(_mcp_server_files, preset='append') }}"
+  vars:
+    # Minimal translation: the validated record IS the file's JSON body.
+    _mcp_server_files: >-
+      {%- set files = [] -%}
+      {%- for entry in _mcp_servers | dict2items -%}
+      {%- set _ = files.append({'name': 'mcp/' ~ entry.key ~ '.json', 'json': entry.value}) -%}
+      {%- endfor -%}
+      {{ files }}
+  when: _mcp_servers is defined and _mcp_servers is mapping
