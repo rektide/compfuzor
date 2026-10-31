@@ -7,7 +7,7 @@ status: active
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-18}
 sources:
   - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
-    title: Connect the October 31 explicit facet-adoption and default-off OpenCode receiver to the earlier live browser evidence
+    title: Connect October 31 facet adoption and default-off receiver; update the named Chrome producer-record path while preserving earlier live evidence
   - resource: opencode://ses_eaf8225bdffePtIv2dlUZgAGb3
     title: brave-sailor — commissioned Firefox investigation, refreshed archives/tools, repaired native configuration and CONFIG integration, verified OpenCode browser control; commissioned branded-Chrome Google-SSO variant after the masked Firefox build still failed Google's email step
   - resource: /design/playwright/live-firefox0.glm53m.md
@@ -113,7 +113,7 @@ obsolete `mcp-server-playwright` launcher or a global pnpm link.
 | `/var/lib/playwright-mcp-git/profile` | Dedicated automation profile, **not** the desktop profile |
 | `/var/lib/playwright-mcp-git/output` | Browser-tool output |
 | `etc/playwright-chrome.json` | Branded-Chrome variant: `channel: chrome`, headful, same viewport, own profile and output |
-| `etc/mcp-chrome.json` | Portable local MCP record for the branded-Chrome server, same environment map |
+| `etc/mcp/playwright-chrome.json` | Named portable local MCP record for the branded-Chrome server, same environment map |
 | `/var/lib/playwright-mcp-git/profile-chrome` | Dedicated branded-Chrome automation profile |
 | `/var/lib/playwright-mcp-git/output-chrome` | Branded-Chrome server tool output |
 | `bin/install.sh` | `npm ci` in the source checkout |
@@ -181,7 +181,7 @@ patched Juggler build carries deeper fingerprints — `navigator.plugins.length`
 is 0 where a regular Firefox reports 5 compatibility entries, and likely other
 build tells — so no in-page masking clears Google's browser check. **Branded
 Chrome is the Google-SSO-capable path.** `etc/playwright-chrome.json` and
-`etc/mcp-chrome.json` deploy a second, separate headful server
+`etc/mcp/playwright-chrome.json` deploy a second, separate headful server
 (`launchOptions.channel: chrome`, google-chrome 150, own `profile-chrome`);
 it passed the email step to the password prompt in the live test. The
 operator then completed password + 2FA in the visible Chrome window once:
@@ -212,6 +212,12 @@ now owns adoption and apply. New OpenCode registrations start disabled in the
 fresh `server/mcp/` inventory; enabling membership and applying the resulting
 server file are separate operations. The account below records the earlier
 October 18 direct registration and live activation, not the new default.
+
+The main record remains `etc/mcp.json`. Chrome now uses the `MCP_SERVERS`
+collection at `etc/mcp/playwright-chrome.json`, replacing the earlier
+`etc/mcp-chrome.json` output. Register it with consumer name
+`playwright-chrome.json`; explicitly retire or repoint an old registration after
+rendering the replacement producer record.
 
 OpenCode's native shape is `mcp.servers.playwright`, with `disabled: true` to
 prevent connection. Compfuzor's existing portable consumer already had this

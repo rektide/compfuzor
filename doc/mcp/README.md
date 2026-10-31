@@ -130,6 +130,17 @@ cleanup; new playbook runs do not prune them. See the
 [OpenCode cleanup inventory](/design/opencode-config/cleanup0.gpt61sol.md#retired-producers-and-installed-artifact-ledger)
 and [CONFIG receiver operations](/doc/config/consumer-toolkit.md#portable-json-inputs).
 
+Producer output names after modernization:
+
+| Producer | Record |
+|---|---|
+| Context7 | `etc/mcp.json` |
+| Playwright main | `etc/mcp.json` |
+| Playwright Chrome | `etc/mcp/playwright-chrome.json` (replaces `etc/mcp-chrome.json`) |
+| Otel | `etc/mcp.json` |
+| Rustdocs | `etc/mcp/rustdocs-<crate>.json`, from the declared `CRATES` list |
+| Z.ai | `etc/mcp/z-vision.json`, `z-search.json`, `z-reader.json`, `z-read.json` |
+
 ## Verification
 
 The isolated cross-client test renders the real Context7 playbook, registers its
