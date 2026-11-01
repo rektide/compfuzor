@@ -132,6 +132,11 @@ For Playwright, the OpenCode command array and `environment` pass through; the
 mcp-cli and amp receivers split it into `command` plus `args` and rename
 `environment` to `env`. Amp additionally addresses its one literal
 `amp.mcpServers` root settings key as a segment list (`at: ["amp.mcpServers"]`)
+
+Amp's harvested authenticated records (context7, github) therefore carry
+literal credentials today: amp performs no runtime substitution, so references
+would break auth. Those portable records and the published settings are
+mode 0600; convert them to references only if amp gains substitution support.
 — its loader reads dotted root keys, not nested objects — and it keeps
 `${NAME}` references literally, expanding nothing at launch. Both consumers
 preserve literal display values. The same browser
