@@ -63,7 +63,8 @@
       # Comma-separated lists: first available sink wins (fallback chain).
       # Priority: runtime PW_SURROUND_DEVICE_* env var > Jinja-rendered default.
       PW_SURROUND_DEVICE_L: "alsa_output.usb-Generic_BS5P-ARC_20170726905955-00.analog-stereo,alsa_output.usb-QTIL_LP-UNF_ABCDEF0123456789-00.analog-stereo"
-      PW_SURROUND_DEVICE_R: "alsa_output.usb-WEIL_WEILIANG_24BIT_USB-01.analog-stereo"
+      # PW_SURROUND_DEVICE_R: "alsa_output.usb-WEIL_WEILIANG_24BIT_USB-01.analog-stereo"
+      PW_SURROUND_DEVICE_R: "alsa_output.usb-WEIL_WEILIANG_24BIT_USB-01.iec958-stereo"
       PW_SURROUND_DEVICE_C: "alsa_output.usb-Dell_Dell_AC511_USB_SoundBar-00.analog-stereo"
       PW_SURROUND_DEVICE_SUB: "alsa_output.usb-Creative_Technology_Ltd_SB_X-Fi_Surround_5.1_Pro_00000658-00.analog-stereo"
   tasks:
