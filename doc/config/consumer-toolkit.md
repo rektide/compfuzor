@@ -337,7 +337,10 @@ CONFIGS:
         name: mcp-portable
         remote: true
         place:
-          at: mcp.servers               # dotted object path
+          at: mcp.servers               # dotted object path, or a segment
+                                         # list (["amp.mcpServers"]) for
+                                         # formats whose native key is one
+                                         # literal dotted name
           as: object                    # object | array; explicit, not inferred
           command_args: true            # optional: split a command array
           rename:                       # optional: rename record keys
@@ -353,7 +356,10 @@ bin/config-remote.mjs put mcp-portable \
 
 The remote command still manages **only links** and rebuilds the canonical
 config transactionally. With `as: object`, each input must be a JSON object;
-`example.json` places it at `mcp.servers.example`. With `as: array`, each
+`example.json` places it at `mcp.servers.example`. A string `at` is a dotted
+object path; a segment-list `at` addresses literal keys verbatim — amp's
+settings store one `amp.mcpServers` root key whose dots belong to the name, and
+its loader ignores a nested `amp`/`mcpServers` object. With `as: array`, each
 input must be an array, and its elements are appended at `at` in sorted file
 order; the filename does not become a key. A pre-existing destination with the
 wrong type fails assembly. A named slot replaces its entire previous record,
@@ -370,7 +376,7 @@ Two optional record adaptations run before object placement, in order:
   assembly. Records without `command` (for example remote servers) are
   untouched.
 - `rename` maps top-level record keys to the client's vocabulary, for example
-  `environment: env` for mcp-cli, whose loader reads `env` and ignores
+  `environment: env` for mcp-cli and amp, whose loaders read `env` and ignore
   `environment`. Unlisted keys are left alone.
 
 Neither adaptation is inferred: a client declares the record shape it wants,

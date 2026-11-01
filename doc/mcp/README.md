@@ -16,6 +16,12 @@ sources:
     title: Local browser commands and separately configured profiles
   - resource: /mcp-cli.src.pb
     title: Active-by-default CLI receiver and native command/environment projection
+  - resource: /amp.opt.pb
+    title: Amp receiver with literal amp.mcpServers placement and env renaming
+  - resource: /tests/integration/amp_config.test.py
+    title: Real amp recipe assembled at an isolated receiver
+  - resource: opencode://ses_e66e8bb4effex0EvsysmJpr0IN
+    title: Verify amp's native settings schema from the installed CLI and modernize amp.opt.pb
   - resource: /doc/opencode/config.md
     title: Default-off OpenCode receiver, adoption and assemble/apply workflow
   - resource: /tests/integration/mcp_servers.test.py
@@ -105,6 +111,7 @@ Import the same `etc/mcp.json` separately into each receiver:
 |---|---|---|---|
 | OpenCode | `mcp.servers.context7` | Disabled membership | `${NAME}` translated to `{env:NAME}` |
 | philschmid/mcp-cli | `mcpServers.context7` | Active membership | `${NAME}` retained |
+| Sourcegraph Amp | `amp.mcpServers.context7` | Active membership | `${NAME}` retained literally; amp expands nothing |
 
 OpenCode requires explicit enablement before assembly includes the record:
 
@@ -122,8 +129,12 @@ state. Default-off is an OpenCode input policy, not a portable-record flag or a
 new default imposed on other clients.
 
 For Playwright, the OpenCode command array and `environment` pass through; the
-mcp-cli receiver splits it into `command` plus `args` and renames `environment`
-to `env`. Both consumers preserve literal display values. The same browser
+mcp-cli and amp receivers split it into `command` plus `args` and rename
+`environment` to `env`. Amp additionally addresses its one literal
+`amp.mcpServers` root settings key as a segment list (`at: ["amp.mcpServers"]`)
+— its loader reads dotted root keys, not nested objects — and it keeps
+`${NAME}` references literally, expanding nothing at launch. Both consumers
+preserve literal display values. The same browser
 profile should not be opened concurrently by competing clients.
 
 The old client-specific Otel, Rustdocs and Z.ai wrapper generators/installers

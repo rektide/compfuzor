@@ -192,8 +192,18 @@ def _json_input_settings(item, label, processor):
         if missing:
             _error("{}.place requires 'at' and 'as'".format(label))
         at = place["at"]
-        if not isinstance(at, str) or not at or not all(_ID.fullmatch(part) and "." not in part for part in at.split(".")):
-            _error("{}.place.at must be a dotted path of non-empty names".format(label))
+        if isinstance(at, str):
+            if not at or not all(_ID.fullmatch(part) and "." not in part for part in at.split(".")):
+                _error("{}.place.at must be a dotted path of non-empty names".format(label))
+        else:
+            # A segment list addresses literal keys verbatim: formats such as
+            # amp's settings keep one "amp.mcpServers" root key whose dots are
+            # part of the name, not a nested object path.
+            if not isinstance(at, list) or not at:
+                _error("{}.place.at must be a dotted path or a non-empty segment list".format(label))
+            if any(not isinstance(part, str) or not part or any(c in part for c in "\0\r\n\t") for part in at):
+                _error("{}.place.at segments must be non-empty single-line names".format(label))
+            place["at"] = list(at)
         if place["as"] not in ("object", "array"):
             _error("{}.place.as must be object or array".format(label))
         if "command_args" in place and not isinstance(place["command_args"], bool):

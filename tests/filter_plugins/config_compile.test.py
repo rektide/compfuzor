@@ -132,9 +132,17 @@ def test_validation():
     check("placement compiled", plan["spec"]["configs"]["app"]["inputs"][0]["place"], {
         "at": "mcp.servers", "as": "object", "command_args": True, "rename": {"environment": "env"},
     })
+    literal = compile_config({"app.json": {"processor": "json-deep-merge", "inputs": [{
+        "glob": "portable/*.json", "remote": True,
+        "place": {"at": ["amp.mcpServers"], "as": "object"},
+    }]}}, "/etc")
+    check("literal segment placement compiled", literal["spec"]["configs"]["app"]["inputs"][0]["place"]["at"], ["amp.mcpServers"])
     check("envsubst compiled", plan["spec"]["configs"]["app"]["inputs"][0]["envsubst"], {"file": "../env.export"})
     for item, message in [
         ({"place": {"at": "mcp..servers", "as": "object"}}, "dotted path"),
+        ({"place": {"at": [], "as": "object"}}, "segment list"),
+        ({"place": {"at": ["amp.mcpServers", ""], "as": "object"}}, "single-line names"),
+        ({"place": {"at": 7, "as": "object"}}, "segment list"),
         ({"place": {"at": "mcp", "as": "something"}}, "must be object or array"),
         ({"place": {"at": "mcp"}}, "requires 'at' and 'as'"),
         ({"place": {"at": "mcp", "as": "object", "command_args": "yes"}}, "must be true or false"),

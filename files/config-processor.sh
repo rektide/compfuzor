@@ -96,7 +96,7 @@ case "$processor" in
             if $settings.place == null then
               $base * $value
             else
-              ($settings.place.at | split(".")) as $path |
+              ($settings.place.at | if type == "array" then . else split(".") end) as $path |
               ($base | getpath($path)) as $old |
               if $settings.place.as == "object" then
                 if ($value | type) != "object" then error($identity + ": expected JSON object")
