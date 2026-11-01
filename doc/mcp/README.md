@@ -159,6 +159,39 @@ Producer output names after modernization:
 | Rustdocs | `etc/mcp/rustdocs-<crate>.json`, from the declared `CRATES` list |
 | Z.ai | `etc/mcp/z-vision.json`, `z-search.json`, `z-reader.json`, `z-read.json` |
 
+## Full disposition (2026-11-01)
+
+What actually happened to every MCP producer, and where each is registered
+today. "Already portable" producers needed no playbook change: gen_mcp
+shorthand already emitted `etc/mcp.json`; their retired OpenCode-wrapper copies
+under the old consumer `etc/mcp/` trees were archived by the sweep, and live
+registrations moved to the fresh receivers.
+
+| Producer | Repo change | Deployed record | amp | mcp-cli | OpenCode |
+|---|---|---|---|---|---|
+| context7 | hosted refresh, opt-in auth | fresh | live | live | empty (default-off) |
+| cratedocs | none (already portable) | fresh; wrapper archived | — | — | — |
+| deepwiki | none | current | live | — | — |
+| drift | none | current | live | — | — |
+| github-mcp | none | current | live (literal cred) | — | — |
+| jj-mcp-server | none | current | live | — | — |
+| mcp-neovim-server | none; deployed wrapper archived | fresh | live | — | — |
+| rustdocs | `CRATES` → per-crate records | 2 fresh | — | — | — |
+| tmux-mcp | none | current | live | — | — |
+| codanna-mcp | none | current | live | live | — |
+| chrome-devtools-mcp | none; gen_mcp literal-args fix | re-rendered 2026-11-01 (was `${MCP_ARG_*}`-stale) | — | — | — |
+| beads | none; gen_mcp `ENV:True` crash guard | current | live | — | — |
+| otel | portable record + `BACKEND_*` env | fresh | — | — | — |
+| zai | four `z-*.json` records | fresh | — | — | — |
+| playwright | chrome → named collection | fresh ×2 | live | — | — |
+
+The OpenCode receiver starts empty by design: initial-disabled registration plus
+the pending personal adoption in `doc/opencode/config.md` are the deliberate
+gate, not an omission. The private capture holds every prior record parked.
+Sweep receipts with per-file manifests: each deployment's
+`var/archive/*-retired/` and
+[`cleanup-receipt0.glm53max.md`](/design/opencode-config/cleanup-receipt0.glm53max.md).
+
 ## Verification
 
 The isolated cross-client test renders the real Context7 playbook, registers its
