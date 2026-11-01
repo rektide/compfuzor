@@ -6,6 +6,8 @@ resource: /design/opencode-config/README.md
 status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-10-31}
 sources:
+  - resource: opencode://ses_e66e8bb4cffevCqw2dYrtTNHkb
+    title: curious-lagoon — execute the commissioned archive-then-render cleanup and record its receipt
   - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
     title: Integrate the two design studies and link the implemented one-definition, two-recipe architecture
   - resource: opencode://ses_e6c5d705fffeki3Fe1jNQvqK8K
@@ -28,6 +30,10 @@ sources:
   proposal's two-definition suggestion.
 - [Retired CORS helper](/design/opencode-config/legacy-cors.md) — source-established
   launch/application boundary and retirement receipt.
+- [Cleanup receipt](/design/opencode-config/cleanup-receipt0.glm53max.md) — the
+  2026-11-01 commissioned retirement executed: per-deployment archive
+  inventories under each deployment's `var/archive/`, fresh renders, kept-list
+  confirmations, and the unchanged-user-config boundary.
 
 ## Commissioned cleanup proposal
 
