@@ -9,17 +9,6 @@
 # Mixing parameters and device routing are configured via env vars
 # (PW_SURROUND_*), matching the conventions from pw-surround.etc.pb.
 #
-# Status (2026-10-31): DORMANT. Nothing surround-related is live: no conf in
-# pipewire.conf.d, no unit linked or enabled under ~/.config/systemd/user
-# (SYSTEMD_LINK False generates the unit but leaves it unlinked/disabled —
-# arming it is a deliberate manual ln + enable, not this playbook). The
-# further-along successor is the first-party checkout ~/src/pw-surrounded
-# (TS rewrite, parked 2026-05-23 mid gunshi-CLI refactor). Hardware has
-# drifted since authoring: WEILIANG/FiiO now enumerates iec958-stereo not
-# analog-stereo, and the Dell AC511 center device is absent — refresh
-# PW_SURROUND_DEVICE_* before reviving. This playbook also clones its own
-# copy under SRCS_DIR rather than reusing ~/src/pw-surrounded.
-#
 - hosts: all
   vars:
     REPO: https://github.com/rektide/pw-surrounded
