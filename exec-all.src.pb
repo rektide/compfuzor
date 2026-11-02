@@ -28,15 +28,17 @@
       # Deployment bins are plain links into the repo checkout, so exposure
       # never again depends on a package manager's per-version global prefix
       # (the asdf->mise->mise2 churn that repeatedly unlinked exec-all).
+      # The source clone lives at DIR/repo (basedir: repo convention); bins
+      # link the .ts entrypoints in place, node_modules beside them.
       # delay: postRun links only after build-nodejs.sh installed deps.
       - name: exec-all
         dest: exec-all
-        link: ../exec-all.ts
+        link: ../repo/exec-all.ts
         global: True
         delay: postRun
       - name: ls-and-fd
         dest: ls-and-fd
-        link: ../ls-and-fd.ts
+        link: ../repo/ls-and-fd.ts
         global: True
         delay: postRun
   tasks:
