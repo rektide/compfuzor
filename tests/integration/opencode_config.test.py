@@ -19,13 +19,20 @@ def variables(primary=True):
     play = yaml.safe_load((ROOT / "opencode.src.pb").read_text())[0]["vars"]
     selected = {key: play[key] for key in (
         "CONFIGS", "CONFIG_CONTEXTS", "OPENCODE_CONFIG_CONTEXTS",
-        "CONFIG_INSTALL_OWNER", "ACTION_AUDIENCES", "ETC_DIRS"
+        "CONFIG_INSTALL_OWNER", "ACTION_AUDIENCES", "ETC_DIRS",
+        "OPENCODE_SUFFIX", "OPENCODE_CLIENT", "OPENCODE_CLIENT_NODE", "OPENCODE_WORKING_DIR"
     )}
     selected["TYPE"] = "opencode"
     selected["OPENCODE_PRIMARY"] = primary
     selected["INSTANCE"] = "git" if primary else "dev"
+    # ansible_user_dir is unavailable under gather_facts: False; the build and
+    # install bodies are templated here but never executed.
+    selected["OPENCODE_WORKING_DIR"] = "~/src/opencode-working{{OPENCODE_SUFFIX}}"
     selected["ETC_FILES"] = [item for item in play["ETC_FILES"] if item["name"].startswith(("server/", "cli/"))]
-    selected["BINS"] = [item for item in play["BINS"] if item["name"] in ("validate-config.sh", "adopt-config.ts", "config-user-publish.sh")]
+    selected["BINS"] = [item for item in play["BINS"] if item["name"] in (
+        "validate-config.sh", "adopt-config.ts", "config-user-publish.sh",
+        "build-opencode.sh", "install-opencode.sh", "install-credential-user.sh", "install-user.sh"
+    )]
     return selected
 
 
@@ -34,6 +41,26 @@ def test_primary():
         temporary = Path(tmp)
         deployment, _ = generate(temporary, variables())
         etc, bins = deployment / "etc", deployment / "bin"
+        # Audience action surface: build/install are named system families
+        # (subsystem: opencode), and the bare aggregates compose them as
+        # nested actions. System-only build fabricates no bare shortcut.
+        spec = json.loads((etc / "compfuzor-actions/spec.json").read_text())
+        assert spec["actions"]["build-opencode"]["plans"]["system"] == [{"kind": "exec", "path": "bin/build-opencode.sh"}]
+        assert spec["actions"]["install-opencode"]["plans"]["system"] == [{"kind": "exec", "path": "bin/install-opencode.sh"}]
+        assert spec["actions"]["build"]["plans"]["system"] == [{"kind": "action", "action": "build-opencode"}]
+        assert spec["actions"]["install"]["plans"]["system"] == [{"kind": "action", "action": "install-opencode"}]
+        assert "user" not in spec["actions"]["build"]["plans"]
+        assert spec["actions"]["install"]["default"] == "user"
+        assert spec["actions"]["install"]["plans"]["user"] == [
+            {"kind": "exec", "path": "bin/install-user.sh",
+             "children": [{"kind": "exec", "path": "bin/install-credential-user.sh"}]}]
+        assert (bins / "build-opencode-system.mjs").is_file()
+        assert (bins / "build-system.mjs").is_file()
+        assert (bins / "install-opencode-system.mjs").is_file()
+        assert (bins / "install-system.mjs").is_file()
+        assert (bins / "install-user.mjs").is_file()
+        assert (bins / "install.mjs").is_symlink()
+        assert not (bins / "build.mjs").exists()
         home = temporary / "home"
         user = home / ".config/opencode"
         user.mkdir(parents=True)
@@ -58,7 +85,7 @@ def test_primary():
             shutil.copytree(capture / "server" / group, etc / "server" / group, dirs_exist_ok=True)
         shutil.copytree(capture / "cli", etc / "cli", dirs_exist_ok=True)
         run([bins / "config-remote.mjs", "put", "mcp-portable", capture / "server/mcp/old.json.disabled", "old.json"], deployment, env=env)
-        assert (etc / "server/mcp/old.json.disabled").is_symlink()
+        assert (etc / "server/mcp/old.json").is_symlink()
         for retired in ("etc_d", "mcp", "mcp-portable"):
             (etc / retired).mkdir()
             (etc / retired / "stale.json").write_text('{"plugin":["obsolete"],"mcp":{"stale":{"enabled":true}}}')
@@ -66,7 +93,9 @@ def test_primary():
         staged = json.loads((etc / "opencode.json").read_text())
         assert staged["providers"]["openai"] == providers["openai"] and staged["plugins"] == plugins
         assert staged["model"] == "openai/custom" and staged["update"] == "disable"
-        assert staged["mcp"]["servers"] == {} and "server" not in staged and "permission" not in staged
+        # Visible-but-disconnected: active membership assembles with disabled:true.
+        assert staged["mcp"]["servers"]["old"] == {"type": "remote", "url": "https://old.test", "disabled": True}
+        assert "server" not in staged and "permission" not in staged
         assert json.loads((etc / "cli.json").read_text())["keybinds"] == cli["keybinds"]
         assert (user / "opencode.json").read_bytes() == before_server and (user / "cli.json").read_bytes() == before_cli
         check = run([bins / "assemble-config.mjs", "--check", "--quiet", "server", "cli"], deployment, env=env, check=False)
@@ -76,13 +105,20 @@ def test_primary():
         producer.write_text(json.dumps({"type": "remote", "url": "https://mcp.context7.com/mcp",
                                        "headers": {"Authorization": "Bearer ${CONTEXT7_API_KEY}"}}))
         run([bins / "config-remote.mjs", "put", "mcp-portable", producer, "old.json"], deployment, env=env)
-        assert (etc / "server/mcp/old.json.disabled").resolve() == producer
+        assert (etc / "server/mcp/old.json").resolve() == producer
         run([bins / "config-remote.mjs", "put", "mcp-portable", producer], deployment, env=env)
-        assert (etc / "server/mcp/context7.json.disabled").is_symlink()
-        assert "context7" not in json.loads((etc / "opencode.json").read_text())["mcp"]["servers"]
-        run([bins / "config-remote.mjs", "enable", "mcp-portable", "context7.json"], deployment, env=env)
         record = json.loads((etc / "opencode.json").read_text())["mcp"]["servers"]["context7"]
+        assert record["disabled"] is True
         assert record["headers"]["Authorization"] == "Bearer {env:CONTEXT7_API_KEY}"
+        # The overrides facet merged after placement is the persistent-enable lever.
+        (etc / "server/overrides/90-test.json").write_text('{"mcp":{"servers":{"context7":{"disabled":false}}}}')
+        run([bins / "config-assemble.sh", "--context", "canonical", "server"], deployment, env=env)
+        assert json.loads((etc / "opencode.json").read_text())["mcp"]["servers"]["context7"]["disabled"] is False
+        (etc / "server/overrides/90-test.json").unlink()
+        run([bins / "config-assemble.sh", "--context", "canonical", "server"], deployment, env=env)
+        # Membership disable omits the record entirely (true off, not just disconnected).
+        run([bins / "config-remote.mjs", "disable", "mcp-portable", "old.json"], deployment, env=env)
+        assert "old" not in json.loads((etc / "opencode.json").read_text())["mcp"]["servers"]
         run([bins / "apply-config.mjs", "--strategy", "copy", "server"], deployment, env=env)
         assert (user / "opencode.json").read_bytes() == (etc / "opencode.json").read_bytes()
         assert (user / "cli.json").read_bytes() == before_cli
@@ -110,6 +146,10 @@ def test_secondary():
         spec = plan["subsystem"]["config"]["spec"]
         assert set(spec["contexts"]) == {"canonical"}
         assert not (deployment / "bin/apply-config.mjs").exists()
+        # System build/install families are instance-independent; only the
+        # typed config receiver surface is primary-only.
+        assert (deployment / "bin/build-opencode-system.mjs").is_file()
+        assert (deployment / "bin/install-opencode-system.mjs").is_file()
 
 
 if __name__ == "__main__":

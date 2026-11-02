@@ -21,7 +21,15 @@ def test_receiver():
         variables = {key: play[key] for key in (
             "CONFIGS", "CONFIG_CONTEXTS", "ACTION_AUDIENCES", "ETC_FILES", "ETC_DIRS"
         )}
+        variables["BINS"] = [item for item in play["BINS"] if item.get("name") == "build-mcp-cli.sh"]
         deployment, _ = generate(temporary, variables)
+        # Named build family: system work, composed by the bare aggregate.
+        spec = json.loads((deployment / "etc/compfuzor-actions/spec.json").read_text())
+        assert spec["actions"]["build-mcp-cli"]["plans"]["system"] == [{"kind": "exec", "path": "bin/build-mcp-cli.sh"}]
+        assert spec["actions"]["build"]["plans"]["system"] == [{"kind": "action", "action": "build-mcp-cli"}]
+        assert (deployment / "bin/build-mcp-cli-system.mjs").is_file()
+        assert (deployment / "bin/build-system.mjs").is_file()
+        assert not (deployment / "bin/build.mjs").exists()
         env = {**os.environ, "HOME": str(temporary / "home"),
                "XDG_CONFIG_HOME": str(temporary / "home/.config")}
         producer = temporary / "context7.json"

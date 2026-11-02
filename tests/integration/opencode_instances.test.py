@@ -139,10 +139,11 @@ def test_primary_render_is_unchanged(fixture: Path) -> None:
             raise AssertionError(f"primary restart.sh missing authenticated readiness check {expected!r}:\n{restart}")
     subprocess.run(["bash", "-n", str(deployment / "bin" / "restart.sh")], check=True)
 
-    install = require_file(deployment / "bin" / "install.sh", "primary install.sh")
+    install = require_file(deployment / "bin" / "install-opencode.sh", "primary install-opencode.sh")
     for expected in ("$GLOBAL_BINS_DIR/opencode\n", "$GLOBAL_BINS_DIR/opencode2-node\n"):
         if expected not in install:
-            raise AssertionError(f"primary install.sh lost unsuffixed link {expected!r}:\n{install}")
+            raise AssertionError(f"primary install-opencode.sh lost unsuffixed link {expected!r}:\n{install}")
+    require_file(deployment / "bin" / "install-opencode-system.mjs", "primary install-opencode family entry")
 
     module = require_file(etc / "zim-modules" / "opencode-client-args" / "init.zsh", "primary client-env ZIM module")
     for expected in (
@@ -208,10 +209,10 @@ def test_secondary_render(fixture: Path) -> None:
     if "${OPENCODE_UNIT:-opencode-dev.service}" not in restart:
         raise AssertionError(f"secondary restart.sh unit default wrong:\n{restart}")
 
-    install = require_file(deployment / "bin" / "install.sh", "secondary install.sh")
+    install = require_file(deployment / "bin" / "install-opencode.sh", "secondary install-opencode.sh")
     for expected in ("$GLOBAL_BINS_DIR/opencode-dev\n", "$GLOBAL_BINS_DIR/opencode2-node-dev\n"):
         if expected not in install:
-            raise AssertionError(f"secondary install.sh missing suffixed link {expected!r}:\n{install}")
+            raise AssertionError(f"secondary install-opencode.sh missing suffixed link {expected!r}:\n{install}")
 
     require_file(etc / "client" / "client-env.zsh", "secondary client-env module")
     if (etc / "zim-modules").exists():
