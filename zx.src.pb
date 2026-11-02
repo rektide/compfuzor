@@ -30,5 +30,18 @@
     NODEJS_BUILD_COMMANDS:
       - npm ci
       - npm run build
+      # build/cli.js is the package bin; npm's build emits it 0664, so make
+      # it executable before bins link it globally.
+      - chmod 0755 build/cli.js
+    BINS:
+      # Global zx from the fork's own bin entry (build/cli.js), linked from
+      # the jj deployment workspace at DIR/repo. Retires the 2022-era
+      # /usr/local/src/zx-git deployment and the ~/.var/npm global that
+      # preceded this playbook.
+      - name: zx
+        dest: zx
+        link: ../repo/build/cli.js
+        global: True
+        delay: postRun
   tasks:
     - import_tasks: tasks/compfuzor.includes
