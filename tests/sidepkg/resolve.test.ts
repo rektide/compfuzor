@@ -58,7 +58,7 @@ afterAll(async () => {
 });
 
 describe("package.py context", () => {
-  it("parses repository order, servers, and Include fragments", () => {
+  it("parses repository order, servers, and shared Include mirrorlists", () => {
     const out = runHelper(["context", "--config", world.confPath]);
     assert.equal(out.code, 0, out.stderr);
     const parsed = JSON.parse(out.stdout);
@@ -67,10 +67,20 @@ describe("package.py context", () => {
       parsed.repos.map((r: { name: string }) => r.name),
       ["test-core", "test-extra"],
     );
+    // The Deck pattern: bare Server lines in an included mirrorlist
+    // belong to the including repository, even when two repositories
+    // include the same file.
     const core = parsed.repos[0];
-    assert.equal(core.servers[0], `file://${world.serverDir}/core/$repo`);
+    assert.deepEqual(core.servers, [
+      `file://${world.serverDir}/core/$repo`,
+      "https://fixture.test/$repo/os/$arch",
+      "https://mirror2.test/$repo/os/$arch",
+    ]);
     const extra = parsed.repos[1];
-    assert.equal(extra.servers[0], "https://fixture.test/$repo/os/$arch");
+    assert.deepEqual(extra.servers, [
+      "https://fixture.test/$repo/os/$arch",
+      "https://mirror2.test/$repo/os/$arch",
+    ]);
   });
 });
 

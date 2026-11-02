@@ -295,6 +295,50 @@ describe("package.py extract", () => {
     assert.ok(staged.includes("usr/share/licenses/ttf-hack-nerd/LICENSE.md"));
   });
 
+  it("stages archives with many directories without exhausting file descriptors", async () => {
+    // Regression: stage_dir used to leak one parent fd per directory,
+    // hitting EMFILE past the ~1024 descriptor ulimit.
+    const files = Array.from({ length: 1400 }, (_, i) => ({
+      path: `usr/share/dirs/d${i}/payload`,
+      content: `x${i}`,
+    }));
+    const result = await extract(buildPackageTar({ ...hackPkg, files, members: [] }), {
+      expect: { name: hackPkg.name, version: hackPkg.version },
+    });
+    assert.equal(result.code, 0, JSON.stringify(result.json).slice(0, 400));
+    assert.equal(result.json.fileCount, 1400);
+  });
+
+  it("rejects metadata members that are not regular files", async () => {
+    const tar = buildPackageTar(hackPkg);
+    tar.raw({ name: ".PKGINFO", typeflag: "2", linkname: "usr/share/evil" });
+    const result = await extract(tar, { expect: { name: hackPkg.name, version: hackPkg.version } });
+    assert.notEqual(result.code, 0);
+    assert.equal(result.json.kind, "member-type");
+    assert.match(result.json.error, /\.PKGINFO/);
+
+    // pkginfo early-exits on the first .PKGINFO, so the hostile archive
+    // must not contain a legitimate regular one before the symlink.
+    const hostile = new TarBuilder();
+    hostile.raw({ name: ".PKGINFO", typeflag: "2", linkname: "usr/share/evil" });
+    hostile.file("usr/share/x", "payload");
+    const archive = path.join(work, "pkginfo-symlink.pkg.tar.gz");
+    await fsp.writeFile(archive, gzipTar(hostile));
+    const info = runHelper(["pkginfo", "--package", archive]);
+    assert.notEqual(info.code, 0);
+    assert.equal(JSON.parse(info.stdout).kind, "member-type");
+  });
+
+  it("rejects oversized .PKGINFO members", async () => {
+    const tar = new TarBuilder();
+    tar.file(".PKGINFO", `${"pkgname = x\npkgver = 1\n"}#pad\n${"p".repeat(1024 * 1024 + 64)}`);
+    tar.file("usr/share/x", "payload");
+    const result = await extract(tar);
+    assert.notEqual(result.code, 0);
+    assert.equal(result.json.kind, "pkginfo");
+    assert.match(result.json.error, /oversized/);
+  });
+
   it("enforces byte and entry limits", async () => {
     const bytes = await extract(buildPackageTar(hackPkg), {
       maxTotalBytes: 10,

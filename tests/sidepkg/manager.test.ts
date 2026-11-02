@@ -11,7 +11,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { runAssemble } from "../../files/sidepkg/assemble-sysext.ts";
-import { type FakeWorld, createFakeWorld } from "./fixture.ts";
+import { type FakeWorld, createCompanionInstance, createFakeWorld } from "./fixture.ts";
 
 let world: FakeWorld;
 let base: string;
@@ -151,13 +151,18 @@ describe("runAssemble orchestration", () => {
     assert.equal(vars.SIDEPKG_GENERATION, digest);
     assert.ok(ansibleCalls[0]!.file.startsWith(path.join(varDir, "ansible")));
 
-    const cache = path.join(world.root, "var", "cache");
-    assert.ok(await fsp.stat(path.join(cache, "ttf-hack-nerd-3.4.0-2-any.pkg.tar.zst")));
-    assert.ok(await fsp.stat(path.join(cache, "ttf-hack-nerd-3.4.0-2-any.pkg.tar.zst.sig")));
-    const leftovers = (await fsp.readdir(path.join(world.root, "var"))).filter((e) =>
-      e.startsWith("gnupg-"),
-    );
-    assert.deepEqual(leftovers, []);
+    const artifacts = path.join(varDir, "artifacts");
+    assert.ok(await fsp.stat(path.join(artifacts, "ttf-hack-nerd-3.4.0-2-any.pkg.tar.zst")));
+    assert.ok(await fsp.stat(path.join(artifacts, "ttf-hack-nerd-3.4.0-2-any.pkg.tar.zst.sig")));
+    // Ownership marker persists before any other instance work.
+    const marker = JSON.parse(await fsp.readFile(path.join(varDir, ".sidepkg-owner.json"), "utf8"));
+    assert.deepEqual(marker.package, { name: "ttf-hack-nerd", repo: "test-extra" });
+    assert.equal(marker.managerRoot, world.root);
+    // Manager var holds only ask aliases and hidden builder scratch; the
+    // scratch GPG homes are removed after use.
+    const managerVar = path.join(world.root, "var");
+    assert.deepEqual((await fsp.readdir(managerVar)).sort(), [".sidepkg", "test-extra"]);
+    assert.deepEqual(await fsp.readdir(path.join(managerVar, ".sidepkg")), []);
     await assert.rejects(() => fsp.access(path.join(varDir, ".lock")));
   });
 
@@ -220,7 +225,7 @@ describe("runAssemble orchestration", () => {
     const result = await assemble(["test-core/ttf-hack-nerd"]);
     const outcome = result.outcomes[0]!;
     assert.equal(outcome.status, "failed");
-    assert.match(outcome.error!, /pinned to repository test-extra/);
+    assert.match(outcome.error!, /owned by test-extra\/ttf-hack-nerd.*deliberate/s);
     assert.match(outcome.error!, /deliberate/);
     assert.equal(ansibleCalls.length, callsBefore);
     assert.equal(await fsp.readlink(path.join(varDir, "current")), currentBefore);
@@ -247,9 +252,12 @@ describe("runAssemble orchestration", () => {
     assert.ok(stat.isDirectory());
   });
 
-  it("refuses to retarget an existing alias symlink", async () => {
+  it("refuses to retarget an existing alias symlink before any work", async () => {
     const alias = path.join(world.root, "var", "test-extra", "ttf-hack-nerd");
     const realTarget = await fsp.readlink(alias);
+    const varDir = instanceVar("ttf-hack-nerd");
+    const currentBefore = await fsp.readlink(path.join(varDir, "current"));
+    const callsBefore = ansibleCalls.length;
     await fsp.rm(alias);
     await fsp.symlink("/tmp/elsewhere", alias);
     const result = await assemble(["test-extra/ttf-hack-nerd"]);
@@ -257,8 +265,47 @@ describe("runAssemble orchestration", () => {
     assert.equal(outcome.status, "failed");
     assert.match(outcome.error!, /refusing to retarget/);
     assert.equal(await fsp.readlink(alias), "/tmp/elsewhere");
+    // Nothing rendered, staged, or swapped on a conflict.
+    assert.equal(ansibleCalls.length, callsBefore);
+    assert.equal(await fsp.readlink(path.join(varDir, "current")), currentBefore);
     await fsp.rm(alias);
     await fsp.symlink(realTarget, alias);
+  });
+
+  it("keeps var/current at the old generation when a new version hits an alias conflict", async () => {
+    const alias = path.join(world.root, "var", "test-extra", "ttf-hack-nerd");
+    const varDir = instanceVar("ttf-hack-nerd");
+    const currentBefore = await fsp.readlink(path.join(varDir, "current"));
+    const generationsBefore = (await fsp.readdir(path.join(varDir, "generations"))).length;
+    const callsBefore = ansibleCalls.length;
+    await world.addPackage(
+      {
+        name: "ttf-hack-nerd",
+        version: "5.0.0-1",
+        arch: "any",
+        files: [{ path: "usr/share/f", content: "v5" }],
+      },
+      "test-extra",
+    );
+    const realTarget = await fsp.readlink(alias);
+    await fsp.rm(alias);
+    await fsp.symlink("/tmp/elsewhere", alias);
+    const conflicted = await assemble(["test-extra/ttf-hack-nerd"]);
+    assert.equal(conflicted.outcomes[0]!.status, "failed");
+    assert.match(conflicted.outcomes[0]!.error!, /refusing to retarget/);
+    assert.equal(await fsp.readlink(path.join(varDir, "current")), currentBefore);
+    assert.equal((await fsp.readdir(path.join(varDir, "generations"))).length, generationsBefore);
+    assert.equal(ansibleCalls.length, callsBefore);
+    // Recovery: fix the alias, and the new generation assembles.
+    await fsp.rm(alias);
+    await fsp.symlink(realTarget, alias);
+    const recovered = await assemble(["test-extra/ttf-hack-nerd"]);
+    assert.equal(
+      recovered.outcomes[0]!.status,
+      "assembled",
+      recovered.outcomes[0]!.error ?? "unexpectedly ok",
+    );
+    assert.notEqual(await fsp.readlink(path.join(varDir, "current")), currentBefore);
   });
 
   it("holds a lock against overlapping writers and releases it after failure", async () => {
@@ -356,40 +403,44 @@ describe("runAssemble orchestration", () => {
     await assert.rejects(() => fsp.access(path.join(varDir, "manifests")));
   });
 
-  it("reports stale cache bytes as an error instead of trusting them", async () => {
-    const pkg = await world.addPackage(
-      {
-        name: "corrupt-cache",
-        version: "1.0-1",
-        arch: "any",
-        files: [{ path: "usr/share/x", content: "x" }],
-      },
-      "test-extra",
-    );
-    const first = await assemble(["test-extra/corrupt-cache"]);
-    assert.equal(
-      first.outcomes[0]!.status,
-      "assembled",
-      first.outcomes[0]!.error ?? "unexpectedly ok",
-    );
-    const cacheDir = path.join(world.root, "var", "cache");
-    const cached = path.join(cacheDir, path.basename(pkg.artifact));
-    await fsp.writeFile(cached, Buffer.from("corrupted"));
-    const second = await assemble(["test-extra/corrupt-cache"]);
-    const outcome = second.outcomes[0]!;
-    // The complete generation is reused, so no cache re-verification
-    // happens; delete the generation to force the cache path.
-    if (outcome.status === "reused") {
-      const varDir = instanceVar("corrupt-cache");
-      await fsp.rm(path.join(varDir, "generations"), { recursive: true, force: true });
-      await fsp.rm(path.join(varDir, "current"), { force: true });
-      const third = await assemble(["test-extra/corrupt-cache"]);
-      assert.equal(third.outcomes[0]!.status, "failed");
-      assert.match(third.outcomes[0]!.error!, /does not match repository metadata/);
-    } else {
-      assert.match(outcome.error!, /does not match repository metadata/);
-    }
-  });
+  it(
+    "reports stale cache bytes as an error instead of trusting them",
+    { timeout: 30000 },
+    async () => {
+      const pkg = await world.addPackage(
+        {
+          name: "corrupt-cache",
+          version: "1.0-1",
+          arch: "any",
+          files: [{ path: "usr/share/x", content: "x" }],
+        },
+        "test-extra",
+      );
+      const first = await assemble(["test-extra/corrupt-cache"]);
+      assert.equal(
+        first.outcomes[0]!.status,
+        "assembled",
+        first.outcomes[0]!.error ?? "unexpectedly ok",
+      );
+      const cacheDir = path.join(instanceVar("corrupt-cache"), "artifacts");
+      const cached = path.join(cacheDir, path.basename(pkg.artifact));
+      await fsp.writeFile(cached, Buffer.from("corrupted"));
+      const second = await assemble(["test-extra/corrupt-cache"]);
+      const outcome = second.outcomes[0]!;
+      // The complete generation is reused, so no cache re-verification
+      // happens; delete the generation to force the cache path.
+      if (outcome.status === "reused") {
+        const varDir = instanceVar("corrupt-cache");
+        await fsp.rm(path.join(varDir, "generations"), { recursive: true, force: true });
+        await fsp.rm(path.join(varDir, "current"), { force: true });
+        const third = await assemble(["test-extra/corrupt-cache"]);
+        assert.equal(third.outcomes[0]!.status, "failed");
+        assert.match(third.outcomes[0]!.error!, /does not match repository metadata/);
+      } else {
+        assert.match(outcome.error!, /does not match repository metadata/);
+      }
+    },
+  );
 
   it("plan mode resolves without touching disk", async () => {
     const beforeInstances = await treeSnapshot(world.instancesRoot);
@@ -408,7 +459,7 @@ describe("runAssemble orchestration", () => {
     assert.deepEqual(plan.planOutput!.pacman.repos, ["test-core", "test-extra"]);
     const hack = plan.planOutput!.asks[0]!;
     assert.equal(hack.status, "resolved");
-    assert.equal(hack.version, "3.5.0-1");
+    assert.equal(hack.version, "5.0.0-1");
     assert.equal(hack.instanceDir, path.join(world.instancesRoot, "sysext-ttf-hack-nerd"));
     assert.match(hack.currentDigest!, /^[0-9a-f]{32}$/);
     assert.equal(hack.wouldReuse, true);
@@ -418,5 +469,129 @@ describe("runAssemble orchestration", () => {
     assert.equal(await treeSnapshot(world.instancesRoot), beforeInstances);
     assert.equal(await treeSnapshot(world.root), beforeManager);
     assert.equal(ansibleCalls.length, callsBefore);
+  });
+
+  it("exits nonzero from main() when a plan ask cannot resolve", async () => {
+    const { main } = await import("../../files/sidepkg/assemble-sysext.ts");
+    const base = [
+      "--root",
+      world.root,
+      "--db",
+      world.dbPath,
+      "--gpg-dir",
+      world.gpgDir,
+      "--pacman-conf",
+      world.confPath,
+      "--os-release",
+      world.osReleasePath,
+      "--plan",
+    ];
+    const ok = await main([...base, "test-extra/ttf-hack-nerd"]);
+    assert.equal(ok, 0);
+    const bad = await main([...base, "test-extra/ttf-hack-nerd", "no-such-package"]);
+    assert.equal(bad, 1);
+  });
+});
+
+describe("instance ownership", () => {
+  const addSimple = (name: string, repo = "test-extra") =>
+    world.addPackage(
+      { name, version: "1.0-1", arch: "any", files: [{ path: "usr/share/x", content: "x" }] },
+      repo,
+    );
+
+  it("refuses foreign directories without ownership evidence", async () => {
+    await addSimple("foreign-pkg");
+    const instanceDir = path.join(world.instancesRoot, "sysext-foreign-pkg");
+    await fsp.mkdir(instanceDir, { recursive: true });
+    const result = await assemble(["test-extra/foreign-pkg"]);
+    assert.match(result.outcomes[0]!.error!, /foreign directory/);
+    assert.deepEqual(await fsp.readdir(instanceDir), []);
+
+    await fsp.mkdir(path.join(instanceDir, "var"), { recursive: true });
+    const emptyVar = await assemble(["test-extra/foreign-pkg"]);
+    assert.match(emptyVar.outcomes[0]!.error!, /foreign directory/);
+    assert.deepEqual(await fsp.readdir(path.join(instanceDir, "var")), []);
+  });
+
+  it("refuses an instance whose var is a symlink", async () => {
+    await addSimple("varlink-pkg");
+    const instanceDir = path.join(world.instancesRoot, "sysext-varlink-pkg");
+    await fsp.mkdir(instanceDir, { recursive: true });
+    await fsp.symlink("/tmp/elsewhere", path.join(instanceDir, "var"));
+    const result = await assemble(["test-extra/varlink-pkg"]);
+    assert.match(result.outcomes[0]!.error!, /var is a symlink/);
+  });
+
+  it("adopts a pristine companion render with a matching receipt", async () => {
+    await addSimple("companion-pkg");
+    const instanceDir = await createCompanionInstance(world, "test-extra", "companion-pkg");
+    const result = await assemble(["test-extra/companion-pkg"]);
+    assert.equal(
+      result.outcomes[0]!.status,
+      "assembled",
+      result.outcomes[0]!.error ?? "unexpectedly ok",
+    );
+    const marker = JSON.parse(
+      await fsp.readFile(path.join(instanceDir, "var", ".sidepkg-owner.json"), "utf8"),
+    );
+    assert.deepEqual(marker.package, { name: "companion-pkg", repo: "test-extra" });
+  });
+
+  it("refuses companion receipts for another package or manager", async () => {
+    await addSimple("hijack-pkg");
+    await createCompanionInstance(world, "test-core", "hijack-pkg", {
+      package: "test-core/something-else",
+    });
+    const mismatch = await assemble(["test-extra/hijack-pkg"]);
+    assert.match(mismatch.outcomes[0]!.error!, /records package .* refusing to re-home/);
+
+    await addSimple("other-mgr-pkg");
+    await createCompanionInstance(world, "test-extra", "other-mgr-pkg", {
+      manager: "/opt/some-other-manager",
+    });
+    const foreign = await assemble(["test-extra/other-mgr-pkg"]);
+    assert.match(foreign.outcomes[0]!.error!, /belongs to manager \/opt\/some-other-manager/);
+  });
+});
+
+describe("repository metadata validation", () => {
+  const instanceExists = async (name: string): Promise<boolean> =>
+    (await fsp.stat(path.join(world.instancesRoot, `sysext-${name}`)).catch(() => null)) !== null;
+
+  it("rejects unsafe filenames before creating anything", async () => {
+    await world.addPackage(
+      { name: "evil-fn", version: "1.0-1", arch: "any", files: [] },
+      "test-extra",
+      { filename: "../evil.pkg.tar.zst" },
+    );
+    const result = await assemble(["test-extra/evil-fn"]);
+    assert.equal(result.outcomes[0]!.status, "failed");
+    assert.match(result.outcomes[0]!.error!, /unsafe FILENAME/);
+    assert.equal(await instanceExists("evil-fn"), false);
+  });
+
+  it("rejects filenames that are not exact package identities", async () => {
+    await world.addPackage(
+      { name: "odd-fn", version: "1.0-1", arch: "any", files: [] },
+      "test-extra",
+      { filename: "some-other-package-9.9-1-any.pkg.tar.zst" },
+    );
+    const result = await assemble(["test-extra/odd-fn"]);
+    assert.equal(result.outcomes[0]!.status, "failed");
+    assert.match(result.outcomes[0]!.error!, /does not follow name-version-arch/);
+    assert.equal(await instanceExists("odd-fn"), false);
+  });
+
+  it("rejects invalid checksums before creating anything", async () => {
+    await world.addPackage(
+      { name: "bad-hash", version: "1.0-1", arch: "any", files: [] },
+      "test-extra",
+      { sha256: "not-a-checksum" },
+    );
+    const result = await assemble(["test-extra/bad-hash"]);
+    assert.equal(result.outcomes[0]!.status, "failed");
+    assert.match(result.outcomes[0]!.error!, /valid SHA256SUM/);
+    assert.equal(await instanceExists("bad-hash"), false);
   });
 });

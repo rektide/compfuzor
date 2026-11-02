@@ -15,6 +15,8 @@ import {
   buildPackageTar,
   gzipTar,
   gpgSignFile,
+  gpgSignFileAt,
+  makeExpiredTrustedKey,
   makeGpgHome,
   tmpRoot,
 } from "./fixture.ts";
@@ -157,6 +159,32 @@ describe("gpgVerify", () => {
           sig,
         }),
       (err: unknown) => err instanceof SidepkgError && /no public keyring/.test(err.message),
+    );
+  });
+
+  it("rejects an ultimately-trusted but expired signing key", async () => {
+    // Signed while gpg's clock was faked to the past; under the real
+    // clock the key is expired (EXPKEYSIG/KEYEXPIRED), which must fail
+    // closed even with trust and VALIDSIG present.
+    const home = await tmpRoot("sidepkg-expired");
+    scratchDirs.push(home);
+    await fsp.chmod(home, 0o700);
+    const expired = await makeExpiredTrustedKey(home);
+    const expiredSig = `${artifact}.expired.sig`;
+    await fsp.writeFile(expiredSig, await gpgSignFileAt(expired, artifact, 1767230000));
+    await assert.rejects(
+      async () =>
+        gpgVerify({
+          tools,
+          gpgDir: home,
+          scratchDir: await scratchHome(),
+          artifact,
+          sig: expiredSig,
+        }),
+      (err: unknown) =>
+        err instanceof SidepkgError &&
+        /signature not trusted/.test(err.message) &&
+        /EXPKEYSIG|KEYEXPIRED/.test(err.message),
     );
   });
 });

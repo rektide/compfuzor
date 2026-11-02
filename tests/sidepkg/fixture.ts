@@ -309,6 +309,64 @@ export const gpgSignFile = async (key: GpgKey, file: string): Promise<Buffer> =>
   return fsp.readFile(sig);
 };
 
+/** A trusted signing key that is already expired at the real clock. */
+export const makeExpiredTrustedKey = async (home: string): Promise<GpgKey> => {
+  const t0 = 1767225600; // 2026-01-01, comfortably in the past
+  const gen = spawnSync(
+    "gpg",
+    [
+      "--homedir",
+      home,
+      "--batch",
+      "--passphrase",
+      "",
+      "--faked-system-time",
+      String(t0),
+      "--quick-generate-key",
+      "expired signer <old@fixture.test>",
+      "ed25519",
+      "sign",
+      "1d",
+    ],
+    { encoding: "utf8" },
+  );
+  if (gen.status !== 0) throw new Error(`expired keygen failed: ${gen.stderr}`);
+  const list = gpgRun(home, ["--with-colons", "--list-keys"]);
+  const fpr = list.stdout
+    .split("\n")
+    .filter((l) => l.startsWith("fpr:"))[0]
+    ?.split(":")[9];
+  if (!fpr) throw new Error("no fingerprint for expired key");
+  const trust = gpgRun(home, ["--import-ownertrust"], `${fpr}:6:\n`);
+  if (trust.status !== 0) throw new Error(`ownertrust failed: ${trust.stderr}`);
+  return { home, fpr, trusted: true };
+};
+
+/** Sign while the gpg clock is faked to `fakeTime` (epoch seconds). */
+export const gpgSignFileAt = async (
+  key: GpgKey,
+  file: string,
+  fakeTime: number,
+): Promise<Buffer> => {
+  const sig = `${file}.sig`;
+  const res = gpgRun(key.home, [
+    "--passphrase",
+    "",
+    "--pinentry-mode",
+    "loopback",
+    "--faked-system-time",
+    String(fakeTime),
+    "--local-user",
+    key.fpr,
+    "--detach-sign",
+    "--output",
+    sig,
+    file,
+  ]);
+  if (res.status !== 0) throw new Error(`gpg sign failed: ${res.stderr}`);
+  return fsp.readFile(sig);
+};
+
 // -------------------------------------------------------------- fake pacman
 
 export interface WorldPackage {
@@ -332,7 +390,7 @@ export interface FakeWorld {
   repos: Record<string, DbEntry[]>;
   packages: Map<string, WorldPackage>;
   addPackage(spec: PkgSpec, repo: string, extra?: Partial<DbEntry>): Promise<WorldPackage>;
-  fetch(url: string, dest: string): Promise<void>;
+  fetch: (url: string, dest: string) => Promise<void>;
   sidepkgJson(): string;
 }
 
@@ -371,9 +429,21 @@ export const createFakeWorld = async (): Promise<FakeWorld> => {
       "",
       "[test-core]",
       `Server = file://${serverDir}/core/$repo`,
+      "Include = mirrorlist-common",
       "",
       "[test-extra]",
+      "Include = mirrorlist-common",
+      "",
+    ].join("\n"),
+  );
+  // The real Deck pattern: one shared mirrorlist, included by every
+  // repository, containing bare `Server =` lines with no section.
+  await fsp.writeFile(
+    path.join(confDir, "mirrorlist-common"),
+    [
+      "# fixture mirrorlist",
       "Server = https://fixture.test/$repo/os/$arch",
+      "Server = https://mirror2.test/$repo/os/$arch",
       "",
     ].join("\n"),
   );
@@ -439,4 +509,33 @@ export const createFakeWorld = async (): Promise<FakeWorld> => {
     await fsp.writeFile(path.join(dbPath, "sync", `${repo}.db`), buildSyncDb([]));
   }
   return world;
+};
+
+/**
+ * A pristine instance as rendered by sysext.opt.pb alone: directory
+ * tree with an (empty) var/ and the etc/package.json receipt, before
+ * any sidepkg assembly state exists.
+ */
+export const createCompanionInstance = async (
+  world: FakeWorld,
+  repo: string,
+  name: string,
+  o: { manager?: string; package?: string } = {},
+): Promise<string> => {
+  const instanceDir = path.join(world.instancesRoot, `sysext-${name}`);
+  await fsp.mkdir(path.join(instanceDir, "var"), { recursive: true });
+  await fsp.mkdir(path.join(instanceDir, "etc"), { recursive: true });
+  await fsp.writeFile(
+    path.join(instanceDir, "etc", "package.json"),
+    `${JSON.stringify(
+      {
+        package: o.package ?? `${repo}/${name}`,
+        instance: name,
+        manager: o.manager ?? world.root,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  return instanceDir;
 };

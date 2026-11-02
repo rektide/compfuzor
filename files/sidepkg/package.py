@@ -56,6 +56,7 @@ import sys
 import tarfile
 
 MAX_PATH_BYTES = 1024
+MAX_PKGINFO_BYTES = 1024 * 1024
 METADATA_MEMBERS = {".PKGINFO", ".BUILDINFO", ".MTREE", ".INSTALL"}
 PAYLOAD_ROOTS = {"usr", "opt"}
 # The builder owns the extension's release identity; package content
@@ -204,11 +205,12 @@ def parse_pacman_conf(path):
     repos = []
     servers_by_repo = {}
 
-    def parse_file(filepath):
+    def parse_file(filepath, section):
+        # `section` threads through Includes: a mirrorlist included from
+        # [extra] carries bare `Server =` lines that belong to [extra].
         nonlocal arch
         base = os.path.dirname(os.path.abspath(filepath))
         with open(filepath, "r", encoding="utf-8", errors="replace") as handle:
-            section = None
             for raw in handle:
                 line = raw.strip()
                 if not line or line.startswith("#") or line.startswith(";"):
@@ -231,9 +233,9 @@ def parse_pacman_conf(path):
                         pattern = token if os.path.isabs(token) else os.path.join(base, token)
                         matches = sorted(globmod.glob(pattern))
                         for included in matches or [pattern]:
-                            parse_file(included)
+                            parse_file(included, section)
 
-    parse_file(path)
+    parse_file(path, None)
     if not arch or arch.split()[0] == "auto":
         effective = platform.machine()
     else:
@@ -435,9 +437,21 @@ def cmd_pkginfo(args):
                     kind="path",
                 )
             if rel in METADATA_MEMBERS:
+                if not member.isfile():
+                    fail(
+                        "metadata member %r is not a regular file" % rel,
+                        kind="member-type",
+                    )
                 if rel == ".PKGINFO":
+                    if member.size > MAX_PKGINFO_BYTES:
+                        fail(
+                            "oversized .PKGINFO member (%d bytes)" % member.size,
+                            kind="pkginfo",
+                        )
                     data = tar.extractfile(member)
-                    single, multi = parse_pkginfo(data.read().decode("utf-8", "replace"))
+                    single, multi = parse_pkginfo(
+                        data.read(MAX_PKGINFO_BYTES + 1).decode("utf-8", "replace")
+                    )
                     emit({"pkginfo": {"single": single, "multi": multi}})
                     return
                 continue
@@ -565,54 +579,61 @@ class Extractor:
 
     def stage_dir(self, rel):
         segments = rel.rstrip("/").split("/")
+        if segments == [""]:
+            return
         parent = self.open_parent(segments)
         try:
-            os.mkdir(segments[-1], 0o755, dir_fd=parent)
-        except FileExistsError:
-            info = os.stat(segments[-1], dir_fd=parent, follow_symlinks=False)
-            if not stat_mod.S_ISDIR(info.st_mode):
-                raise HelperError(
-                    "directory path exists as non-directory: %r" % rel,
-                    kind="collision",
-                )
+            try:
+                os.mkdir(segments[-1], 0o755, dir_fd=parent)
+            except FileExistsError:
+                info = os.stat(segments[-1], dir_fd=parent, follow_symlinks=False)
+                if not stat_mod.S_ISDIR(info.st_mode):
+                    raise HelperError(
+                        "directory path exists as non-directory: %r" % rel,
+                        kind="collision",
+                    )
+        finally:
+            os.close(parent)
 
     def stage_file(self, rel, member, tar):
         segments = rel.split("/")
         parent = self.open_parent(segments)
-        executable = bool(member.mode & 0o111)
-        mode = 0o755 if executable else 0o644
         try:
-            fd = os.open(
-                segments[-1],
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                mode,
-                dir_fd=parent,
-            )
-        except FileExistsError:
-            raise HelperError(
-                "refusing to overwrite existing path: %r" % rel, kind="collision"
-            )
-        digest = hashlib.sha256()
-        size = 0
-        with os.fdopen(fd, "wb") as out:
-            src = tar.extractfile(member)
-            if src is None:
-                raise HelperError("unreadable file member: %r" % rel)
-            while True:
-                chunk = src.read(1024 * 1024)
-                if not chunk:
-                    break
-                size += len(chunk)
-                self.total_bytes += len(chunk)
-                if self.total_bytes > self.max_total_bytes:
-                    raise HelperError(
-                        "archive payload exceeds max total bytes (%d)"
-                        % self.max_total_bytes,
-                        kind="limits",
-                    )
-                digest.update(chunk)
-                out.write(chunk)
-        os.close(parent)
+            executable = bool(member.mode & 0o111)
+            mode = 0o755 if executable else 0o644
+            try:
+                fd = os.open(
+                    segments[-1],
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    mode,
+                    dir_fd=parent,
+                )
+            except FileExistsError:
+                raise HelperError(
+                    "refusing to overwrite existing path: %r" % rel, kind="collision"
+                )
+            digest = hashlib.sha256()
+            size = 0
+            with os.fdopen(fd, "wb") as out:
+                src = tar.extractfile(member)
+                if src is None:
+                    raise HelperError("unreadable file member: %r" % rel)
+                while True:
+                    chunk = src.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    self.total_bytes += len(chunk)
+                    if self.total_bytes > self.max_total_bytes:
+                        raise HelperError(
+                            "archive payload exceeds max total bytes (%d)"
+                            % self.max_total_bytes,
+                            kind="limits",
+                        )
+                    digest.update(chunk)
+                    out.write(chunk)
+        finally:
+            os.close(parent)
         self.files.append(
             {"path": rel, "bytes": size, "sha256": digest.hexdigest(), "mode": mode}
         )
@@ -716,13 +737,24 @@ class Extractor:
                     self.stage_dir(rel)
                     continue
                 if rel in METADATA_MEMBERS:
+                    if not member.isfile():
+                        raise HelperError(
+                            "metadata member %r is not a regular file" % rel,
+                            kind="member-type",
+                        )
                     self.metadata_seen.append(rel)
                     if rel == ".INSTALL":
                         self.install_scriptlet = True
                     if rel == ".PKGINFO":
+                        if member.size > MAX_PKGINFO_BYTES:
+                            raise HelperError(
+                                "oversized .PKGINFO member (%d bytes)"
+                                % member.size,
+                                kind="pkginfo",
+                            )
                         data = tar.extractfile(member)
                         single, multi = parse_pkginfo(
-                            data.read().decode("utf-8", "replace")
+                            data.read(MAX_PKGINFO_BYTES + 1).decode("utf-8", "replace")
                         )
                         self.pkginfo = {"single": single, "multi": multi}
                         self.check_expect(args, single)

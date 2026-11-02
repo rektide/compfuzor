@@ -30,14 +30,22 @@
  * Manager layout (--root, default /opt/sidepkg-main):
  *   etc/sidepkg.json    {instancesRoot, compfuzor} emitted by the manager
  *   etc/packages.txt    CONFIG-assembled asks (one per line, # comments)
- *   var/cache/          verified artifact + .sig cache
  *   var/<ask>           symlink to the canonical instance's var/
+ *   var/.sidepkg/       builder scratch (GPG verification homes)
  *
  * Instance layout (canonical: instancesRoot/sysext-<package>):
- *   var/generations/<digest>/sysext-<package>/   unpacked extension tree
- *   var/manifests/<digest>.json                  pinned build manifest
- *   var/ansible/extra-vars-<digest>.json         recursive-render receipt
+ *   var/.sidepkg-owner.json                      ownership marker
+ *   var/artifacts/                                verified artifact + .sig
+ *   var/generations/<digest>/sysext-<package>/    unpacked extension tree
+ *   var/manifests/<digest>.json                   pinned build manifest
+ *   var/ansible/extra-vars-<digest>.json          recursive-render receipt
  *   var/current -> generations/<digest>/sysext-<package>
+ *
+ * Existing instances are entered only with ownership evidence: our
+ * marker, prior manifests, a matching sysext.opt.pb companion receipt,
+ * or the bare lock of our own crashed first attempt. Aliases are
+ * validated before any rendering or staging and published before
+ * var/current moves, so conflicts never leave a half-updated manager.
  *
  * Exit codes: 0 success or clear no-op, 1 failure, 2 usage.
  */
@@ -73,6 +81,8 @@ const GPG_PROBLEM_MARKERS = new Set([
   "MISSING_PASSPHRASE",
 ]);
 const DIGEST_RE = /^[0-9a-f]{32}$/;
+// eslint-disable-next-line no-control-regex -- rejecting control characters is the point of this pattern
+const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 const ASK_SEGMENT_RE = /^[A-Za-z0-9_+][A-Za-z0-9_.+@-]*$/;
 
 export class SidepkgError extends Error {}
@@ -415,8 +425,11 @@ behavior:
     directory sysext-<package>, no version). Re-pointing an existing
     instance at a different repository is an explicit collision error.
     Identical inputs reuse their content-addressed generation; prior
-    generations are kept (no automatic pruning); var/current flips
-    atomically; var/<literal ask> links to the instance's var/.
+    generations are kept (no automatic pruning); the manager alias is
+    published before var/current flips atomically, so conflicts never
+    half-update anything; var/<literal ask> links to the instance's
+    var/, and manager var/ holds nothing else but builder scratch
+    under var/.sidepkg/.
   - Instances render through the real sysext.opt.pb via local
     ansible-playbook with an @file extra-vars receipt under the
     instance's var/ansible/. No sudo anywhere.
@@ -519,6 +532,63 @@ export const sigSha256FromDb = (pkg: ResolvedPackage): string => {
     );
   }
   return createHash("sha256").update(Buffer.from(pkg.pgpsig, "base64")).digest("hex");
+};
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Fail on unauthenticated repo-metadata long before any file write:
+ * filenames reach cache paths, so they must be sane exact identities,
+ * and checksum/size/signature evidence must be present and well-formed.
+ */
+export const validateResolved = (pkg: ResolvedPackage): void => {
+  const label = `${pkg.repo}/${pkg.name}`;
+  const clean = (value: string | null | undefined): boolean =>
+    typeof value === "string" && value.length > 0 && !CONTROL_CHARS.test(value);
+  if (!clean(pkg.version)) {
+    throw new SidepkgError(`${label}: repository metadata has an invalid VERSION`);
+  }
+  if (!clean(pkg.arch)) {
+    throw new SidepkgError(`${label}: repository metadata has an invalid ARCH`);
+  }
+  if (
+    typeof pkg.filename !== "string" ||
+    pkg.filename.length === 0 ||
+    pkg.filename.length > 255 ||
+    pkg.filename.startsWith(".") ||
+    /[\\/]/.test(pkg.filename) ||
+    !/^[\x21-\x7e]+$/.test(pkg.filename)
+  ) {
+    throw new SidepkgError(
+      `${label}: repository metadata has an unsafe FILENAME ${JSON.stringify(pkg.filename)}; refusing`,
+    );
+  }
+  const expected = new RegExp(
+    `^${escapeRegExp(pkg.name)}-${escapeRegExp(pkg.version)}-${escapeRegExp(pkg.arch)}\\.pkg\\.tar\\.(zst|xz|gz)$`,
+  );
+  if (!expected.test(pkg.filename)) {
+    throw new SidepkgError(
+      `${label}: FILENAME ${pkg.filename} does not follow name-version-arch.pkg.tar.*; refusing`,
+    );
+  }
+  if (typeof pkg.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(pkg.sha256)) {
+    throw new SidepkgError(
+      `${label}: repository metadata lacks a valid SHA256SUM; refusing (checksums required)`,
+    );
+  }
+  if (
+    pkg.csize == null ||
+    !Number.isSafeInteger(pkg.csize) ||
+    pkg.csize <= 0 ||
+    pkg.csize > 2 ** 40
+  ) {
+    throw new SidepkgError(`${label}: repository metadata lacks a sensible CSIZE`);
+  }
+  if (!pkg.pgpsig) {
+    throw new SidepkgError(
+      `${label}: repository metadata lacks %PGPSIG%; refusing (signed entries only)`,
+    );
+  }
 };
 
 export const instancePaths = (
@@ -657,24 +727,27 @@ export const queryPacmanContext = async (o: {
   const confPath = o.pacmanConf ?? "/etc/pacman.conf";
   let { dbPath, gpgDir } = o;
   if (!dbPath || !gpgDir) {
-    const args = confPath === "/etc/pacman.conf" ? [] : ["--config", confPath];
-    const out = await run(o.tools.pacmanConf, [...args, "DBPath", "GPGDir"]);
-    if (out.code !== 0) {
-      throw new SidepkgError(
-        `cannot read pacman paths via ${o.tools.pacmanConf} (pass --db and --gpg-dir to override)\n${tail(out.stderr || out.stdout)}`,
-      );
-    }
-    const lines = out.stdout
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0);
-    if (lines.length < 2) {
-      throw new SidepkgError(
-        `unexpected ${o.tools.pacmanConf} output (wanted DBPath and GPGDir); pass --db and --gpg-dir to override`,
-      );
-    }
-    dbPath = dbPath ?? lines[0];
-    gpgDir = gpgDir ?? lines[1];
+    const confArgs = confPath === "/etc/pacman.conf" ? [] : ["--config", confPath];
+    // One directive per invocation: multiple directives print labeled
+    // lines ("DBPath = /..."), a single one prints the bare value.
+    const queryDirective = async (directive: string): Promise<string> => {
+      const out = await run(o.tools.pacmanConf, [...confArgs, directive]);
+      if (out.code !== 0) {
+        throw new SidepkgError(
+          `cannot read pacman ${directive} via ${o.tools.pacmanConf} (pass --db and --gpg-dir to override)\n${tail(out.stderr || out.stdout)}`,
+        );
+      }
+      const line = (out.stdout.trim().split("\n").pop() ?? "").trim();
+      const value = line.replace(new RegExp(`^${directive}\\s*=\\s*`), "").trim();
+      if (!value) {
+        throw new SidepkgError(
+          `unexpected ${o.tools.pacmanConf} ${directive} output; pass --db and --gpg-dir to override`,
+        );
+      }
+      return value;
+    };
+    dbPath = dbPath ?? (await queryDirective("DBPath"));
+    gpgDir = gpgDir ?? (await queryDirective("GPGDir"));
   }
   const helper = JSON.parse(
     await mustRun(o.tools.python3, [helperPath(), "context", "--config", confPath], {
@@ -848,6 +921,7 @@ export const gpgVerify = async (o: {
     res.code !== 0 ||
     !parsed.goodsig ||
     !parsed.fingerprint ||
+    parsed.problems.length > 0 ||
     (parsed.trust !== "fully" && parsed.trust !== "ultimate")
   ) {
     throw new SidepkgError(
@@ -922,39 +996,74 @@ export const ensureArtifact = async (o: {
 
 // ------------------------------------------------------- instance plumbing
 
-export const checkInstanceIdentity = async (
-  instanceDir: string,
-  resolved: ResolvedPackage,
-  o: { allowMissingManifests?: boolean } = {},
-): Promise<void> => {
-  const st = await fsp.lstat(instanceDir).catch(() => null);
-  if (!st) return;
-  if (st.isSymbolicLink()) {
-    throw new SidepkgError(`instance path is a symlink: ${instanceDir}; refusing`);
-  }
-  if (!st.isDirectory()) {
-    throw new SidepkgError(`instance path exists and is not a directory: ${instanceDir}`);
-  }
-  const varDir = path.join(instanceDir, "var");
-  const manifestsDir = path.join(varDir, "manifests");
-  const haveManifests = await fsp.stat(manifestsDir).catch(() => null);
-  if (!haveManifests) {
-    if (o.allowMissingManifests) return;
-    const entries = await fsp.readdir(varDir).catch(() => [] as string[]);
-    const known = new Set([".lock", "generations", "ansible"]);
-    if (entries.every((entry) => known.has(entry))) {
-      // Our own incomplete prior attempt (or the bare lock of a crashed
-      // run): the lock below reports itself with recovery instructions.
-      return;
+export interface OwnerRecord {
+  formatVersion: number;
+  package: { name: string; repo: string };
+  managerRoot: string;
+  createdAt?: string;
+}
+
+export type OwnershipStatus = "absent" | "own" | "adopt";
+
+export const ownerMarkerPath = (varDir: string): string => path.join(varDir, ".sidepkg-owner.json");
+
+const readOwnerMarker = async (varDir: string): Promise<OwnerRecord | null> => {
+  try {
+    const parsed = JSON.parse(await fsp.readFile(ownerMarkerPath(varDir), "utf8"));
+    const record = parsed as OwnerRecord;
+    if (
+      typeof record?.package?.name === "string" &&
+      typeof record?.package?.repo === "string" &&
+      typeof record?.managerRoot === "string"
+    ) {
+      return record;
     }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+const readCompanionReceipt = async (
+  instanceDir: string,
+): Promise<{ package: string; instance: string; manager: string } | null> => {
+  try {
+    const parsed = JSON.parse(
+      await fsp.readFile(path.join(instanceDir, "etc", "package.json"), "utf8"),
+    );
+    if (
+      typeof parsed?.package === "string" &&
+      typeof parsed?.instance === "string" &&
+      typeof parsed?.manager === "string"
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+const verifyManagerRoot = (instanceDir: string, recorded: string, managerRoot: string): void => {
+  if (recorded !== managerRoot) {
     throw new SidepkgError(
-      `instance directory exists without sidepkg manifests (${instanceDir}); refusing to take over a foreign directory`,
+      `instance ${instanceDir} belongs to manager ${recorded}, not ${managerRoot}; refusing (moving an instance between managers is a deliberate decision)`,
     );
   }
+};
+
+/**
+ * Verify recorded package identity (name/repo/arch) against an ask.
+ * Used for owner markers and manifests alike.
+ */
+const verifyPackageIdentity = async (
+  manifestsDir: string,
+  resolved: ResolvedPackage,
+): Promise<void> => {
   const entries = await fsp.readdir(manifestsDir);
   const jsonEntries = entries.filter((e) => e.endsWith(".json"));
   if (jsonEntries.length === 0) {
-    throw new SidepkgError(`instance ${instanceDir} has an empty manifests directory; refusing`);
+    throw new SidepkgError(`instance has an empty manifests directory: ${manifestsDir}; refusing`);
   }
   for (const entry of jsonEntries) {
     let manifest: { package?: { name?: string; repo?: string; arch?: string } };
@@ -971,18 +1080,117 @@ export const checkInstanceIdentity = async (
     }
     if (pkg.name !== resolved.name) {
       throw new SidepkgError(
-        `instance ${instanceDir} belongs to package "${pkg.name}", but this ask resolved to "${resolved.name}"; refusing`,
+        `instance manifests record package "${pkg.name}", but this ask resolved to "${resolved.name}"; refusing`,
       );
     }
     if (pkg.repo !== resolved.repo) {
       throw new SidepkgError(
-        `instance ${instanceDir} is pinned to repository ${pkg.repo}, but this ask resolved from ${resolved.repo}; ` +
+        `this instance is pinned to repository ${pkg.repo}, but the ask resolved from ${resolved.repo}; ` +
           `re-homing a package across repositories is a deliberate decision — remove the old instance explicitly`,
       );
     }
     if (pkg.arch && pkg.arch !== resolved.arch) {
       throw new SidepkgError(
-        `instance ${instanceDir} holds ${pkg.name} arch=${pkg.arch}, but this ask resolved arch=${resolved.arch}; refusing`,
+        `this instance holds ${pkg.name} arch=${pkg.arch}, but the ask resolved arch=${resolved.arch}; refusing`,
+      );
+    }
+  }
+};
+
+/**
+ * Decide whether an existing instance directory is provably ours.
+ *
+ * Ownership evidence, in order: our persisted owner marker, prior
+ * manifests, a matching companion render receipt (etc/package.json
+ * written by sysext.opt.pb for a pristine instance), or the bare lock
+ * of our own crashed first attempt. Anything else — including empty or
+ * arbitrary directories — is foreign and never taken over.
+ */
+export const verifyOwnership = async (
+  instanceDir: string,
+  managerRoot: string,
+  resolved: ResolvedPackage,
+): Promise<OwnershipStatus> => {
+  const st = await fsp.lstat(instanceDir).catch(() => null);
+  if (!st) return "absent";
+  if (st.isSymbolicLink()) {
+    throw new SidepkgError(`instance path is a symlink: ${instanceDir}; refusing`);
+  }
+  if (!st.isDirectory()) {
+    throw new SidepkgError(`instance path exists and is not a directory: ${instanceDir}`);
+  }
+  const varDir = path.join(instanceDir, "var");
+  const varSt = await fsp.lstat(varDir).catch(() => null);
+  if (varSt?.isSymbolicLink()) {
+    throw new SidepkgError(`instance var is a symlink: ${varDir}; refusing`);
+  }
+  const marker = await readOwnerMarker(varDir);
+  if (marker) {
+    if (marker.package.name !== resolved.name || marker.package.repo !== resolved.repo) {
+      throw new SidepkgError(
+        `instance ${instanceDir} is owned by ${marker.package.repo}/${marker.package.name}, but the ask resolved ${resolved.repo}/${resolved.name}; ` +
+          `re-homing is a deliberate decision — remove the old instance explicitly`,
+      );
+    }
+    verifyManagerRoot(instanceDir, marker.managerRoot, managerRoot);
+    return "own";
+  }
+  const manifestsDir = path.join(varDir, "manifests");
+  if (await fsp.stat(manifestsDir).catch(() => null)) {
+    await verifyPackageIdentity(manifestsDir, resolved);
+    return "own";
+  }
+  const companion = await readCompanionReceipt(instanceDir);
+  if (companion) {
+    if (
+      companion.package !== `${resolved.repo}/${resolved.name}` ||
+      companion.instance !== resolved.name
+    ) {
+      throw new SidepkgError(
+        `instance ${instanceDir} etc/package.json records package "${companion.package}" (instance "${companion.instance}"), not ${resolved.repo}/${resolved.name}; refusing to re-home`,
+      );
+    }
+    verifyManagerRoot(instanceDir, companion.manager, managerRoot);
+    return "adopt";
+  }
+  if (varSt?.isDirectory()) {
+    const entries = await fsp.readdir(varDir).catch(() => [] as string[]);
+    if (entries.length > 0 && entries.every((entry) => entry === ".lock")) {
+      // Only our own crashed first attempt leaves a bare lock.
+      return "adopt";
+    }
+  }
+  throw new SidepkgError(
+    `instance directory exists without sidepkg ownership evidence (${instanceDir}); refusing to take over a foreign directory`,
+  );
+};
+
+export const writeOwnerMarker = async (
+  varDir: string,
+  managerRoot: string,
+  resolved: ResolvedPackage,
+  now: () => Date,
+): Promise<void> => {
+  const file = ownerMarkerPath(varDir);
+  const record: OwnerRecord = {
+    formatVersion: FORMAT_VERSION,
+    package: { name: resolved.name, repo: resolved.repo },
+    managerRoot,
+    createdAt: now().toISOString(),
+  };
+  try {
+    await fsp.writeFile(file, `${JSON.stringify(record, null, 2)}\n`, { flag: "wx" });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    const existing = await readOwnerMarker(varDir);
+    if (
+      !existing ||
+      existing.package.name !== resolved.name ||
+      existing.package.repo !== resolved.repo ||
+      existing.managerRoot !== managerRoot
+    ) {
+      throw new SidepkgError(
+        `instance ownership marker ${file} belongs to another package/manager; refusing`,
       );
     }
   }
@@ -1027,27 +1235,28 @@ export const ensureAlias = async (
   managerRoot: string,
   ask: AskSpec,
   instanceVarDir: string,
+  opts: { preflight?: boolean } = {},
 ): Promise<"created" | "ok"> => {
   const segments = ask.raw.split("/");
   let cursor = path.join(managerRoot, "var");
   for (const segment of segments.slice(0, -1)) {
     cursor = path.join(cursor, segment);
-    try {
+    const st = await fsp.lstat(cursor).catch(() => null);
+    if (st) {
+      if (st.isSymbolicLink() || !st.isDirectory()) {
+        throw new SidepkgError(
+          `alias parent ${cursor} is not a real directory (a package/repo name collision); refusing`,
+        );
+      }
+    } else if (!opts.preflight) {
       await fsp.mkdir(cursor);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-    }
-    const st = await fsp.lstat(cursor);
-    if (st.isSymbolicLink() || !st.isDirectory()) {
-      throw new SidepkgError(
-        `alias parent ${cursor} is not a real directory (a package/repo name collision); refusing`,
-      );
     }
   }
   const aliasPath = path.join(cursor, segments[segments.length - 1]!);
   const target = path.relative(path.dirname(aliasPath), instanceVarDir);
   const st = await fsp.lstat(aliasPath).catch(() => null);
   if (!st) {
+    if (opts.preflight) return "ok";
     await fsp.symlink(target, aliasPath);
     return "created";
   }
@@ -1274,6 +1483,7 @@ interface AssembleInternals {
 }
 
 const assembleOne = async (o: AssembleInternals): Promise<AskOutcome> => {
+  validateResolved(o.hit);
   const label = `[${o.ask.raw}]`;
   const paths = instancePaths(o.instancesRoot, o.root, o.hit.name, o.ask.raw);
   o.log(
@@ -1283,23 +1493,24 @@ const assembleOne = async (o: AssembleInternals): Promise<AskOutcome> => {
         : ""),
   );
 
-  const st = await fsp.lstat(paths.instanceDir).catch(() => null);
-  if (st && !st.isDirectory()) {
-    throw new SidepkgError(`instance path exists and is not a directory: ${paths.instanceDir}`);
-  }
-  const freshInstance = st === null;
-  if (!freshInstance) {
-    // Validate pre-existing state before creating anything inside it.
-    await checkInstanceIdentity(paths.instanceDir, o.hit);
-  }
+  // Alias conflicts must surface before anything is rendered, staged,
+  // or swapped — never after var/current already moved.
+  await ensureAlias(o.root, o.ask, paths.varDir, { preflight: true });
+  // Ownership must be provable before we create anything inside the
+  // instance; the marker persists before any other work happens.
+  const ownership = await verifyOwnership(paths.instanceDir, o.root, o.hit);
   await fsp.mkdir(paths.varDir, { recursive: true });
+  if (ownership !== "own") {
+    await writeOwnerMarker(paths.varDir, o.root, o.hit, o.now);
+  }
   const releaseLock = await acquireInstanceLock(paths.varDir, label, o.now);
   try {
-    // Under the lock: a concurrent writer may have populated a fresh
-    // instance while we waited; accept it only if it agrees with us.
-    await checkInstanceIdentity(paths.instanceDir, o.hit, {
-      allowMissingManifests: freshInstance,
-    });
+    // Under the lock: a concurrent writer may have finished a fresh
+    // instance while we waited; adopt it only if it agrees with us.
+    const ownedNow = await verifyOwnership(paths.instanceDir, o.root, o.hit);
+    if (ownedNow !== "own") {
+      await writeOwnerMarker(paths.varDir, o.root, o.hit, o.now);
+    }
 
     const extensionRelease = buildExtensionRelease(o.osRelease, { portable: o.portableData });
     const sigSha256 = sigSha256FromDb(o.hit);
@@ -1379,10 +1590,10 @@ const assembleOne = async (o: AssembleInternals): Promise<AskOutcome> => {
         await fsp.rm(genDir, { recursive: true, force: true });
       }
 
-      const cacheDir = path.join(o.root, "var", "cache");
-      await fsp.mkdir(cacheDir, { recursive: true });
+      const artifactsDir = path.join(paths.varDir, "artifacts");
+      await fsp.mkdir(artifactsDir, { recursive: true });
       url = artifactUrl(o.ctx, o.hit);
-      const artifact = path.join(cacheDir, o.hit.filename);
+      const artifact = path.join(artifactsDir, o.hit.filename);
       const sig = `${artifact}.sig`;
       const artifactState = await ensureArtifact({
         url,
@@ -1402,7 +1613,7 @@ const assembleOne = async (o: AssembleInternals): Promise<AskOutcome> => {
       });
       o.log(`${label} artifact ${artifactState}, signature ${sigState} (${o.hit.filename})`);
 
-      const scratch = path.join(o.root, "var", `gnupg-${process.pid}-${Date.now()}`);
+      const scratch = path.join(o.root, "var", ".sidepkg", `gnupg-${process.pid}-${Date.now()}`);
       try {
         proof = await gpgVerify({
           tools: o.tools,
@@ -1522,10 +1733,12 @@ const assembleOne = async (o: AssembleInternals): Promise<AskOutcome> => {
       outcome = "assembled";
     }
 
-    const swap = await swapCurrent(paths.varDir, paths.extDir(digest));
+    // Publish the alias first: a late conflict must never leave a
+    // swapped var/current pointing somewhere the manager cannot reach.
     await ensureAlias(o.root, o.ask, paths.varDir);
+    const swap = await swapCurrent(paths.varDir, paths.extDir(digest));
     o.log(
-      `${label} var/current ${swap}; alias ${path.relative(o.root, paths.aliasPath)} -> ${path.relative(o.root, paths.varDir)}`,
+      `${label} alias ${path.relative(o.root, paths.aliasPath)} -> ${path.relative(o.root, paths.varDir)}; var/current ${swap}`,
     );
     return {
       ask: o.ask.raw,
@@ -1783,6 +1996,7 @@ export const main = async (argv: string[]): Promise<number> => {
     });
     if (result.planOutput) {
       process.stdout.write(`${JSON.stringify(result.planOutput, null, 2)}\n`);
+      return result.planOutput.asks.some((ask) => ask.status === "error") ? 1 : 0;
     }
     return result.outcomes.some((o) => o.status === "failed") ? 1 : 0;
   } catch (e) {
@@ -1795,18 +2009,19 @@ export const main = async (argv: string[]): Promise<number> => {
   }
 };
 
-const invoked =
-  process.argv[1] !== undefined &&
-  (() => {
-    try {
-      return import.meta.url === pathToFileURL(process.argv[1]).href;
-    } catch {
-      return false;
-    }
-  })();
-
-if (invoked) {
-  void main(process.argv.slice(2)).then((code) => {
-    process.exitCode = code;
-  });
+// Direct-invocation detection: resolve argv[1] through symlinks before
+// comparing, asynchronously so importing this module for its exports
+// never blocks or side-effects.
+if (process.argv[1] !== undefined) {
+  void fsp
+    .realpath(process.argv[1])
+    .then((entry) => {
+      if (import.meta.url === pathToFileURL(entry).href) {
+        return main(process.argv.slice(2)).then((code) => {
+          process.exitCode = code;
+        });
+      }
+      return undefined;
+    })
+    .catch(() => undefined);
 }
