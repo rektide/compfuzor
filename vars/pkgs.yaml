@@ -1035,7 +1035,7 @@ CONTAINER_CORE:
   # CONTAINER set additionally drags libvirt/lxc/cloud-init/guestfs/systemtap
   # -- workstation-tier concerns. Split out for the 2026-10-22 console build.
   - podman
-  - podman-toolbox
+  #- podman-toolbox # forky: removed from archive 2026-11-02 (host index lagged); restore when it returns
   - buildah
   - crun
   - conmon
@@ -1769,7 +1769,7 @@ CONTAINER:
   - crun
   - buildah
   - conmon
-  - podman-toolbox
+  #- podman-toolbox # forky: removed from archive 2026-11-02; restore when it returns
   - lxc
   - libvirt-dbus
   - lxctl
