@@ -18,6 +18,12 @@
     # on the host: the lane's corepack bootstrap cannot shim into /usr/bin
     # when the active node install is user-owned under mise.
     NODEJS_BUILD_SCRIPTS: none
+    # pnpm 12 gates dependency build scripts and fails the install outright
+    # when any were skipped (ERR_PNPM_IGNORED_BUILDS). esbuild rides in via
+    # vitest's dev tree; its postinstall only links the binary that
+    # @esbuild/linux-x64 already ships (same rationale as zx.src.pb).
+    NODEJS_ALLOW_BUILDS:
+      - esbuild
     BINS:
       # Deployment bins are plain links into the repo checkout, so exposure
       # never again depends on a package manager's per-version global prefix
