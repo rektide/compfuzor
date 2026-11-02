@@ -3,7 +3,6 @@
   vars:
     TYPE: rust-small
     INSTANCE: main
-    USERMODE: true
 
     # User-level Cargo config directory (rustup's default CARGO_HOME layout).
     # Override at render time for a relocated CARGO_HOME.
@@ -26,6 +25,21 @@
       (full debug info everywhere) this builds faster and leaves much smaller
       target trees; the cost is debugger variable/parameter inspection --
       minimal for your crates, none for dependencies.
+
+      Rendering (scope-neutral playbook -- pick your scope at the command
+      line):
+
+          # local user install (no sudo): ~/.local/opt/rust-small-main,
+          # ~/.config/rust-small-main, ~/.cargo/config.toml
+          ansible-playbook -i 'localhost,' -c local rust-small.opt.pb -e USERMODE=True
+
+          # system-wide: /opt/rust-small-main (sudo; only coherent with an
+          # overridden RUST_SMALL_CARGO_DIR pointing at a shared CARGO_HOME)
+          ansible-playbook -i 'localhost,' -c local rust-small.opt.pb
+
+      The block always lands in the *rendering user's* `~/.cargo` unless
+      `RUST_SMALL_CARGO_DIR` is overridden, so the user-mode invocation is
+      the ordinary one.
 
       Install and uninstall (generated CONFIG lanes, no sudo):
 
