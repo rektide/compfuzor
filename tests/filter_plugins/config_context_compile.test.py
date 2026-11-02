@@ -232,6 +232,24 @@ def test_validation():
 if __name__ == "__main__":
     plain = compile_config_contexts(base_plan(), {}, "/opt/example/etc", "/opt/example/bin")
     check("whole-file recipes have no automatic uninstall", any(b["name"].startswith("uninstall") for b in plain["bins"]), False)
+    plain_leaves = {b["name"]: b for b in plain["bins"] if b.get("action") in ("install", "uninstall")}
+    check(
+        "canonical-only whole-file recipes still compose install",
+        list(plain_leaves),
+        ["install-config.sh"],
+    )
+    check(
+        "install leaf pins applied recipes",
+        plain_leaves["install-config.sh"]["content"],
+        'exec "$DIR/bin/config-assemble.sh" --context canonical app settings',
+    )
+    check("install leaf is deployment rooted", plain_leaves["install-config.sh"]["deployment_rooted"], True)
+    contextual = compile_config_contexts(base_plan(), {"user": {"scope": "user", "root": "config"}}, "/opt/example/etc", "/opt/example/bin")
+    check(
+        "context deployments keep the typed install lane",
+        [b["name"] for b in contextual["bins"] if b.get("action") in ("install", "uninstall")],
+        ["config-install.sh"],
+    )
     blocks = compile_config({
         "shell.conf": {"processor": "block-in-file"},
         "manual.conf": {"processor": "block-in-file", "apply": False},
@@ -239,11 +257,24 @@ if __name__ == "__main__":
     }, "/opt/example/etc", "/opt/example/bin")
     for identity in (None, "shells"):
         compiled = compile_config_contexts(blocks, {}, "/opt/example/etc", "/opt/example/bin", identity=identity)
-        leaf = next(b for b in compiled["bins"] if b.get("action") == "uninstall")
         suffix = "-shells" if identity else ""
         command = "config-shells-assemble.sh" if identity else "config-assemble.sh"
-        check("uninstall leaf name", leaf["name"], "uninstall-config" + suffix + ".sh")
-        check("uninstall selects only applied block recipes", leaf["content"], 'exec "$DIR/bin/' + command + '" --retire --context canonical shell')
-        check("uninstall is deployment rooted", leaf["deployment_rooted"], True)
+        leaves = {b["name"]: b for b in compiled["bins"] if b.get("action") in ("install", "uninstall")}
+        check(
+            "block recipes compose install and uninstall leaves",
+            sorted(leaves),
+            sorted(("uninstall-config" + suffix + ".sh", "install-config" + suffix + ".sh")),
+        )
+        check(
+            "uninstall selects only applied block recipes",
+            leaves["uninstall-config" + suffix + ".sh"]["content"],
+            'exec "$DIR/bin/' + command + '" --retire --context canonical shell',
+        )
+        check(
+            "install selects all applied recipes",
+            leaves["install-config" + suffix + ".sh"]["content"],
+            'exec "$DIR/bin/' + command + '" --context canonical shell whole',
+        )
+        check("uninstall is deployment rooted", leaves["uninstall-config" + suffix + ".sh"]["deployment_rooted"], True)
     test_compile_contexts()
     test_validation()

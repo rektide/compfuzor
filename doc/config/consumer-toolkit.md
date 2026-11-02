@@ -252,37 +252,50 @@ consumer installation.
 
 ## Actions and recipe selection
 
-### Removing installed blocks
+### Composed install and uninstall
 
-Deployments with applied `block-in-file` recipes automatically contribute
-`uninstall-config.sh` to the existing `uninstall.sh` compositor. Named definitions
-contribute `uninstall-config-<definition>.sh`. No authored uninstall bin is needed:
+Canonical-only CONFIG deployments (no declared consumer contexts) automatically
+contribute both lanes:
+
+- `install-config.sh` joins bare `install.sh`: canonical assembly of every
+  applied recipe — the same operation the playbook render performs.
+- `uninstall-config.sh` (`uninstall-config-<definition>.sh` for named
+  definitions) joins bare `uninstall.sh` when applied `block-in-file` recipes
+  exist. Named definitions contribute `install-config-<definition>.sh` the same
+  way. No authored install/uninstall bins are needed:
 
 ```bash
+bin/install.sh
 bin/uninstall.sh
-# Or retire selected blocks directly, with the usual context/definition selection:
+# Or address selected recipes directly, with the usual context/definition selection:
+bin/config-assemble.sh --context canonical RECIPE
 bin/config-assemble.sh --retire --context canonical RECIPE
 bin/config-assemble.sh --retire --check RECIPE
 ```
 
-The generated leaf pins the canonical context and selects only applied block
-recipes. It supplies an empty input manifest to the existing processor and
-transaction runner: owned blocks are removed, outside text is preserved, and
-candidate and transaction validation still run before atomic publication with
-rollback. Inputs are neither read nor changed. Already absent outputs stay absent;
-present files remain present even when empty. `apply: false` recipes are excluded
-from automatic uninstall but can be explicitly retired by name.
+The generated install leaf pins the canonical context and the applied recipe
+names. The generated uninstall leaf additionally restricts itself to applied
+block recipes and supplies an empty input manifest to the existing processor
+and transaction runner: owned blocks are removed, outside text is preserved,
+and candidate and transaction validation still run before atomic publication
+with rollback. Inputs are neither read nor changed. Already absent outputs stay
+absent; present files remain present even when empty. `apply: false` recipes are
+excluded from automatic uninstall but can be explicitly retired by name.
 
 `--retire` rejects non-block processors rather than emptying whole-file outputs.
 It supports `--check`, `--stdout`, and `--quiet`, but not `--list`. A deployment
-with no applied block recipes gains no CONFIG uninstall leaf. Consumer deliveries
-(published copies/links) are not removed by the generated canonical leaf.
+with no applied block recipes gains no CONFIG uninstall leaf; one with no
+applied recipes gains neither. Context deployments keep their typed
+`config-install.sh` lane instead of the canonical install leaf. Consumer
+deliveries (published copies/links) are not removed by the generated canonical
+leaves.
 
-The generated uninstall honors `COMPFUZOR_CONFIG_BYPASS` and
-`COMPFUZOR_CONFIG_UNINSTALL_BYPASS`; direct `--retire` is an explicit operation,
-like ordinary assembly, and remains bypass-neutral. Uninstall is **not a persistent
-disable switch**: because fragments remain intact, subsequent assembly or playbook
-rendering can restore the blocks. No deployment files, packages, or data are pruned.
+The generated leaves honor `COMPFUZOR_CONFIG_BYPASS` with their nested
+`COMPFUZOR_CONFIG_INSTALL_BYPASS` / `COMPFUZOR_CONFIG_UNINSTALL_BYPASS` guards;
+direct assembly and `--retire` are explicit operations, like ordinary assembly,
+and remain bypass-neutral. Neither lane is a persistent disable switch: inputs
+stay intact, so a later install or playbook render can restore the blocks. No
+deployment files, packages, or data are pruned.
 
 Each fixed command's `--help` describes only that action. In particular,
 `config-assemble.sh --help` points to its existing `--list` operation for recipe

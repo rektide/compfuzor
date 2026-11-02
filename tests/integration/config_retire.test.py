@@ -129,8 +129,19 @@ out.write_text(text)
         run(bins / "uninstall.sh")
         assert not shell.exists()
         assert not (deployment / "etc/whole.conf").exists()
+        # install.sh is the composed counterpart: canonical assembly of every
+        # applied recipe restores managed blocks and whole-file outputs alike.
+        assert (bins / "install.sh").is_file()
+        run(bins / "install.sh", overrides={"DIR": str(root / "foreign")})
+        assert "enabled\n" in shell.read_text()
+        assert (deployment / "etc/whole.conf").exists()
+        # The output was absent before install, so it is rebuilt from the
+        # empty candidate base: block-only. Uninstalling then leaves the file
+        # present but empty -- never deleted, never phantom-recreated.
+        run(bins / "uninstall.sh")
+        assert shell.exists() and shell.read_text() == ""
 
 
 if __name__ == "__main__":
     test_retire()
-    print("ok: automatic CONFIG block uninstall, validation, check, bypass and idempotence")
+    print("ok: automatic CONFIG install/uninstall composition, validation, check, bypass and idempotence")

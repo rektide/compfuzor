@@ -111,10 +111,13 @@ runtime separately.
 
 ## Public commands
 
-Applied `block-in-file` recipes now automatically join `uninstall.sh` through
-`uninstall-config.sh`, removing their canonical managed blocks with validated,
-empty-input assembly. Inputs and outside text remain intact; later assembly can
-restore the blocks. See [removing installed blocks](/doc/config/consumer-toolkit.md#removing-installed-blocks).
+Canonical-only CONFIG deployments now compose both action lanes automatically:
+`install-config.sh` (canonical assembly of applied recipes) joins `install.sh`,
+and applied `block-in-file` recipes contribute `uninstall-config.sh` to
+`uninstall.sh`, removing their managed blocks with validated, empty-input
+assembly. Inputs and outside text remain intact; a later install or render can
+restore the blocks. See
+[composed install and uninstall](/doc/config/consumer-toolkit.md#composed-install-and-uninstall).
 
 Compfuzor creates six fixed action names, not one file per context, recipe, or
 strategy:
