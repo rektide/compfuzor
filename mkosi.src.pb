@@ -478,6 +478,10 @@
           # flat btrfs (compress on mount, not mkfs-level), no SizeMaxBytes
           # so root grows by weight into what ESP leaves. First boot grows
           # it further (shipped repart.d defs) and appends swap.
+          # SizeMinBytes is LOAD-BEARING: this repart, offline, does NOT
+          # grow partitions to fit CopyFiles content -- without a floor
+          # root gets its 256M default and the copy fails ("contents
+          # don't fit"). Floor must exceed the build's content (~7G).
           # MountPoint= splits PATH:OPTIONS on COLONS -- compress=zstd:3
           # parses as extra args and the whole option is dropped; plain
           # compress=zstd (level 3 is the default anyway).
@@ -485,6 +489,7 @@
           Type=root
           Format=btrfs
           Label=root
+          SizeMinBytes=8G
           GrowFileSystem=yes
           CopyFiles=/:/
           MountPoint=/:compress=zstd,noatime,lazytime
