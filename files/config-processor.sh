@@ -86,6 +86,7 @@ case "$processor" in
                   else . + {command: .command[0]} + (if (.command | length) > 1 then {args: ((.args // []) + .command[1:])} else {} end)
                   end
                 else . end
+              | if $settings.place.set then . * $settings.place.set else . end
             end;
           if length != 2 then
             error($identity + ": expected exactly one JSON document in the input")

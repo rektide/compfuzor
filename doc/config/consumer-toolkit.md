@@ -375,6 +375,11 @@ Two optional record adaptations run before object placement, in order:
   A `command` that is already a string passes through; an empty array fails
   assembly. Records without `command` (for example remote servers) are
   untouched.
+- `set` maps record field names to literal values injected into each placed
+  record (shallow merge, injected values win). OpenCode uses
+  `set: {disabled: true}` to keep every registered server visible in `/mcps`
+  but disconnected. `"type"` cannot be overridden, and the injection is
+  receiver-side only: portable producer records stay activation-free.
 - `rename` maps top-level record keys to the client's vocabulary, for example
   `environment: env` for mcp-cli and amp, whose loaders read `env` and ignore
   `environment`. Unlisted keys are left alone.
@@ -401,10 +406,11 @@ results, but the consumer must reassemble and restart/reload its application
 when appropriate.
 
 A remote glob can declare `initial: disabled` to park **new** registrations using
-its disabled suffix. Omit `initial` for the existing active default; `disabled`
-is the only explicit value. Existing registrations keep
+its disabled suffix. The default remains `enabled`; existing registrations keep
 their current state on update. This is receiver-owned selection, not a field
-added to portable producer records. OpenCode opts in; mcp-cli does not. Explicit
+added to portable producer records. No current playbook opts in — OpenCode uses
+visible-but-disconnected injection instead (below) — but the capability stays
+available for receivers that prefer absent-by-default. Explicit
 enable/disable remains available through the remote interface (links) or the
 generic input interface (copies and links). The initial policy governs remote
 `put`/`put-matching`; generic `config-inputs.sh put` continues to use its explicit

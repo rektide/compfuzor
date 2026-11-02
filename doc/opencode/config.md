@@ -133,7 +133,8 @@ native permission/plugin arrays retain their normalizer order. Unsupported
 legacy shapes fail with a request for explicit migration rather than losing
 settings. Legacy server/keybind fields and incomplete MCP tombstones are recorded
 in the manifest and original archives. Every complete captured MCP is parked
-as `server/mcp/<name>.json.disabled`, including previously active records.
+as `server/mcp/<name>.json.disabled`; registration chooses when it becomes
+visible (assembled disconnected).
 
 For first adoption into the new facet directories, review the manifest and copy
 the selected settings facets into the corresponding deployment inputs. Register
@@ -146,15 +147,22 @@ cp -a "$capture/server/providers/." etc/server/providers/
 cp -a "$capture/server/permissions/." etc/server/permissions/
 cp -a "$capture/server/plugins/." etc/server/plugins/
 cp -a "$capture/cli/." etc/cli/
-bin/config-remote.mjs put mcp-portable \
-  "$capture/server/mcp/context7.json.disabled" context7.json
 bin/config-assemble.sh --context canonical server cli
 bin/assemble-config.mjs --check --quiet server cli
 ```
 
-The example selects captured Context7 only; other old records remain available
+Producer-backed MCP registrations are already linked from their producers
+(all 20, assembled disconnected — see the disposition table in the MCP guide);
+register a captured record only when no current producer exists for it:
+
+```sh
+bin/config-remote.mjs put mcp-portable \
+  "$capture/server/mcp/<name>.json.disabled" <name>.json
+```
+
+Other old records remain available
 in the private capture until chosen. Keep that capture while registrations point
-at it, or update their sources to maintained producer records. The last check
+at it. The last check
 normally reports drift until publication. A non-quiet check shows
 values, potentially including captured credentials. Capture files are private
 host state, not repository content. This copy is a one-time adoption, not a
@@ -176,16 +184,19 @@ bin/config-assemble.sh --context canonical server
 bin/apply-config.mjs --strategy copy server
 ```
 
-Only this OpenCode receiver declares `initial: disabled`. New imports are parked;
-updating an existing registration preserves its choice. Enabling selects the
-record for assembly; disabling omits it entirely. A native `disabled:true` inside
-a record would be a second independent gate, so new portable producers do not
-carry one. Deliberately authored/copied local records use generic input toggles instead of the
-symlink-only remote interface:
+This receiver keeps every registration **visible but disconnected**: active
+membership assembles each placed record with `disabled: true` (a receiver-side
+`place.set` injection; producers stay activation-free). `/mcps` lists every
+server and can connect one on the fly; disconnecting returns it to disabled.
 
-```sh
-bin/config-inputs.sh --context canonical enable server/mcp-portable context7.json
-```
+Updating an existing registration preserves its membership state. Three
+distinct states, deliberately:
+
+| State | How | Meaning |
+|---|---|---|
+| Registered, disconnected | default after `put` | assembled with `disabled: true`; connect per session via `/mcps` |
+| Persistent auto-connect | `server/overrides/*.json` facet `{"mcp":{"servers":{"<name>":{"disabled":false}}}}` | connects at startup |
+| Truly off | `config-remote.mjs disable mcp-portable <name>.json` | omitted from assembly entirely |
 
 The OpenCode input translates `${NAME}` to `{env:NAME}` without expanding values
 or sourcing producer environment files. The running server must receive any

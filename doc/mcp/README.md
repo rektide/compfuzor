@@ -109,14 +109,17 @@ Import the same `etc/mcp.json` separately into each receiver:
 
 | Consumer | Projection | New registration | Runtime references |
 |---|---|---|---|
-| OpenCode | `mcp.servers.context7` | Disabled membership | `${NAME}` translated to `{env:NAME}` |
+| OpenCode | `mcp.servers.context7` | Registered, assembled `disabled: true` | `${NAME}` translated to `{env:NAME}` |
 | philschmid/mcp-cli | `mcpServers.context7` | Active membership | `${NAME}` retained |
 | Sourcegraph Amp | `amp.mcpServers.context7` | Active membership | `${NAME}` retained literally; amp expands nothing |
 
-OpenCode requires explicit enablement before assembly includes the record:
+OpenCode keeps every registration visible but disconnected (assembled with
+`disabled: true`); connect one on the fly through `/mcps`:
 
 ```sh
-/usr/local/src/opencode-git/bin/config-remote.mjs enable mcp-portable context7.json
+/usr/local/src/opencode-git/bin/config-remote.mjs put mcp-portable \
+  /usr/local/src/context7-git/etc/mcp.json context7.json   # registered, disconnected
+/usr/local/src/opencode-git/bin/config-remote.mjs disable mcp-portable context7.json   # truly off
 /usr/local/src/opencode-git/bin/config-assemble.sh --context canonical server
 /usr/local/src/opencode-git/bin/apply-config.mjs --strategy copy server
 /usr/local/src/mcp-cli-git/bin/publish-config.mjs --strategy copy
@@ -125,8 +128,8 @@ OpenCode requires explicit enablement before assembly includes the record:
 Remote put/enable/disable rebuild the selected canonical recipe. Publication
 applies those bytes to the receiver; loading them in a running application is
 another operation. Re-registering an existing source preserves its membership
-state. Default-off is an OpenCode input policy, not a portable-record flag or a
-new default imposed on other clients.
+state. Visible-disconnected injection is an OpenCode receiver policy, not a
+portable-record flag or a default imposed on other clients.
 
 For Playwright, the OpenCode command array and `environment` pass through; the
 mcp-cli and amp receivers split it into `command` plus `args` and rename
@@ -169,7 +172,7 @@ registrations moved to the fresh receivers.
 
 | Producer | Repo change | Deployed record | amp | mcp-cli | OpenCode |
 |---|---|---|---|---|---|
-| context7 | hosted refresh, opt-in auth | fresh | live | live | empty (default-off) |
+| context7 | hosted refresh, opt-in auth | fresh | live | live | registered (disconnected) |
 | cratedocs | none (already portable) | fresh; wrapper archived | — | — | — |
 | deepwiki | none | current | live | — | — |
 | drift | none | current | live | — | — |
@@ -185,10 +188,12 @@ registrations moved to the fresh receivers.
 | zai | four `z-*.json` records | fresh | — | — | — |
 | playwright | chrome → named collection | fresh ×2 | live | — | — |
 
-The OpenCode receiver starts empty by design: initial-disabled registration plus
-the pending personal adoption in `doc/opencode/config.md` are the deliberate
-gate, not an omission. The private capture holds every prior record parked.
-Sweep receipts with per-file manifests: each deployment's
+The OpenCode receiver holds every producer-backed registration (2026-11-02:
+20 servers), each assembled `disabled: true` — visible in `/mcps`, connectable
+on the fly, omitted only by an explicit membership disable. The pending personal
+adoption in `doc/opencode/config.md` remains the gate before the running server
+sees any of this. The private capture holds prior records that lack a current
+producer. Sweep receipts with per-file manifests: each deployment's
 `var/archive/*-retired/` and
 [`cleanup-receipt0.glm53max.md`](/design/opencode-config/cleanup-receipt0.glm53max.md).
 

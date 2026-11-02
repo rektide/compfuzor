@@ -132,6 +132,11 @@ def test_validation():
     check("placement compiled", plan["spec"]["configs"]["app"]["inputs"][0]["place"], {
         "at": "mcp.servers", "as": "object", "command_args": True, "rename": {"environment": "env"},
     })
+    injected = compile_config({"app.json": {"processor": "json-deep-merge", "inputs": [{
+        "glob": "portable/*.json", "remote": True,
+        "place": {"at": "mcp.servers", "as": "object", "set": {"disabled": True}},
+    }]}}, "/etc")
+    check("placement injection compiled", injected["spec"]["configs"]["app"]["inputs"][0]["place"]["set"], {"disabled": True})
     literal = compile_config({"app.json": {"processor": "json-deep-merge", "inputs": [{
         "glob": "portable/*.json", "remote": True,
         "place": {"at": ["amp.mcpServers"], "as": "object"},
@@ -148,6 +153,9 @@ def test_validation():
         ({"place": {"at": "mcp", "as": "object", "command_args": "yes"}}, "must be true or false"),
         ({"place": {"at": "mcp", "as": "object", "rename": {"environment": ""}}}, "non-empty names"),
         ({"place": {"at": "mcp", "as": "object", "split": True}}, "unknown settings"),
+        ({"place": {"at": "mcp", "as": "object", "set": {}}}, "field names to values"),
+        ({"place": {"at": "mcp", "as": "object", "set": {"a.b": 1}}}, "field names to values"),
+        ({"place": {"at": "mcp", "as": "object", "set": {"type": "remote"}}}, "field names to values"),
         ({"envsubst": {"file": ""}}, "non-empty file path"),
         ({"envsubst": {"file": "a", "reference": "{env:%s}"}}, "exactly one of file or reference"),
         ({"envsubst": {"reference": "{env}"}}, "exactly one %s placeholder"),

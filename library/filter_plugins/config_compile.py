@@ -185,7 +185,7 @@ def _json_input_settings(item, label, processor):
         if "glob" not in item:
             _error("{}.place requires a glob input (the filename supplies the slot)".format(label))
         place = _mapping(item["place"], "{}.place".format(label))
-        unknown = set(place) - {"at", "as", "command_args", "rename"}
+        unknown = set(place) - {"at", "as", "command_args", "rename", "set"}
         if unknown:
             _error("{}.place has unknown settings: {}".format(label, ", ".join(sorted(unknown))))
         missing = {"at", "as"} - set(place)
@@ -208,6 +208,14 @@ def _json_input_settings(item, label, processor):
             _error("{}.place.as must be object or array".format(label))
         if "command_args" in place and not isinstance(place["command_args"], bool):
             _error("{}.place.command_args must be true or false".format(label))
+        if "set" in place:
+            injected = _mapping(place["set"], "{}.place.set".format(label))
+            if not injected or any(
+                not isinstance(key, str) or not key or "." in key or key in ("type",)
+                for key in injected
+            ):
+                _error("{}.place.set must map non-empty record field names to values".format(label))
+            place["set"] = injected
         if "rename" in place:
             rename = _mapping(place["rename"], "{}.place.rename".format(label))
             if not rename or any(

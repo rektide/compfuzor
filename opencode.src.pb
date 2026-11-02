@@ -857,6 +857,7 @@
       - server/permissions
       - server/plugins
       - server/mcp
+      - server/overrides
       - cli/facets
       - cli/plugins
     # Primary-only file delivery. Secondaries keep reading their own ETC through
@@ -878,6 +879,7 @@
               permissions: "{{ETC}}/server/permissions"
               server-plugins: "{{ETC}}/server/plugins"
               mcp-portable: "{{ETC}}/server/mcp"
+              server-overrides: "{{ETC}}/server/overrides"
           cli:
             inputs:
               0: "{{ETC}}/cli/base.json"
@@ -908,12 +910,21 @@
           - glob: server/mcp/*.json
             name: mcp-portable
             remote: true
-            initial: disabled
+            # Visible-but-disconnected: every placed record gains disabled:true,
+            # so /mcps lists it and can connect on the fly. Placements replace
+            # whole records, so a persistent auto-connect choice lives in the
+            # later overrides facet (disabled:false), not in the producer.
             place:
               at: mcp.servers
               as: object
+              set: {disabled: true}
             envsubst:
               reference: "{env:%s}"
+          # Wrapped objects merged AFTER placement: the persistent-enable lever.
+          # {"mcp":{"servers":{"context7":{"disabled":false}}}} auto-connects one
+          # server at startup without touching its producer record.
+          - glob: server/overrides/*.json
+            name: server-overrides
       cli.json:
         name: cli
         processor: json-deep-merge

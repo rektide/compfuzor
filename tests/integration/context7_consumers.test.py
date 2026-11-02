@@ -33,22 +33,25 @@ def test_context7_consumers():
         env.pop("CONTEXT7_API_KEY", None)
         for consumer in (server, cli):
             run([consumer / "bin/config-remote.mjs", "put", "mcp-portable", record, "context7.json"], consumer, env=env)
-        assert (server / "etc/server/mcp/context7.json.disabled").is_symlink()
+        assert (server / "etc/server/mcp/context7.json").is_symlink()
         assert (cli / "etc/mcp-portable/context7.json").is_symlink()
-        assert json.loads((server / "etc/opencode.json").read_text())["mcp"]["servers"] == {}
+        # Visible-but-disconnected on OpenCode; active verbatim on mcp-cli.
+        placed = json.loads((server / "etc/opencode.json").read_text())["mcp"]["servers"]["context7"]
+        assert placed["disabled"] is True
         assert json.loads((cli / "etc/mcp_servers.json").read_text())["mcpServers"]["context7"] == plain
-        run([server / "bin/config-remote.mjs", "enable", "mcp-portable", "context7.json"], server, env=env)
         run([server / "bin/apply-config.mjs", "--strategy", "copy", "server"], server, env=env)
         run([cli / "bin/publish-config.mjs", "--strategy", "copy"], cli, env=env)
-        assert json.loads((root / "home/.config/opencode/opencode.json").read_text())["mcp"]["servers"]["context7"] == plain
+        applied = json.loads((root / "home/.config/opencode/opencode.json").read_text())["mcp"]["servers"]["context7"]
+        assert applied == placed
         assert json.loads((root / "home/.config/mcp/mcp_servers.json").read_text())["mcpServers"]["context7"] == plain
         # Refresh that same producer with optional auth. Neither client needs a
-        # credential to assemble, and OpenCode's explicit enable choice survives.
+        # credential to assemble, and each receiver's placement state survives.
         producer["render_playbook"]("context7.src.pb", root / "producer", CONTEXT7_AUTHENTICATED=True)
         for consumer in (server, cli):
             run([consumer / "bin/config-remote.mjs", "put", "mcp-portable", record, "context7.json"], consumer, env=env)
-        assert (server / "etc/server/mcp/context7.json").is_symlink()
-        assert json.loads((server / "etc/opencode.json").read_text())["mcp"]["servers"]["context7"]["headers"]["Authorization"] == "Bearer {env:CONTEXT7_API_KEY}"
+        refreshed = json.loads((server / "etc/opencode.json").read_text())["mcp"]["servers"]["context7"]
+        assert refreshed["disabled"] is True
+        assert refreshed["headers"]["Authorization"] == "Bearer {env:CONTEXT7_API_KEY}"
         assert json.loads((cli / "etc/mcp_servers.json").read_text())["mcpServers"]["context7"]["headers"]["Authorization"] == "Bearer ${CONTEXT7_API_KEY}"
         assert json.loads(record.read_text())["headers"]["Authorization"] == "Bearer ${CONTEXT7_API_KEY}"
 
