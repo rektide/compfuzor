@@ -406,13 +406,14 @@
           [Output]
           Format=disk
           Output=debos-desktop
-          # Artifact sizing: content + ~1G provisioning headroom (the
-          # "+500M-ish spare" philosophy -- no offline grow pass; first
-          # boot creates swap and grows root to the real disk via the
-          # shipped repart.d defs). ESP(1G fixed) + btrfs root take the
-          # rest at build. (RootSizeMinBytes= is rejected by mkosi 27
-          # "Unknown setting"; sizing lives in mkosi.repart/50-root.conf.)
-          OutputSize=12G
+          # Disk sizing: NO OutputSize -- repart accounts CopyFiles content
+          # UNCOMPRESSED (the build tree is ~17G apparent even though the
+          # host's compressed btrfs shows ~7G), so a pinned 12G disk can
+          # never satisfy the root's content. The disk auto-sizes to
+          # ESP(1G) + root floor. The artifact lands ~21G logical but
+          # stays SPARSE on the host (~8G real); dd targets need >= that.
+          # (RootSizeMinBytes= is rejected by mkosi 27 "Unknown setting";
+          # sizing lives in mkosi.repart/50-root.conf.)
           [Content]
           Bootable=yes
           # Console login parity (subimages are separate mkosi invocations).
@@ -481,7 +482,11 @@
           # SizeMinBytes is LOAD-BEARING: this repart, offline, does NOT
           # grow partitions to fit CopyFiles content -- without a floor
           # root gets its 256M default and the copy fails ("contents
-          # don't fit"). Floor must exceed the build's content (~7G).
+          # don't fit"). The floor must exceed the build's UNCOMPRESSED
+          # content (~17G apparent; the host's compressed btrfs shows
+          # ~7G -- du lies here) PLUS provisioning headroom (in-machine
+          # builds add ~2G; root==content means zero free at provision).
+          # First boot still grows root further (Weight=10 vs swap).
           # MountPoint= splits PATH:OPTIONS on COLONS -- compress=zstd:3
           # parses as extra args and the whole option is dropped; plain
           # compress=zstd (level 3 is the default anyway).
@@ -489,7 +494,7 @@
           Type=root
           Format=btrfs
           Label=root
-          SizeMinBytes=8G
+          SizeMinBytes=20G
           GrowFileSystem=yes
           CopyFiles=/:/
           MountPoint=/:compress=zstd,noatime,lazytime
