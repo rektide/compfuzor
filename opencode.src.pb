@@ -48,7 +48,9 @@
     # line overrides (-e GLOBAL_BINS_DIR/-e ETCS_DIR) are visible directly.
     OPENCODE_GLOBAL_BINS: "{{ lookup('vars', 'GLOBAL_BINS_DIR', default='/usr/local/bin') }}"
     OPENCODE_INSTANCE_ETC: "{{ lookup('vars', 'ETCS_DIR', default='/etc/opt') }}/opencode{{OPENCODE_SUFFIX}}"
-    ACTION_AUDIENCES: {available: [user]}
+    # kanata-dial precedent: user-default surface, system work admitted.
+    # Build/install of the binaries is system-scoped; config/apply is user.
+    ACTION_AUDIENCES: {default: user, available: [user, system]}
     BUN: True
     BUN_BINS: False
     NODEJS: True
@@ -642,7 +644,7 @@
 
       ## Dated CLI clients
 
-      Before running `build.sh` to replace the working CLI, preserve the
+      Before running `build-opencode.sh` to replace the working CLI, preserve the
       currently deployed binary as a no-clobber dated copy:
 
           stamp=$(date +%Y%m%d%H%M%S)
@@ -1085,7 +1087,12 @@
         phase: identity
         basedir: False
         content: 'exec {{ (BINS_DIR ~ "/credential.sh") | quote }} ensure'
-      - name: build.sh
+      # Named subsystem family (subsystem: opencode), not a bare root: the
+      # build is system work (bun install/build in the composed working
+      # workspace), so it compiles to bin/build-opencode-system.mjs and the
+      # bare build aggregate composes it as a nested action.
+      - name: build-opencode.sh
+        subsystem: opencode
         basedir: False
         content: |
           cd "{{OPENCODE_WORKING_DIR}}"
@@ -1107,7 +1114,13 @@
           bun run --cwd packages/cli build:node -- --single --skip-install --outdir=dist.node
           mv packages/cli/dist.node/cli-node-* packages/cli/dist/
           rmdir packages/cli/dist.node
-      - name: install.sh
+      # Named subsystem family like build-opencode.sh: links the built
+      # client binaries into GLOBAL_BINS_DIR — system work, emitted as
+      # bin/install-opencode-system.mjs and composed by the bare install
+      # aggregate. The bare install.mjs stays user-default (credentials,
+      # user material) per the deployment's audience policy.
+      - name: install-opencode.sh
+        subsystem: opencode
         basedir: False
         content: |
           cd "{{OPENCODE_WORKING_DIR}}"

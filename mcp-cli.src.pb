@@ -3,7 +3,7 @@
   vars:
     REPO: https://github.com/philschmid/mcp-cli
     BUN: True
-    ACTION_AUDIENCES: {available: [user]}
+    ACTION_AUDIENCES: {default: user, available: [user, system]}
     ETC_DIRS:
       - mcp-portable
     ETC_FILES:
@@ -45,7 +45,8 @@
               rename:
                 environment: env
     BINS:
-      - name: build.sh
+      - name: build-mcp-cli.sh
+        subsystem: mcp-cli
         content: |
           bun run build
       - link: ../dist/mcp-cli

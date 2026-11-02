@@ -5,8 +5,9 @@
 #   client   is the 0600 credential available (exported by the ZIM module
 #            or readable through the pointer), and does the --publish
 #            discovery registration reference this deployment's port?
-#   global   do the operator-managed global links (install.sh: opencode,
-#            opencode2-node) resolve, agree on version, and point into the
+#   global   do the operator-managed global links (install-opencode.sh:
+#            opencode, opencode2-node) resolve, agree on version, and point
+#            into the
 #            composed working workspace instead of a stale checkout?
 #   shell    what does opencode resolve to on this shell's PATH, and
 #            does that binary match the managed one?
