@@ -23,6 +23,9 @@
 
 - [Operator intent](/design/action-audiences/intent0.gpt61sol.md): one playbook,
   user-first action defaults, explicit audience aliases and independent placement.
+- [Policy grain and named families](/design/action-audiences/composition0.glm53m.md):
+  cap arithmetic (offered = policy ∩ plans), the Oct-31 erasure ruling, and
+  named-leaf authoring for build/install work.
 - [Design synthesis](/design/action-audiences/action-audiences0.gpt61sol.md):
   proposed shared invocation seam, integration choices and next checkpoint.
 

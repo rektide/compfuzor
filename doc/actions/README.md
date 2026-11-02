@@ -74,6 +74,34 @@ flag scrubber; a flag valid for CONFIG can be invalid for another selected domai
 Use a focused family such as `assemble-config.mjs` or
 `assemble-keybindings-niri.mjs` when options only apply to that subsystem.
 
+## Composition tiers
+
+Leaves compose a two-tier hierarchy in both lanes. The `subsystem` field —
+not the filename — creates a **named family** `action-<subsystem>`; ungrouped
+leaves stay direct children of the bare action. In the audience lane every
+family, bare or named, receives its own entries and spec claims, and the bare
+family's plan invokes named families as nested `{"kind": "action"}` steps:
+
+```text
+bin/build-system.mjs              bare aggregate (system plan)
+└─ [ exec bin/build-mise.sh, action build-opencode ]
+bin/build-opencode-system.mjs     named family (leaf with subsystem: opencode)
+└─ [ exec bin/build-opencode.sh ]
+```
+
+Intermediate compositor shells are virtual in this lane: plans replace them
+and leaves execute directly. A named family's offered audiences derive from
+its own work, so a system-only family emits `X-system.mjs` with no bare alias
+under a user default — the same no-fallback rule as the bare family.
+
+**Authored roots** (`build.sh`, `build-user.sh`, `build-system.sh`) are the
+compatibility shape for legacy body semantics (`$0`, exported state, `late`
+blocks): exactly one root per action and audience, belonging only to the bare
+family, and silently unoffered when its audience is not in `available`. New
+work should be a named composing leaf — `build-opencode.sh` with
+`subsystem: opencode` — which composes into both the named and bare families
+from its own declared or inferred scope.
+
 ## Domain bindings
 
 CONFIG attaches `assemble`, `publish`, `sync-inputs`, `inputs` and config-owned
