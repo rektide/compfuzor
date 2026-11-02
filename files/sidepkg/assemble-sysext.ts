@@ -3,7 +3,7 @@
  * assemble-sysext — resolve pacman package asks into verified, unpacked
  * systemd system extensions (sysext), rendered through compfuzor.
  *
- * Self-contained: Node >= 20 with native TypeScript support, plus the
+ * Self-contained: Node with native TypeScript support, plus the
  * external tools documented in --help (python3, zstd, gpg, curl,
  * pacman-conf, and ansible-playbook for generation). package.py must sit
  * beside this file. No npm dependencies, no build step; deployed raw

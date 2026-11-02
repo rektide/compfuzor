@@ -26,6 +26,8 @@
     "files/zim/**/*.ts",
     "files/runtime/**/*.ts",
     "files/apt-srctools/**/*.ts",
+    "files/sidepkg/**/*.ts",
+    "tests/sidepkg/**/*.ts",
     "files/opencode/backup.ts",
     "files/config-remote/**/*.ts",
     "files/config-remote.ts",

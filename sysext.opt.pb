@@ -13,7 +13,7 @@
     SIDEPKG_MANAGER_DIR: "{{OPTS_DIR}}/sidepkg-main"
     SIDEPKG_PACKAGE: "{{INSTANCE}}"
     ENV:
-      PATH: /home/deck/.local/share/mise/installs/node/26.8.2/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      PATH: /home/deck/.local/share/mise/installs/node/26.8.2/bin:$PATH
     DIRS:
       - var
     ETC_FILES:

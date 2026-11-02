@@ -17,7 +17,7 @@
     # Override when that machine's checkout has a different path.
     SIDEPKG_COMPFUZOR_ROOT: "{{playbook_dir}}"
     ENV:
-      PATH: /home/deck/.local/share/mise/installs/node/26.8.2/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      PATH: /home/deck/.local/share/mise/installs/node/26.8.2/bin:$PATH
     DIRS:
       - var
     ETC_DIRS:

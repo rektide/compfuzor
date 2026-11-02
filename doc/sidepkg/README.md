@@ -7,7 +7,7 @@ status: draft
 generated: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-02}
 sources:
   - resource: opencode://ses_e711270bcffeMTDwGy9SwqUGwq
-    title: User selects declared package instances, literal var aliases, CONFIG asks and a sysext assembler; parent integrates playbooks
+    title: User selects declared package instances and literal aliases; parent integrates CONFIG/playbooks, corrects XZ support and verifies assembly on Deck
   - resource: opencode://ses_e61e0c65effeW52F2vDT30ePUK
     title: Delegated package resolver, verifier and extension assembly implementation
   - resource: opencode://ses_e710eec62ffeRUkaxUnJHYWA1o
@@ -76,6 +76,24 @@ ansible-playbook -i 'localhost,' -c local sidepkg.opt.pb \
 /opt/sidepkg-main/bin/assemble-sysext extra-3.9/ttf-hack-nerd
 ```
 
+`--plan` resolves asks without downloading or rendering instances. For a selected
+font variant, quote the member pattern so the shell does not expand it:
+
+```sh
+/opt/sidepkg-main/bin/assemble-sysext --portable-data \
+  --include 'usr/share/fonts/TTF/HackNerdFontMono-*.ttf' \
+  extra-3.9/ttf-hack-nerd
+```
+
+License files under `usr/share/licenses/` are always retained. The initial
+extractor accepts regular files and directories under `usr/` and `opt/`;
+symlinks, hardlinks, special files and other payload roots fail explicitly.
+It does not silently discard unsupported package content, even with selection.
+Artifact resolution reads existing sync databases in configured repository order
+and uses the first configured server. It does not refresh system databases or
+rotate through mirrors. Groups, virtual providers and version expressions are
+not package asks; choose an exact package or `repository/package`.
+
 Directory permissions still apply. The runtime never invokes sudo. On Deck,
 generation must use the operator's established writable directories or a scratch
 prefix and typed `BECOME: false`; elevated commands belong in the operator's
@@ -99,6 +117,9 @@ manager and default child homes without changing the package-instance convention
 package ask. Ordinary `.conf` drop-ins add asks, with blank lines and `#` comments
 permitted. Re-rendering replaces the playbook-owned seed and preserves other
 contributions.
+
+Removing an ask does not delete its existing instance, generations or aliases.
+Retirement is explicit.
 
 ```sh
 # Reassemble the list only:
@@ -152,6 +173,54 @@ is the default; claiming host-independent data is explicit.
 
 ## Evidence and related work
 
+### Verified on Deck — 2026-11-02
+
+The actual generated manager was exercised at
+`/home/deck/sysext/sidepkg-prototype/opt/sidepkg-main`, with its recursive
+Compfuzor source snapshot at `~/sysext/sidepkg-prototype/compfuzor`.
+
+- No-argument invocation assembled the CONFIG ask `extra-3.9/ttf-hack-nerd`.
+  The real local Ansible connector rendered `sysext.opt.pb` with
+  `INSTANCE=ttf-hack-nerd`; the builder then downloaded and verified version
+  `3.4.0-2`, staging all 12 fonts plus license (32,245,724 bytes).
+- A second invocation with `--portable-data` and the Mono include pattern above
+  used the unqualified ask `ttf-hack-nerd`. It reused the archive, reverified its
+  signature and produced four Mono styles plus license (10,699,208 bytes).
+- Both literal ask aliases resolve to the same child's `var/`. Both complete
+  generations remain; `current` selects the Mono generation. Every staged file's
+  size and SHA-256 matches its manifest, and `fc-scan` identifies the four styles.
+- GPG reported fully trusted signer
+  `889B5EBDDD505A683621900DAF1D2199EF0A3CCF` (the Valve package builder).
+- The Mono extension's release metadata is `ID=_any` and
+  `ARCHITECTURE=x86-64`. A read-only plan reports that identical inputs would
+  reuse this generation.
+- Deck's actual `systemd-sysext --root=... list` recognizes an isolated copy as
+  `sysext-ttf-hack-nerd`, type `directory`. This proves discovery, not merging.
+  The copy is necessary because `--root` confines absolute symlink resolution
+  to the alternate root; a link to the original `/home/...` path outside that
+  alternate root was not discovered.
+
+Receipts on Deck under `~/sysext/sidepkg-prototype/`:
+`render-deck.sh`, `assemble-deck.sh`, `render-vars.json`, `render.log`,
+`config.log`, `plan.json`, `assemble-full.log`, `assemble-mono.log`,
+`plan-reuse.json`, `verification.json`, `fc-scan.txt`, and `discovery.json`. Full generation:
+`cba16e1c7f7581c25300dcd29b7ab83a`; Mono generation:
+`3f59f23af5bcf920782cc0307173eb0d`.
+
+The existing Deck Ansible wrapper could not run because `uvx` was missing.
+The scratch scripts select an already-installed Ansible 2.19.2 executable from
+its UV cache through PATH; its exact path is recorded in those scripts. No tools
+were installed and no system configuration was changed. The playbooks preserve
+the invoking PATH, adding the known Deck Node location ahead of it.
+
+This live test exposed XZ-compressed `holo`/`jupiter` databases alongside
+gzip-compressed Arch-mirror databases. The helper now detects these formats by
+content while streaming. Local verification passed **74 core tests**, scoped
+format/lint, repository typechecking, both playbook syntax checks, the actual
+manager/CONFIG/child render integration fixture and document checks.
+
+### Connections
+
 - [Package surgery research](/doc/sidepkg/package-surgery0.gpt6a.md) establishes
   the verified Hack font artifact and explains cached URLs, signatures and the
   difference between package dependencies and build-environment metadata.
@@ -167,3 +236,14 @@ is the default; claiming host-independent data is explicit.
 Live merge, host/Rio font visibility, boot activation and OS-update recovery are
 distinct from builder verification and have not been established by these
 playbook changes.
+
+Run the focused checks from the checkout:
+
+```sh
+pnpm test:sidepkg
+pnpm check:sidepkg
+pnpm check:type
+python3 tests/integration/sidepkg.test.py
+ansible-playbook sidepkg.opt.pb --syntax-check
+ansible-playbook sysext.opt.pb --syntax-check
+```
