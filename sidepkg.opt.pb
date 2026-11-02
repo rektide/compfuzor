@@ -1,96 +1,112 @@
 ---
-# sidepkg — side-load arch packages into /opt instead of their regular
-# /usr destination, then crudely push the payload files into place.
-# Fonts first: arch font packages die with /usr on every SteamOS update,
-# while {{DIR}} (offload-backed /opt) survives. Generalizing beyond fonts
-# is hoped for later, but fonts are the forgiving case (data files +
-# fontconfig visibility, no linker/runtime paths).
-#
-# STUB — deployed skeleton only. The bin bodies are scaffolded TypeScript
-# (node:util parseArgs) with the real work deliberately unimplemented:
-# a sol pass works the scripting out ON the target against this rendered
-# tree, then the result is folded back into this playbook. Intended split:
-#
-#   build-sidepkg   fetch package(s) (pacman -Sp/-Sw) into cache/, extract
-#                   each .pkg.tar.zst payload into store/<pkg>/ (it is a
-#                   tar; bsdtar -xf). No root needed in principle.
-#   install-sidepkg push selected payload files from store/ into place.
-#                   For fonts the exposure mechanism is the open question:
-#                   /usr/local/share/fonts symlinks vs a fontconfig conf
-#                   dir entry — and whatever survives the flatpak
-#                   /run/host/fonts filter, since flatpaked rio only sees
-#                   what that bind exposes.
-#
-# Long-term shape: FONTS selection (family names) resolved through
-# vars/fonts.yaml FONTS_CATALOG (name/arch/deb) feeds the package list
-# here, replacing the raw pacman-name entries steamdeck-pacman carries
-# today (fonts then leave the dying-/usr lane entirely).
+# Package asks -> verified payloads -> independent sysext instances.
+# Generation installs the builder and CONFIG receiver; assembly is explicit.
 - hosts: all
   vars:
     TYPE: sidepkg
     INSTANCE: main
-    # Deck: node exists only at the mise path (kanata-deck precedent);
-    # workhorse ignores the missing prefix — PATH falls through.
+    ETC: "{{DIR}}/etc"
+    ETC_DIR: true
+    ETC_LINK_BYPASS: true
+    LINKS_BYPASS: true
+    GLOBAL_BINS_BYPASS: true
+    PKGS_BYPASS: true
+    SIDEPKG_PACKAGES: []
+    SIDEPKG_INSTANCES_ROOT: "{{OPTS_DIR}}"
+    # Recursive instance rendering runs on the machine assembling packages.
+    # Override when that machine's checkout has a different path.
+    SIDEPKG_COMPFUZOR_ROOT: "{{playbook_dir}}"
     ENV:
       PATH: /home/deck/.local/share/mise/installs/node/26.8.2/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    DIRS:
+      - var
+    ETC_DIRS:
+      - packages.d
+    ETC_FILES:
+      - name: packages.d/00-playbook.conf
+        content: |
+          # One exact package name or repository/package per line.
+          {% for package in SIDEPKG_PACKAGES %}
+          {{ package }}
+          {% endfor %}
+      - name: sidepkg.json
+        content: >-
+          {{ {'instancesRoot': SIDEPKG_INSTANCES_ROOT,
+              'compfuzor': SIDEPKG_COMPFUZOR_ROOT} | to_nice_json }}
+    CONFIG_CONTEXT: canonical
+    CONFIG_CONTEXTS_BYPASS: true
+    CONFIGS:
+      packages.txt:
+        name: packages
+        processor: concat
+        inputs:
+          - glob: packages.d/*.conf
+            name: packages
+            remote: true
     BINS:
-      - name: build-sidepkg.ts
+      - name: assemble-sysext.ts
+        src: assemble-sysext.ts
+        raw: true
         run: false
-        content: |
-          #!/usr/bin/env node
-          /**
-           * build-sidepkg — fetch arch package(s) and extract payloads
-           * into {{DIR}}/store/<pkg>/. STUB: scaffolding only; a sol pass
-           * implements this on the target.
-           *
-           * usage: build-sidepkg [--root DIR] PKG [PKG...]
-           * exit: 0 ok, 1 failure, 2 usage
-           */
-          import { parseArgs } from "node:util";
-
-          const { values, positionals } = parseArgs({
-            allowPositionals: true,
-            args: process.argv.slice(2),
-            options: {
-              root: { type: "string", default: "{{DIR}}" },
-              help: { type: "boolean", short: "h" },
-            },
-          });
-          if (values.help || positionals.length === 0) {
-            console.error("usage: build-sidepkg [--root DIR] PKG [PKG...]");
-            process.exit(2);
-          }
-          console.error("build-sidepkg: stub — not implemented yet");
-          process.exit(1);
-      - name: install-sidepkg.ts
+        compose: false
+      - name: package.py
+        src: package.py
+        raw: true
         run: false
+        compose: false
+      - name: assemble-sysext
+        run: false
+        compose: false
+        deployment_rooted: true
         content: |
-          #!/usr/bin/env node
-          /**
-           * install-sidepkg — push store/<pkg>/ payload files into place
-           * (fonts: into fontconfig visibility; mechanism TBD on-target).
-           * STUB: scaffolding only; a sol pass implements this on the
-           * target and records the chosen exposure mechanism here.
-           *
-           * usage: install-sidepkg [--root DIR] [PKG...]
-           * exit: 0 ok, 1 failure, 2 usage
-           */
-          import { parseArgs } from "node:util";
+          # Explicit arguments are passed straight through; with no arguments,
+          # CONFIG supplies the declared package asks.
+          if [ "$#" -eq 0 ]; then
+            "$DIR/bin/config-assemble.sh" --context canonical packages
+          fi
+          exec node "$DIR/bin/assemble-sysext.ts" --root "$DIR" "$@"
+    README: |
+      # {{NAME}}
 
-          const { values, positionals } = parseArgs({
-            allowPositionals: true,
-            args: process.argv.slice(2),
-            options: {
-              root: { type: "string", default: "{{DIR}}" },
-              "dry-run": { type: "boolean", short: "n" },
-              help: { type: "boolean", short: "h" },
-            },
-          });
-          if (values.help) {
-            console.error("usage: install-sidepkg [--root DIR] [-n] [PKG...]");
-            process.exit(0);
-          }
-          console.error("install-sidepkg: stub — not implemented yet");
-          process.exit(1);
+      `bin/assemble-sysext PACKAGE` resolves and verifies one exact pacman
+      package and assembles an unpacked systemd extension. `repo/package` is
+      also accepted. Dependencies are recorded, not recursively installed.
+
+      With no arguments, `bin/assemble-sysext` assembles CONFIG's
+      `etc/packages.d/*.conf` into `etc/packages.txt`, then processes those asks.
+      `SIDEPKG_PACKAGES` seeds `packages.d/00-playbook.conf`; additional drop-ins
+      can be supplied through the ordinary CONFIG remote-input interface.
+
+      Each resolved package is rendered through `sysext.opt.pb` with
+      `TYPE=sysext`, `INSTANCE=<package-name>`, beneath
+      `{{SIDEPKG_INSTANCES_ROOT}}`. This requires Ansible and a compfuzor checkout
+      on the assembly host: `{{SIDEPKG_COMPFUZOR_ROOT}}` (override with
+      `SIDEPKG_COMPFUZOR_ROOT` at generation or `--compfuzor` at assembly).
+
+      `var/<literal-package-ask>` links to that instance's `var/`. For qualified
+      asks the slash is retained: `var/extra-3.9/ttf-hack-nerd`. Each instance
+      retains versioned generations and a `var/current` extension link.
+
+      Requirements: Node with native TypeScript support, pacman/pacman-conf,
+      curl, GnuPG, Python 3 and the archive tools reported by `--help`.
+      Generation does not install these tools. Assembly does not use sudo,
+      install pacman packages, run package scripts/hooks, or activate sysext.
+
+      `bin/assemble-sysext --help` documents selection and inspection options.
+      The package instance's README explains explicit systemd registration.
   tasks:
+    - name: Validate sidepkg package declarations
+      ansible.builtin.assert:
+        that:
+          - SIDEPKG_PACKAGES is sequence
+          - SIDEPKG_PACKAGES is not string
+          - SIDEPKG_PACKAGES is not mapping
+        fail_msg: SIDEPKG_PACKAGES must be a list of exact package asks.
+    - name: Validate each declared package ask
+      ansible.builtin.assert:
+        that:
+          - item is string
+          - item is match('^[A-Za-z0-9_+][A-Za-z0-9_.+@-]*(/[A-Za-z0-9_+][A-Za-z0-9_.+@-]*)?$')
+        fail_msg: "Use a literal package name or repository/package: {{item}}"
+      loop: "{{SIDEPKG_PACKAGES}}"
     - import_tasks: tasks/compfuzor.includes
