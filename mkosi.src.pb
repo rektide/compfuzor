@@ -669,7 +669,10 @@
           # console/desktop postinsts fetch the mise release from github.com:
           # the sandbox has no DNS by default (apt only works through the
           # apt-cacher, which resolves hostnames for its clients).
-          case "$variant" in console|desktop) set -- --with-network=yes "$@" ;; esac
+          # network for postinsts that fetch (mise from github; the cacher
+          # is bare-IP but github is not). desktop-tree matches desktop* --
+          # any future tier twin (X-tree etc.) gets it too.
+          case "$variant" in console|desktop*) set -- --with-network=yes "$@" ;; esac
           [ -n "$variant" ] && set -- --dependency "$variant" "$@"
           mkosi -B -f -C "$BUILD" "$@"
       # depsolve.ts (files/mkosi/depsolve.ts, copied raw): pre-solve the
