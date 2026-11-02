@@ -284,12 +284,23 @@ async function treeReplicate(a) {
   run("btrfs", ["subvolume", "snapshot", "-r", src, snap])
   const sendArgs = prev ? ["send", "-p", `${a.from}/${prev}`, snap] : ["send", snap]
   const [sshHost, recvDir] = a.to.includes(":") ? [a.to.slice(0, a.to.indexOf(":")), a.to.slice(a.to.indexOf(":") + 1)] : ["", a.to]
-  const send = spawnSync("btrfs", sendArgs, { stdio: ["ignore", "pipe", "inherit"] })
-  if (send.status !== 0) throw new Error(`btrfs send failed (exit ${send.status})`)
+  // STREAM the send into the receive: spawnSync buffers stdout (1MB
+  // default) and kills multi-GB sends; these pipes must flow.
+  const { spawn } = require("node:child_process")
+  const send = spawn("btrfs", sendArgs, { stdio: ["ignore", "pipe", "inherit"] })
   const recv = sshHost
-    ? spawnSync("ssh", [sshHost, "--", "btrfs", "receive", recvDir], { input: send.stdout, stdio: ["pipe", "inherit", "inherit"] })
-    : spawnSync("btrfs", ["receive", recvDir], { input: send.stdout, stdio: ["pipe", "inherit", "inherit"] })
-  if (recv.status !== 0) throw new Error(`btrfs receive failed (exit ${recv.status}); marker not advanced`)
+    ? spawn("ssh", [sshHost, "--", "btrfs", "receive", recvDir], { stdio: ["pipe", "inherit", "inherit"] })
+    : spawn("btrfs", ["receive", recvDir], { stdio: ["pipe", "inherit", "inherit"] })
+  const exited = (p, what) => new Promise((res, rej) => {
+    p.on("exit", (c) => {
+      if (c === 0) res()
+      else rej(new Error(`${what} failed (exit ${c})`))
+    })
+  })
+  const recvDone = exited(recv, "btrfs receive").catch((e) => { throw new Error(`${e.message}; marker not advanced`) })
+  const sendDone = exited(send, "btrfs send")
+  send.stdout.pipe(recv.stdin)
+  await Promise.all([sendDone, recvDone])
   await fsp.writeFile(marker, snap.slice(a.from.length + 1) + "\n")
   console.error(`tree-replicate: ${prev ? `delta from ${prev}` : "full"} ${snap} -> ${a.to}`)
 }
