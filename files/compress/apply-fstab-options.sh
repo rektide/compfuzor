@@ -32,13 +32,20 @@ while IFS=$'\t' read -r _mount _asserts _removes; do
     _skipped=$(( _skipped + 1 ))
     continue
   fi
-  _fstype="$(findmnt -n -o FSTYPE --mountpoint "$_mount")"
+  # Stacked targets (systemd automount) report one row per layer: autofs then
+  # the real fs. The LAST row is the backing filesystem we mean to remount.
+  _fstype="$(findmnt -n -o FSTYPE --mountpoint "$_mount" | tail -n 1)"
   if [ "$_fstype" != btrfs ]; then
     echo "apply-fstab-options: skip $_mount ($_fstype, not btrfs)"
     _skipped=$(( _skipped + 1 ))
     continue
   fi
-  if mount -o "remount,$_asserts" "$_mount"; then
+  # Remount by the RESOLVED source, not the fstab spec: mount(8) resolves a
+  # bare `remount <mount>` through fstab, and a stale spec there (this box:
+  # `/` says PARTLABEL=darkstar but the partition has no PARTLABEL, only the
+  # fs LABEL) fails with "can't find". findmnt's SOURCE is already resolved.
+  _src="$(findmnt -n -o SOURCE --mountpoint "$_mount" | tail -n 1)"
+  if mount -o "remount,$_asserts" "$_src" "$_mount"; then
     echo "apply-fstab-options: remounted $_mount with $_asserts"
     _applied=$(( _applied + 1 ))
   else
