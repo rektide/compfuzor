@@ -5,11 +5,12 @@ description: Measured sudo-free artifact resolution, trusted signature verificat
 resource: /doc/sidepkg/package-surgery0.gpt6a.md
 status: draft
 generated: {by: 'model:openai/gpt-6-astra#medium', at: 2026-10-30}
+modified: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-02}
 sources:
   - resource: opencode://ses_e710c38cdffeNQ76fzzbBHyD8g
     title: Independent Deck package research, safe scratch experiments, and this learning document
   - resource: opencode://ses_e711270bcffeMTDwGy9SwqUGwq
-    title: Parent commission and operator-supplied host facts and research boundaries
+    title: Parent commission, operator-supplied host facts, and subsequent link to the implemented package-instance workflow
   - resource: /doc/deck/README.md
     title: Existing host persistence and recovery account, with older version facts
   - resource: /sidepkg.opt.pb
@@ -392,6 +393,10 @@ host/Rio cache and visibility proof; collision policy and explicit retirement.
 
 ## Connections and missing catalog
 
+- [Package asks and sysext instances](/doc/sidepkg/README.md): subsequent
+  implementation turns declared asks into per-package Compfuzor deployments,
+  with literal `var/<ask>` aliases and unpacked extension generations. This
+  research remains the earlier artifact-handling evidence, not a live merge test.
 - [Deck guide](/doc/deck/README.md): persistence/recovery context explains why
   a home-backed build survives while ordinary `/usr` installation does not.
   This account adds current measured package paths without rewriting that guide.
