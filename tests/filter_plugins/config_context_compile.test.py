@@ -230,5 +230,20 @@ def test_validation():
 
 
 if __name__ == "__main__":
+    plain = compile_config_contexts(base_plan(), {}, "/opt/example/etc", "/opt/example/bin")
+    check("whole-file recipes have no automatic uninstall", any(b["name"].startswith("uninstall") for b in plain["bins"]), False)
+    blocks = compile_config({
+        "shell.conf": {"processor": "block-in-file"},
+        "manual.conf": {"processor": "block-in-file", "apply": False},
+        "whole.conf": {"processor": "concat"},
+    }, "/opt/example/etc", "/opt/example/bin")
+    for identity in (None, "shells"):
+        compiled = compile_config_contexts(blocks, {}, "/opt/example/etc", "/opt/example/bin", identity=identity)
+        leaf = next(b for b in compiled["bins"] if b.get("action") == "uninstall")
+        suffix = "-shells" if identity else ""
+        command = "config-shells-assemble.sh" if identity else "config-assemble.sh"
+        check("uninstall leaf name", leaf["name"], "uninstall-config" + suffix + ".sh")
+        check("uninstall selects only applied block recipes", leaf["content"], 'exec "$DIR/bin/' + command + '" --retire --context canonical shell')
+        check("uninstall is deployment rooted", leaf["deployment_rooted"], True)
     test_compile_contexts()
     test_validation()

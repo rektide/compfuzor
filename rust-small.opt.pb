@@ -78,6 +78,13 @@
       blockless (possibly empty) -- harmless to cargo; remove it by hand if
       unwanted.
 
+      The CONFIG subsystem also generates `bin/uninstall.sh` (through
+      `bin/uninstall-config.sh`), which removes the installed managed blocks
+      transactionally without reading or changing fragments. This differs from
+      `off.sh`: uninstall keeps the active fragment, so a later assembly or
+      playbook re-render can restore the profile. No hand-written uninstall bin
+      is necessary; the Cargo config file and all outside text are preserved.
+
       Assumptions: default CARGO_HOME layout (`~/.cargo`); cargo reads
       `$CARGO_HOME/config.toml` when CARGO_HOME is set, so a relocated home
       needs RUST_SMALL_CARGO_DIR at render time and matching CARGO_HOME in

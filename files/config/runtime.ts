@@ -234,6 +234,7 @@ export async function runAdmittedConfigCommand(admitted: AdmittedConfigCommand):
       check: options.check,
       stdout: options.stdout,
       quiet: options.quiet,
+      retire: options.retire,
     });
   }
 

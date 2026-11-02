@@ -35,6 +35,7 @@ export type ConfigCliOptions = {
   stdout: boolean;
   list: boolean;
   quiet: boolean;
+  retire?: boolean;
   args: string[];
 };
 
@@ -79,6 +80,7 @@ Options:
   --check         Show differences without changing outputs
   --stdout        Write one selected candidate byte-for-byte
   --list          List recipes declared in the selected context
+  --retire        Remove selected managed blocks, preserving inputs and outside text
   -q, --quiet     Suppress runner progress`,
   "sync-inputs": `Usage: config-sync-inputs.sh [--context NAME] [--strategy copy|link] [--seed] [CONFIG ...]
 
@@ -188,6 +190,7 @@ export function parseConfigCommandArgs(
       stdout: { type: "boolean" },
       list: { type: "boolean" },
       quiet: { type: "boolean", short: "q" },
+      retire: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -227,6 +230,7 @@ export function parseConfigCommandArgs(
     stdout: values.stdout ?? false,
     list: values.list ?? false,
     quiet: values.quiet ?? false,
+    retire: values.retire ?? false,
     args,
   };
 }
@@ -275,6 +279,8 @@ export function configAliasPieces(
 }
 
 export function rejectIrrelevantFlags(options: ConfigCliOptions, action: ConfigAction): void {
+  if (options.retire && (action !== "assemble" || options.list))
+    fail("--retire requires assemble and cannot be combined with --list");
   if (action !== "assemble" && (options.check || options.stdout || options.list || options.quiet))
     fail(`${action} does not accept assembly display flags`);
   if (action !== "status" && action !== "inputs" && options.format !== "human")

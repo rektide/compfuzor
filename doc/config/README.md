@@ -6,6 +6,8 @@ resource: /doc/config/README.md
 status: active
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20}
 sources:
+  - resource: opencode://ses_e76df39e9ffe6nVLwcdVeTdvqY
+    title: Connect automatic block uninstall and transactional retire operation
   - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
     title: Connect native OpenCode server/CLI facets, private adoption, and client-specific MCP receiver defaults
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
@@ -108,6 +110,11 @@ It normalizes YAML/Jinja declarations into data. Vite+ bundles the TypeScript
 runtime separately.
 
 ## Public commands
+
+Applied `block-in-file` recipes now automatically join `uninstall.sh` through
+`uninstall-config.sh`, removing their canonical managed blocks with validated,
+empty-input assembly. Inputs and outside text remain intact; later assembly can
+restore the blocks. See [removing installed blocks](/doc/config/consumer-toolkit.md#removing-installed-blocks).
 
 Compfuzor creates six fixed action names, not one file per context, recipe, or
 strategy:

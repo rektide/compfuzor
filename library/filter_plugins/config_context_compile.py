@@ -7,6 +7,7 @@ import copy
 import json
 import posixpath
 import re
+import shlex
 
 from ansible.errors import AnsibleFilterError
 from ansible.template import accept_args_markers
@@ -311,6 +312,24 @@ def compile_config_contexts(compiled, contexts, etc, bins_dir=None, default_cont
         "compose": False,
     })
     occupied_bins.add(reporter_name)
+    # Only block recipes have bounded, non-destructive inverse assembly.
+    retired = [name for name, recipe in configs.items()
+               if recipe.get("processor") == "block-in-file" and recipe.get("apply", True)]
+    if retired:
+        uninstall_name = "uninstall-config{}.sh".format(("-" + identity) if identity else "")
+        if uninstall_name in occupied_bins:
+            _error("generated command collision: {}".format(uninstall_name))
+        assemble_command = "config-{}assemble.sh".format((identity + "-") if identity else "")
+        bins.append({
+            "name": uninstall_name,
+            "action": "uninstall",
+            "phase": "main",
+            "deployment_rooted": True,
+            "basedir": False,
+            "content": 'exec "$DIR/bin/{}" --retire --context canonical {}'.format(
+                assemble_command, " ".join(shlex.quote(name) for name in retired)),
+            "bypass": ["CONFIG", "CONFIG:UNINSTALL"],
+        })
     compiled["bins"] = bins
     compiled["statuses"] = [{"name": reporter_name, "exit2": "error"}]
     legacy_processors = posixpath.join(bins_dir, "processors")

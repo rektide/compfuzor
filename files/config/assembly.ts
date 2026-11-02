@@ -25,6 +25,8 @@ export type AssemblyOptions = {
   stdout?: boolean
   /** Suppress drift detail where supported by the existing runner. */
   quiet?: boolean
+  /** Remove owned block-in-file blocks using an empty input manifest. */
+  retire?: boolean
   /** Pipe captures streams in AssemblyResult; inherit/ignore normally return empty buffers. */
   stdio?: "inherit" | "ignore" | "pipe"
 }
@@ -60,6 +62,7 @@ async function invokeRunner(options: AssemblyOptions, specPath: string): Promise
     ...(options.check ? ["--check"] : []),
     ...(options.stdout ? ["--stdout"] : []),
     ...(options.quiet ? ["--quiet"] : []),
+    ...(options.retire ? ["--retire"] : []),
     ...options.names,
   ]
   return await new Promise<AssemblyResult>((complete, reject) => {

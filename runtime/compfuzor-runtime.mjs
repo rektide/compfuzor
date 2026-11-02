@@ -347,6 +347,7 @@ async function invokeRunner(options, specPath) {
 		...options.check ? ["--check"] : [],
 		...options.stdout ? ["--stdout"] : [],
 		...options.quiet ? ["--quiet"] : [],
+		...options.retire ? ["--retire"] : [],
 		...options.names
 	];
 	return await new Promise((complete, reject) => {
@@ -507,6 +508,7 @@ Options:
   --check         Show differences without changing outputs
   --stdout        Write one selected candidate byte-for-byte
   --list          List recipes declared in the selected context
+  --retire        Remove selected managed blocks, preserving inputs and outside text
   -q, --quiet     Suppress runner progress`,
 	"sync-inputs": `Usage: config-sync-inputs.sh [--context NAME] [--strategy copy|link] [--seed] [CONFIG ...]
 
@@ -597,6 +599,7 @@ function parseConfigCommandArgs(argv, deploymentDir, invokedAs, admission = fals
 				type: "boolean",
 				short: "q"
 			},
+			retire: { type: "boolean" },
 			help: {
 				type: "boolean",
 				short: "h"
@@ -630,6 +633,7 @@ function parseConfigCommandArgs(argv, deploymentDir, invokedAs, admission = fals
 		stdout: values.stdout ?? false,
 		list: values.list ?? false,
 		quiet: values.quiet ?? false,
+		retire: values.retire ?? false,
 		args
 	};
 }
@@ -663,6 +667,7 @@ function configAliasPieces(options, contextNames) {
 	return { context: selected[0] };
 }
 function rejectIrrelevantFlags(options, action) {
+	if (options.retire && (action !== "assemble" || options.list)) fail$20("--retire requires assemble and cannot be combined with --list");
 	if (action !== "assemble" && (options.check || options.stdout || options.list || options.quiet)) fail$20(`${action} does not accept assembly display flags`);
 	if (action !== "status" && action !== "inputs" && options.format !== "human") fail$20(`${action} does not accept status format flags`);
 	if (action !== "sync-inputs" && options.seed) fail$20(`${action} does not accept --seed`);
@@ -2026,7 +2031,8 @@ async function runAdmittedConfigCommand(admitted) {
 			names,
 			check: options.check,
 			stdout: options.stdout,
-			quiet: options.quiet
+			quiet: options.quiet,
+			retire: options.retire
 		});
 	}
 	if (action === "status") {

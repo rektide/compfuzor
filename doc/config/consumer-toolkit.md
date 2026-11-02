@@ -6,6 +6,8 @@ resource: /doc/config/consumer-toolkit.md
 status: active
 modified: {by: 'model:openai/gpt-6-astra', at: 2026-10-31}
 sources:
+  - resource: opencode://ses_e76df39e9ffe6nVLwcdVeTdvqY
+    title: Add automatic CONFIG block uninstall through empty-input transactional assembly
   - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
     title: Integrate receiver-owned initial registration state and runtime-reference translation for the OpenCode/Context7 pilot
   - resource: opencode://ses_ed21877fbffeK90YzBIZKC1jHb
@@ -249,6 +251,38 @@ available. Canonical assembly still runs during playbook generation before
 consumer installation.
 
 ## Actions and recipe selection
+
+### Removing installed blocks
+
+Deployments with applied `block-in-file` recipes automatically contribute
+`uninstall-config.sh` to the existing `uninstall.sh` compositor. Named definitions
+contribute `uninstall-config-<definition>.sh`. No authored uninstall bin is needed:
+
+```bash
+bin/uninstall.sh
+# Or retire selected blocks directly, with the usual context/definition selection:
+bin/config-assemble.sh --retire --context canonical RECIPE
+bin/config-assemble.sh --retire --check RECIPE
+```
+
+The generated leaf pins the canonical context and selects only applied block
+recipes. It supplies an empty input manifest to the existing processor and
+transaction runner: owned blocks are removed, outside text is preserved, and
+candidate and transaction validation still run before atomic publication with
+rollback. Inputs are neither read nor changed. Already absent outputs stay absent;
+present files remain present even when empty. `apply: false` recipes are excluded
+from automatic uninstall but can be explicitly retired by name.
+
+`--retire` rejects non-block processors rather than emptying whole-file outputs.
+It supports `--check`, `--stdout`, and `--quiet`, but not `--list`. A deployment
+with no applied block recipes gains no CONFIG uninstall leaf. Consumer deliveries
+(published copies/links) are not removed by the generated canonical leaf.
+
+The generated uninstall honors `COMPFUZOR_CONFIG_BYPASS` and
+`COMPFUZOR_CONFIG_UNINSTALL_BYPASS`; direct `--retire` is an explicit operation,
+like ordinary assembly, and remains bypass-neutral. Uninstall is **not a persistent
+disable switch**: because fragments remain intact, subsequent assembly or playbook
+rendering can restore the blocks. No deployment files, packages, or data are pruned.
 
 Each fixed command's `--help` describes only that action. In particular,
 `config-assemble.sh --help` points to its existing `--list` operation for recipe

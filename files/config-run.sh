@@ -15,12 +15,14 @@ quiet=0
 print=0
 targets=()
 list=0
+retire=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --check) check=1 ;;
     --stdout) print=1 ;;
     --list) list=1 ;;
+    --retire) retire=1 ;;
     -q|--quiet) quiet=1 ;;
     --target) shift; targets+=("${1:?--target requires a config name}") ;;
     -*) printf 'unknown option: %s\n' "$1" >&2; exit 2 ;;
@@ -40,6 +42,7 @@ fi
 bound_root=$(jq -r '.deploymentRoot // empty' "$spec")
 if [ -n "$bound_root" ]; then DIR=$bound_root; export DIR; fi
 if [ "$list" = 1 ]; then
+  [ "$retire" = 0 ] || { printf '%s\n' '--retire cannot be combined with --list' >&2; exit 2; }
   [ "${#targets[@]}" -eq 0 ] || { printf '--list does not accept recipe names\n' >&2; exit 2; }
   jq -r '.configs | keys[]' "$spec"
   exit
@@ -65,6 +68,16 @@ if [ "$print" = 1 ] && [ "${#configs[@]}" -ne 1 ]; then
   exit 2
 fi
 
+# Retiring is meaningful only for owned blocks, never for whole-file reducers.
+# Admit every selected recipe before running any processor.
+if [ "$retire" = 1 ]; then
+  for config in "${configs[@]}"; do
+    jq -e --arg config "$config" '.configs[$config].processor == "block-in-file"' "$spec" >/dev/null || {
+      printf '%s: --retire requires block-in-file processor\n' "$config" >&2; exit 2;
+    }
+  done
+fi
+
 transaction=$(mktemp -d)
 temps=()
 backups=()
@@ -87,13 +100,17 @@ candidate_entries="$transaction/candidate-entries.jsonl"
 
 for config in "${configs[@]}"; do
     output=$(jq -r --arg config "$config" '.configs[$config].output' "$spec")
+    # An already absent output needs no retirement (and must not be created).
+    if [ "$retire" = 1 ] && [ ! -e "$output" ] && [ ! -L "$output" ]; then continue; fi
     validate=$(jq -r --arg config "$config" '.configs[$config].validate // empty' "$spec")
     input_manifest="$transaction/inputs"
     : > "$input_manifest"
 
     input_index=0
     input_rows="$transaction/input-rows-${config}"
-    if ! jq -r --arg config "$config" '
+    if [ "$retire" = 1 ]; then
+      : > "$input_rows"
+    elif ! jq -r --arg config "$config" '
       .configs[$config].inputs[] |
       ((.block // {}) + {place: (.place // null), envsubst: (.envsubst // null)} | tojson) as $settings |
        if has("file") then ["file", .file, "-", "-", $settings]
