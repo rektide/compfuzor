@@ -512,6 +512,9 @@
           [Content]
           Bootable=yes
           RootPassword={{ENV.password}}
+          # Bootable=yes wants the split-out systemd-boot EFI binary
+          # (parity with the raw variant; UKIs land in the tree's /boot).
+          Packages=systemd-boot-efi
           Packages=nodejs
           {% for setname in DESKTOP_PKGSETS %}# {{ setname }} ({{ lookup('pkgs', setname) | length }})
           Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
