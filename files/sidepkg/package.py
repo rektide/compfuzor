@@ -36,7 +36,7 @@ Design rules (doc/sidepkg/package-surgery0.gpt6a.md):
     restoration; modes are normalized (0o755 for exec-bit-bearing
     files, 0o644 otherwise, 0o755 directories),
   - zstd archives decompress through a ``zstd -dc`` child so any
-    Python >= 3.8 works; gzip and plain tar are handled natively.
+    Python >= 3.8 works; gzip, XZ and plain tar are handled natively.
 
 Output: one JSON document on stdout. Exit 0 success, 1 failure (the
 failure document carries an ``error`` member).
@@ -136,7 +136,10 @@ def open_tar_stream(path, zstd):
     if magic == ZSTD_MAGIC:
         pipe = ZstdPipe(path, zstd)
         return tarfile.open(fileobj=pipe, mode="r|"), pipe
-    return tarfile.open(name=path, mode="r|"), None
+    # SteamOS's holo/jupiter databases are XZ-compressed, whereas the
+    # Arch-mirror databases are gzip. Detect the standard formats by bytes,
+    # not extension: all of these databases are named <repository>.db.
+    return tarfile.open(name=path, mode="r|*"), None
 
 
 def parse_blocks(text):
