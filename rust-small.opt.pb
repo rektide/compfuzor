@@ -29,14 +29,16 @@
 
       Install and uninstall (generated CONFIG lanes, no sudo):
 
-          bin/install.sh     # assemble the rendered drop-in into the managed block
-          bin/uninstall.sh   # strip the managed block; fragment and file remain
+          bin/install.sh     # write the rendered profile into the managed block
+          bin/uninstall.sh   # strip the managed block; input and file remain
 
       Both are the CONFIG subsystem's composed leaves (`install-config.sh`,
       `uninstall-config.sh`) over the shared transaction runner: the
       candidate is built and TOML-validated before any output move; a
-      failure leaves the previous file in place and exits nonzero. Neither
-      deletes the config file, the drop-in, or anything outside the managed
+      failure leaves the previous file in place and exits nonzero. The
+      input is one fixed file -- `{{ETC}}/dev-profile.toml`, rewritten by
+      each render -- so there is no input directory to manage. Neither lane
+      deletes the config file, the input, or anything outside the managed
       block. Running the playbook again re-applies the block after an
       uninstall -- that is intended: the playbook declares the desired
       state, install/uninstall apply or retract it now.
@@ -46,14 +48,13 @@
           bin/config-status.sh          # assembly/output health (0 clean, 1 drift, 2 error)
           bin/status.sh                 # aggregate deployment status
 
-      Render behavior: the drop-in `{{ETC}}/rust-small.d/dev-profile.toml`
-      is playbook-owned and rewritten by each render, and each render runs
-      canonical assembly -- so a plain playbook run converges the Cargo
-      config to the declared profile. Hand edits to the drop-in are
-      overwritten by the next render; put changes in this playbook instead.
-      A hand-edited managed block drifts back on the next assembly.
+      Render behavior: each render rewrites the input and runs canonical
+      assembly -- a plain playbook run converges the Cargo config to the
+      declared profile. Hand edits to the input are overwritten by the next
+      render; put changes in this playbook instead. A hand-edited managed
+      block drifts back on the next assembly.
 
-      Uninstall is not a remembered-off state: the drop-in stays, so a later
+      Uninstall is not a remembered-off state: the input stays, so a later
       `install.sh` (or the next playbook run) restores the block. To stop
       applying the profile entirely, remove this deployment or comment out
       the CONFIGS block.
@@ -72,13 +73,12 @@
       table (or any TOML error) outside the managed block, assembly --
       render, `install.sh`, or `uninstall.sh` -- fails loudly and leaves the
       file untouched rather than breaking every cargo invocation with a
-      duplicate table. Merge such content into this playbook's drop-in and
+      duplicate table. Merge such content into this playbook's input and
       re-render.
 
       Uninstalling leaves `{{RUST_SMALL_CARGO_DIR}}/config.toml` present but
       blockless (possibly empty) -- harmless to cargo; remove it by hand if
-      unwanted. Install/uninstall never delete the drop-in under
-      `{{ETC}}/rust-small.d/`.
+      unwanted. Install/uninstall never delete `{{ETC}}/dev-profile.toml`.
 
       Assumptions: default CARGO_HOME layout (`~/.cargo`); cargo reads
       `$CARGO_HOME/config.toml` when CARGO_HOME is set, so a relocated home
@@ -89,9 +89,10 @@
       block-in-file.src.pb); validation needs python3 >= 3.11 (tomllib).
 
       Migration note: the retired `bin/on.sh`/`bin/off.sh` are removed by
-      tombstones on the next render; the superseded
-      `{{ETC}}/dev-profile.toml.seed` is no longer rendered -- delete it by
-      hand once.
+      tombstones on the next render; the superseded `{{ETC}}/dev-profile.toml.seed`
+      and the `{{ETC}}/rust-small.d/` directory are no longer rendered --
+      delete them by hand once. The managed block marker renames to
+      `rust-small/profile`; the next assembly migrates it in place.
 
       References: [Cargo profiles](https://doc.rust-lang.org/cargo/reference/profiles.html),
       [config consumer toolkit](/doc/config/consumer-toolkit.md),
@@ -99,10 +100,10 @@
       [block-in-file](https://github.com/jauntywunderkind/block-in-file).
 
     ETC_FILES:
-      # Playbook-owned drop-in, rewritten by every render and assembled into
-      # the Cargo config's managed block. Nothing renames or disables it, so
-      # no active/disabled twin can appear in the input directory.
-      - name: rust-small.d/dev-profile.toml
+      # Playbook-owned input, rewritten by every render and assembled into
+      # the Cargo config's managed block. One fixed file input: no drop-in
+      # directory, no glob, nothing mutable at runtime.
+      - name: dev-profile.toml
         content: |
           [profile.dev]
           debug = "line-tables-only"
@@ -121,9 +122,12 @@
         validate: >-
           python3 -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$CONFIG_CANDIDATE"
         inputs:
-          - glob: rust-small.d/*.toml
+          # One explicit file input with a stable block id: the managed
+          # marker is rust-small/profile regardless of file naming.
+          - file: dev-profile.toml
             dir: "{{ETC}}"
-            name: profile
+            block:
+              id: profile
 
     BINS:
       # One-shot migration tombstones: remove the superseded toggle lanes
