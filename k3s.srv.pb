@@ -382,6 +382,14 @@
     - "{{ '--kube-controller-manager-arg leader-elect-lease-duration=' ~ k3s_cm_leader_lease_duration if k3s_cm_leader_lease_duration|default(False) else '' }}"
     - "{{ '--kube-controller-manager-arg leader-elect-renew-deadline=' ~ k3s_cm_leader_renew_deadline if k3s_cm_leader_renew_deadline|default(False) else '' }}"
     - "{{ '--kube-controller-manager-arg leader-elect-retry-period=' ~ k3s_cm_leader_retry_period if k3s_cm_leader_retry_period|default(False) else '' }}"
+    # The cloud controller manager is a SECOND embedded component with its
+    # own leader lease and its own flag set; raising one without the other
+    # just moves the crash (2026-10-31: k3s-cloud-controller-manager lost
+    # its stock 15s/10s lease while the raised kube-CM sailed through).
+    # Same inventory values drive both managers.
+    - "{{ '--kube-cloud-controller-manager-arg leader-elect-lease-duration=' ~ k3s_cm_leader_lease_duration if k3s_cm_leader_lease_duration|default(False) else '' }}"
+    - "{{ '--kube-cloud-controller-manager-arg leader-elect-renew-deadline=' ~ k3s_cm_leader_renew_deadline if k3s_cm_leader_renew_deadline|default(False) else '' }}"
+    - "{{ '--kube-cloud-controller-manager-arg leader-elect-retry-period=' ~ k3s_cm_leader_retry_period if k3s_cm_leader_retry_period|default(False) else '' }}"
     - "--secrets-encryption"
     - "--secrets-encryption-provider {{SECRETS_ENCRYPTION_PROVIDER}}"
     - "{{ '--disable $DISABLE_LIST' if DISABLE_LIST|length > 0 else ''}}"
