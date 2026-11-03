@@ -5,7 +5,7 @@ description: SteamOS deck persistence model, directory conventions, wheel permis
 resource: /doc/deck/README.md
 status: active
 generated: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-22}
-modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-27}
+modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-03}
 sources:
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
     title: Operator request to collect deck host guidance; guide authorship and stale-reference repair
@@ -25,6 +25,8 @@ sources:
     title: interception-tools.srv.pb repo retirement recorded in the deployment row
   - resource: opencode://ses_e8168d2deffeBsV8eiM19rbTM1
     title: Restore the interception deployment row after the unauthorized playbook deletion was reversed
+  - resource: opencode://ses_e5f869c72ffesAp0MkDfXzhTjq
+    title: Execute the deck cleanup pass; record removals, deck-owned orphan finding, boot-proven binds, and live kanata state
 ---
 
 # Deck host guide
@@ -138,32 +140,46 @@ re-grants wheel on the base dirs, and reports status. The srv-homed rw/pacman
 subsystems survive updates — they need their installers re-run, not
 regeneration.
 
-**Orphan cleanup:** `/srv/steamos-offload-main/etc/cleanup.md` lists the
-recovery-era orphans (staged bootstrap copy, old env links, the shattered
-pre-update per-instance dirs) with exact names and a keep-list. As of
-2026-10-22 those orphans — including the `steamos-offload-{etc-opt,usr-local,
-var-lib-k3s*}` trees — are still present and the cleanup has not been executed.
+**Orphan cleanup (executed 2026-11-03):** `/srv/steamos-offload-main/etc/cleanup.md`
+listed the recovery-era orphans (staged bootstrap copy, old env links, the
+shattered pre-update per-instance dirs) with exact names and a keep-list. All
+were removed in one deck-executed pass: every orphan — including the
+`steamos-offload-{etc-opt,usr-local,var-lib-k3s*}` trees — was deck-owned
+(created by deck-run playbooks under the wheel-writable dirs), so cleanup.md's
+`sudo` lines were unnecessary and no operator paste was required. Two gotchas
+handled: cleanup.md's `\x2d`-escaped names match no real file — the actual
+artifacts were a proper-name dir *and* a literal-backslash-named dir
+(`steamos-offload-var-lib-k3s\-server\-decker\-voodoowarez\-com`), both removed
+with their env links; the live `/srv/env.steamos-offload-main{,.export}` pair
+was preserved while the two stale copies in the offload backing root
+(`/home/.steamos/offload/etc/opt/`) were removed. Post-pass checks pass: both
+mounts enabled, `ls /srv | grep steamos` → exactly `steamos-offload-main`,
+keep-list intact, binds live. `cleanup.md` itself still lists the now-removed
+orphans until the next playbook run regenerates it. Left for a deliberate
+operator decision: root-owned empty `/var/lib` k3s remnants
+(`k3s-server-decker-voodoowarez-com`, `rancher`) plus deck-owned empty
+`/var/lib/losetup-mount-var-lib-k3s*` dirs (one with the stray
+backslash-and-paren name), all out of that pass's scope.
 
 ## Deployments on this deck
 
-| Deployment | Home | State (2026-10-22) |
+| Deployment | Home | State |
 |---|---|---|
-| steamos-offload-main | /srv | active; binds up (manually started Oct 20) |
+| steamos-offload-main | /srv | active; binds came up unattended in the 2026-10-30 boot (verified live 2026-11-03) |
 | steamdeck-rw-main / steamdeck-pacman-main | /srv | installed; rerun after updates |
-| kanata-main / kanata-caps-main | /srv + /etc/opt | staged, **not activated** — see the [kanata guide](/doc/input/kanata-deck.md) |
-| ssh-agent-main, k3s-server-…, term-preserver-git | /srv, /etc/opt | present |
-| interception-tools-main | /srv | **dead weight**: `udevmon.service` disabled, nothing running, superseded by kanata; repo playbook `interception-tools.srv.pb` present (restored 2026-10-27 after an unauthorized deletion) — deck `/srv` residue awaits direct cleanup |
-| k3s residue | /srv | `k3s-server-decker-voodoowarez-com` + shattered offload dirs; `cleanup.md` covers the offload dirs, not the `/srv` tree |
+| kanata-main / kanata-caps-main | /srv + /etc/opt | staged, not activated: `kanata.service` strict-linked but **disabled** and inactive, sysusers/udev link records re-applied 2026-10-31, `_kanata` user not yet created (observed 2026-11-03) — see the [kanata guide](/doc/input/kanata-deck.md) |
+| ssh-agent-main, term-preserver-git | /srv, /etc/opt | present at cleanup time (2026-11-03); ssh-agent removal owned by a separate concurrent pass |
+| interception-tools-main | /srv | **removed 2026-11-03** as deck (304K; `udevmon` verified not-found/inactive first; no `/srv` env links ever existed). Superseded by kanata; the repo playbook `interception-tools.srv.pb` remains as history |
+| k3s residue | /srv | **removed 2026-11-03** as deck: `k3s-server-decker-voodoowarez-com` tree + its 2 env links + 4 dangling example links; the offload orphan dirs went with the executed [orphan cleanup](#procedures) |
 
 ## Known tensions and unverified boundaries
 
-- **The deck has not rebooted since 2026-10-19.** The `usr-local`/`etc-opt`
-  binds were started manually by `recover.sh` ~10.6h into the current boot.
-  The measured early ordering is `systemd-udevd` 2.35s → `home.mount` 3.20s →
-  `opt`/`srv` 3.27s, with the custom binds later still. So: the bind
-  enablement wiring through `holo-offload.target` has never been proven by a
-  real boot, and kanata's strict-symlink unit/sysusers/udev links have never
-  faced early-boot discovery. The next reboot is the first live test of both.
+- **The deck rebooted 2026-10-30 15:15** — the first boot since the binds were
+  wired through `holo-offload.target`. Both custom binds entered active at
+  15:15:31, boot-time and unattended, so the enablement wiring is now
+  boot-proven. Kanata was still unactivated at that boot, and its strict
+  symlinks (re-linked 2026-10-31) have not yet faced an enabled early-boot
+  discovery test.
 - `RequiresMountsFor` orders a daemon after the binds backing its runtime
   paths **once its unit is discoverable**; it cannot make an unavailable unit
   file loadable during the initial manager transaction. Strict symlinks are a
