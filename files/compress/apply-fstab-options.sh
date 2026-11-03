@@ -4,46 +4,53 @@
 # /etc/fstab takes effect at the next mount; this leaf puts the asserted
 # options on the RUNNING mounts without a reboot:
 #
-#   mount -o remount,<asserts> <mount>
+#   mount -o remount,<asserts> <source> <mount>
 #
-# btrfs remount merges options, so this only ADDS/updates the asserted keys
-# -- it never drops other mount options. A remount cannot un-set an option,
-# so declared remove-keys are reported but not applied live; the next mount
-# (or reboot) lands them. Automounted targets may simply be down; unmounted
-# and non-btrfs mounts are skipped with a note (the declaration here is
-# btrfs-flavored: compress=zstd:N).
+# Rows come from the processor's --plan (mount + asserts straight from the
+# declaration -- no jq/IFS parsing here), then:
+#   - systemd automounts report stacked findmnt rows (autofs then the real
+#     fs); the LAST row is the backing filesystem we mean to remount.
+#   - remount passes the RESOLVED source, not the fstab spec: mount(8)
+#     resolves a bare `remount <mount>` through fstab, and a stale or
+#     malformed spec there (this box's `/` line carried one until 2026-11-03)
+#     fails the whole remount.
+#   - btrfs remount merges options, so this only ADDS/updates asserted keys;
+#     a remount cannot un-set an option, so declared remove-keys land on the
+#     next mount (automount expiry or reboot), noted per row.
+#   - unmounted and non-btrfs mounts are skipped with a note.
 #
 # Root required (mount(8)); re-execs under sudo -n like the install leaf.
 
 : "${FSTAB_OPTIONS_JSON:?FSTAB_OPTIONS_JSON is required (env from DIR/etc/fstab.options.json)}"
 
 if [ "$(id -u)" -ne 0 ]; then
-  exec sudo -n env FSTAB_OPTIONS_JSON="$FSTAB_OPTIONS_JSON" "$0" "$@"
+  _node_bin="$(command -v node || true)"
+  exec sudo -n env \
+    FSTAB_OPTIONS_JSON="$FSTAB_OPTIONS_JSON" \
+    NODE_BIN="${_node_bin:-}" \
+    "$0" "$@"
 fi
+
+NODE="${NODE_BIN:-}"
+[ -x "$NODE" ] || NODE="$(command -v node || true)"
+[ -x "$NODE" ] || NODE="/usr/bin/node"
 
 _applied=0
 _skipped=0
 
-while IFS=$'\t' read -r _mount _asserts _removes; do
+while IFS=$'\t' read -r _mount _asserts; do
   [ -n "$_mount" ] || continue
-  [ -n "$_asserts" ] || { echo "apply-fstab-options: $_mount: nothing asserted, nothing to remount"; continue; }
   if ! findmnt --mountpoint "$_mount" >/dev/null 2>&1; then
     echo "apply-fstab-options: skip $_mount (not mounted; options land on next mount)"
     _skipped=$(( _skipped + 1 ))
     continue
   fi
-  # Stacked targets (systemd automount) report one row per layer: autofs then
-  # the real fs. The LAST row is the backing filesystem we mean to remount.
   _fstype="$(findmnt -n -o FSTYPE --mountpoint "$_mount" | tail -n 1)"
   if [ "$_fstype" != btrfs ]; then
     echo "apply-fstab-options: skip $_mount ($_fstype, not btrfs)"
     _skipped=$(( _skipped + 1 ))
     continue
   fi
-  # Remount by the RESOLVED source, not the fstab spec: mount(8) resolves a
-  # bare `remount <mount>` through fstab, and a stale spec there (this box:
-  # `/` says PARTLABEL=darkstar but the partition has no PARTLABEL, only the
-  # fs LABEL) fails with "can't find". findmnt's SOURCE is already resolved.
   _src="$(findmnt -n -o SOURCE --mountpoint "$_mount" | tail -n 1)"
   if mount -o "remount,$_asserts" "$_src" "$_mount"; then
     echo "apply-fstab-options: remounted $_mount with $_asserts"
@@ -52,17 +59,7 @@ while IFS=$'\t' read -r _mount _asserts _removes; do
     echo "apply-fstab-options: FAILED to remount $_mount with $_asserts" >&2
     exit 1
   fi
-  if [ -n "$_removes" ]; then
-    echo "apply-fstab-options: note: remove-keys ($_removes) cannot be unset by remount; effective on next mount" >&2
-  fi
-done < <(jq -r '
-  to_entries
-  | map([.key,
-         ((.value.assert // {}) | to_entries | map("\(.key)=\(.value|tostring)") | join(",")),
-         ((.value.remove // []) | map(tostring) | join(","))])
-  | .[]
-  | @tsv
-' "$FSTAB_OPTIONS_JSON")
+done < <("$NODE" "$DIR/bin/fstab-options.ts" --spec "$FSTAB_OPTIONS_JSON" --plan)
 
 echo "apply-fstab-options: $_applied remounted, $_skipped skipped"
 echo "apply-fstab-options: root-mount options chosen at boot (rootflags) still need a reboot"

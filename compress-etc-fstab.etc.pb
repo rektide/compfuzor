@@ -28,6 +28,15 @@
     # lives in /etc/kernel/cmdline; KERNEL_INSTALL propagates it into the
     # systemd-boot BLS entries (default: warns, next kernel-install picks it
     # up). Effective for the root mount on the next REBOOT.
+    #
+    # 2026-11-03: the matching /etc/fstab line for / was repaired by hand
+    # (it had never survived a remount): PARTLABEL=darkstar -> LABEL=darkstar
+    # (the partition has no PARTLABEL; the fs LABEL is what the kernel boots
+    # via root=LABEL=darkstar), subvolid=/root -> subvol=/root (subvolid is
+    # numeric; the old spelling failed fsconfig), space_cache ->
+    # space_cache=v2 (the fs runs the free-space-tree; remount refused to
+    # disable it). `mount -o remount /` works now, which also means
+    # systemd-remount-fs can finally apply fstab options on / at boot.
     KERNEL_PARAMS:
       - "rootflags=rw,compress={{COMPRESS}},subvol=/root"
 
@@ -42,9 +51,13 @@
       /mnt/darkstar:
         assert:
           compress: "{{COMPRESS}}"
+      # alchemical (nvme1n1p3) was NEVER compressed before 2026-11-02, and
+      # the zstd:7 experiment on it was undone the next day: it now asserts
+      # ABSENCE, so status flags it if compression ever creeps back in.
+      # (Its zstd:7-written extents from the one day stay compressed on
+      # disk; only new writes go back to uncompressed.)
       /mnt/alchemical:
-        assert:
-          compress: "{{COMPRESS}}"
+        remove: [compress]
 
     ETC_FILES:
       - name: fstab.options.json
@@ -93,9 +106,11 @@
       applied across both surfaces that actually decide it: the boot cmdline
       (`rootflags`, root mount only) and `/etc/fstab` (per mount).
 
-      Current declaration: `compress=zstd:7` on `/`, `/mnt/darkstar`, and
-      `/mnt/alchemical`, with the rootflags token
-      `rootflags=rw,compress=zstd:7,subvol=/root`.
+      Current declaration: `compress=zstd:7` on `/` and `/mnt/darkstar`
+      (rootflags token `rootflags=rw,compress=zstd:7,subvol=/root`);
+      `/mnt/alchemical` asserts compress ABSENT -- it was never compressed
+      before 2026-11-02, briefly got zstd:7 that day, and was undone
+      2026-11-03.
 
       ## Why this shape
 
@@ -107,7 +122,14 @@
         fstab `compress=` pin would override rootflags anyway -- the two
         surfaces must agree, which is why one playbook owns both.
       - Everything landed 2026-11-02 from zstd:3 (/ and /mnt/darkstar) and
-        no compression at all (/mnt/alchemical).
+        no compression at all (/mnt/alchemical); alchemical reverted to
+        uncompressed 2026-11-03.
+      - 2026-11-03: the `/` fstab line itself was repaired by hand -- it
+        had three defects and had never survived a remount:
+        `PARTLABEL=darkstar` -> `LABEL=darkstar` (no such PARTLABEL; the fs
+        LABEL is what the kernel boots), `subvolid=/root` -> `subvol=/root`
+        (subvolid is numeric), `space_cache` -> `space_cache=v2` (remount
+        cannot disable the free-space-tree). `mount -o remount /` works now.
 
       ## Driving it
 
