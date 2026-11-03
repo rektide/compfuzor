@@ -27,6 +27,12 @@ sources:
 
 # Package asks and sysext instances
 
+Operational usage — bins, flags, lifecycle, PATH caveats — lives in the
+README deployed with the manager (`/opt/sidepkg-main/README.md`, source:
+the `README` var in [`sidepkg.opt.pb`](/sidepkg.opt.pb)). This document
+keeps the deeper material: topology decisions, construction and Ansible
+concerns, trust mechanics, research receipts and history.
+
 [`sidepkg.opt.pb`](/sidepkg.opt.pb) deploys a manager whose
 `bin/assemble-sysext` accepts exact pacman package names or `repository/package`
 asks and produces **unpacked systemd extension trees**. It uses
@@ -208,12 +214,13 @@ is the default; claiming host-independent data is explicit.
 | Instance | Location and state |
 |---|---|
 | Hack Mono example | Canonical child `/opt/sidepkg-main/var/sysext-ttf-hack-nerd`, exposed at `/opt/sysext-ttf-hack-nerd`; portable-data Mono generation verified as above. Not registered or merged. |
-| Iosevka Term Mono | Manager-owned canonical child `/opt/sidepkg-main/var/sysext-ttf-iosevkaterm-nerd`, portable-data (`ID=_any`) Mono-only generation: `IosevkaTermNerdFontMono-{Regular,Bold,Italic,BoldItalic}.ttf` + license, 5 files, 53,402,977 bytes — folded in 2026-11-03 from the retired legacy-layout full-family directory (82 members skipped by selection). Not registered or merged. |
+| Iosevka Term full | Manager-owned canonical child `/opt/sidepkg-main/var/sysext-ttf-iosevkaterm-nerd`, portable-data (`ID=_any`) **full-family** generation: all 81 TTFs (default, Mono and Propo variants, every style) plus license, 82 files, 1,086,061,745 bytes — folded in 2026-11-03 from the retired legacy-layout real directory; an interim Mono-only generation (5 files, ~51 MB) remains retained under `var/generations/` but is not `current`. Not registered or merged. |
 
-The current Mono-only instance replaced an earlier full-family build on
-2026-11-03; the following verification narrative describes that retired
-legacy generation (kept as history — the same verification applies to the
-current generation, re-trusted against the same Valve signer).
+The current full-family portable generation replaced an earlier host-pinned
+full-family build (and, briefly, an interim Mono-only generation) on
+2026-11-03; the following verification narrative describes the retired
+legacy full-family build (kept as history — the same verification applies
+to the current generation, re-trusted against the same Valve signer).
 
 The legacy instance was a complete `extra-3.9/ttf-iosevkaterm-nerd`
 `3.4.0-2` build: 82 payload files (81 TTFs plus license) totaling

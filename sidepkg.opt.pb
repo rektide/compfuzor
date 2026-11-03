@@ -150,35 +150,95 @@
             fi
           done
     README: |
-      # {{NAME}}
+      # {{NAME}} — pacman packages as verified sysext instances
 
-      `bin/assemble-sysext PACKAGE` resolves and verifies one exact pacman
-      package and assembles an unpacked systemd extension. `repo/package` is
-      also accepted. Dependencies are recorded, not recursively installed.
+      Exact pacman package asks become **unpacked, signature-verified systemd
+      extension trees** under this directory, each rendered through
+      `sysext.opt.pb` and exposed at `{{SIDEPKG_EXPOSURE_ROOT}}/sysext-<package>`.
+      Nothing is installed into `/usr`, nothing runs package scripts, and
+      nothing is activated until you say so. On Deck, `/opt` is offload-backed:
+      assembled payloads survive OS updates.
 
-      With no arguments, `bin/assemble-sysext` assembles CONFIG's
-      `etc/packages.d/*.conf` into `etc/packages.txt`, then processes those asks.
-      `SIDEPKG_PACKAGES` seeds `packages.d/00-playbook.conf`; additional drop-ins
-      can be supplied through the ordinary CONFIG remote-input interface.
+      ## Lifecycle
 
-      Each resolved package is rendered through `sysext.opt.pb` with
-      `TYPE=sysext`, `INSTANCE=<package-name>`, beneath
-      `{{SIDEPKG_INSTANCES_ROOT}}`, exposed at `{{SIDEPKG_EXPOSURE_ROOT}}/sysext-<package>`.
-      This requires Ansible and a compfuzor checkout
-      on the assembly host: `{{SIDEPKG_COMPFUZOR_ROOT}}` (override with
-      `SIDEPKG_COMPFUZOR_ROOT` at generation or `--compfuzor` at assembly).
+          declare asks (etc/packages.d/)  →  bin/assemble-sysext  →  inspect
+          →  bin/install-sysext (sudo)    →  bin/status-font (verify)
 
-      `var/<literal-package-ask>` links to that instance's `var/`. For qualified
-      asks the slash is retained: `var/extra-3.9/ttf-hack-nerd`. Each instance
-      retains versioned generations and a `var/current` extension link.
+      ## Bins
 
-      Requirements: Node with native TypeScript support, pacman/pacman-conf,
-      curl, GnuPG, Python 3 and the archive tools reported by `--help`.
-      Generation does not install these tools. Assembly does not use sudo,
-      install pacman packages, run package scripts/hooks, or activate sysext.
+      - `bin/assemble-sysext [ASK...]` — resolve, download, verify, unpack.
+        With no arguments, assembles the CONFIG ask list (`etc/packages.txt`).
+        An ask is one exact package name or `repository/package` per argument.
+        Useful flags:
+        - `--plan` — resolve and print a JSON plan; download/render nothing
+        - `--portable-data` — write `ID=_any` release matching (survives OS
+          updates) instead of the default host-pinned matching
+        - `--include GLOB` — stage only matching payload members (repeatable;
+          licenses always kept). The default is the FULL package payload.
+        - `--instances-root DIR`, `--exposure-root DIR`, `--compfuzor DIR`
+      - `bin/install-sysext [PACKAGE...]` — deliberate activation (sudo).
+        With no arguments, registers every instance under `var/sysext-*`;
+        with positional packages, only those. Registers `var/current` as
+        `/var/lib/extensions/<instance>` discovery links (existing entries
+        are skipped loudly, never replaced), then runs one
+        `systemd-sysext refresh` and prints status.
+      - `bin/status-font [--sandbox FLATPAK-ID] [FAMILY...]` — read-only.
+        Per instance: completed generation / registration / merge state.
+        Per named family: exact fontconfig face counts on the host and,
+        with `--sandbox`, inside that flatpak (the `/run/host/fonts`
+        exposure check — e.g. `--sandbox com.rioterm.Rio`).
+      - `bin/config-assemble.sh --context canonical packages` — rebuild the
+        ask list from `etc/packages.d/*.conf` without assembling.
+      - Each instance directory (`var/sysext-<pkg>/`) carries its own
+        `bin/assemble-sysext` for rebuilds and keeps versioned generations
+        with receipts; `var/current` selects the active one.
 
-      `bin/assemble-sysext --help` documents selection and inspection options.
-      The package instance's README explains explicit systemd registration.
+      ## Declaring asks
+
+      `SIDEPKG_PACKAGES` seeds `etc/packages.d/00-playbook.conf`; further
+      `.conf` drop-ins add asks (one per line; `#` comments and blanks
+      allowed). Removing an ask does **not** delete its instance —
+      retirement is explicit (remove the instance directory yourself).
+
+      ## Release matching (host-pinning)
+
+      Default release metadata pins to the assembling host
+      (`ID=steamos`, `VERSION_ID=<image>`, `ARCHITECTURE`) — a SteamOS
+      update makes that generation ineligible at the next merge until
+      rebuilt (one `assemble-sysext` call; the archive is cached).
+      `--portable-data` writes `ID=_any` instead: the extension rides
+      across updates untouched. Data payloads (fonts) are safe as portable;
+      executable packages should stay pinned and rebuild per image.
+
+      ## Trust and receipts
+
+      Artifacts are verified against the system pacman keyring (scratch
+      copy; no keyring mutation). Downloaded archives, signatures, ansible
+      extra-vars and per-file manifests live under each instance's `var/`.
+      Dependencies are recorded, not installed.
+
+      ## Requirements and the PATH caveat
+
+      Assembly needs node (native TS), ansible-playbook, pacman-conf,
+      python3, zstd, gpg, curl — generation installs none of them, and
+      requires a compfuzor checkout on this host
+      (`{{SIDEPKG_COMPFUZOR_ROOT}}`). On this Deck the envdefault helper
+      drops `env.export`'s PATH pin (it only exports previously-unset
+      keys), so prefix invocations when a bin reports a missing tool:
+
+          export PATH=~/.local/share/mise/installs/node/26.8.2/bin:~/.local/share/uv/tools/ansible/bin:$PATH
+
+      ## Registration details
+
+      `install-sysext` links `var/current`; a later rebuild therefore needs
+      another `systemd-sysext refresh` to re-mount the new generation.
+      Refresh considers ALL discovered extensions. Merging makes the
+      affected hierarchy read-only until unmerged. If fontconfig keeps
+      stale caches after a merge, one `sudo fc-cache -f` clears them
+      (`status-font` is the instrument that tells you).
+
+      Architecture, construction notes, research receipts and history live
+      in the compfuzor checkout: `doc/sidepkg/README.md`.
   tasks:
     - name: Validate sidepkg package declarations
       ansible.builtin.assert:
