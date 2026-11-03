@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import uuid
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +39,29 @@ def render(playbook: str, options: dict[str, object]) -> None:
     }
     run(["ansible-playbook", "-i", "localhost,", "-c", "local", playbook,
          "-e", json.dumps(variables)])
+
+
+def test_standalone_default_preflight() -> None:
+    # Run the actual early base initialization and collision preflight only.
+    # No deployment tasks execute, and neither test creates anything under /opt.
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="preflight-", dir=SCRATCH) as tmp:
+        instance = f"preflight-{uuid.uuid4().hex}"
+        for options, prefix in (
+            ({}, Path("/opt")),
+            ({"USERMODE": True, "HOMEDIR": tmp}, Path(tmp) / ".local/opt"),
+        ):
+            variables = {"INSTANCE": instance, "BECOME": False, **options}
+            result = run([
+                "ansible-playbook", "-i", "localhost,", "-c", "local", "sysext.opt.pb",
+                "-e", json.dumps(variables), "--check", "--tags", "sidepkg-preflight",
+                "--skip-tags", "always", "-v",
+            ])
+            expected = prefix / "sidepkg-main/var" / f"sysext-{instance}"
+            assert f'"DIR": "{expected}"' in result.stdout, result.stdout
+            assert "TASK [Inspect standalone exposure]" in result.stdout
+            assert "TASK [Refuse a foreign standalone exposure]" in result.stdout
+            assert "TASK [Expose standalone instance]" not in result.stdout
 
 
 def test_sidepkg_render() -> None:
@@ -99,5 +123,6 @@ def test_sidepkg_render() -> None:
 
 
 if __name__ == "__main__":
+    test_standalone_default_preflight()
     test_sidepkg_render()
     print("sidepkg manager/config/child render passed")

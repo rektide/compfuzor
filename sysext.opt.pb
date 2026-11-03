@@ -73,18 +73,24 @@
           - INSTANCE is string
           - INSTANCE is match('^[A-Za-z0-9_+][A-Za-z0-9_.+@-]*$')
         fail_msg: Supply INSTANCE as the resolved pacman package name.
+    # Preflight runs before compfuzor.includes, but must use the very same
+    # base defaults (including USERMODE and explicit overrides) as the render.
+    - import_tasks: tasks/compfuzor/vars_base.tasks
+      tags: [sidepkg-preflight]
     - name: Inspect standalone exposure
       ansible.builtin.stat:
         path: "{{SIDEPKG_EXPOSURE_ROOT}}/sysext-{{INSTANCE}}"
         follow: false
       register: sidepkg_exposure
       when: not (SIDEPKG_EXPOSURE_BYPASS | bool) and DIR != SIDEPKG_EXPOSURE_ROOT ~ '/sysext-' ~ INSTANCE
+      tags: [sidepkg-preflight]
     - name: Refuse a foreign standalone exposure
       ansible.builtin.assert:
         that:
           - not sidepkg_exposure.stat.exists or (sidepkg_exposure.stat.islnk | default(false) and sidepkg_exposure.stat.lnk_source == DIR)
         fail_msg: "Exposure path collision at {{SIDEPKG_EXPOSURE_ROOT}}/sysext-{{INSTANCE}}; refusing to replace it."
       when: not (SIDEPKG_EXPOSURE_BYPASS | bool) and DIR != SIDEPKG_EXPOSURE_ROOT ~ '/sysext-' ~ INSTANCE
+      tags: [sidepkg-preflight]
     - import_tasks: tasks/compfuzor.includes
     - name: Expose standalone instance
       ansible.builtin.file:
