@@ -4,12 +4,14 @@ title: term-preserver deployment
 description: Standard rust-subsystem deployment at /opt/term-preserver-git; native SteamOS build via a Zig target linker; binary installed to /usr/local/bin.
 resource: /doc/term-preserver/README.md
 status: active
-generated: {by: 'model:glm-5.3', at: 2026-10-21}
+generated: {by: 'model:glm-5.3', at: 2026-11-03}
 sources:
   - resource: opencode://ses_ea4f8ada0ffewNWIOJfvKurc66
     title: tidy-tiger — publish term-preserver and settle the /opt deployment after repeated layout corrections
+  - resource: opencode://ses_e5f869de1ffeVuxGIMaXT4Z6IN
+    title: shiny-cactus — verify the live deck deployment, confirm the sudo precondition already done, push the embedded-SSH series
   - resource: /term-preserver.src.pb
-    title: The settled playbook: fixed /opt prefix, RUST_COPY, explicit build
+    title: "The settled playbook: fixed /opt prefix, RUST_COPY, explicit build"
   - resource: /afk-dim.src.pb
     title: RUST_COPY precedent for a real installed file
   - resource: /doc/subsys.md#build-time-version-manager-pins
@@ -29,8 +31,9 @@ utilities, `repo` is the source workspace, `etc → /etc/opt/term-preserver-git`
 operator actions (`bin/build.sh`, then `sudo bin/install.sh` where
 `GLOBAL_BINS_DIR` is root-managed).
 
-Source `main` is `db689551` on [GitHub](https://github.com/rektide/term-preserver)
-(and Tangled); the playbook clones GitHub over HTTPS.
+Source `main` is `72a373a4` on [GitHub](https://github.com/rektide/term-preserver)
+(the 13-commit embedded-SSH series, verified and pushed 2026-11-03; the Tangled
+mirror trails at `57990f7d`); the playbook clones GitHub over HTTPS.
 
 ## Provisioning
 
@@ -60,14 +63,24 @@ user-writable, so `bin/install.sh` needs no sudo there (it does locally).
   smoke test (relay, OSC passthrough, space-retry, q-quit) passed against
   `/usr/local/bin/term-preserver`. The earlier improvisations (`/opt/term-preserver`
   bare binary, `~/.cache/compfuzor/term-preserver` staging) are removed.
-- **Deck: staged.** Source clone built at `~/archive/rektide/term-preserver`
-  (SHA-256 `3256e6c4…`, PTY-smoke-tested), zig-cc + smoke.py at
-  `~/.local/share/compfuzor/`, `/etc/opt/term-preserver-git` created. Pending
-  only the one-time `sudo mkdir/chown` of `/opt/term-preserver-git`, then the
-  same render/build/install sequence (no further sudo).
+- **Deck (2026-11-03): deployed and verified.** The one-time
+  `sudo mkdir/chown` of `/opt/term-preserver-git` was already done (deck-owned
+  since Oct 21); the Oct 21 render lives there with
+  `repo → ~/archive/rektide/term-preserver` and
+  `etc → /etc/opt/term-preserver-git`. `/usr/local/bin/term-preserver` (real
+  file, Oct 27 build) and `tper` (symlink to it) are installed and answer
+  `--help`; a real-PTY smoke (relay, OSC passthrough, retry, quit) passed
+  against the installed binary. The deck clone is still `db689551` (no
+  `shell/`, no `tper.rs`), behind upstream: uplifting it needs the tta/tmax
+  sibling checkouts on deck (post-`90dc1b4a` path deps — `link-siblings.sh`
+  defaults to controller paths) and a re-render that includes the Zim lane,
+  since the Oct 21 render predates the playbook's `ZIM_MODULES` entry (no
+  `zim/` fragments in `etc/`, no `install-zim-user.sh` in `bin/`).
 
-Verification history: 179 nextest tests and clippy pass in the source checkout
-(relay tests need `CARGO_BIN_EXE_term-preserver` under nextest).
+Verification history: 243 nextest tests and clippy pass at `72a373a4`
+(2026-11-03; the sole clippy warning is in the sibling `tmux-interface-control`
+dependency); 179 at the `db689551` era (2026-10-21). Relay tests need
+`CARGO_BIN_EXE_term-preserver` under nextest.
 
 The [optional Rust artifact-delivery seed](/design/rust-delivery/seed0.gpt61s.md)
 sketches copying binaries to other systems instead of building there; it is not
