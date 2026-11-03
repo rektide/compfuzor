@@ -7,6 +7,8 @@ status: draft
 generated: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-02}
 modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-03}
 sources:
+  - resource: opencode://ses_e5f869c74ffeKEpyWHjDtI8mZE
+    title: First non-font instance — mise assembled as portable sysext, adoption and pacman-lane overlap assessed
   - resource: opencode://ses_e71b7f925ffeEi3xAOeVlLgp1m
     title: Manager activation/status bins, live status-font verification, and the portable Mono-only Iosevka fold-in
   - resource: opencode://ses_e60735c6fffeDGObvS0A4BCrtU
@@ -209,12 +211,31 @@ is the default; claiming host-independent data is explicit.
 
 ## Evidence and related work
 
-### Current font instances on Deck — 2026-11-03
+### Current instances on Deck — 2026-11-03
 
 | Instance | Location and state |
 |---|---|
 | Hack Mono example | Canonical child `/opt/sidepkg-main/var/sysext-ttf-hack-nerd`, exposed at `/opt/sysext-ttf-hack-nerd`; portable-data Mono generation verified as above. Not registered or merged. |
 | Iosevka Term full | Manager-owned canonical child `/opt/sidepkg-main/var/sysext-ttf-iosevkaterm-nerd`, portable-data (`ID=_any`) **full-family** generation: all 81 TTFs (default, Mono and Propo variants, every style) plus license, 82 files, 1,086,061,745 bytes — folded in 2026-11-03 from the retired legacy-layout real directory; an interim Mono-only generation (5 files, ~51 MB) remains retained under `var/generations/` but is not `current`. Not registered or merged. |
+| mise (first non-font) | Canonical child `/opt/sidepkg-main/var/sysext-mise`, exposed at `/opt/sysext-mise`; full `extra-3.9/mise` `2026.7.10-1` payload — 13 files, 87,290,740 bytes: `/usr/bin/mise` (stripped ELF, runs from the staged tree), bash/zsh/fish completions, man page, seven docs, license — portable-data (`ID=_any`), fully trusted Valve signer, generation `89e34e84ebe0f95e89276fb113807e93`. Assembled 2026-11-03; not registered or merged. |
+
+The mise instance extends the lane from data payloads to executables. The Arch
+package is one dynamically linked binary whose libraries (lua 5.1, bz2, zstd,
+openssl, glibc — verified by running `ldd` against the base image) all resolve
+in SteamOS `/usr`, so it rides across updates as portable data; the residual
+portable risk is a future image dropping one of those sonames, which breaks
+mise at exec until a rebuild — the host-pinned default exists for operators who
+want that gate enforced per image. Adoption is the merged `/usr`: after
+registration and refresh, the extension provides `/usr/bin/mise` system-wide —
+no shims, no `~/.local/bin`, update-surviving. Measured overlap on 2026-11-03:
+pacman already owned `mise 2026.7.10-1` in base `/usr`, byte-identical to the
+staged payload, so the extension shadows an existing install rather than
+filling an absence; `steamdeck-pacman.srv.pb`'s package list still names `mise`
+and should drop it after registration (with a deliberate `pacman -R mise` first
+if single ownership is wanted), because a pacman lane re-run writing into a
+read-only merged `/usr` fails, and OS updates re-diverge the two owners.
+`mise use` installs keep landing in `~/.local/share/mise/installs` on the
+offload partition, untouched by the `/usr` overlay.
 
 The current full-family portable generation replaced an earlier host-pinned
 full-family build (and, briefly, an interim Mono-only generation) on
