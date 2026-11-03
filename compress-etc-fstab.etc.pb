@@ -137,9 +137,9 @@
     STATUSES:
       - status-fstab-options.ts
 
-    # jq drives the shell leaves; already contributed by kernel_params, but
-    # declared here so the leaves stand alone if KERNEL_PARAMS ever moves.
-    PKGS: [jq]
+    # The TS leaves carry their own node resolution (NODE_BIN > SUDO_USER's
+    # mise installs > PATH > /usr/bin/node), so no runtime package needs
+    # ride along; kernel_params contributes jq on hosts that use it.
 
     README: |
       # compress-etc-fstab
@@ -223,14 +223,12 @@
         push a side bookmark, ff-merge on nano (nano's `main` tracks origin).
       - Runtime: Debian's /usr/bin/node there is v24 and CANNOT run
         TypeScript (gerbera-import's README documents ERR_NO_TYPESCRIPT).
-        The leaves resolve node as the invoking user and pass NODE_BIN
-        through the sudo boundary; driven as root directly, export
-        NODE_BIN=/home/rektide/.local/share/mise/installs/node/26.13.0/bin/node
-        (the absolute install, not the shim -- mise resolves per-HOME).
+        The leaves resolve node via NODE_BIN, else the sudo invoking user's
+        mise installs (SUDO_USER), so plain `sudo bash bin/install.sh` works.
       - No passwordless sudo on nano: the leaves' sudo -n re-exec needs a
         password there, so install/apply run interactively:
           ssh -t nanomachine
-          cd ~/src/compfuzor && ansible-playbook -i 'localhost,' -c local compress-etc-fstab.etc.pb -e PKGS_BYPASS=True -e APT_BYPASS=True
+          cd ~/src/compfuzor && sudo ansible-playbook -i 'localhost,' -c local compress-etc-fstab.etc.pb -e PKGS_BYPASS=True -e APT_BYPASS=True
           sudo bash /etc/opt/compress-etc-fstab/bin/install.sh
           sudo bash /etc/opt/compress-etc-fstab/bin/apply.sh
       - GRUB does not read /etc/kernel/cmdline: no rootflags on nano (see
