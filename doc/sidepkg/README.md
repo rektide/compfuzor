@@ -121,9 +121,11 @@ invoke `sysext.opt.pb` through the local connector, passing the resolved package
 name as `INSTANCE`. Ansible and the updated companion playbook must be available
 on the assembly machine.
 
-The earlier `~/sysext/sidepkg-prototype` deployment is historical test evidence.
 Normal Deck deployments use `/opt/sidepkg-main` and its `/opt/sysext-*` exposure
-links, relying on the existing bind mounts for persistence.
+links, relying on the existing bind mounts for persistence. The earlier
+`~/sysext` scratch tree was removed on 2026-11-03 after its textual receipts
+were archived under
+`/opt/sidepkg-main/var/.sidepkg/research-receipts/20261102-sysext/`.
 
 ## CONFIG enumerates the asks
 
@@ -187,6 +189,39 @@ is the default; claiming host-independent data is explicit.
 
 ## Evidence and related work
 
+### Current font instances on Deck — 2026-11-03
+
+| Instance | Location and state |
+|---|---|
+| Hack Mono example | Canonical child `/opt/sidepkg-main/var/sysext-ttf-hack-nerd`, exposed at `/opt/sysext-ttf-hack-nerd`; portable-data Mono generation verified as above. Not registered or merged. |
+| Iosevka Term full | Legacy-layout real directory `/opt/sysext-ttf-iosevkaterm-nerd`; manager alias `var/ttf-iosevkaterm-nerd` points at its `var/`. Not registered or merged. |
+
+The Iosevka Term instance is a complete `extra-3.9/ttf-iosevkaterm-nerd`
+`3.4.0-2` build: 82 payload files (81 TTFs plus license) totaling
+1,086,061,745 bytes, about 1.2 GiB on disk. Its manifest records the fully
+trusted Valve signer, no executed scriptlets and no installed dependencies; a
+2026-11-03 recheck verified every file's size and SHA-256 with zero mismatches.
+`fc-scan` identifies the expected IosevkaTerm Nerd Font, Mono and Propo
+families. Its release metadata is pinned to this host
+(`ID=steamos`, `VERSION_ID=3.9.5`, `ARCHITECTURE=x86-64`), so a SteamOS version
+bump makes this generation ineligible at the next merge unless it is rebuilt or
+relabelled deliberately.
+
+This is assembly, not installation or activation: no Iosevka package is
+installed under `/usr`, host `fc-list` shows no Iosevka/Nerd family, and the Rio
+configuration contains no explicit font-family setting. The font becomes
+visible only after operator registration and `systemd-sysext refresh`; Rio then
+needs a configuration choice or restart to use it.
+
+The Iosevka instance predates the manager-owned topology: it is a real
+`/opt/sysext-*` directory rather than an exposure symlink to a child under the
+manager's `var/`. It remains usable as an extension tree, but the current
+manager will not automatically adopt or migrate it; folding it into the new
+layout is a deliberate move. The full package carries all three IosevkaTerm
+variants (default, Mono, Propo) in every style. A terminal-only future build
+could select just `IosevkaTermNerdFontMono-{Regular,Bold,Italic,BoldItalic}.ttf`
+and reduce the payload from roughly a gibibyte to tens of megabytes.
+
 ### Verified in-place on Deck — 2026-11-03
 
 The manager and Hack Mono example now live on the existing `/opt` bind
@@ -207,7 +242,7 @@ identity. `fc-scan` again identifies the four Hack Nerd Font Mono styles.
 Recursive rendering uses the normal Deck checkout `/home/deck/src/compfuzor`.
 Only the sidepkg-owned source files were updated there; the existing manager's
 empty package-ask seed was preserved. The sample package was selected explicitly
-on the CLI. No production path depends on `~/sysext/sidepkg-prototype`.
+on the CLI. No production path depends on the removed `~/sysext` scratch tree.
 
 Receipts and predecessor backups are on Deck under
 `/opt/sidepkg-main/var/.sidepkg/deploy-receipts/20261103-layout/`:
@@ -219,9 +254,11 @@ registration or merge. The existing `/opt` permissions were sufficient.
 
 ### Historical scratch verification on Deck — 2026-11-02
 
-This predates the canonical-child topology above. The actual generated manager was exercised at
-`/home/deck/sysext/sidepkg-prototype/opt/sidepkg-main`, with its recursive
-Compfuzor source snapshot at `~/sysext/sidepkg-prototype/compfuzor`.
+This predates the canonical-child topology above. The actual generated manager
+was exercised at `~/sysext/sidepkg-prototype/opt/sidepkg-main`, with its
+recursive Compfuzor source snapshot at
+`~/sysext/sidepkg-prototype/compfuzor`. That scratch tree was removed after the
+receipts below were archived.
 
 - No-argument invocation assembled the CONFIG ask `extra-3.9/ttf-hack-nerd`.
   The real local Ansible connector rendered `sysext.opt.pb` with
@@ -244,10 +281,13 @@ Compfuzor source snapshot at `~/sysext/sidepkg-prototype/compfuzor`.
   to the alternate root; a link to the original `/home/...` path outside that
   alternate root was not discovered.
 
-Receipts on Deck under `~/sysext/sidepkg-prototype/`:
-`render-deck.sh`, `assemble-deck.sh`, `render-vars.json`, `render.log`,
-`config.log`, `plan.json`, `assemble-full.log`, `assemble-mono.log`,
-`plan-reuse.json`, `verification.json`, `fc-scan.txt`, and `discovery.json`. Full generation:
+Receipts archived on Deck under
+`/opt/sidepkg-main/var/.sidepkg/research-receipts/20261102-sysext/`
+(textual set only; the duplicated source snapshot and font payloads were not
+retained): `render-deck.sh`, `assemble-deck.sh`, `render-vars.json`,
+`render.log`, `config.log`, `plan.json`, `assemble-full.log`,
+`assemble-mono.log`, `plan-reuse.json`, `verification.json`, `fc-scan.txt`,
+and `discovery.json`, plus `archive.sha256`. Full generation:
 `cba16e1c7f7581c25300dcd29b7ab83a`; Mono generation:
 `3f59f23af5bcf920782cc0307173eb0d`.
 
@@ -269,8 +309,9 @@ manager/CONFIG/child render integration fixture and document checks.
   the verified Hack font artifact and explains cached URLs, signatures and the
   difference between package dependencies and build-environment metadata.
 - [Deck guide](/doc/deck/README.md) owns the persistence and operator privilege
-  model. Native extension research receipts remain on Deck at
-  `~/sysext/report.md` and `~/sysext/transcript.txt`.
+  model. Native extension research receipts are archived on Deck under
+  `/opt/sidepkg-main/var/.sidepkg/research-receipts/20261102-sysext/`
+  (`report.md`, `report0.md`, `transcript.txt`, `probe.sh`).
 - [CONFIG](/doc/config/README.md) owns the declaration/assembly/runtime interface
   reused for package asks; no new package-list registry is introduced here.
 - [`tests/integration/sidepkg.test.py`](/tests/integration/sidepkg.test.py)
