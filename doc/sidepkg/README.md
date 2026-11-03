@@ -5,8 +5,10 @@ description: Sidepkg's CONFIG package receiver, recursive per-package Compfuzor 
 resource: /doc/sidepkg/README.md
 status: draft
 generated: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-02}
-modified: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-03}
+modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-03}
 sources:
+  - resource: opencode://ses_e71b7f925ffeEi3xAOeVlLgp1m
+    title: Manager activation/status bins, live status-font verification, and the portable Mono-only Iosevka fold-in
   - resource: opencode://ses_e60735c6fffeDGObvS0A4BCrtU
     title: Implement canonical manager-owned children and safe exposed symlinks
   - resource: opencode://ses_e711270bcffeMTDwGy9SwqUGwq
@@ -176,6 +178,18 @@ Refresh considers **all** discovered extensions. No service enablement, reboot,
 font-cache rebuild or Rio restart is performed by the builder. Those remain
 separate runtime verification/activation steps.
 
+Two manager bins turn those separate steps into explicit verbs:
+
+- `bin/install-sysext [PACKAGE...]` — registers canonical instances'
+  `var/current` as `/var/lib/extensions` discovery links (skipping existing
+  entries loudly), then runs one `systemd-sysext refresh`. Sudo, deliberate
+  activation, manager-level: no per-instance installer exists.
+- `bin/status-font [--sandbox FLATPAK-ID] [FAMILY...]` — read-only report:
+  per instance, completed generation / registration / merge state; for each
+  named family, exact fontconfig face counts (`fc-list :family=…`) on the
+  host and, with `--sandbox`, inside a flatpak's font view — the
+  `/run/host/fonts` exposure check (e.g. `--sandbox com.rioterm.Rio`).
+
 Default sysext merging makes the affected hierarchy read-only. A `/usr`-only
 extension leaves `/opt` untouched, but ordinary package installation into `/usr`
 requires coordinating unmerge/refresh. A read-only overlay does not freeze a
@@ -194,9 +208,14 @@ is the default; claiming host-independent data is explicit.
 | Instance | Location and state |
 |---|---|
 | Hack Mono example | Canonical child `/opt/sidepkg-main/var/sysext-ttf-hack-nerd`, exposed at `/opt/sysext-ttf-hack-nerd`; portable-data Mono generation verified as above. Not registered or merged. |
-| Iosevka Term full | Legacy-layout real directory `/opt/sysext-ttf-iosevkaterm-nerd`; manager alias `var/ttf-iosevkaterm-nerd` points at its `var/`. Not registered or merged. |
+| Iosevka Term Mono | Manager-owned canonical child `/opt/sidepkg-main/var/sysext-ttf-iosevkaterm-nerd`, portable-data (`ID=_any`) Mono-only generation: `IosevkaTermNerdFontMono-{Regular,Bold,Italic,BoldItalic}.ttf` + license, 5 files, 53,402,977 bytes — folded in 2026-11-03 from the retired legacy-layout full-family directory (82 members skipped by selection). Not registered or merged. |
 
-The Iosevka Term instance is a complete `extra-3.9/ttf-iosevkaterm-nerd`
+The current Mono-only instance replaced an earlier full-family build on
+2026-11-03; the following verification narrative describes that retired
+legacy generation (kept as history — the same verification applies to the
+current generation, re-trusted against the same Valve signer).
+
+The legacy instance was a complete `extra-3.9/ttf-iosevkaterm-nerd`
 `3.4.0-2` build: 82 payload files (81 TTFs plus license) totaling
 1,086,061,745 bytes, about 1.2 GiB on disk. Its manifest records the fully
 trusted Valve signer, no executed scriptlets and no installed dependencies; a
