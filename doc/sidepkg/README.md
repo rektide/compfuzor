@@ -5,11 +5,12 @@ description: Sidepkg's CONFIG package receiver, recursive per-package Compfuzor 
 resource: /doc/sidepkg/README.md
 status: draft
 generated: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-02}
+modified: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-03}
 sources:
   - resource: opencode://ses_e60735c6fffeDGObvS0A4BCrtU
     title: Implement canonical manager-owned children and safe exposed symlinks
   - resource: opencode://ses_e711270bcffeMTDwGy9SwqUGwq
-    title: User selects declared package instances and literal aliases; parent integrates CONFIG/playbooks, corrects XZ support and verifies assembly on Deck
+    title: User selects package instances and literal aliases, then manager-owned /opt storage; parent integrates and verifies the Deck deployments
   - resource: opencode://ses_e61e0c65effeW52F2vDT30ePUK
     title: Delegated package resolver, verifier and extension assembly implementation
   - resource: opencode://ses_e710eec62ffeRUkaxUnJHYWA1o
@@ -101,9 +102,9 @@ rotate through mirrors. Groups, virtual providers and version expressions are
 not package asks; choose an exact package or `repository/package`.
 
 Directory permissions still apply. The runtime never invokes sudo. On Deck,
-generation must use the operator's established writable directories or a scratch
-prefix and typed `BECOME: false`; elevated commands belong in the operator's
-terminal. Generate-only commands do not install missing tools.
+use the established writable `/opt` bind and typed `BECOME: false`; elevated
+commands belong in the operator's terminal. Generate-only commands do not
+install missing tools.
 
 `SIDEPKG_INSTANCES_ROOT` defaults to the manager's `DIR/var`;
 `SIDEPKG_EXPOSURE_ROOT` defaults to `OPTS_DIR` (`/opt`). The corresponding
@@ -120,9 +121,9 @@ invoke `sysext.opt.pb` through the local connector, passing the resolved package
 name as `INSTANCE`. Ansible and the updated companion playbook must be available
 on the assembly machine.
 
-For an unprivileged scratch deployment on the Deck, use a home-backed `OPTS_DIR`
-and set `SIDEPKG_COMPFUZOR_ROOT` to the target checkout. That changes both the
-manager and default child homes without changing the package-instance convention.
+The earlier `~/sysext/sidepkg-prototype` deployment is historical test evidence.
+Normal Deck deployments use `/opt/sidepkg-main` and its `/opt/sysext-*` exposure
+links, relying on the existing bind mounts for persistence.
 
 ## CONFIG enumerates the asks
 
@@ -185,6 +186,36 @@ freedom, scriptlet effects or ABI compatibility. Host-specific release matching
 is the default; claiming host-independent data is explicit.
 
 ## Evidence and related work
+
+### Verified in-place on Deck — 2026-11-03
+
+The manager and Hack Mono example now live on the existing `/opt` bind
+(`/dev/nvme0n1p8[/.steamos/offload/opt]`, ext4, read-write). The real package
+deployment is `/opt/sidepkg-main/var/sysext-ttf-hack-nerd`; the normal exposure
+`/opt/sysext-ttf-hack-nerd` is a symlink to it. The literal ask alias
+`/opt/sidepkg-main/var/extra-3.9/ttf-hack-nerd` resolves to its `var/`.
+
+The generated manager assembled `extra-3.9/ttf-hack-nerd` with the portable-data
+Mono selection above. Verification checked the exposure and alias targets,
+five payload files totaling 10,699,208 bytes, every manifest file hash and the
+fully trusted Valve signature. Running the child's `bin/assemble-sysext --plan`
+through its `/opt/sysext-ttf-hack-nerd` exposure works and reports reuse of the
+current generation. Its digest remains `3f59f23af5bcf920782cc0307173eb0d`, matching
+the earlier scratch build: changing the deployment home did not change payload
+identity. `fc-scan` again identifies the four Hack Nerd Font Mono styles.
+
+Recursive rendering uses the normal Deck checkout `/home/deck/src/compfuzor`.
+Only the sidepkg-owned source files were updated there; the existing manager's
+empty package-ask seed was preserved. The sample package was selected explicitly
+on the CLI. No production path depends on `~/sysext/sidepkg-prototype`.
+
+Receipts and predecessor backups are on Deck under
+`/opt/sidepkg-main/var/.sidepkg/deploy-receipts/20261103-layout/`:
+`manager-before.tar`, `source-before.tar`, `before.sha256`, `opt-mount.txt`,
+`deploy-deck.sh`, `render-vars.json`, `render.log`, `plan.json`, `assemble.log`,
+`exposed-plan.json`, `verification.json`, and `fc-scan.txt`. Generation and
+assembly ran as `deck`, with no sudo, package installation, extension
+registration or merge. The existing `/opt` permissions were sufficient.
 
 ### Historical scratch verification on Deck — 2026-11-02
 
