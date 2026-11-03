@@ -8,8 +8,9 @@
     # (rootflags for the root mount) and /etc/fstab (every other mount).
     # Found here 2026-11-02: rootflags said compress=zstd:3 AND fstab pinned
     # zstd:3 on / and /mnt/darkstar, while /mnt/alchemical (nvme1n1p3) was
-    # never compressed. This playbook raises all three to zstd:7 and makes
-    # the whole thing declared + drift-reported.
+    # never compressed. All three now assert zstd:7, declared + drift-
+    # reported. (alchemical: on 2026-11-02, reverted 2026-11-03, back on
+    # later the same day -- the declaration file carries the history.)
     #
     # Why both surfaces: btrfs on this kernel (7.1.0-debplus.1) is built in
     # and exposes ZERO module parameters (checked: no /sys/module/btrfs/
@@ -51,13 +52,13 @@
       /mnt/darkstar:
         assert:
           compress: "{{COMPRESS}}"
-      # alchemical (nvme1n1p3) was NEVER compressed before 2026-11-02, and
-      # the zstd:7 experiment on it was undone the next day: it now asserts
-      # ABSENCE, so status flags it if compression ever creeps back in.
-      # (Its zstd:7-written extents from the one day stay compressed on
-      # disk; only new writes go back to uncompressed.)
+      # alchemical (nvme1n1p3): never compressed before 2026-11-02, zstd:7
+      # that day, reverted the next morning, back on the same day. Extents
+      # written during each era keep their level; this setting governs new
+      # writes only.
       /mnt/alchemical:
-        remove: [compress]
+        assert:
+          compress: "{{COMPRESS}}"
 
     ETC_FILES:
       - name: fstab.options.json
@@ -106,11 +107,11 @@
       applied across both surfaces that actually decide it: the boot cmdline
       (`rootflags`, root mount only) and `/etc/fstab` (per mount).
 
-      Current declaration: `compress=zstd:7` on `/` and `/mnt/darkstar`
-      (rootflags token `rootflags=rw,compress=zstd:7,subvol=/root`);
-      `/mnt/alchemical` asserts compress ABSENT -- it was never compressed
-      before 2026-11-02, briefly got zstd:7 that day, and was undone
-      2026-11-03.
+      Current declaration: `compress=zstd:7` on `/`, `/mnt/darkstar`, and
+      `/mnt/alchemical`, with the rootflags token
+      `rootflags=rw,compress=zstd:7,subvol=/root`. (alchemical: never
+      compressed before 2026-11-02, on that day, off the next morning, back
+      on the same day -- extents from each era keep their level.)
 
       ## Why this shape
 
