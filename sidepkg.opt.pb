@@ -139,14 +139,14 @@
             systemd-sysext status 2>/dev/null | grep -q "$kid" && merged="merged"
             printf '  %-40s %s %s %s\n' "$kid" "$gen" "$reg" "$merged"
           done
-          [ "${#families[@]}" -gt 0 ] || exit 0
+          [ "${{'{#'}}families[@]}" -gt 0 ] || exit 0
           echo "font visibility:"
           for family in "${families[@]}"; do
-            n=$(fc-list 2>/dev/null | grep -ci "$family" || true)
-            printf '  %-40s host fc-list: %s\n' "$family" "$n"
+            n=$(fc-list :family "$family" 2>/dev/null | wc -l)
+            printf '  %-40s host faces: %s\n' "$family" "$n"
             if [ -n "$sandbox" ]; then
-              m=$(flatpak run --command=fc-list "$sandbox" 2>/dev/null | grep -ci "$family" || true)
-              printf '  %-40s %s fc-list: %s\n' "$family" "$sandbox" "$m"
+              m=$(flatpak run --command=fc-list "$sandbox" :family "$family" 2>/dev/null | wc -l)
+              printf '  %-40s %s faces: %s\n' "$family" "$sandbox" "$m"
             fi
           done
     README: |
