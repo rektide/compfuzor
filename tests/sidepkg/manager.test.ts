@@ -140,7 +140,9 @@ describe("runAssemble orchestration", () => {
     assert.equal(vars.INSTANCE, "ttf-hack-nerd");
     assert.equal(vars.SIDEPKG_MANAGER_DIR, world.root);
     assert.equal(vars.SIDEPKG_PACKAGE, "test-extra/ttf-hack-nerd");
-    assert.equal(vars.OPTS_DIR, world.instancesRoot);
+    assert.equal(vars.DIR, path.dirname(varDir));
+    assert.equal(vars.SIDEPKG_EXPOSURE_BYPASS, true);
+    assert.equal(await fsp.realpath(path.join(base, "sysext-ttf-hack-nerd")), path.dirname(varDir));
     assert.equal(vars.BECOME, false);
     assert.equal(vars.PKGS_BYPASS, true);
     assert.equal(vars.APT_BYPASS, true);
@@ -161,7 +163,11 @@ describe("runAssemble orchestration", () => {
     // Manager var holds only ask aliases and hidden builder scratch; the
     // scratch GPG homes are removed after use.
     const managerVar = path.join(world.root, "var");
-    assert.deepEqual((await fsp.readdir(managerVar)).sort(), [".sidepkg", "test-extra"]);
+    assert.deepEqual((await fsp.readdir(managerVar)).sort(), [
+      ".sidepkg",
+      "sysext-ttf-hack-nerd",
+      "test-extra",
+    ]);
     assert.deepEqual(await fsp.readdir(path.join(managerVar, ".sidepkg")), []);
     await assert.rejects(() => fsp.access(path.join(varDir, ".lock")));
   });
@@ -461,6 +467,7 @@ describe("runAssemble orchestration", () => {
     assert.equal(hack.status, "resolved");
     assert.equal(hack.version, "5.0.0-1");
     assert.equal(hack.instanceDir, path.join(world.instancesRoot, "sysext-ttf-hack-nerd"));
+    assert.equal(hack.exposurePath, path.join(base, "sysext-ttf-hack-nerd"));
     assert.match(hack.currentDigest!, /^[0-9a-f]{32}$/);
     assert.equal(hack.wouldReuse, true);
     const missing = plan.planOutput!.asks[1]!;
@@ -499,6 +506,54 @@ describe("instance ownership", () => {
       { name, version: "1.0-1", arch: "any", files: [{ path: "usr/share/x", content: "x" }] },
       repo,
     );
+
+  it("refuses old real-directory and foreign symlink exposures before rendering or changing current", async () => {
+    const name = "ttf-hack-nerd";
+    const exposure = path.join(base, `sysext-${name}`);
+    const varDir = instanceVar(name);
+    const current = await fsp.readlink(path.join(varDir, "current"));
+    const calls = ansibleCalls.length;
+    await fsp.unlink(exposure);
+    await fsp.mkdir(exposure);
+    const oldLayout = await assemble([name]);
+    assert.match(oldLayout.outcomes[0]!.error!, /exposure path collision/);
+    assert.equal(await fsp.readlink(path.join(varDir, "current")), current);
+    assert.equal(ansibleCalls.length, calls);
+    await fsp.rmdir(exposure);
+    await fsp.symlink("foreign", exposure);
+    const foreign = await assemble([name]);
+    assert.match(foreign.outcomes[0]!.error!, /exposure path collision/);
+    assert.equal(await fsp.readlink(exposure), "foreign");
+    assert.equal(await fsp.readlink(path.join(varDir, "current")), current);
+    await fsp.unlink(exposure);
+    await fsp.symlink(path.relative(base, path.dirname(varDir)), exposure);
+  });
+
+  it("detects canonical-child and literal-ask namespace collisions before effects", async () => {
+    await addSimple("collision");
+    await addSimple("sysext-collision");
+    const calls = ansibleCalls.length;
+    await assert.rejects(
+      () => assemble(["collision", "sysext-collision"]),
+      /alias .* collides with canonical child/,
+    );
+    assert.equal(ansibleCalls.length, calls);
+    await assert.rejects(() => fsp.lstat(path.join(world.instancesRoot, "sysext-collision")));
+  });
+
+  it("accepts an expected dangling exposure and makes its child reachable", async () => {
+    await addSimple("dangling-pkg");
+    const exposure = path.join(base, "sysext-dangling-pkg");
+    const child = path.join(world.instancesRoot, "sysext-dangling-pkg");
+    await fsp.symlink(path.relative(base, child), exposure);
+    const result = await assemble(["dangling-pkg"]);
+    assert.equal(
+      result.outcomes[0]!.status,
+      "assembled",
+      result.outcomes[0]!.error ?? "unexpected failure",
+    );
+    assert.equal(await fsp.realpath(exposure), child);
+  });
 
   it("refuses foreign directories without ownership evidence", async () => {
     await addSimple("foreign-pkg");

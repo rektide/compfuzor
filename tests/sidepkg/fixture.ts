@@ -397,7 +397,7 @@ export interface FakeWorld {
 export const createFakeWorld = async (): Promise<FakeWorld> => {
   const base = await tmpRoot("sidepkg-world");
   const root = path.join(base, "manager");
-  const instancesRoot = path.join(base, "instances");
+  const instancesRoot = path.join(root, "var");
   const checkout = path.join(base, "checkout");
   const confDir = path.join(base, "pacman");
   const dbPath = path.join(confDir, "db");
@@ -450,7 +450,7 @@ export const createFakeWorld = async (): Promise<FakeWorld> => {
 
   await fsp.writeFile(
     path.join(root, "etc", "sidepkg.json"),
-    `${JSON.stringify({ instancesRoot, compfuzor: checkout }, null, 2)}\n`,
+    `${JSON.stringify({ instancesRoot, exposureRoot: base, compfuzor: checkout }, null, 2)}\n`,
   );
 
   const world: FakeWorld = {

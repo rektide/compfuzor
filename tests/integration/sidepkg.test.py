@@ -46,7 +46,7 @@ def test_sidepkg_render() -> None:
         scratch = Path(tmp)
         prefix = scratch / "opt space"
         manager = prefix / "sidepkg-main"
-        child = prefix / "sysext-ttf-hack-nerd"
+        child = manager / "var/sysext-ttf-hack-nerd"
         options = {
             "OPTS_DIR": str(prefix),
             "SIDEPKG_PACKAGES": ["extra-3.9/ttf-hack-nerd"],
@@ -56,7 +56,7 @@ def test_sidepkg_render() -> None:
         assert (manager / "etc").is_dir() and not (manager / "etc").is_symlink()
         assert (manager / "var").is_dir()
         config = json.loads((manager / "etc/sidepkg.json").read_text())
-        assert config == {"instancesRoot": str(prefix), "compfuzor": str(ROOT)}
+        assert config == {"instancesRoot": str(manager / "var"), "exposureRoot": str(prefix), "compfuzor": str(ROOT)}
         for name in ("assemble-sysext", "assemble-sysext.ts", "package.py", "config-assemble.sh"):
             assert os.access(manager / "bin" / name, os.X_OK), name
         run([str(manager / "bin/assemble-sysext"), "--help"], cwd=scratch)
@@ -76,13 +76,17 @@ def test_sidepkg_render() -> None:
         run(assemble, cwd=scratch)
         assert "extra-3.9/" not in (manager / "etc/packages.txt").read_text()
 
-        render("sysext.opt.pb", {
+        child_options = {
             "OPTS_DIR": str(prefix),
             "INSTANCE": "ttf-hack-nerd",
             "SIDEPKG_MANAGER_DIR": str(manager),
             "SIDEPKG_PACKAGE": "extra-3.9/ttf-hack-nerd",
-        })
+        }
+        render("sysext.opt.pb", child_options)
         assert (child / "var").is_dir()
+        assert (prefix / "sysext-ttf-hack-nerd").resolve() == child
+        run([str(prefix / "sysext-ttf-hack-nerd/bin/assemble-sysext"), "--help"], cwd=scratch)
+        render("sysext.opt.pb", child_options)  # existing correct link is idempotent
         assert not (child / "var/current").exists(), "render must not build or activate a package"
         assert json.loads((child / "etc/package.json").read_text()) == {
             "package": "extra-3.9/ttf-hack-nerd",

@@ -11,6 +11,10 @@
     GLOBAL_BINS_BYPASS: true
     PKGS_BYPASS: true
     SIDEPKG_MANAGER_DIR: "{{OPTS_DIR}}/sidepkg-main"
+    SIDEPKG_INSTANCES_ROOT: "{{SIDEPKG_MANAGER_DIR}}/var"
+    SIDEPKG_EXPOSURE_ROOT: "{{OPTS_DIR}}"
+    SIDEPKG_EXPOSURE_BYPASS: false
+    DIR: "{{SIDEPKG_INSTANCES_ROOT}}/sysext-{{INSTANCE}}"
     SIDEPKG_PACKAGE: "{{INSTANCE}}"
     ENV:
       PATH: /home/deck/.local/share/mise/installs/node/26.8.2/bin:$PATH
@@ -69,4 +73,23 @@
           - INSTANCE is string
           - INSTANCE is match('^[A-Za-z0-9_+][A-Za-z0-9_.+@-]*$')
         fail_msg: Supply INSTANCE as the resolved pacman package name.
+    - name: Inspect standalone exposure
+      ansible.builtin.stat:
+        path: "{{SIDEPKG_EXPOSURE_ROOT}}/sysext-{{INSTANCE}}"
+        follow: false
+      register: sidepkg_exposure
+      when: not (SIDEPKG_EXPOSURE_BYPASS | bool) and DIR != SIDEPKG_EXPOSURE_ROOT ~ '/sysext-' ~ INSTANCE
+    - name: Refuse a foreign standalone exposure
+      ansible.builtin.assert:
+        that:
+          - not sidepkg_exposure.stat.exists or (sidepkg_exposure.stat.islnk | default(false) and sidepkg_exposure.stat.lnk_source == DIR)
+        fail_msg: "Exposure path collision at {{SIDEPKG_EXPOSURE_ROOT}}/sysext-{{INSTANCE}}; refusing to replace it."
+      when: not (SIDEPKG_EXPOSURE_BYPASS | bool) and DIR != SIDEPKG_EXPOSURE_ROOT ~ '/sysext-' ~ INSTANCE
     - import_tasks: tasks/compfuzor.includes
+    - name: Expose standalone instance
+      ansible.builtin.file:
+        src: "{{DIR}}"
+        dest: "{{SIDEPKG_EXPOSURE_ROOT}}/sysext-{{INSTANCE}}"
+        state: link
+        force: false
+      when: not (SIDEPKG_EXPOSURE_BYPASS | bool) and DIR != SIDEPKG_EXPOSURE_ROOT ~ '/sysext-' ~ INSTANCE

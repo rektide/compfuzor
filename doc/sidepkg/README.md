@@ -6,6 +6,8 @@ resource: /doc/sidepkg/README.md
 status: draft
 generated: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-02}
 sources:
+  - resource: opencode://ses_e60735c6fffeDGObvS0A4BCrtU
+    title: Implement canonical manager-owned children and safe exposed symlinks
   - resource: opencode://ses_e711270bcffeMTDwGy9SwqUGwq
     title: User selects declared package instances and literal aliases; parent integrates CONFIG/playbooks, corrects XZ support and verifies assembly on Deck
   - resource: opencode://ses_e61e0c65effeW52F2vDT30ePUK
@@ -39,24 +41,27 @@ For the ask `extra-3.9/ttf-hack-nerd`, the default layout is:
   etc/sidepkg.json
   etc/packages.d/00-playbook.conf
   etc/packages.txt                       # CONFIG-assembled asks
-  var/extra-3.9/ttf-hack-nerd             # symlink to the child's var/
-      -> /opt/sysext-ttf-hack-nerd/var
+  var/extra-3.9/ttf-hack-nerd -> ../sysext-ttf-hack-nerd/var
+  var/sysext-ttf-hack-nerd/               # canonical TYPE=sysext child
+    bin/assemble-sysext                    # rebuild via its manager
+    etc/package.json
+    var/                                  # artifacts, receipts, generations
+      current -> generations/.../sysext-ttf-hack-nerd
+      generations/.../sysext-ttf-hack-nerd/
+        usr/share/fonts/...
+        usr/share/licenses/...
+        usr/lib/extension-release.d/extension-release.sysext-ttf-hack-nerd
 
-/opt/sysext-ttf-hack-nerd/                # TYPE=sysext INSTANCE=ttf-hack-nerd
-  bin/assemble-sysext                    # rebuild this package via its manager
-  etc/package.json
-  var/                                  # artifacts, receipts, generations
-    current -> generations/.../sysext-ttf-hack-nerd
-    generations/.../sysext-ttf-hack-nerd/
-      usr/share/fonts/...
-      usr/share/licenses/...
-      usr/lib/extension-release.d/extension-release.sysext-ttf-hack-nerd
+/opt/sysext-ttf-hack-nerd -> /opt/sidepkg-main/var/sysext-ttf-hack-nerd
 ```
 
 The original ask's slash is retained in the manager's alias path. An unqualified
 ask uses `var/ttf-hack-nerd`. Both can identify the same canonical instance;
 aliases are not extra payload copies. Package versions and provenance belong in
 the build receipts, rather than making a new Compfuzor instance per version.
+Canonical child names and literal aliases share `var/`: conflicting asks are
+rejected, not renamed. A foreign exposure or an old real `/opt/sysext-*`
+directory is a collision; nothing is replaced or migrated automatically.
 
 On Deck, `/opt` is backed by the persistent home/offload filesystem. The optional
 systemd discovery link is the only item that needs to live on the small `/var`
@@ -76,7 +81,8 @@ ansible-playbook -i 'localhost,' -c local sidepkg.opt.pb \
 /opt/sidepkg-main/bin/assemble-sysext extra-3.9/ttf-hack-nerd
 ```
 
-`--plan` resolves asks without downloading or rendering instances. For a selected
+`--plan` resolves asks and reports canonical and exposed paths without downloading
+or rendering instances. For a selected
 font variant, quote the member pattern so the shell does not expand it:
 
 ```sh
@@ -99,7 +105,14 @@ generation must use the operator's established writable directories or a scratch
 prefix and typed `BECOME: false`; elevated commands belong in the operator's
 terminal. Generate-only commands do not install missing tools.
 
-`SIDEPKG_INSTANCES_ROOT` defaults to `OPTS_DIR` (`/opt`).
+`SIDEPKG_INSTANCES_ROOT` defaults to the manager's `DIR/var`;
+`SIDEPKG_EXPOSURE_ROOT` defaults to `OPTS_DIR` (`/opt`). The corresponding
+assembly overrides are `--instances-root` and `--exposure-root`. Recursive
+rendering receives the canonical `DIR` explicitly; standalone `sysext.opt.pb`
+uses the same defaults and checks the exposure before rendering. A correct link
+is idempotent, including when dangling. Historical scratch deployments and
+previous layouts remain untouched; changing layout does not change the digest
+of identical payload inputs, but no old generations are automatically moved.
 `SIDEPKG_COMPFUZOR_ROOT` defaults to the generating checkout's `playbook_dir`.
 **For remote generation, set it to the checkout on the target**, not the
 controller's checkout. The assembler uses that checkout and its `ansible.cfg` to
@@ -173,9 +186,9 @@ is the default; claiming host-independent data is explicit.
 
 ## Evidence and related work
 
-### Verified on Deck — 2026-11-02
+### Historical scratch verification on Deck — 2026-11-02
 
-The actual generated manager was exercised at
+This predates the canonical-child topology above. The actual generated manager was exercised at
 `/home/deck/sysext/sidepkg-prototype/opt/sidepkg-main`, with its recursive
 Compfuzor source snapshot at `~/sysext/sidepkg-prototype/compfuzor`.
 

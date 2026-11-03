@@ -12,7 +12,8 @@
     GLOBAL_BINS_BYPASS: true
     PKGS_BYPASS: true
     SIDEPKG_PACKAGES: []
-    SIDEPKG_INSTANCES_ROOT: "{{OPTS_DIR}}"
+    SIDEPKG_INSTANCES_ROOT: "{{DIR}}/var"
+    SIDEPKG_EXPOSURE_ROOT: "{{OPTS_DIR}}"
     # Recursive instance rendering runs on the machine assembling packages.
     # Override when that machine's checkout has a different path.
     SIDEPKG_COMPFUZOR_ROOT: "{{playbook_dir}}"
@@ -32,6 +33,7 @@
       - name: sidepkg.json
         content: >-
           {{ {'instancesRoot': SIDEPKG_INSTANCES_ROOT,
+              'exposureRoot': SIDEPKG_EXPOSURE_ROOT,
               'compfuzor': SIDEPKG_COMPFUZOR_ROOT} | to_nice_json }}
     CONFIG_CONTEXT: canonical
     CONFIG_CONTEXTS_BYPASS: true
@@ -79,7 +81,8 @@
 
       Each resolved package is rendered through `sysext.opt.pb` with
       `TYPE=sysext`, `INSTANCE=<package-name>`, beneath
-      `{{SIDEPKG_INSTANCES_ROOT}}`. This requires Ansible and a compfuzor checkout
+      `{{SIDEPKG_INSTANCES_ROOT}}`, exposed at `{{SIDEPKG_EXPOSURE_ROOT}}/sysext-<package>`.
+      This requires Ansible and a compfuzor checkout
       on the assembly host: `{{SIDEPKG_COMPFUZOR_ROOT}}` (override with
       `SIDEPKG_COMPFUZOR_ROOT` at generation or `--compfuzor` at assembly).
 

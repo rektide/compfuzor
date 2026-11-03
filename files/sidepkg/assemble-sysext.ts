@@ -28,10 +28,12 @@
  * keyring mutation, no sudo, no activation/registration, no pruning.
  *
  * Manager layout (--root, default /opt/sidepkg-main):
- *   etc/sidepkg.json    {instancesRoot, compfuzor} emitted by the manager
+ *   etc/sidepkg.json    {instancesRoot, exposureRoot, compfuzor}
  *   etc/packages.txt    CONFIG-assembled asks (one per line, # comments)
  *   var/<ask>           symlink to the canonical instance's var/
  *   var/.sidepkg/       builder scratch (GPG verification homes)
+ *   var/sysext-<package>/ canonical child (default instancesRoot)
+ * Exposure: exposureRoot/sysext-<package> links to the canonical child.
  *
  * Instance layout (canonical: instancesRoot/sysext-<package>):
  *   var/.sidepkg-owner.json                      ownership marker
@@ -98,6 +100,7 @@ export interface AskSpec {
 
 export interface ManagerConfig {
   instancesRoot?: string;
+  exposureRoot?: string;
   compfuzor?: string;
 }
 
@@ -311,6 +314,7 @@ export interface PlanAsk {
   isize?: number | null;
   sha256?: string | null;
   instanceDir?: string;
+  exposurePath?: string;
   extensionName?: string;
   aliasPath?: string;
   currentDigest?: string | null;
@@ -321,6 +325,7 @@ export interface PlanOutput {
   formatVersion: number;
   root: string;
   instancesRoot: string;
+  exposureRoot: string;
   compfuzor: string | null;
   pacman: {
     conf: string;
@@ -346,6 +351,7 @@ export interface AssembleResult {
 export interface AssembleOptions {
   root: string;
   instancesRoot?: string;
+  exposureRoot?: string;
   compfuzor?: string;
   configPath?: string;
   asks?: string[];
@@ -380,7 +386,8 @@ options:
   --root DIR             sidepkg manager directory (default: the parent
                          of this script's bin/)
   --instances-root DIR   canonical instances root (default:
-                         instancesRoot from <root>/etc/sidepkg.json, else /opt)
+                          instancesRoot from <root>/etc/sidepkg.json, else <root>/var)
+  --exposure-root DIR    exposure root (config exposureRoot, else /opt)
   --compfuzor DIR        compfuzor checkout containing sysext.opt.pb
                          (default: compfuzor from <root>/etc/sidepkg.json)
   --config PATH          ask list override (default <root>/etc/packages.txt)
@@ -706,7 +713,7 @@ export const loadManagerConfig = async (root: string): Promise<ManagerConfig> =>
   }
   const config: ManagerConfig = {};
   for (const [key, value] of Object.entries(parsed)) {
-    if (key === "instancesRoot" || key === "compfuzor") {
+    if (key === "instancesRoot" || key === "exposureRoot" || key === "compfuzor") {
       if (typeof value !== "string" || value.length === 0) {
         throw new SidepkgError(`${file}: "${key}" must be a non-empty string`);
       }
@@ -1248,6 +1255,12 @@ export const ensureAlias = async (
           `alias parent ${cursor} is not a real directory (a package/repo name collision); refusing`,
         );
       }
+      if (
+        (await fsp.lstat(path.join(cursor, "var", ".sidepkg-owner.json")).catch(() => null)) ||
+        (await fsp.lstat(path.join(cursor, "etc", "package.json")).catch(() => null))
+      ) {
+        throw new SidepkgError(`alias parent ${cursor} is a canonical child; refusing`);
+      }
     } else if (!opts.preflight) {
       await fsp.mkdir(cursor);
     }
@@ -1272,6 +1285,30 @@ export const ensureAlias = async (
   throw new SidepkgError(
     `alias path ${aliasPath} already exists and is not a symlink (repo/package name clash); refusing`,
   );
+};
+
+// Never replace a foreign exposure, including a real directory from the old layout.
+export const ensureExposure = async (
+  exposurePath: string,
+  instanceDir: string,
+  preflight = false,
+): Promise<void> => {
+  if (exposurePath === instanceDir) return;
+  const st = await fsp.lstat(exposurePath).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (st) {
+    if (st.isSymbolicLink()) {
+      const target = await fsp.readlink(exposurePath);
+      if (path.resolve(path.dirname(exposurePath), target) === instanceDir) return;
+    }
+    throw new SidepkgError(
+      `exposure path collision at ${exposurePath}; refusing to replace existing entry`,
+    );
+  }
+  if (!preflight)
+    await fsp.symlink(path.relative(path.dirname(exposurePath), instanceDir), exposurePath);
 };
 
 export const swapCurrent = async (
@@ -1469,6 +1506,7 @@ interface AssembleInternals {
   tools: ToolSet;
   root: string;
   instancesRoot: string;
+  exposureRoot: string;
   compfuzor: string | undefined;
   include: string[];
   portableData: boolean;
@@ -1486,6 +1524,7 @@ const assembleOne = async (o: AssembleInternals): Promise<AskOutcome> => {
   validateResolved(o.hit);
   const label = `[${o.ask.raw}]`;
   const paths = instancePaths(o.instancesRoot, o.root, o.hit.name, o.ask.raw);
+  const exposurePath = path.join(o.exposureRoot, paths.extName);
   o.log(
     `${label} resolved ${o.hit.repo}/${o.hit.name} ${o.hit.version} (${o.hit.arch})` +
       (o.hit.depends.length > 0
@@ -1496,6 +1535,7 @@ const assembleOne = async (o: AssembleInternals): Promise<AskOutcome> => {
   // Alias conflicts must surface before anything is rendered, staged,
   // or swapped — never after var/current already moved.
   await ensureAlias(o.root, o.ask, paths.varDir, { preflight: true });
+  await ensureExposure(exposurePath, paths.instanceDir, true);
   // Ownership must be provable before we create anything inside the
   // instance; the marker persists before any other work happens.
   const ownership = await verifyOwnership(paths.instanceDir, o.root, o.hit);
@@ -1549,7 +1589,8 @@ const assembleOne = async (o: AssembleInternals): Promise<AskOutcome> => {
       INSTANCE: o.hit.name,
       SIDEPKG_MANAGER_DIR: o.root,
       SIDEPKG_PACKAGE: `${o.hit.repo}/${o.hit.name}`,
-      OPTS_DIR: o.instancesRoot,
+      DIR: paths.instanceDir,
+      SIDEPKG_EXPOSURE_BYPASS: true,
       BECOME: false,
       PKGS_BYPASS: true,
       APT_BYPASS: true,
@@ -1736,6 +1777,7 @@ const assembleOne = async (o: AssembleInternals): Promise<AskOutcome> => {
     // Publish the alias first: a late conflict must never leave a
     // swapped var/current pointing somewhere the manager cannot reach.
     await ensureAlias(o.root, o.ask, paths.varDir);
+    await ensureExposure(exposurePath, paths.instanceDir);
     const swap = await swapCurrent(paths.varDir, paths.extDir(digest));
     o.log(
       `${label} alias ${path.relative(o.root, paths.aliasPath)} -> ${path.relative(o.root, paths.varDir)}; var/current ${swap}`,
@@ -1767,7 +1809,8 @@ export const runAssemble = async (options: AssembleOptions): Promise<AssembleRes
   const managerVar = path.join(root, "var");
 
   const config = await loadManagerConfig(root);
-  const instancesRoot = path.resolve(options.instancesRoot ?? config.instancesRoot ?? "/opt");
+  const instancesRoot = path.resolve(options.instancesRoot ?? config.instancesRoot ?? managerVar);
+  const exposureRoot = path.resolve(options.exposureRoot ?? config.exposureRoot ?? "/opt");
   const compfuzor = options.compfuzor ?? config.compfuzor;
 
   let askStrings: string[];
@@ -1808,6 +1851,27 @@ export const runAssemble = async (options: AssembleOptions): Promise<AssembleRes
   });
   const resolution = await resolveAsks(ctx, tools, asks);
 
+  // Alias and canonical paths share a namespace. Detect collisions among all
+  // resolved asks before creating even the first child, regardless of order.
+  const children = asks.flatMap((ask) => {
+    const hit = resolution.ok.get(ask.raw);
+    return hit ? [{ ask, paths: instancePaths(instancesRoot, root, hit.name, ask.raw) }] : [];
+  });
+  for (const { ask, paths } of children) {
+    for (const child of children) {
+      const canonical = child.paths.instanceDir;
+      if (
+        paths.aliasPath === canonical ||
+        canonical.startsWith(`${paths.aliasPath}${path.sep}`) ||
+        paths.aliasPath.startsWith(`${canonical}${path.sep}`)
+      ) {
+        throw new SidepkgError(
+          `alias ${ask.raw} collides with canonical child ${canonical}; refusing`,
+        );
+      }
+    }
+  }
+
   const include = options.include ?? [];
   const portableData = options.portableData ?? false;
   const maxTotalBytes = options.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES;
@@ -1818,6 +1882,7 @@ export const runAssemble = async (options: AssembleOptions): Promise<AssembleRes
       formatVersion: FORMAT_VERSION,
       root,
       instancesRoot,
+      exposureRoot,
       compfuzor: compfuzor ? path.resolve(compfuzor) : null,
       pacman: {
         conf: ctx.confPath,
@@ -1875,6 +1940,7 @@ export const runAssemble = async (options: AssembleOptions): Promise<AssembleRes
         isize: hit.isize,
         sha256: hit.sha256,
         instanceDir: paths.instanceDir,
+        exposurePath: path.join(exposureRoot, paths.extName),
         extensionName: paths.extName,
         aliasPath: paths.aliasPath,
         currentDigest,
@@ -1907,6 +1973,7 @@ export const runAssemble = async (options: AssembleOptions): Promise<AssembleRes
           tools,
           root,
           instancesRoot,
+          exposureRoot,
           compfuzor: compfuzor ? path.resolve(compfuzor) : undefined,
           include,
           portableData,
@@ -1948,6 +2015,7 @@ export const main = async (argv: string[]): Promise<number> => {
       options: {
         root: { type: "string" },
         "instances-root": { type: "string" },
+        "exposure-root": { type: "string" },
         compfuzor: { type: "string" },
         config: { type: "string" },
         plan: { type: "boolean" },
@@ -1977,6 +2045,7 @@ export const main = async (argv: string[]): Promise<number> => {
     const result = await runAssemble({
       root: str("root") ?? defaultRoot(),
       instancesRoot: str("instances-root"),
+      exposureRoot: str("exposure-root"),
       compfuzor: str("compfuzor"),
       configPath: str("config"),
       asks: parsed.positionals.length > 0 ? parsed.positionals : undefined,
