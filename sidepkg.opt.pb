@@ -120,15 +120,13 @@
           usage() { echo "usage: status-font [--sandbox FLATPAK-ID] [FAMILY...]"; }
           case "${1:-}" in -h|--help) usage; exit 0 ;; esac
           sandbox=""
-          families=""
+          families=()
           while [ "$#" -gt 0 ]; do
             case "$1" in
               --sandbox) [ "$#" -ge 2 ] || { usage >&2; exit 2; }; sandbox="$2"; shift 2 ;;
-              *) families="$families $1"; shift ;;
+              *) families+=("$1"); shift ;;
             esac
           done
-          # shellcheck disable=SC2086
-          set -- $families
           echo "instance state:"
           for d in "$DIR"/var/sysext-*/; do
             kid=$(basename "$d")
@@ -141,9 +139,9 @@
             systemd-sysext status 2>/dev/null | grep -q "$kid" && merged="merged"
             printf '  %-40s %s %s %s\n' "$kid" "$gen" "$reg" "$merged"
           done
-          [ "$#" -gt 0 ] || exit 0
+          [ "${#families[@]}" -gt 0 ] || exit 0
           echo "font visibility:"
-          for family in "$@"; do
+          for family in "${families[@]}"; do
             n=$(fc-list 2>/dev/null | grep -ci "$family" || true)
             printf '  %-40s host fc-list: %s\n' "$family" "$n"
             if [ -n "$sandbox" ]; then
