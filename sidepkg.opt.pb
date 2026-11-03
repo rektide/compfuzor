@@ -142,10 +142,10 @@
           [ "${{'{#'}}families[@]}" -gt 0 ] || exit 0
           echo "font visibility:"
           for family in "${families[@]}"; do
-            n=$(fc-list :family "$family" 2>/dev/null | wc -l)
+            n=$(fc-list ":family=$family" 2>/dev/null | grep -c . || true)
             printf '  %-40s host faces: %s\n' "$family" "$n"
             if [ -n "$sandbox" ]; then
-              m=$(flatpak run --command=fc-list "$sandbox" :family "$family" 2>/dev/null | wc -l)
+              m=$(flatpak run --command=fc-list "$sandbox" ":family=$family" 2>/dev/null | grep -c . || true)
               printf '  %-40s %s faces: %s\n' "$family" "$sandbox" "$m"
             fi
           done
