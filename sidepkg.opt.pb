@@ -235,9 +235,15 @@
       `install-sysext` links `var/current`; a later rebuild therefore needs
       another `systemd-sysext refresh` to re-mount the new generation.
       Refresh considers ALL discovered extensions. Merging makes the
-      affected hierarchy read-only until unmerged. If fontconfig keeps
-      stale caches after a merge, one `sudo fc-cache -f` clears them
-      (`status-font` is the instrument that tells you).
+      affected hierarchy read-only until unmerged. **On SteamOS this is
+      categorical for pacman: the distribution keeps its pacman database
+      inside `/usr` (`DBPath = /usr/lib/holo/pacmandb/` in
+      /etc/pacman.conf), so every pacman write op — even `-R` — fails at
+      the database lock with `Read-only file system` while `/usr` is
+      merged. Unmerge first, pacman, then let `install-sysext`/refresh
+      re-merge.** If fontconfig keeps stale caches after a merge, one
+      `sudo fc-cache -f` clears them (`status-font` is the instrument
+      that tells you).
 
       Architecture, construction notes, research receipts and history live
       in the compfuzor checkout: `doc/sidepkg/README.md`.
