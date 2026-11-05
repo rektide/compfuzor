@@ -36,7 +36,13 @@ for i in "${!REPORTERS[@]}"; do
 {% endfor %}
   esac
   code=0
-  "$script" "${reporter_args[@]}" "$@" || code=$?
+  # Raw TS reporters do not source env.export themselves. Honor a target-
+  # resolved Node pin instead of letting sudo's PATH pick an incapable Node.
+  if [[ "$script" = *.ts ]] && [ -n "${NODE_BIN:-}" ]; then
+    "$NODE_BIN" "$script" "${reporter_args[@]}" "$@" || code=$?
+  else
+    "$script" "${reporter_args[@]}" "$@" || code=$?
+  fi
   case "$code" in
     0) ;;
     2) [ "${ERROR2[$i]}" = 0 ] || overall=1 ;;

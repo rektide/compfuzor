@@ -1,0 +1,19 @@
+---
+# Opt-in target-side discovery. Never pin the Ansible controller's Node into
+# a remote deployment. The runtime helper is also the render-time resolver.
+- name: "Compfuzor: resolve target Node for native TypeScript"
+  ansible.builtin.shell:
+    cmd: "{{ lookup('file', playbook_dir ~ '/files/_helpers/nodebin') }}\n_cf_node_resolve"
+    executable: /bin/bash
+  environment:
+    NODE_BIN: "{{ NODE_BIN | default(lookup('env', 'NODE_BIN'), true) }}"
+  register: _cf_nodebin_pin
+  changed_when: false
+  become: false
+  when: NODE_BIN_PIN | default(false) | bool
+
+- name: "Compfuzor: pin Node into the deployment environment"
+  ansible.builtin.set_fact:
+    ENV: "{{ ENV | default({}) | combine({'NODE_BIN': _cf_nodebin_pin.stdout | trim}) }}"
+    ENV_LIST: "{{ ENV_LIST | default([]) | union(['NODE_BIN']) }}"
+  when: NODE_BIN_PIN | default(false) | bool

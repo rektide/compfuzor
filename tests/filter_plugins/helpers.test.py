@@ -88,6 +88,10 @@ def test_unknown_helper_names_are_dropped_by_the_preset():
     )
 
 
+def test_nodebin_is_opt_in():
+    check("nodebin opt-in", resolve_bin_helpers({"helpers": ["nodebin"]}), DEFAULT + ["nodebin"])
+
+
 def test_helper_comment_formats():
     check(
         "helper_comment with description",
@@ -108,3 +112,4 @@ if __name__ == "__main__":
     test_base_and_author_layers_remain_explicit()
     test_unknown_helper_names_are_dropped_by_the_preset()
     test_helper_comment_formats()
+    test_nodebin_is_opt_in()

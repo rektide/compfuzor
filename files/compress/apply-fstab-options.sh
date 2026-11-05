@@ -14,9 +14,9 @@
 #     resolves a bare `remount <mount>` through fstab, and a stale or
 #     malformed spec there (this box's `/` line carried one until 2026-11-03)
 #     fails the whole remount.
-#   - btrfs remount merges options, so this only ADDS/updates asserted keys;
-#     a remount cannot un-set an option, so declared remove-keys land on the
-#     next mount (automount expiry or reboot), noted per row.
+#   - only asserts are applied live. Removal requires option-specific
+#     inverses (e.g. compress=none), not a generic key deletion.
+#   - compression is filesystem-wide, shared across subvolume mounts.
 #   - unmounted and non-btrfs mounts are skipped with a note.
 #
 # Root required (mount(8)); re-execs under sudo -n like the install leaf.
@@ -24,28 +24,23 @@
 : "${FSTAB_OPTIONS_JSON:?FSTAB_OPTIONS_JSON is required (env from DIR/etc/fstab.options.json)}"
 
 if [ "$(id -u)" -ne 0 ]; then
-  _node_bin="$(command -v node || true)"
+  _cf_node_select
   exec sudo -n env \
     FSTAB_OPTIONS_JSON="$FSTAB_OPTIONS_JSON" \
-    NODE_BIN="${_node_bin:-}" \
+    NODE_BIN="$NODE_BIN" \
     "$0" "$@"
 fi
-
-# Node resolution order: NODE_BIN pass-through, then the sudo INVOKING
-# user's mise installs (SUDO_USER; Debian's /usr/bin/node is v24 on
-# nanomachine and cannot run TypeScript), then PATH, then /usr/bin/node.
-NODE="${NODE_BIN:-}"
-if [ -z "$NODE" ] || [ ! -x "$NODE" ]; then
-  for _cand in /home/"${SUDO_USER:-$(id -un)}"/.local/share/mise/installs/node/*/bin/node; do
-    [ -x "$_cand" ] && NODE="$_cand"
-  done
-fi
-[ -x "$NODE" ] || NODE="$(command -v node || true)"
-[ -x "$NODE" ] || NODE="/usr/bin/node"
 
 _applied=0
 _skipped=0
 
+# Capture first: a failing process substitution used to look like an empty,
+# successful plan. Validation must complete before any remount begins.
+_plan="$(_cf_node "$DIR/bin/fstab-options.ts" --spec "$FSTAB_OPTIONS_JSON" --plan)"
+if [ -z "$_plan" ]; then
+  echo "apply-fstab-options: no asserted options to apply"
+  exit 0
+fi
 while IFS=$'\t' read -r _mount _asserts; do
   [ -n "$_mount" ] || continue
   if ! findmnt --mountpoint "$_mount" >/dev/null 2>&1; then
@@ -59,7 +54,7 @@ while IFS=$'\t' read -r _mount _asserts; do
     _skipped=$(( _skipped + 1 ))
     continue
   fi
-  _src="$(findmnt -n -o SOURCE --mountpoint "$_mount" | tail -n 1)"
+  _src="$(findmnt -n -o SOURCE --nofsroot --mountpoint "$_mount" | tail -n 1)"
   if mount -o "remount,$_asserts" "$_src" "$_mount"; then
     echo "apply-fstab-options: remounted $_mount with $_asserts"
     _applied=$(( _applied + 1 ))
@@ -67,7 +62,7 @@ while IFS=$'\t' read -r _mount _asserts; do
     echo "apply-fstab-options: FAILED to remount $_mount with $_asserts" >&2
     exit 1
   fi
-done < <("$NODE" "$DIR/bin/fstab-options.ts" --spec "$FSTAB_OPTIONS_JSON" --plan)
+done <<<"$_plan"
 
 echo "apply-fstab-options: $_applied remounted, $_skipped skipped"
-echo "apply-fstab-options: root-mount options chosen at boot (rootflags) still need a reboot"
+echo "apply-fstab-options: live options updated; boot cmdline changes require loader regeneration and reboot"

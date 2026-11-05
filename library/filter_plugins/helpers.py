@@ -29,6 +29,7 @@ HELPERS_DESCRIPTIONS: dict[str, str] = {
     "loud": "progress gate + xtrace at V>2",
     "report": "action progress + skip messaging",
     "guard": "guard evaluator + COMPFUZOR_*_BYPASS predicates",
+    "nodebin": "capability-checked absolute Node selection across sudo",
 }
 
 @accept_args_markers

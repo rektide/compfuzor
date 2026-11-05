@@ -1,0 +1,55 @@
+# Resolve a real Node executable, not a HOME-sensitive version-manager shim.
+# An explicit/pinned NODE_BIN is authoritative: stale pins fail with a remedy.
+# Otherwise try PATH, then the invoking user's mise installations by version.
+# Capability, not the version number, decides whether native TypeScript works.
+_cf_node_probe() {
+  [ -x "$1" ] || return 1
+  "$1" -e 'if (!process.features.typescript) process.exit(1); process.stdout.write(process.execPath)' 2>/dev/null
+}
+
+_cf_node_resolve() {
+  local candidate resolved user home
+  if [ -n "${NODE_BIN:-}" ]; then
+    if resolved="$(_cf_node_probe "$NODE_BIN")" && [[ "$resolved" = /* ]]; then
+      printf '%s\n' "$resolved"
+      return 0
+    fi
+    printf 'nodebin: NODE_BIN=%s cannot run native TypeScript; set NODE_BIN to a capable absolute executable or re-render the deployment.\n' "$NODE_BIN" >&2
+    return 1
+  fi
+  candidate="$(command -v node || true)"
+  if [ -n "$candidate" ] && resolved="$(_cf_node_probe "$candidate")" && [[ "$resolved" = /* ]]; then
+    printf '%s\n' "$resolved"
+    return 0
+  fi
+  user="${SUDO_USER:-$(id -un)}"
+  home="$(getent passwd "$user" | cut -d: -f6)" || return 1
+  if [ -n "$home" ]; then
+    # A subshell keeps nullglob local to discovery. sort -V avoids selecting
+    # Node 9 after Node 26 (the old plain glob's lexical-order bug).
+    while IFS= read -r candidate; do
+      if resolved="$(_cf_node_probe "$candidate")" && [[ "$resolved" = /* ]]; then
+        printf '%s\n' "$resolved"
+        return 0
+      fi
+    done < <(
+      shopt -s nullglob
+      for candidate in "$home"/.local/share/mise/installs/node/*/bin/node; do
+        printf '%s\n' "$candidate"
+      done | LC_ALL=C sort -Vr
+    )
+  fi
+  printf 'nodebin: no Node with native TypeScript found for %s; set NODE_BIN explicitly.\n' "$user" >&2
+  return 1
+}
+
+# Cache within this process and export for children/sudo pass-through.
+_cf_node_select() {
+  NODE_BIN="$(_cf_node_resolve)" || return 1
+  export NODE_BIN
+}
+
+_cf_node() {
+  _cf_node_select || return 1
+  "$NODE_BIN" "$@"
+}

@@ -71,6 +71,10 @@ def render_bins(output: Path, playbook: Path) -> None:
           basedir: false
           bypass: false
           content: printf '%s\\n' "$_cf_loud"
+        - name: node-runtime.sh
+          basedir: false
+          helpers: [nodebin]
+          content: type _cf_node_resolve >/dev/null
         - name: macro.sh
           basedir: false
           bypass: false
@@ -122,11 +126,13 @@ def test_rendered_helpers() -> None:
             "bypass-false.sh",
             "helpers-false.sh",
             "loud-state.sh",
+            "node-runtime.sh",
             "macro.sh",
         }:
             raise AssertionError(f"unexpected rendered scripts: {sorted(scripts)}")
 
         automatic = scripts["build-go.sh"]
+        require(scripts["node-runtime.sh"], "# nodebin helper:", "opt-in nodebin")
         require(automatic, "# report helper:", "automatic bypass")
         require(automatic, "# guard helper:", "automatic bypass")
         require(automatic, '_cf_guard_bypass "GO" "build"', "automatic broad")

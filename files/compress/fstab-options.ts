@@ -21,7 +21,8 @@
 // (either side optional). One pass reads the fstab, applies each entry's own
 // asserts/removes to its own line, and writes once -- multi-mount is the
 // native mode, not a shell loop around single-mount calls. --reverse is the
-// uninstall view (asserts become removes); --plan prints "mount<TAB>asserts"
+// uninstall view (asserts become removes except keep_on_uninstall keys);
+// --plan prints "mount<TAB>asserts"
 // rows for callers that drive live remounts, touching nothing.
 //
 // Safety: untouched lines stay byte-identical; matched lines keep their
@@ -65,6 +66,8 @@ interface Entry {
   mount: string;
   fstype: string;
   options: string;
+  /** Everything before the options field, including original separators. */
+  prefix: string;
   /** dump/pass tail, verbatim. */
   rest: string;
 }
@@ -85,6 +88,7 @@ const LINE = /^([ \t]*)(\S+)([ \t]+)(\S+)([ \t]+)(\S+)([ \t]+)([^ \t#]+)(.*)$/;
 interface Ops {
   removes: string[];
   asserts: string[];
+  keepOnUninstall?: string[];
 }
 
 /** Print the usage banner to stderr. */
@@ -209,6 +213,10 @@ function loadSpec(file: string): Map<string, Ops> {
     }
     const assert = (value as Record<string, unknown>).assert;
     const remove = (value as Record<string, unknown>).remove;
+    const keepOnUninstall = (value as Record<string, unknown>).keep_on_uninstall ?? [];
+    if (!Array.isArray(keepOnUninstall) || keepOnUninstall.some((key) => typeof key !== 'string' || !isOption(key) || key.includes('='))) {
+      throw new Error(`${file}: ${mount}.keep_on_uninstall must be option keys`);
+    }
     const asserts: string[] = [];
     const removes: string[] = [];
     if (assert !== undefined) {
@@ -235,7 +243,7 @@ function loadSpec(file: string): Map<string, Ops> {
       }
     }
     if (asserts.length > 0 || removes.length > 0) {
-      ops.set(mount, { asserts, removes });
+      ops.set(mount, { asserts, removes, keepOnUninstall });
     }
   }
   return ops;
@@ -249,11 +257,11 @@ function loadSpec(file: string): Map<string, Ops> {
 function parseEntry(line: string): Entry | null {
   const m = LINE.exec(line);
   if (!m || m[2].startsWith("#")) return null;
-  return { raw: line, lead: m[1], spec: m[2], mount: m[4], fstype: m[6], options: m[8], rest: m[9] };
+  return { raw: line, lead: m[1], spec: m[2], mount: m[4], fstype: m[6], options: m[8], prefix: m.slice(1, 8).join(''), rest: m[9] };
 }
 
 /** Reassemble an entry with (possibly edited) options; only field 4 moves. */
-const renderEntry = (e: Entry): string => `${e.lead}${e.spec} ${e.mount} ${e.fstype} ${e.options}${e.rest}`;
+const renderEntry = (e: Entry): string => `${e.prefix}${e.options}${e.rest}`;
 
 /**
  * Apply one removes/asserts set to one options field. Same-key options are
@@ -266,7 +274,7 @@ function transformOptions(options: string, removes: string[], asserts: string[])
   const kept = options
     .split(",")
     .filter((opt) => opt !== "" && !removedKeys.has(keyOf(opt)) && !assertKeys.has(keyOf(opt)));
-  return [...kept, ...asserts].join(",");
+  return [...kept, ...asserts].join(",") || "defaults";
 }
 
 /**
@@ -294,22 +302,21 @@ function applyPass(lines: string[], ops: Map<string, Ops>): { newLines: string[]
 /**
  * Atomically put `content` at `dest` via `tmp` (same directory), preserving
  * the destination's mode/owner: a bare rename would land a umask-fresh
- * root:root file on e.g. /etc/fstab (664 root:adm here). Restoration
- * failures (exotic mounts, missing privilege for chown) are nonfatal -- the
- * rename still lands the content.
+ * root:root file on e.g. /etc/fstab (664 root:adm here). Metadata failures
+ * abort before publication; do not silently replace a file with wrong ownership.
  */
 function materialize(dest: string, tmp: string, content: string): void {
-  writeFileSync(tmp, content);
+  let st;
   try {
-    const st = statSync(dest);
+    st = statSync(dest);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  // Refuse an existing temporary path (including a symlink or competing writer).
+  writeFileSync(tmp, content, { flag: "wx", mode: 0o600 });
+  if (st) {
+    chownSync(tmp, st.uid, st.gid);
     chmodSync(tmp, st.mode & 0o7777);
-    try {
-      chownSync(tmp, st.uid, st.gid);
-    } catch {
-      // needs root; the sudo path has it, mortal dry runs do not
-    }
-  } catch {
-    // dest does not exist yet: nothing to preserve
   }
   renameSync(tmp, dest);
 }
@@ -357,7 +364,7 @@ if (cli.mode === "spec") {
       [...spec].map(([mount, op]) => [
         mount,
         cli.reverse
-          ? { asserts: [], removes: [...op.asserts.map(keyOf), ...op.removes] }
+          ? { asserts: [], removes: [...op.asserts.map(keyOf), ...op.removes].filter((key) => !op.keepOnUninstall?.includes(key)) }
           : op,
       ]),
     );

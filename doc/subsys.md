@@ -1,3 +1,15 @@
+---
+type: Reference
+title: Subsystem architecture
+description: Subsystem contribution, helper, guard and action composition contracts.
+resource: /doc/subsys.md
+status: active
+modified: {at: '2026-11-05', by: 'model:openai/gpt-6.1-sol#high'}
+sources:
+  - resource: opencode://ses_e61f4a277ffedFDNqffaqdzpDe
+    title: Link the opt-in shared Node helper and target-side runtime pinning without changing existing subsystem guidance
+---
+
 # Subsystem architecture
 
 Compfuzor models each build/runtime tool as a **subsystem**: Go, Rust, Node.js,
@@ -246,6 +258,11 @@ actual filename and labels. A direct TYPE-fallback script reports the raw TYPE
 label, for example `apply-network.sh: apply network (direct-tools)`.
 
 ## Action runner: `_cf_action`
+
+For native TypeScript tools, opt in to `helpers: [nodebin]` and
+`NODE_BIN_PIN: true`: [Node execution across sudo](nodebin.md) describes
+capability checking, target-side absolute-path pinning, and the trust boundary.
+This is a shared execution helper, not the Node.js package/build subsystem.
 
 Every rendered action script (`build*.sh`, `install*.sh`, `apply*.sh`,
 `uninstall*.sh`) follows the same four-phase shape: announce, evaluate guards,
@@ -879,7 +896,7 @@ Common bin fields:
 | [`library/filter_plugins/cfmerge.py`](../library/filter_plugins/cfmerge.py) | List/dict merge helpers and named presets |
 | [`library/filter_plugins/bin_disarm.py`](../library/filter_plugins/bin_disarm.py) | BINS annotation, canonicalization, guard/report resolution |
 | [`library/filter_plugins/bin_composers.py`](../library/filter_plugins/bin_composers.py) | Action compositor synthesis from bin filenames |
-| [`library/filter_plugins/dictify.py`](../library/filter_plugins/dictify.py) | Mapping/list-shorthand normalization |
+| [`normalize` in `cfmerge.py`](../library/filter_plugins/cfmerge.py) | Mapping/list-shorthand normalization (the former `dictify.py` is retired) |
 | [`library/filter_plugins/zim_fragment.py`](../library/filter_plugins/zim_fragment.py) | Zim module line rendering |
 | [`tasks/compfuzor/gen_bins.tasks`](../tasks/compfuzor/gen_bins.tasks) | Bin action compositor synthesis |
 | [`tasks/compfuzor/gen_tool_versions.tasks`](../tasks/compfuzor/gen_tool_versions.tasks) | Build-mise bin synthesis; pins written at build time |

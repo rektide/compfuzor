@@ -8,6 +8,9 @@
   tags: ['vars', 'always']
 - import_tasks: compfuzor/vars_env.tasks
   tags: ['vars', 'always']
+- import_tasks: compfuzor/gen_nodebin.tasks
+  when: NODE_BIN_PIN | default(false) | bool
+  tags: ['vars', 'always']
 - import_tasks: compfuzor/sub_attribution.tasks
   tags: ['vars', 'always']
 - debug: "msg='Compfuzor: sourcing hierarchy vars'"

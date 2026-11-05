@@ -6,6 +6,8 @@ resource: /doc/config/README.md
 status: active
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20}
 sources:
+  - resource: opencode://ses_e61f4a277ffedFDNqffaqdzpDe
+    title: Connect the optional CONFIG-owned GRUB compression drop-in and bootloader verification
   - resource: opencode://ses_e76df39e9ffe6nVLwcdVeTdvqY
     title: Connect automatic block uninstall and transactional retire operation
   - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
@@ -32,6 +34,9 @@ configuration for a selected consumer context.
 
 ## Start here
 
+- [Btrfs compression and boot policy](/doc/compress/README.md#optional-grub-backend-through-gen_config) —
+  CONFIG stages and validates an optional native GRUB drop-in; installation
+  and boot-menu regeneration remain explicit. Both current hosts use systemd-boot.
 - [OpenCode server and CLI facets](/doc/opencode/config.md) — two selectable
   recipes, private adoption of handmade settings, modern assemble/apply actions,
   and portable MCP records shared with mcp-cli.
