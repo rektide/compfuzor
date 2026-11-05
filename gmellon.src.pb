@@ -3,9 +3,10 @@
   vars:
     TYPE: gmellon
     INSTANCE: git
-    # Remotes configured (github rektide/gmellon + voodoo archive mirror) but
-    # neither origin is published yet; run with -e REPO_BYPASS=True until one
-    # exists, then this clones/symlinks the standard src checkout.
+    # Origin published (github rektide/gmellon, public, main): the jj-archive
+    # lane applies wherever jj + node back the runner (workhorse shape).
+    # Targets without jj (deck) still render with -e REPO_BYPASS=True and a
+    # tree staged into {{DIR}}/repo by hand.
     REPO: https://github.com/rektide/gmellon
     RUST: True
     RUST_BIN: gmellon
@@ -18,7 +19,8 @@
     # Zsh delivery: gmellon ships its own zimfw plugin inside the checkout
     # (zimfw/init.zsh + functions/), so plugin and binary version together.
     # This is a checkout-owned EXTERNAL module: zmodule's source is an
-    # absolute path into {{DIR}}, which zimfw treats as externally installed
+    # absolute path into the checkout ({{SRC}} = {{DIR}}/repo in the
+    # standard layout), which zimfw treats as externally installed
     # (never cloned/updated: see zimfw zmodule usage "If an absolute path is
     # given, the module is considered externally installed and won't be
     # installed or updated by zimfw"). The contributor bridge (gen_zim) drops
@@ -30,7 +32,7 @@
     # drift in status-zim.sh.
     ZIM_MODULES:
       - name: gmellon
-        source: "{{DIR}}/zimfw"
+        source: "{{SRC}}/zimfw"
         phase: tools
         comment: >
           Validated SSH_AUTH_SOCK selection (GMELLON_SSH_AUTH_SOCK override,

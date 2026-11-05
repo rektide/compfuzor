@@ -5,7 +5,7 @@ description: SteamOS deck persistence model, directory conventions, wheel permis
 resource: /doc/deck/README.md
 status: active
 generated: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-22}
-modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-03}
+modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: '2026-11-05'}
 sources:
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
     title: Operator request to collect deck host guidance; guide authorship and stale-reference repair
@@ -27,6 +27,8 @@ sources:
     title: Restore the interception deployment row after the unauthorized playbook deletion was reversed
   - resource: opencode://ses_e5f869c72ffesAp0MkDfXzhTjq
     title: Execute the deck cleanup pass; record removals, deck-owned orphan finding, boot-proven binds, and live kanata state
+  - resource: opencode://ses_e5f869c75ffelwzFmre0JOh8Zq
+    title: Deploy gmellon on deck (SRCS_DIR=/opt, zig-cc linked, ksecretd-verified), remove ssh-agent-main, and record both in the deployment table
 ---
 
 # Deck host guide
@@ -168,7 +170,9 @@ backslash-and-paren name), all out of that pass's scope.
 | steamos-offload-main | /srv | active; binds came up unattended in the 2026-10-30 boot (verified live 2026-11-03) |
 | steamdeck-rw-main / steamdeck-pacman-main | /srv | installed; rerun after updates |
 | kanata-main / kanata-caps-main | /srv + /etc/opt | staged, not activated: `kanata.service` strict-linked but **disabled** and inactive, sysusers/udev link records re-applied 2026-10-31, `_kanata` user not yet created (observed 2026-11-03) — see the [kanata guide](/doc/input/kanata-deck.md) |
-| ssh-agent-main, term-preserver-git | /srv, /etc/opt | present at cleanup time (2026-11-03); ssh-agent removal owned by a separate concurrent pass |
+| gmellon-git | /opt/gmellon-git + /usr/local/bin/gmellon | deployed 2026-11-05 via [gmellon.src.pb](/gmellon.src.pb) rendered with `-e REPO_BYPASS=true` and `SRCS_DIR=/opt` (`/usr/local/src` is root-owned, not wheel-writable) and the pushed-tip tree rsynced into `{{DIR}}/repo`; built as deck with `mise exec rust` (cargo 1.89.0) plus a `zig cc` linker wrapper in `~/.local/bin` (no gcc on deck); `status`/`list` verified against the live ksecretd — encrypted session negotiates, `kdewallet` (1 collection) locked, GNOME private password interface absent, so headless `unlock` exits 3 there (ksecretd support tracked separately as gmell-ksecretd) |
+| ssh-agent-main | /srv | **removed 2026-11-05** (decision 2026-11-03 with the keyring research): abandoned old design, superseded by [ssh-agent.opt.pb](/ssh-agent.opt.pb)'s consumption-policy design (gcr/openssh channels); deck-owned tree plus the root-owned `/srv/env.ssh-agent-main`/`env.export.ssh-agent-main` symlinks deleted as deck (`/srv` is wheel-writable, no sticky bit), no references in `/etc/systemd/system` or `~/.config/systemd/user` |
+| term-preserver-git | /etc/opt | present |
 | interception-tools-main | /srv | **removed 2026-11-03** as deck (304K; `udevmon` verified not-found/inactive first; no `/srv` env links ever existed). Superseded by kanata; the repo playbook `interception-tools.srv.pb` remains as history |
 | k3s residue | /srv | **removed 2026-11-03** as deck: `k3s-server-decker-voodoowarez-com` tree + its 2 env links + 4 dangling example links; the offload orphan dirs went with the executed [orphan cleanup](#procedures) |
 
