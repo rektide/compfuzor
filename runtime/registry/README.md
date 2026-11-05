@@ -1,3 +1,25 @@
+---
+type: ImplementationGuide
+title: Rendezvous registry library
+description: Owner-held registration references, layered inspection, persistent participation administration and domain admission boundaries.
+resource: /runtime/registry/README.md
+status: draft
+generated: { by: model:openai/gpt-6.1-sol#high, at: 2026-11-05 }
+verified: { by: model:openai/gpt-6.1-sol#high, at: 2026-11-05 }
+stale_after: 2026-12-05
+sources:
+  - resource: /runtime/registry/admin.ts
+    title: Guarded layer-local administration and before/after projection
+  - resource: /runtime/registry/register.ts
+    title: Owner reference publication and preservation rules
+  - resource: /runtime/registry/policy.ts
+    title: XDG and audience-separated system roots
+  - resource: /tests/registry-discovery/admin.test.ts
+    title: Isolated library, CLI and deployed administration acceptance
+  - resource: opencode://ses_e51ed6c64ffetgElhms96Ykre3
+    title: Implement persistent registry administration and document its ownership and layer semantics
+---
+
 # Rendezvous registry library
 
 The library observes owner declarations, not accepted native membership. Producers
@@ -66,6 +88,83 @@ These are best-effort observation guards, not locks or immutable payload snapsho
 Captured reads do not rescan or widen membership, but bytes are read at load time.
 Native admission must add its own selection/content guards before publication.
 
+## Persistent administration
+
+[`planAdministration()` / `applyAdministration()` / `administer()`](/runtime/registry/admin.ts)
+provide domain-neutral `enable`, `disable`, `mask` and `unmask`. They alter registry
+participation only: no native assembly, installation, consumer membership update,
+descriptor editing or automatic prune. The same interface works for provider and
+consumer collections, including Zim offers.
+
+Every request names an ID and **one target root**. The default is `policy.writeRoot`
+(the user data-home or system `/var/lib` publication layer), not the effective winner
+and not the highest writable directory. `targetRoot` / CLI `--target-root` can select
+any configured root explicitly; roots are not added or reordered. Filesystem permissions
+still apply; there is no privilege escalation, writable-root probing or fallback.
+Use `list --json` to see `policy.roots` before choosing a control layer. With the
+default policy, a separate local mask normally belongs to the final user config
+`<collection>.mask.d` root, or `/etc/compfuzor/system/<collection>.mask.d` for system
+scope. `--write-root` retains its owner-publication meaning; it requires explicit
+`--root` values. Keybinding `--registry-policy` pairs also work for administration.
+
+| Operation | Target-layer behavior                                                                                                                                                                    |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enable`  | Remove the observed `.disabled` suffix, retaining extension spelling, bytes and link target. If the layer is empty, expose the exact valid lower descriptor through an active reference. |
+| `disable` | Append `.disabled` to the observed active slot. If empty, expose the exact valid lower descriptor through a disabled reference.                                                          |
+| `mask`    | Create `<id>.json -> /dev/null` in an empty layer, even if no definition exists. An existing mask is current. Never replace or relocate a co-located definition.                         |
+| `unmask`  | Remove only the mask observed in the target layer. Definitions and masks elsewhere are never removed; absence of a local mask is current.                                                |
+
+Enable/disable resolve a definition **at or below** the target, never import a higher
+override into a lower layer. Empty-layer references bind the descriptor's physical
+path, not the lower registration locator: they keep tracking that owner's descriptor
+edits but do not automatically follow a later retarget of the lower registration.
+Read-only lower roots are untouched. A higher effective control/override remains
+authoritative; a successful local edit can therefore leave effective state unchanged.
+Plans explain this, rather than pretending local writes guarantee activation.
+
+`enabled:false` remains owner-held metadata, separate from the slot name. `enable`
+is **blocked** until that metadata is changed at its owner; it neither rewrites the
+descriptor nor makes a central payload copy/participation override. `disable` may
+still retain an independently disabled slot. For one invocation, domain tools may
+offer `--force-enable`, which stays invocation-only and cannot bypass masks.
+Neither kind of registry control enables consumer-owned producer groups or nested
+actions/bindings; those remain [consumer policy](/doc/config/keybinding-consumers.md#owned-advertisement-not-accepted-membership).
+
+A mask at/below the target blocks enable/disable: unmask that layer deliberately
+first. Conflicting target slots block all operations; invalid/conflicting selected
+definitions block enable/disable without lower fallback. A separate higher mask may
+cover a lower invalid/conflicting identity, and unmask exposes that state honestly.
+Occupied destinations (including undiscoverable directories/special entries) are
+never deliberately replaced. Physically aliased roots are rejected for administration
+instead of treating two names for one directory as independent layers.
+
+Plans contain the local effect and independent effective `before` / predicted `after`
+states, storage state, metadata participation, reason, and observation guards. CLI
+`--dry-run` explains without writing; ordinary application verifies the exact planned
+topology, descriptor bytes, slot entries and physical root parents before and after
+the edit. Failed roots block the operation. Replaying that exact plan accepts only
+the captured pre-state or its exact intended post-state; fresh same-state commands
+are idempotent. Unrelated identities and optional-root creation do not invalidate a
+plan. These are best-effort guards, not locks or a filesystem/native transaction:
+concurrent writes can still race a rename/unlink, and a post-edit guard failure is
+reported, not automatically rolled back. No follow-up registry scan widens the plan.
+
+```sh
+# Isolated example: lower definitions, owner-publication layer, separate controls.
+node runtime/cli/registry.ts disable deck-main \
+  --collection keybinding-consumers --scope user \
+  --root /isolated/vendor --root /isolated/data --root /isolated/masks \
+  --write-root /isolated/data --target-root /isolated/data --dry-run --json
+# Remove --dry-run to persist that layer-local edit.
+# Use mask/unmask deck-main --target-root /isolated/masks with the same policy.
+```
+
+CLI returns 0 for changed/current (including a shadowed local change), 1 for a
+blocked plan, and nonzero for invalid requests, acquisition/write errors or changed
+guards. JSON distinguishes `applied:false` plans from successfully verified edits.
+The [administration checkpoint](/design/registry-discovery/administration0.gpt61s.md)
+records the implementation choices and verification boundary.
+
 ## CLI and checks
 
 ```sh
@@ -81,7 +180,8 @@ pnpm check
 Use repeated `--root /absolute/path` and `--write-root /absolute/path` for isolated
 commands instead of live XDG paths. `complete --word explain --word ''` exposes
 tab completion against an observed snapshot; it currently provides static verbs,
-collection/scope values and explain IDs. `complete -- WORDS` uses tab's normal
+collection/scope values, explain/admin IDs and admin target roots. Custom policy
+selection is retained by completion. `complete -- WORDS` uses tab's normal
 protocol; `complete bash|zsh|fish|powershell` prints setup without installing it.
 
 Source imports require the installed `figmen-ts` sibling link and its source tree;
@@ -180,6 +280,6 @@ the normal XDG/system policy. The bound pair and document guards survive typed
 transport/body environment changes. See [policy binder](/runtime/keybindings/policy.ts)
 and [SYSTEM/combined proof](/tests/integration/registry_combined_generated.test.py).
 
-Not supplied yet: persistent registry admin operations, Zim registered-offer
-consumption, consumer-driven provider collection, or alternate runtime-source
+Not supplied yet: Zim registered-offer consumption, consumer-driven provider
+collection, or alternate runtime-source
 selection. Host assembly still reads closed accepted membership only.

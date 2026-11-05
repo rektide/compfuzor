@@ -32709,7 +32709,8 @@ async function main$1(argv, env = { ...process.env }) {
 				"--collection",
 				"--scope",
 				"--root",
-				"--write-root"
+				"--write-root",
+				"--registry-policy"
 			].includes(key) && value && !value.startsWith("--")) {
 				if (key === "--collection" && !definitions.some((entry) => entry.name === value)) continue;
 				if (key === "--scope" && value !== "user" && value !== "system") continue;
@@ -32767,7 +32768,10 @@ async function main$1(argv, env = { ...process.env }) {
 			planned.guard.filesAfter.push(...pair.guards);
 		}
 		const plan = parsed.model["dry-run"] ? planned : await applyAdministration(request, planned);
-		console.log(model.json ? JSON.stringify(plan, null, 2) : `${plan.id}\t${plan.action}\t${plan.disposition}\t${plan.applied ? "applied" : "planned"}\ttarget:${plan.targetRoot}\nbefore:${plan.before.state}\t${plan.before.winner ?? "(absent)"}\nafter:${plan.after.state}\t${plan.after.winner ?? "(absent)"}\n${plan.reason}`);
+		const effect = plan.effect;
+		const change = effect.kind === "none" ? "no local edit" : effect.kind === "unlink" ? `unlink ${effect.source}` : `${effect.kind} ${effect.source} -> ${effect.destination}`;
+		const describe = (state) => `${state.state}\t${state.winner ?? "(absent)"}\tstorage:${state.storage ?? "none"}\tmetadata:${state.metadataEnabled === void 0 ? "unavailable" : state.metadataEnabled}`;
+		console.log(model.json ? JSON.stringify(plan, null, 2) : `${plan.id}\t${plan.action}\t${plan.disposition}\t${plan.applied ? "applied" : "planned"}\ttarget:${plan.targetRoot}\nbefore:${describe(plan.before)}\nafter:${describe(plan.after)}\n${change}\n${plan.reason}`);
 		return plan.disposition === "blocked" ? 1 : 0;
 	}
 	if (parsed.route === "/register" || parsed.route === "/status") {
@@ -32795,6 +32799,10 @@ async function main$1(argv, env = { ...process.env }) {
 				complete("user", "invocation XDG");
 				complete("system", "system roots only");
 			});
+			entry.option("root", "Explicit registry root");
+			entry.option("write-root", "Owner publication root");
+			entry.option("registry-policy", "Owned keybinding policy pair");
+			entry.option("json", "Structured result");
 			if (verb === "explain" || adminVerbs.some((action) => action === verb)) entry.argument("id", (complete) => {
 				for (const record of snapshot.records) complete(record.id, record.state);
 			});

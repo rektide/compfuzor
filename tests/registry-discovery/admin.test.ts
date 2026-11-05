@@ -394,3 +394,68 @@ it("exposes CLI dry-run, layer selection, before/after explanations, blocked exi
   );
   expect(layers.stdout).toContain(f.overlay);
 }, 20000);
+
+it("uses isolated invocation XDG roots by default and preserves registry-policy selection in completion", async () => {
+  const f = await setup();
+  const domain = keybindingConsumers;
+  const writable = join(f.root, "xdg-data/compfuzor", domain.collection);
+  const masks = join(f.root, "xdg-config/compfuzor/keybindings/consumers.mask.d");
+  await mkdir(writable, { recursive: true });
+  await symlink(f.consumer, join(writable, "deck-main.json"));
+  const common = ["--collection", "keybinding-consumers", "--scope", "user"];
+  const disabled = await cli(["disable", "deck-main", ...common, "--json"], f.root);
+  expect(disabled.code, disabled.stderr).toBe(0);
+  expect(JSON.parse(disabled.stdout)).toMatchObject({
+    targetRoot: writable,
+    after: { state: "disabled" },
+  });
+  const mask = await cli(
+    ["mask", "deck-main", ...common, "--target-root", masks, "--json"],
+    f.root,
+  );
+  expect(mask.code, mask.stderr).toBe(0);
+  expect(await readlink(join(masks, "deck-main.json"))).toBe("/dev/null");
+  const lower = join(f.lower, "deck-main.json");
+  await symlink(f.consumer, lower);
+  const paired = join(f.root, "policy.json");
+  await writeFile(
+    paired,
+    JSON.stringify({
+      version: 1,
+      audiences: {
+        user: {
+          consumers: {
+            roots: [{ path: f.lower }, { path: f.overlay }],
+            writeRoot: { path: f.overlay },
+          },
+          providers: { roots: [{ path: f.writable }], writeRoot: { path: f.writable } },
+        },
+      },
+    }),
+  );
+  const planned = await cli(
+    ["disable", "deck-main", ...common, "--registry-policy", paired, "--dry-run", "--json"],
+    f.root,
+  );
+  expect(planned.code, planned.stderr).toBe(0);
+  expect(JSON.parse(planned.stdout)).toMatchObject({
+    targetRoot: f.overlay,
+    before: { state: "active" },
+    after: { state: "disabled" },
+  });
+  const completion = await cli(
+    ["complete", "--", "disable", ...common, "--registry-policy", paired, "--target-root", ""],
+    f.root,
+  );
+  expect(completion.code, completion.stderr).toBe(0);
+  expect(completion.stdout).toContain(f.overlay);
+  expect(completion.stdout).not.toContain("xdg-config");
+  const applied = await cli(
+    ["disable", "deck-main", ...common, "--registry-policy", paired, "--json"],
+    f.root,
+  );
+  expect(applied.code, applied.stderr).toBe(0);
+  expect(JSON.parse(applied.stdout).applied).toBe(true);
+  expect(await readlink(join(f.overlay, "deck-main.json.disabled"))).toBe(f.consumer);
+  expect(await readlink(lower)).toBe(f.consumer);
+}, 20000);

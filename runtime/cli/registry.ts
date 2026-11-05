@@ -103,7 +103,7 @@ export async function main(
       const key = equals === -1 ? token : token.slice(0, equals);
       const value = equals === -1 ? words[i + 1] : token.slice(equals + 1);
       if (
-        ["--collection", "--scope", "--root", "--write-root"].includes(key) &&
+        ["--collection", "--scope", "--root", "--write-root", "--registry-policy"].includes(key) &&
         value &&
         !value.startsWith("--")
       ) {
@@ -183,11 +183,20 @@ export async function main(
       planned.guard.filesAfter.push(...pair.guards);
     }
     const plan = parsed.model["dry-run"] ? planned : await applyAdministration(request, planned);
+    const effect = plan.effect;
+    const change =
+      effect.kind === "none"
+        ? "no local edit"
+        : effect.kind === "unlink"
+          ? `unlink ${effect.source}`
+          : `${effect.kind} ${effect.source} -> ${effect.destination}`;
+    const describe = (state: typeof plan.before) =>
+      `${state.state}\t${state.winner ?? "(absent)"}\tstorage:${state.storage ?? "none"}\tmetadata:${state.metadataEnabled === undefined ? "unavailable" : state.metadataEnabled}`;
     console.log(
       model.json
         ? JSON.stringify(plan, null, 2)
         : `${plan.id}\t${plan.action}\t${plan.disposition}\t${plan.applied ? "applied" : "planned"}\ttarget:${plan.targetRoot}\n` +
-            `before:${plan.before.state}\t${plan.before.winner ?? "(absent)"}\nafter:${plan.after.state}\t${plan.after.winner ?? "(absent)"}\n${plan.reason}`,
+            `before:${describe(plan.before)}\nafter:${describe(plan.after)}\n${change}\n${plan.reason}`,
     );
     return plan.disposition === "blocked" ? 1 : 0;
   }
@@ -223,6 +232,10 @@ export async function main(
         complete("user", "invocation XDG");
         complete("system", "system roots only");
       });
+      entry.option("root", "Explicit registry root");
+      entry.option("write-root", "Owner publication root");
+      entry.option("registry-policy", "Owned keybinding policy pair");
+      entry.option("json", "Structured result");
       if (verb === "explain" || adminVerbs.some((action) => action === verb))
         entry.argument("id", (complete) => {
           for (const record of snapshot.records) complete(record.id, record.state);

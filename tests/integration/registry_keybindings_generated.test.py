@@ -78,7 +78,10 @@ def test_generated():
         # Same native adapter, different receiver identity/root.
         assert json.loads((deck / "etc/keybinding-deck-main.json").read_text())["target"] == "niri"
         link = rendezvous / "niri.json"
-        link.rename(str(link) + ".disabled")
+        registry = [node, str(ROOT / "runtime/compfuzor-runtime.mjs"), "registry"]
+        administration = ["--collection", "keybinding-consumers", "--scope", "user"]
+        disabled = run([*registry, "disable", "niri", *administration, "--json"], env)
+        assert json.loads(disabled.stdout)["after"]["state"] == "disabled"
         roots_before = {id: state.read_bytes() for id, state in states.items()}
         rejected = run([str(media / "bin/install.mjs"), "--target", "niri"], env, False)
         assert rejected.returncode and "--force-enable" in rejected.stderr
@@ -89,14 +92,24 @@ def test_generated():
         run([str(niri / "bin/keybindings.mjs"), "disable", "--target", "niri", "--profile", str(niri / "etc/keybinding-niri.json"), "--context", "user", "--scope", "user", "--group", "media-keys-main"], env)
         run([str(media / "bin/install.mjs"), "--force-enable"], env)
         assert json.loads(states["niri"].read_text())["groups"]["media-keys-main"]["enabled"] is False
+        # Persistent registry enable is not a consumer-group enable or native publication.
+        before_enable = states["niri"].read_bytes()
+        enabled = run([*registry, "enable", "niri", *administration, "--json"], env)
+        assert json.loads(enabled.stdout)["after"]["state"] == "active"
+        assert states["niri"].read_bytes() == before_enable
+        run([str(media / "bin/install.mjs"), "--target", "niri"], env)
+        assert json.loads(states["niri"].read_text())["groups"]["media-keys-main"]["enabled"] is False
         masks = area / "config/compfuzor/keybindings/consumers.mask.d"
-        masks.mkdir(parents=True)
-        (masks / "umbriel.json").symlink_to("/dev/null")
+        masked = run([*registry, "mask", "umbriel", *administration, "--target-root", str(masks), "--json"], env)
+        assert json.loads(masked.stdout)["after"]["state"] == "masked"
         # Passive publication is still current under a higher mask.
         run([str(umbriel / "bin/register-keybindings-consumer-umbriel-user.sh")], env)
         rejected = run([str(media / "bin/install.mjs"), "--force-enable", "--target", "umbriel"], env, False)
         assert rejected.returncode and "masked" in rejected.stderr
         assert (masks / "umbriel.json").readlink() == Path("/dev/null")
+        unmasked = run([*registry, "unmask", "umbriel", *administration, "--target-root", str(masks), "--json"], env)
+        assert json.loads(unmasked.stdout)["after"]["state"] == "active"
+        assert (rendezvous / "umbriel.json").is_symlink()
         # Native rejection preserves membership/native output and restores managed copied YAML.
         action = media / "etc/action/media-volume-up.yaml"
         original = action.read_bytes()
