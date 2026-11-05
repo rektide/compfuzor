@@ -1,13 +1,14 @@
 ---
 type: DeploymentRecord
 title: Mise and Zim gen2 adoption
-description: Current rollout state, live nanomachine evidence, remaining package gate, and promotion to ordinary names.
+description: Current rollout state, live nanomachine evidence, contributor trials, and promotion to ordinary names.
 resource: /doc/config/gen2-cutover.md
 status: active
 generated: {at: '2026-11-05', by: 'model:openai/gpt-6-astra#high'}
+updated: {at: '2026-11-06', by: 'model:openai/gpt-6-astra#high'}
 sources:
   - resource: opencode://ses_e53a9a82bffe0MuLfaxfOapIU2
-    title: Live comparison, explicit nanomachine activation, guarded installation, functional status and incremental adoption plan
+    title: Live comparison, explicit activation, baseline verification and orchestration of Git, pnpm and Atuin contributor trials
   - resource: opencode://ses_e53a4250affe0e7PPySpfXXElb
     title: Sol's independent read-only assessment of the two playbook generations
   - resource: opencode://ses_e52aaf27cffew97XQpzFbKHeqi
@@ -43,7 +44,8 @@ was an experiment boundary, not the intended permanent architecture.
 | Completion-setting divergence | **Fixed in source** | Next Zim render/install must deliberately disable the existing consumer's npm-completion input and project `insert-tab true`. |
 | Debian package baseline | **Applied by operator, verified** | Native package status exits 0; all twelve declared packages satisfy requirements. See [the baseline](/doc/debian-baseline.md). |
 | Debian deployment-root group access | **Applied by operator, verified** | All five declared roots are staff-group writable; status exits 0. [Scope](/doc/debian-permissions.md). |
-| Ordinary-name promotion and local cutover | **Next stage** | Replace old behavior under the normal names, preserve existing tool declarations and contributions, and verify fresh shells. |
+| Git, mise-pnpm and Atuin contributor trials | **Commissioned, in progress** | Sequential live validation with G; review pnpm ordering/tool selection and Atuin initialization ownership before adoption. |
+| Ordinary-name promotion and local cutover | **After contributor trials** | Replace old behavior under the normal names, preserve existing tool declarations and contributions, and verify fresh shells. |
 | Activation transaction redesign / hash freshness | **Follow-up** | Not prerequisites for this bounded adoption. |
 | Larger Effect-native runtime | **Separate unfinished work** | Use the [runtime reading map](/design/runtime-direction/index.md); the shell cutover does not complete it. |
 
@@ -56,8 +58,31 @@ After the operator applied both installers, SSH verification on 2026-11-05
 returned **0 for all four checks**: baseline package status, permissions status,
 Mise2 catalog status and Zim2 catalog status. Fresh-shell Mise status still selects
 `~/.config/mise2/config` and `npm.package_manager=pnpm`. The package gate is cleared;
-ordinary-name promotion is the next stage. The receipt directory below now also
+contributor trials now precede ordinary-name promotion. The receipt directory below also
 holds `mise-status-post-baseline.txt` and `zim-status-post-baseline.txt`.
+
+### Contributor trials commissioned 2026-11-06
+
+G session `ses_e51d24e5bffenVvk1zgVn1WrTD` owns sequential implementation and
+live verification; this parent owns integration and the promotion decision.
+The first checkpoint is Git results plus proposed pnpm/Atuin corrections.
+
+| Trial | Evidence needed before calling it successful |
+| --- | --- |
+| Git environment/functions | Explicit consumer import, defaults and caller overrides, function availability, repeat install and disable/re-enable, existing contributions retained. Git push helpers need only be inspected, not invoked. |
+| mise-pnpm | Existing Node/pnpm backend/version preserved; expected PATH entries survive activation, first prompt, directory changes and nested shells; wrappers preserve cwd and explicit context, execute the real tool, and fail instead of recursively selecting themselves. |
+| Atuin | One initialization per shell with the existing host modules; fresh nested shells initialize even with inherited session variables; history hooks and real terminal widgets remain functional. |
+
+For Atuin the operator accepts a small version-specific initialization heuristic
+inside its contributor. Prefer evidence of actual current-shell functions/hooks
+over an inherited environment marker alone. Revisit the heuristic when upstream
+initialization changes. Tests use disposable history/config where needed and do
+not require account login, sync, or edits to existing history.
+
+Keep the explicit selected host throughout these trials. Capture before/after
+tool selections and catalog/domain status, and preserve rollback receipts before
+live changes. The trial is also a normal repeat-install test of the generated
+artifacts; status noise and stale descriptor failures must be accounted for.
 
 ## What was actually missing on nanomachine
 
