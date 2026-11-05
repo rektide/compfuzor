@@ -24,6 +24,7 @@
     "files/config/**/*.ts",
     "files/links/**/*.ts",
     "files/zim/**/*.ts",
+    "tests/zim/**/*.ts",
     "files/runtime/**/*.ts",
     "files/apt-srctools/**/*.ts",
     "files/sidepkg/**/*.ts",

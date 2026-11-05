@@ -280,15 +280,16 @@
     ETC_FILES:
       - name: zimenv.zsh
         content: |
-          # Context loader template projected by bin/zim/install.mjs.
+          # Context loader template projected by block-in-file (single-pass).
+          # Keep template placeholders unbraced so inserted $expressions stay literal.
           [[ ${COMPFUZOR_EMERGENCY:-0} == 1 ]] && return
           () {
-            local default_zim_home=@@ZIM_CACHE_HOME@@
-            local default_zim_config_file=@@ZIM_CONFIG_OUTPUT@@
-            local controller=@@ZIM_CONTROLLER@@
+            local default_zim_home=$COMPFUZOR_ZIM_TEMPLATE_CACHE_HOME
+            local default_zim_config_file=$COMPFUZOR_ZIM_TEMPLATE_CONFIG_OUTPUT
+            local controller=$COMPFUZOR_ZIM_TEMPLATE_CONTROLLER
             local ZIM_HOME="${ZIM_ENV_HOME:-$default_zim_home}"
             local config="${ZIM_ENV_CONFIG:-}"
-            case "$config" in @@ZIM_LEGACY_CONFIG_PATTERN@@) config="" ;; esac
+            case "$config" in $COMPFUZOR_ZIM_TEMPLATE_LEGACY_PATTERN) config="" ;; esac
             local ZIM_CONFIG_FILE="${config:-$default_zim_config_file}"
             if [[ ! "$ZIM_HOME/init.zsh" -nt "$ZIM_CONFIG_FILE" ]] && ! source "$controller" init; then
               unfunction zimfw 2>/dev/null || true
@@ -300,22 +301,23 @@
           }
       - name: zimrc.zsh
         content: |
-          # Context loader template projected by bin/zim/install.mjs.
+          # Context loader template projected by block-in-file (single-pass).
+          # Keep template placeholders unbraced so inserted $expressions stay literal.
           if [[ ${COMPFUZOR_EMERGENCY:-0} == 1 ]]; then
             typeset -g _COMPFUZOR_EMERGENCY_COLD=1
-            source @@ZIM_EMERGENCY_MODULE@@
+            source $COMPFUZOR_ZIM_TEMPLATE_EMERGENCY_MODULE
             return
           fi
           if [[ -z ${ZIM_HOME:-} ]]; then
-            ZIM_HOME=@@ZIM_CACHE_HOME@@
+            ZIM_HOME=$COMPFUZOR_ZIM_TEMPLATE_CACHE_HOME
           fi
-          case "${ZIM_CONFIG_FILE:-}" in @@ZIM_LEGACY_CONFIG_PATTERN@@) unset ZIM_CONFIG_FILE ;; esac
+          case "${ZIM_CONFIG_FILE:-}" in $COMPFUZOR_ZIM_TEMPLATE_LEGACY_PATTERN) unset ZIM_CONFIG_FILE ;; esac
           if [[ -z ${ZIM_CONFIG_FILE:-} ]]; then
-            ZIM_CONFIG_FILE=@@ZIM_CONFIG_OUTPUT@@
+            ZIM_CONFIG_FILE=$COMPFUZOR_ZIM_TEMPLATE_CONFIG_OUTPUT
           fi
           # Install missing modules and update ${ZIM_HOME}/init.zsh if missing or outdated.
           if [[ ! "${ZIM_HOME}/init.zsh" -nt "${ZIM_CONFIG_FILE}" ]]; then
-            source @@ZIM_CONTROLLER@@ init
+            source $COMPFUZOR_ZIM_TEMPLATE_CONTROLLER init
           fi
           source "${ZIM_HOME}/init.zsh"
           export ZSH_AUTOSUGGEST_MANUAL_REBIND=1

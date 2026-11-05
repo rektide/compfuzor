@@ -3591,23 +3591,26 @@ function resolveActivation(name, zimSpec, configSpec) {
 		wireRemove: spec.wire_remove ?? []
 	};
 }
-async function runCommand(file, args, capture = false, input) {
+async function runCommand(file, args, capture = false, input, env) {
 	return await new Promise((complete, reject) => {
-		const child = spawn(file, args, { stdio: capture ? [
-			input ? "pipe" : "ignore",
-			"pipe",
-			"pipe"
-		] : input ? [
-			"pipe",
-			"inherit",
-			"inherit"
-		] : "inherit" });
+		const child = spawn(file, args, {
+			env,
+			stdio: capture ? [
+				input ? "pipe" : "ignore",
+				"pipe",
+				"pipe"
+			] : input ? [
+				"pipe",
+				"inherit",
+				"inherit"
+			] : "inherit"
+		});
 		const stdout = [];
 		const stderr = [];
 		child.stdout?.on("data", (chunk) => stdout.push(Buffer.from(chunk)));
 		child.stderr?.on("data", (chunk) => stderr.push(Buffer.from(chunk)));
 		child.once("error", reject);
-		child.once("exit", (code, signal) => complete({
+		child.once("close", (code, signal) => complete({
 			code: signal ? 1 : code ?? 1,
 			stdout: Buffer.concat(stdout),
 			stderr: Buffer.concat(stderr)
@@ -3619,35 +3622,66 @@ function zshQuote(value) {
 	if (value.includes("\0")) fail$10("cannot project a Zsh path containing NUL");
 	return `'${value.replaceAll("'", "'\\''")}'`;
 }
-function replaceLoaderToken(template, token, value, source) {
-	const first = template.indexOf(token);
-	if (first < 0) fail$10(`Zim loader template ${source} is missing ${token}`);
-	if (template.indexOf(token, first + token.length) >= 0) fail$10(`Zim loader template ${source} repeats ${token}`);
-	return `${template.slice(0, first)}${value}${template.slice(first + token.length)}`;
-}
 async function projectLoader(channel, activation, canonical) {
 	const template = channel === "zimrc" ? canonical.zimrcLoaderTemplate : canonical.zimenvLoaderTemplate;
 	const home = channel === "zimrc" ? activation.zimrcHome : activation.zimenvHome;
 	const config = channel === "zimrc" ? activation.zimrc : activation.zimenv;
 	const legacy = channel === "zimrc" ? canonical.zimrcLegacy : canonical.zimenvLegacy;
-	let projected = await readFile(template, "utf8");
-	const replacements = [
-		["@@ZIM_CACHE_HOME@@", zshQuote(home)],
-		["@@ZIM_CONFIG_OUTPUT@@", zshQuote(config)],
-		["@@ZIM_LEGACY_CONFIG_PATTERN@@", [...new Set(legacy)].map(zshQuote).join("|")],
-		["@@ZIM_CONTROLLER@@", zshQuote(canonical.controller)]
-	];
-	if (channel === "zimrc") replacements.push(["@@ZIM_EMERGENCY_MODULE@@", zshQuote(canonical.emergencyModule)]);
-	for (const [token, value] of replacements) projected = replaceLoaderToken(projected, token, value, template);
-	const unknown = projected.match(/@@ZIM_[A-Z_]+@@/);
-	if (unknown) fail$10(`Zim loader template ${template} has unsupported placeholder ${unknown[0]}`);
-	projected = projected.replace(/\r?\n$/, "");
-	return {
-		content: Buffer.from(projected),
-		template
+	const values = {
+		COMPFUZOR_ZIM_TEMPLATE_CACHE_HOME: zshQuote(home),
+		COMPFUZOR_ZIM_TEMPLATE_CONFIG_OUTPUT: zshQuote(config),
+		COMPFUZOR_ZIM_TEMPLATE_LEGACY_PATTERN: [...new Set(legacy)].map(zshQuote).join("|"),
+		COMPFUZOR_ZIM_TEMPLATE_CONTROLLER: zshQuote(canonical.controller),
+		COMPFUZOR_ZIM_TEMPLATE_EMERGENCY_MODULE: zshQuote(canonical.emergencyModule)
 	};
+	const executable = process.env.CONFIG_BLOCK_IN_FILE || "block-in-file";
+	const block = `${canonical.blockPrefix}-${channel}`;
+	const args = [
+		"--envsubst=non-recursive",
+		`--envsubst-exclude=^(?!(?:${Object.keys(values).join("|")})$).*$`,
+		"-i",
+		template
+	];
+	const env = {
+		...process.env,
+		...values
+	};
+	const temporary = await mkdtemp(join(tmpdir(), "compfuzor-zim-loader-"));
+	try {
+		const destination = join(temporary, "loader.zsh");
+		const projected = await runCommand(executable, [
+			"-n",
+			block,
+			"-C",
+			"true",
+			...args,
+			"-o",
+			destination
+		], true, void 0, env);
+		if (projected.code !== 0) fail$10(`failed to project Zim loader template ${template}: ${projected.stderr.toString()}`);
+		const validated = await runCommand("zsh", ["-n", destination], true);
+		if (validated.code !== 0) fail$10(`invalid Zim loader template ${template}: ${validated.stderr.toString()}`);
+		const extracted = await runCommand(executable, [
+			"--read",
+			"-n",
+			block,
+			destination
+		], true);
+		if (extracted.code !== 0) fail$10(`failed to read projected Zim loader template ${template}: ${extracted.stderr.toString()}`);
+		return {
+			content: extracted.stdout,
+			template,
+			args,
+			env
+		};
+	} finally {
+		await rm(temporary, {
+			recursive: true,
+			force: true
+		});
+	}
 }
-async function installLoader(block, content, destination, legacyBlock) {
+async function installLoader(block, projection, destination, legacyBlock) {
 	const executable = process.env.CONFIG_BLOCK_IN_FILE || "block-in-file";
 	try {
 		await lstat(destination);
@@ -3665,11 +3699,10 @@ async function installLoader(block, content, destination, legacyBlock) {
 		block,
 		"-C",
 		"true",
-		"-i",
-		"-",
+		...projection.args,
 		"-o",
 		destination
-	], false, content)).code !== 0) fail$10(`failed to install block ${block} in ${destination}`);
+	], false, void 0, projection.env)).code !== 0) fail$10(`failed to install block ${block} in ${destination}`);
 }
 async function buildChannel(channel, activation, canonical) {
 	const home = channel === "zimrc" ? activation.zimrcHome : activation.zimenvHome;
@@ -3685,10 +3718,13 @@ async function buildChannel(channel, activation, canonical) {
 	])).code !== 0) fail$10(`failed to build ${channel} cache for context ${activation.name}`);
 }
 async function installActivation(activation, canonical) {
-	const [zimenvLoader, zimrcLoader] = await Promise.all([projectLoader("zimenv", activation, canonical), projectLoader("zimrc", activation, canonical)]);
+	const [zimenvLoader, zimrcLoader] = (await Promise.allSettled([projectLoader("zimenv", activation, canonical), projectLoader("zimrc", activation, canonical)])).map((result) => {
+		if (result.status === "rejected") throw result.reason;
+		return result.value;
+	});
 	await mkdir(activation.loaderRoot, { recursive: true });
-	await installLoader(`${canonical.blockPrefix}-zimenv`, zimenvLoader.content, join(activation.loaderRoot, ".zshenv"), canonical.blockPrefix);
-	await installLoader(`${canonical.blockPrefix}-zimrc`, zimrcLoader.content, join(activation.loaderRoot, ".zshrc"), canonical.blockPrefix);
+	await installLoader(`${canonical.blockPrefix}-zimenv`, zimenvLoader, join(activation.loaderRoot, ".zshenv"), canonical.blockPrefix);
+	await installLoader(`${canonical.blockPrefix}-zimrc`, zimrcLoader, join(activation.loaderRoot, ".zshrc"), canonical.blockPrefix);
 	await buildChannel("zimenv", activation, canonical);
 	await buildChannel("zimrc", activation, canonical);
 	await wireDotfile("zimenv", activation, canonical);

@@ -193,7 +193,7 @@ def extract_loader(
         env=env,
     )
     content = projected.stdout.encode()
-    assert b"@@ZIM_" not in content
+    assert b"$COMPFUZOR_ZIM_TEMPLATE_" not in content
     destination.write_bytes(content)
     return destination
 
@@ -532,7 +532,7 @@ zimfw() { :; }
                 env=env_one,
             ),
         }
-        assert b"@@ZIM_CACHE_HOME@@" in (payload / "etc" / "zimenv.zsh").read_bytes()
+        assert b"$COMPFUZOR_ZIM_TEMPLATE_CACHE_HOME" in (payload / "etc" / "zimenv.zsh").read_bytes()
         assert b"relocated-zimenv-template" in user_loaders["zimenv"].read_bytes()
         assert str(local_zimenv).encode() in user_loaders["zimenv"].read_bytes()
         assert str(local_zimrc).encode() in user_loaders["zimrc"].read_bytes()
