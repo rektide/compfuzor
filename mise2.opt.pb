@@ -212,6 +212,7 @@
           clear: rm
     STATUSES:
       - status-mise-bash.sh
+      - status-mise-zsh.sh
       # --fast: sizes come from du, which can take minutes across ~100G of
       # caches; the aggregate status.sh skips du, direct runs measure.
       - name: mise-cache.ts
@@ -219,15 +220,19 @@
     BINS:
       - name: install-user.sh
         content: |
+          if ! command -v mise >/dev/null 2>&1; then
+            echo "{{NAME}}: mise is missing from PATH; install mise before running install-user.sh (settings and shell contribution were not applied)" >&2
+            exit 1
+          fi
           # Remove activation blocks owned by older mise.opt.pb revisions.
           for startup in "${MISE2_ZDOTDIR:-{{mise2_zdotdir}}}/.zshenv" "${MISE2_ZDOTDIR:-{{mise2_zdotdir}}}/.zshrc"; do
             [ ! -f "$startup" ] || sed -i '/^# {{NAME}} start$/,/^# {{NAME}} end$/d' "$startup"
           done
-          if command -v mise >/dev/null 2>&1
-          then
-            MISE_CONFIG_DIR="${MISE2_CONFIG_DIR:-{{mise2_config_dir}}}" \
-              mise settings set npm.package_manager "${MISE_NPM_PACKAGE_MANAGER:-{{mise_npm_package_manager}}}"
-          fi
+          MISE_CONFIG_DIR="${MISE2_CONFIG_DIR:-{{mise2_config_dir}}}" \
+            mise settings set npm.package_manager "${MISE_NPM_PACKAGE_MANAGER:-{{mise_npm_package_manager}}}"
+      - name: status-mise-zsh.sh
+        src: ../status-mise-zsh.sh
+        basedir: False
       - name: install-bash-user.sh
         content: |
           command=${CONFIG_BLOCK_IN_FILE:-block-in-file}

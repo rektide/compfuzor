@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -48,12 +49,33 @@ def render(playbook: str, payload: Path, type_: str, name: str) -> None:
     )
 
 
+def check_missing_mise_install(payload: Path, temporary: Path) -> None:
+    """A missing tool must fail before changing startup files or running children."""
+    root = temporary / f"missing-mise-{payload.name}"
+    home = root / "home"
+    commands = root / "bin"
+    home.mkdir(parents=True)
+    commands.mkdir()
+    for name in ("readlink", "dirname", "mktemp", "cat", "rm", "tr"):
+        (commands / name).symlink_to(shutil.which(name))
+    startup = home / ".zshenv"
+    startup.write_text("# preserved startup\n")
+    result = run([str(payload / "bin/install-user.sh")], cwd=temporary, env={
+        "HOME": str(home), "PATH": str(commands), "ENV_BYPASS": "1", "V": "0",
+    }, check=False)
+    assert result.returncode == 1, result.stderr
+    assert "mise is missing from PATH" in result.stderr, result.stderr
+    assert startup.read_text() == "# preserved startup\n"
+    assert not (home / ".config").exists(), "install children ran despite missing mise"
+
+
 def test_mise_cache_bin() -> None:
     SCRATCH.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="mise cache-", dir=SCRATCH) as tmp:
         temporary = Path(tmp)
         payload = temporary / "deploy"
         render("mise.opt.pb", payload, "mise", "mise-main")
+        check_missing_mise_install(payload, temporary)
 
         bin_dir = payload / "bin"
         cache_bin = bin_dir / "mise-cache.ts"
@@ -265,6 +287,7 @@ def test_mise_cache_bin() -> None:
         # mise2 render routes mise through its isolated config root
         payload2 = temporary / "deploy2"
         render("mise2.opt.pb", payload2, "mise2", "mise2-main")
+        check_missing_mise_install(payload2, temporary)
         text = (payload2 / "bin" / "mise-cache.ts").read_text(encoding="utf-8")
         assert 'MISE2_CONFIG_DEFAULT = "' in text
         assert "MISE2_CONFIG_DEFAULT" in (payload2 / "bin" / "config-mise-cache.ts").read_text(encoding="utf-8")
@@ -285,9 +308,32 @@ def test_mise_cache_bin() -> None:
         ):
             selected = run(["zsh", "-dfc", probe, "probe", str(module)], cwd=temporary, env=shell_env | overrides)
             assert selected.stdout.strip() == expected
+        # A caller's matching environment must not conceal a missing import.
+        # Then exercise the actual startup module, not just its advertised file.
+        shell_home = Path(shell_env["HOME"])
+        shell_home.mkdir()
+        status_commands = temporary / "shell-commands"
+        status_commands.mkdir()
+        (status_commands / "mise").write_text('#!/bin/sh\nprintf "%s\\n" "${TEST_MANAGER:-pnpm}"\n')
+        (status_commands / "mise").chmod(0o755)
+        status_env = shell_env | {
+            "PATH": f"{status_commands}:/usr/bin:/bin",
+            "ENV_BYPASS": "1",
+            "MISE_CONFIG_DIR": f"{shell_home}/.config/mise2/config",
+            "STATUS_MODULE": str(module),
+        }
+        reporter = str(payload2 / "bin/status-mise-zsh.sh")
+        missing = run([reporter], cwd=temporary, env=status_env, check=False)
+        assert missing.returncode == 1 and "config mismatch" in missing.stderr, missing.stderr
+        (shell_home / ".zshenv").write_text('source "$STATUS_MODULE"\n')
+        healthy = run([reporter], cwd=temporary, env=status_env)
+        assert "mise zsh: ok:" in healthy.stdout, healthy.stdout
+        wrong_setting = run([reporter], cwd=temporary, env=status_env | {"TEST_MANAGER": "npm"}, check=False)
+        assert wrong_setting.returncode == 1 and "expected pnpm" in wrong_setting.stderr
+        custom = run([reporter], cwd=temporary, env=status_env | {"MISE2_CONFIG_DIR": str(temporary / "custom config")})
+        assert str(temporary / "custom config") in custom.stdout
         # Leave rendered files only when requested, for a separate tsgo pass.
         if os.environ.get("MISE_CACHE_RENDER_DIR"):
-            import shutil
             destination = Path(os.environ["MISE_CACHE_RENDER_DIR"])
             for name, source in (("mise", payload), ("mise2", payload2)):
                 (destination / name).mkdir(parents=True, exist_ok=True)

@@ -205,14 +205,15 @@
     BINS:
       - name: install-user.sh
         content: |
+          if ! command -v mise >/dev/null 2>&1; then
+            echo "{{NAME}}: mise is missing from PATH; install mise before running install-user.sh (settings were not applied)" >&2
+            exit 1
+          fi
           # Remove activation blocks owned by older mise.opt.pb revisions.
           for startup in "${ZDOTDIR:-$HOME}/.zshenv" "${ZDOTDIR:-$HOME}/.zshrc"; do
             [ ! -f "$startup" ] || sed -i '/^# {{NAME}} start$/,/^# {{NAME}} end$/d' "$startup"
           done
-          if command -v mise >/dev/null 2>&1
-          then
-            mise settings set npm.package_manager "${MISE_NPM_PACKAGE_MANAGER:-{{mise_npm_package_manager}}}"
-          fi
+          mise settings set npm.package_manager "${MISE_NPM_PACKAGE_MANAGER:-{{mise_npm_package_manager}}}"
       - name: install-bash-user.sh
         content: |
           command=${CONFIG_BLOCK_IN_FILE:-block-in-file}
