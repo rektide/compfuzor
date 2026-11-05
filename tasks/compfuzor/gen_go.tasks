@@ -24,3 +24,48 @@
       are rejected on purpose: parameter expansion does not re-parse shell
       quotes, so GO_FLAGS: '-ldflags "-s -w"' would split wrongly at runtime.
   when: lookup('subsys', id='go', get='active', default=false) | bool
+
+# GO_BUILD_OUTPUTS: build-only manifest {output: package}. Rendering one
+# `go build` per entry, it deliberately does NOT install anything — install
+# selection is the separate GO_INSTALL_BINS list. Conflicts with the
+# single-binary GO_BIN/GO_TARGET declarations fail loud rather than
+# silently preferring one shape.
+- name: "Compfuzor: validate go build output manifest"
+  assert:
+    that:
+      - GO_BUILD_OUTPUTS is not defined or (GO_BUILD_OUTPUTS is mapping and GO_BUILD_OUTPUTS | length > 0 and (GO_BUILD_OUTPUTS.keys() | reject('string') | list | length) == 0 and (GO_BUILD_OUTPUTS.keys() | select('search', '^/') | list | length) == 0 and (GO_BUILD_OUTPUTS.values() | reject('string') | list | length) == 0 and (GO_BUILD_OUTPUTS.values() | map('string') | select('search', '^$') | list | length) == 0)
+      - GO_BUILD_OUTPUTS is not defined or GO_BIN is not defined
+      - GO_BUILD_OUTPUTS is not defined or GO_TARGET is not defined
+    fail_msg: >-
+      GO_BUILD_OUTPUTS must be a nonempty mapping of relative output paths to
+      main-package paths, e.g. {bin/trash-go: ./cmd/trash}, and cannot be
+      combined with the single-binary GO_BIN/GO_TARGET declarations — pick
+      one shape.
+  when: lookup('subsys', id='go', get='active', default=false) | bool
+
+- name: "Compfuzor: validate go install selection"
+  assert:
+    that:
+      - GO_INSTALL_BINS is not defined or (GO_INSTALL_BINS is sequence and GO_INSTALL_BINS is not string and (GO_INSTALL_BINS | reject('string') | list | length) == 0)
+      - GO_INSTALL_BINS is not defined or GO_BUILD_OUTPUTS is defined
+      - GO_INSTALL_BINS is not defined or GO_BUILD_OUTPUTS is not defined or ((GO_INSTALL_BINS | reject('in', GO_BUILD_OUTPUTS.keys() | list) | list | length) == 0)
+    fail_msg: >-
+      GO_INSTALL_BINS must be a list of output paths, each a key of
+      GO_BUILD_OUTPUTS — only built outputs are installable, nothing is
+      ever linked from a directory listing.
+  when: lookup('subsys', id='go', get='active', default=false) | bool
+
+# GO_BINS: false (boolean; the string "false" does NOT suppress) removes the
+# stock build AND install bins, keeping the mise pin and ENV contribs. The
+# build-shape knobs are inert under suppression — their only consumer is the
+# suppressed build-go.sh — so declaring both is almost certainly a mistake.
+- name: "Compfuzor: refuse inert go knob declarations under suppression"
+  assert:
+    that:
+      - (GO_BINS is not defined or GO_BINS is not boolean or GO_BINS) or (GO_BUILD_OUTPUTS is not defined and GO_ENV is not defined and GO_FLAGS is not defined and GO_INSTALL_BINS is not defined and GO_BASEDIR is not defined)
+    fail_msg: >-
+      GO_BINS: false suppresses the stock build/install bins, so
+      GO_BUILD_OUTPUTS/GO_ENV/GO_FLAGS/GO_INSTALL_BINS/GO_BASEDIR do nothing
+      alongside it. Drop the knobs and keep hand-rolled BINS, or drop the
+      suppression.
+  when: lookup('subsys', id='go', get='active', default=false) | bool

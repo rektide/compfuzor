@@ -752,6 +752,46 @@ GO_FLAGS: ["-trimpath", "-ldflags", "-s -w"]
 
 renders `CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -ldflags '-s -w' -o …`.
 
+### `GO_BUILD_OUTPUTS` / `GO_INSTALL_BINS`
+
+Multi-binary builds, as a build-only manifest — one `go build` line per
+`{output: main-package}` entry, with env/flags applied to each:
+
+```yaml
+GO: True
+GO_BUILD_OUTPUTS:
+  bin/trash-go: ./cmd/trash
+  bin/status-go: ./cmd/status
+GO_ENV: {CGO_ENABLED: "0", GOTOOLCHAIN: local}
+GO_FLAGS: ["-trimpath", "-ldflags", "-s -w"]
+GO_INSTALL_BINS: [bin/status-go]   # optional, explicit
+```
+
+Outputs are **never installed implicitly** — a shared output directory can
+hold unrelated or stale files, and helper binaries often belong on no PATH
+at all. `GO_INSTALL_BINS` selects exactly which built outputs link into
+`GLOBAL_BINS_DIR`; each entry must be a `GO_BUILD_OUTPUTS` key. Declaring
+`GO_BUILD_OUTPUTS` together with `GO_BIN`/`GO_TARGET` fails validation —
+pick one shape.
+
+### `GO_BINS: false` — toolchain-only
+
+The generic contribution suppression (Bun's `BUN_BINS` precedent): boolean
+`false` removes the stock `build-go.sh`/`install-go.sh` while keeping the
+mise pin and ENV knobs. Makefile-driven or composite builds (helm, signoz,
+beads-style) get the toolchain lane and keep hand-rolled BINS. The string
+`"false"` does **not** suppress — booleans only (extra-vars `k=v` pass
+strings; use `-e '{"GO_BINS": false}'`).
+
+Naming trap: `GO_BIN` (singular) is the single-binary output knob;
+`GO_BINS` (plural) is *not* its multi-binary counterpart — it switches off
+the whole bins contribution. Multi-binary builds are `GO_BUILD_OUTPUTS`.
+The build-shape knobs are inert under suppression, and declaring both
+fails validation on purpose.
+
+Design record: [`design/go-subsystem/`](../design/go-subsystem/) (draft0
+pitch, review0.terra review, draft1 revision).
+
 ## Contrib artifacts and merge behavior
 
 `merge_subsys` supports these contrib artifacts by default. The source of truth

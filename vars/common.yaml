@@ -300,7 +300,7 @@ SUBSYSTEM:
           # each unit shell-quoted. Knobs unset => byte-identical legacy line.
           generated: |
             {{ GO_COMMENT | join2(prefix='# ') }}
-            {% if GO_ENV is defined or GO_FLAGS is defined -%}
+            {% if GO_BUILD_OUTPUTS is defined or GO_ENV is defined or GO_FLAGS is defined -%}
             {%   set _env_parts = [] -%}
             {%   for _k, _v in (GO_ENV | default({})).items() -%}
             {%     set _ = _env_parts.append((_k ~ '=' ~ (_v | string)) | quote) -%}
@@ -308,17 +308,33 @@ SUBSYSTEM:
             {%   set _env = (_env_parts | join(' ') ~ ' ') if _env_parts | length > 0 else '' -%}
             {%   set _flags = GO_FLAGS | default([]) | map('quote') | join(' ') -%}
             {%   set _flagss = (_flags ~ ' ') if _flags | length > 0 else '' -%}
+            {%   if GO_BUILD_OUTPUTS is defined -%}
+            {%     for _out, _pkg in GO_BUILD_OUTPUTS.items() | sort -%}
+            {{ _env }}go build {{ _flagss }}-o {{ _out | quote }} {{ _pkg | quote }}
+            {%     endfor -%}
+            {%   else -%}
             {{ _env }}go build {{ _flagss }}-o ${GO_BIN:-$TYPE} ${GO_TARGET:-./...}
+            {%   endif -%}
             {% else -%}
             go build -o ${GO_BIN:-$TYPE} ${GO_TARGET:-./...}
             {% endif -%}
         - name: install-go.sh
           bypass: ["LINK", "GO"]
           basedir: "{{ GO_BASEDIR | default('repo') }}"
+          # GO_INSTALL_BINS: explicit list of GO_BUILD_OUTPUTS outputs to
+          # link into GLOBAL_BINS_DIR. Build outputs are NEVER installed
+          # implicitly (a shared bin/ can hold unrelated or stale files);
+          # absent/empty => the legacy single-binary install lane.
           generated: |
             {{ GO_COMMENT_INSTALL | join2(prefix='# ') }}
+            {% if GO_INSTALL_BINS is defined and GO_INSTALL_BINS | length > 0 -%}
+            {%   for _out in GO_INSTALL_BINS -%}
+            ln -sfv "$(pwd)/{{ _out }}" "$GLOBAL_BINS_DIR/$(basename {{ _out }})"
+            {%   endfor -%}
+            {% else -%}
             [ -n "${INSTALL_BIN-}" ] || INSTALL_BIN="${GO_BIN:-$TYPE}"
             ln -sfv "$(pwd)/${INSTALL_BIN}" $GLOBAL_BINS_DIR/$(basename $INSTALL_BIN)
+            {% endif -%}
       ENV:
         GO_BIN: "{{ GO_BIN | default(omit) }}"
         GO_TARGET: "{{ GO_TARGET | default('./...') }}"
