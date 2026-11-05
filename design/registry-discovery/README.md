@@ -52,6 +52,14 @@
   — shared library, reference registration, domain descriptions, Router/tab CLI,
   local source dependency wiring and isolated checks before generator cutover.
 
+## Proposed CONFIG receiver extension
+
+- [CONFIG/MCP receiver rendezvous](/design/config-registry/receiver0.gpt61sol.md)
+  — extends owner-reference discovery to exact CONFIG definition/input bindings;
+  concrete portable MCP delivery across differently shaped client configurations.
+- [First-build handoff](/design/config-registry/readiness0.gpt61sol.md)
+  — proposed pilot, implementation seams and acceptance; design only so far.
+
 ## Coordination
 
 - [Architectural lead handoff](/design/registry-discovery/handoff0.gpt6a.md) — active
