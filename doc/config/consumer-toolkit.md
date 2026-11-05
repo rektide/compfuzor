@@ -4,8 +4,10 @@ title: Consumer configuration toolkit
 description: Shared CONFIG context, assembly, input delivery, publication, ZIM, and status operations, with pointers to complete-definition extensions.
 resource: /doc/config/consumer-toolkit.md
 status: active
-modified: {by: 'model:openai/gpt-6-astra', at: 2026-10-31}
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
 sources:
+  - resource: opencode://ses_e53aca82fffevaNEXyE5i6VBwu
+    title: Document Zim loader projection through block-in-file with shared install/status semantics
   - resource: opencode://ses_e76df39e9ffe6nVLwcdVeTdvqY
     title: Add automatic CONFIG block uninstall through empty-input transactional assembly
   - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
@@ -601,6 +603,17 @@ only failures.
 Install and status resolve context from explicit flag, supported Zim alias,
 `COMPFUZOR_ZIM_CONTEXT`, generic `COMPFUZOR_CONTEXT`, then compiled
 `defaultContext`. Install/drop-in settings are not resolved during status.
+
+Loader templates use unbraced `$COMPFUZOR_ZIM_TEMPLATE_*` references, expanded
+by `block-in-file --envsubst=non-recursive` with an exact allow-list of supplied,
+Zsh-quoted values. Runtime shell variables remain literal. Both loaders are
+projected and syntax-checked before either is installed; status uses the same
+upstream projection and `--read` byte comparison without changing live loaders.
+This replaces the private token language in both Zim host variants. See the
+[completed substitution deletion](/doc/config/simplification.md#1-delete-the-custom-zim-substitution-engine)
+for implementation boundaries and verification fixtures. Deployment must
+rerender the template files and runtime together; no old-template fallback is
+provided.
 
 When CONFIG install is bypassed inside a Zim install, the typed skip outcome is
 not mistaken for completed config work. If both selected `zimenv` and `zimrc`

@@ -4,8 +4,10 @@ title: Configuration
 description: Reading map for shared CONFIG operations, independent definitions, native consumers, and deployment evidence.
 resource: /doc/config/README.md
 status: active
-modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20}
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
 sources:
+  - resource: opencode://ses_e53aca82fffevaNEXyE5i6VBwu
+    title: Connect the completed Zim substitution deletion to the configuration reading map
   - resource: opencode://ses_e61f4a277ffedFDNqffaqdzpDe
     title: Connect the optional CONFIG-owned GRUB compression drop-in and bootloader verification
   - resource: opencode://ses_e76df39e9ffe6nVLwcdVeTdvqY
@@ -67,7 +69,8 @@ configuration for a selected consumer context.
   verified native MCP producer/import, literal records without producer ENV,
   and the distinction between assembled deployment config and live user config.
 - [Simplification plan](/doc/config/simplification.md) — candid account of the
-  remaining accidental complexity and the deletion-oriented route out.
+  remaining accidental complexity and the deletion-oriented route out; direct
+  CONFIG emission and Zim's custom substitution engine deletion are implemented.
 - [Named actions and keybindings](/doc/config/keybindings.md) — first TypeScript
   processor slice, per-binding native/include material, and boundaries before
   compositor installation; no live cutover yet.

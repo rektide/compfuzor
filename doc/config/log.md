@@ -1,5 +1,30 @@
 # Configuration deployment log
 
+## 2026-11-05
+
+### Zim substitution delegated to block-in-file — repository verification only
+
+Both Zim host variants now use ordinary `$COMPFUZOR_ZIM_TEMPLATE_*`
+placeholders and upstream single-pass envsubst with an exact allow-list of
+supplied, Zsh-quoted values. The custom token parser, token-count rules,
+replacement loop, and template-newline normalization are gone. Install and
+status share the upstream projection arguments/environment; temporary projection
+and Zsh syntax checking finish for both channels before either loader changes.
+Installation reads the template directly, avoiding stdin line normalization.
+Status only reads the live loaders; projection scratch is cleaned on failure too.
+
+Eight real block-in-file/Zsh tests pass across the actual `zim` and `zim2`
+templates, covering literal special-character paths, runtime overrides, emergency
+and legacy handling, anonymous zimenv cleanup, newline-byte agreement, read-only
+status, and missing/malformed-template preflight. Both playbook syntax checks,
+the Zim context compiler test, runtime build, scoped test lint/format checks, and
+the full `pnpm check` pass. The committed multicall runtime was rebuilt.
+
+No live startup files, caches, or `/opt` deployments were changed. Deployment
+must rerender templates and runtime together; there is no old-token fallback.
+See the [completed plan item](/doc/config/simplification.md#1-delete-the-custom-zim-substitution-engine).
+Session: [crisp-comet](opencode://ses_e53aca82fffevaNEXyE5i6VBwu).
+
 ## 2026-11-01
 
 ### mcp-cli receiver publication transitioned link to copy

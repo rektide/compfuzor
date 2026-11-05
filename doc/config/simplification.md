@@ -6,9 +6,14 @@ resource: /doc/config/simplification.md
 tags: [compfuzor, config, zim, block-in-file, vite-plus, simplification]
 status: draft
 generated: { by: model:unknown, at: 2026-09-13 }
+modified: { by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05 }
 verified: { by: unverified }
 stale_after: 2026-10-13
 sources:
+  - resource: opencode://ses_e53aca82fffevaNEXyE5i6VBwu
+    title: Replace Zim token substitution with upstream block-in-file projection and verify both loader variants
+  - resource: /tests/zim/activation.test.ts
+    title: Real block-in-file and Zsh projection, quoting, health, and failure fixtures
   - id: toolkit
     resource: /doc/config/consumer-toolkit.md
     title: Current consumer configuration contract
@@ -47,72 +52,41 @@ Everything else is open to deletion.
 
 ## 1. Delete the custom Zim substitution engine
 
-### What is wrong now
+**Completed in the repository on 2026-11-05; no live deployment in this pass.**
+[`activation.ts`](/files/zim/activation.ts) no longer implements the custom
+`@@ZIM_*@@` language: token scanning, cardinality checks, replacement loops,
+unknown-token checks, and template-newline normalization are deleted.
 
-[`files/zim/activation.ts`](/files/zim/activation.ts) currently:
+Both [`zim.opt.pb`](/zim.opt.pb) and [`zim2.opt.pb`](/zim2.opt.pb) now use ordinary
+unbraced `$COMPFUZOR_ZIM_TEMPLATE_*` placeholders. Compfuzor supplies five
+Zsh-quoted values (cache home, config output, legacy pattern, controller, and
+emergency module) through the child environment. `block-in-file
+--envsubst=non-recursive` expands only those exact supplied names, using its
+exclusion regex as an allow-list. Runtime `$ZIM_*` expressions remain untouched,
+even if defined in the installing process. Unbraced template references avoid
+the upstream implementation's braced-then-unbraced replacement stages revisiting
+literal dollar expressions inserted inside quoted paths.
 
-1. reads `zimrc.zsh` / `zimenv.zsh` template files;
-2. finds custom `@@ZIM_*@@` tokens;
-3. checks token count and unknown tokens;
-4. replaces each token with a safely quoted value;
-5. passes the resulting bytes to `block-in-file` over stdin;
-6. repeats the same projection during status so installed bytes can be compared.
+Install and status share the same upstream arguments and environment. Projection
+uses an isolated temporary block, `zsh -n`, then `block-in-file --read`; both
+channels finish projection and cleanup before installation can touch either
+loader. Actual installation reads the template directly through `block-in-file`,
+not a rendered payload over stdin: upstream stdin line reading otherwise
+normalizes line endings. Status compares upstream-extracted bytes and never
+rewrites the live loader. Temporary projection files are removed on success and
+failure. The two playbooks' distinct startup/cache policies remain unchanged.
 
-`block-in-file` is therefore reduced to a block writer even though it already
-owns input transformation (`--envsubst`), insertion, byte-exact extraction
-(`--read`), atomic writes, and validation. Compfuzor created a second template
-language solely to feed a tool that already has substitution.
+The cost is extra subprocesses and temporary files during install/status, not
+shell startup. A future upstream render-only operation could remove that cost;
+Compfuzor should not reintroduce its own renderer to do so.
 
-This is the clearest current simplification opportunity.
-
-### Better shape
-
-Use ordinary environment placeholders in the two Zim loader templates and let
-`block-in-file` transform them:
-
-```text
-COMPFUZOR_ZIM_TEMPLATE_CACHE_HOME
-COMPFUZOR_ZIM_TEMPLATE_CONFIG_OUTPUT
-COMPFUZOR_ZIM_TEMPLATE_LEGACY_PATTERN
-COMPFUZOR_ZIM_TEMPLATE_CONTROLLER
-COMPFUZOR_ZIM_TEMPLATE_EMERGENCY_MODULE
-```
-
-Invoke it with single-pass substitution and a narrow allow-list expressed
-through its exclusion regex:
-
-```bash
-block-in-file \
-  --envsubst=non-recursive \
-  --envsubst-exclude='^(?!COMPFUZOR_ZIM_TEMPLATE_).*$' \
-  -n "$block" -C true -i "$template" -o "$startup"
-```
-
-The exclusion is important: loader bodies intentionally contain runtime shell
-variables such as `$ZIM_HOME` and `$ZIM_CONFIG_FILE`; undefined envsubst values
-otherwise become empty strings. Only the dedicated template namespace should be
-expanded.
-
-Compfuzor may still need one small `zshQuote()` function to encode paths as Zsh
-literals before placing them in the environment. It should delete token scanning,
-token-count enforcement, replacement loops, unknown-token regexes, and custom
-newline normalization.
-
-For status, ask `block-in-file` to install the projected block into a temporary
-empty file, then read it back with `--read`; compare that projection with the
-live block. This is less efficient than direct string replacement but removes a
-language and keeps install/status semantics in the tool that owns the format.
-If this proves too clumsy, add a small upstream “render input” operation to
-block-in-file rather than rebuilding substitution in Compfuzor.
-
-### Evidence before removal
-
-- user and explicit system loader paths containing spaces and quotes;
-- all runtime `ZIM_*` overrides still win after the block is sourced;
-- anonymous `zimenv` leaks no variables/functions;
-- emergency path and legacy normalization remain correct;
-- install and status produce/read identical block bytes;
-- malformed or missing template input fails visibly.
+[`tests/zim/activation.test.ts`](/tests/zim/activation.test.ts) covers both actual
+playbook templates, quote/space/backslash/dollar-bearing paths, hostile inherited
+variables, channel overrides, anonymous zimenv cleanup, emergency and legacy
+paths, install/status byte agreement, newline boundaries, and missing/malformed
+templates leaving both loaders unchanged. The real-Ansible
+[consumer lifecycle fixture](/tests/integration/zim_consumer.test.py) exercises
+user and explicit system contexts and the packaged runtime.
 
 ## 2. Stop emitting an old command model and rewriting it
 
@@ -199,8 +173,8 @@ The target-side rule should become simple and testable:
 `config.spec.json`, `zim.spec.json`, and `links.json` are separate because they
 express different contracts. Do not merge them into a universal plan.
 
-After deleting custom substitution and compiler rewriting, inspect duplication
-again. Likely safe improvements include:
+Custom substitution and compiler rewriting are now deleted. A separate
+reassessment can inspect duplication again. Likely safe improvements include:
 
 - one public compiled path-selector module on the controller;
 - one runtime context-selection helper (already shared by CONFIG and Zim);
@@ -249,14 +223,16 @@ The automatic no-prune policy remains unchanged.
 
 ## Recommended order
 
-1. Validate a shared managed-block provider before replacing Zim projection.
+1. Zim projection now delegates to `block-in-file`; retain the shared managed-block
+   provider as a separate inquiry, not a prerequisite for this completed deletion.
 2. Use the attributed read-only runtime catalog to inspect current actions and
    flow order; legacy shell compositors remain execution authority.
 3. Introduce native plural `composition` declarations through ordinary tracer
    cases, beginning with global-bin LINKS.
 4. Migrate remaining TypeScript domains into the one Vite+ runtime one domain
    at a time.
-5. Reassess spec duplication only after those deletions and tracers.
+5. Reassess spec duplication after the completed renderer/compiler deletions and
+   relevant tracers; do not infer authorization for a universal spec.
 
 The test for every step is the deletion test: if removing the layer merely moves
 the same complexity elsewhere, stop. If it eliminates a language, translation,
