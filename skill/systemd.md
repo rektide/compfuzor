@@ -170,15 +170,20 @@ service without `[Install]`, use `SYSTEMD_ENABLE: false` for link-only publicati
 
 ```yaml
 SYSTEMD_UNITS:
-  Description: Lock SSH agent before sleep
+  Description: Lock the keyring holding SSH key passphrases before sleep
   Before: sleep.target suspend.target hibernate.target hybrid-sleep.target
 SYSTEMD_SERVICES:
   Type: oneshot
-  ExecStart: /usr/bin/ssh-add -D
-  Environment: "SSH_AUTH_SOCK=%t/ssh-agent.sock"
+  ExecStart: "%h/.local/share/mise/shims/gmellon lock login"
+  Restart: "no"
+  TimeoutStartSec: 5s
 SYSTEMD_INSTALLS:
   WantedBy: sleep.target suspend.target hibernate.target hybrid-sleep.target
 ```
+
+(A real deployment: [`ssh-sleep-lock.etc.pb`](../ssh-sleep-lock.etc.pb), whose
+comment records the suspend-path robustness reasoning — short timeout, fail
+loudly but never gate sleep on the hook.)
 
 ## Mount unit example
 
