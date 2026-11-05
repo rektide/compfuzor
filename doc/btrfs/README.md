@@ -21,7 +21,7 @@ sources:
   - resource: /doc/mkosi/toolkit.md
     title: Shared image include, private TypeScript runtime, generic compression processors, and isolated packaging checks
   - resource: opencode://ses_e5377d8a3ffeXcHbgs6h58nZDi
-    title: Independent midway assessment of scope, source boundaries, incomplete-slot selection, and raw-image expectations
+    title: Independent midway and final scope reviews, plus confirmation that the empty-slot activation blocker was resolved
 ---
 
 # Btrfs image delivery and root slots
@@ -80,8 +80,9 @@ snapshot and requires an absent slot, not a prepared empty one.
 
 Occupied slots are refused. Installation retains a sibling attempt record;
 failed/interrupted installations are not silently overwritten, and
-`btrfs-default` refuses their selection. It skips those slots for `latest`.
-Successful installation still does not establish boot readiness. See the
+`btrfs-default` refuses their selection. It also refuses empty slots, including
+prepared-empty and completed-empty slots, and skips those slots for `latest`.
+Nonempty and successfully installed still do not mean boot-ready. See the
 [slot command guide](/files/repart/README.md) for methods, record recovery,
 source constraints, and the mocked-versus-real verification boundary.
 
@@ -178,18 +179,30 @@ installer, not a scheme-aware root deployment workflow; its backing check and
 snapshot/reflink assumptions still need attention before wider use. Machined
 installation remains distinct and does not need to select a filesystem default.
 
-### Mid-build review
+### Independent review and verification
 
-[Astra's independent midway review](opencode://ses_e5377d8a3ffeXcHbgs6h58nZDi)
+[Astra's independent midway and final reviews](opencode://ses_e5377d8a3ffeXcHbgs6h58nZDi)
 supported the separation of portable builds, slot installation, and activation.
 It identified source mount boundaries and selection of incomplete slots as
 pre-completion safety requirements; these were returned to the slot builder.
-Both safeguards are implemented and covered by the slot builder's reported
-74 passing tests. It also prompted the explicit raw-desktop boundary above.
-The image toolkit builder reports nine passing focused tests covering isolated
-Ansible rendering, native mkosi include parsing, token preservation, stale-overlay
-refusal, mocked guest runtime probes, and real offline compression processing.
-The parent also checked the installed mise CLI supports the runtime installer's
-configuration/environment/hook isolation flags. Final integrated review is still
-pending; no real image build, btrfs/boot exercise, or toolkit runtime download has
-been performed in this run.
+The final review also required refusal of empty root slots, including those
+created by preparation or by copying an empty source. All three safeguards are
+implemented. Astra inspected the last correction and closed its blocker; no
+further scope/purpose blocker was identified for this bounded toolkit slice.
+
+- Slot builder: **78 CLI tests passed**, with mocked btrfs operations and real
+  archive copies; Node/Ansible syntax and guide checks also passed.
+- Image toolkit builder: **nine focused tests passed** covering isolated Ansible
+  rendering, native mkosi include parsing, token preservation, stale-overlay
+  refusal, mocked guest runtime probes, and real offline compression processing.
+- Parent: reran those nine packaging tests after concurrent changes to the
+  canonical compression processor and generation helpers; all passed. Those
+  other changes were left untouched. Checked the installed mise CLI supports
+  the installer's configuration/environment/hook isolation flags, and checked
+  this guide and the root reading map for links and provenance.
+
+These checks do not demonstrate real btrfs snapshot/reflink ioctls, an actual
+cross-filesystem deployment, successful toolkit downloads/guest installation,
+or boot readiness. No real image build, btrfs/boot exercise, or toolkit runtime
+download was performed in this run. Those are the next operational evidence
+steps before relying on this toolkit for a machine cutover.

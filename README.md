@@ -4,7 +4,7 @@ title: Compfuzor Toolkit
 description: Toolkit entry point and reading map for host-configuration playbooks and subsystems.
 resource: /README.md
 status: active
-modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20}
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
 sources:
   - resource: opencode://ses_ea4f8ada0ffewNWIOJfvKurc66
     title: tidy-tiger — publish term-preserver and settle its /opt rust deployment
