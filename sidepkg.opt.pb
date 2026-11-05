@@ -224,9 +224,11 @@
       requires a compfuzor checkout on this host
       (`{{SIDEPKG_COMPFUZOR_ROOT}}`). On this Deck the envdefault helper
       drops `env.export`'s PATH pin (it only exports previously-unset
-      keys), so prefix invocations when a bin reports a missing tool:
+      keys), so prefix invocations when a bin reports a missing tool.
+      The mise shims need mise resolvable — post-registration that is
+      /usr/bin/mise, system-wide:
 
-          export PATH=~/.local/share/mise/installs/node/26.8.2/bin:~/.local/share/uv/tools/ansible/bin:$PATH
+          export PATH=~/.local/share/mise/installs/node/26.8.2/bin:~/.local/share/mise/shims:$PATH
 
       ## Registration details
 
