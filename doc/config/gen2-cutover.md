@@ -41,8 +41,8 @@ was an experiment boundary, not the intended permanent architecture.
 | Nanomachine Mise2 → Zim2 activation | **Done, live** | Fresh shells select the isolated config; effective tool selections preserved. |
 | Missing-Mise failure and fresh-shell health | **Done, tested and deployed to nanomachine** | Installation fails before startup edits if Mise is missing; status detects a missing import. |
 | Completion-setting divergence | **Fixed in source** | Next Zim render/install must deliberately disable the existing consumer's npm-completion input and project `insert-tab true`. |
-| Debian package baseline | **Deployed, ready for operator** | Run `/opt/debian-baseline-main/bin/install-apt.sh` on nanomachine; bat/eza/fzf/zoxide are missing. See [the baseline](/doc/debian-baseline.md). |
-| Debian deployment-root group access | **Deployed, application optional** | Inspect `/opt/debian-permissions-main/bin/install-permissions.sh --dry-run`; [scope and current state](/doc/debian-permissions.md). |
+| Debian package baseline | **Applied by operator, verified** | Native package status exits 0; all twelve declared packages satisfy requirements. See [the baseline](/doc/debian-baseline.md). |
+| Debian deployment-root group access | **Applied by operator, verified** | All five declared roots are staff-group writable; status exits 0. [Scope](/doc/debian-permissions.md). |
 | Ordinary-name promotion and local cutover | **Next stage** | Replace old behavior under the normal names, preserve existing tool declarations and contributions, and verify fresh shells. |
 | Activation transaction redesign / hash freshness | **Follow-up** | Not prerequisites for this bounded adoption. |
 | Larger Effect-native runtime | **Separate unfinished work** | Use the [runtime reading map](/design/runtime-direction/index.md); the shell cutover does not complete it. |
@@ -51,6 +51,13 @@ Local operator shells still run the original `mise-main`/`zim-main` deployments.
 No local shell rewiring or directory rename occurred in this pass. Local
 `~/.config/mise2/config/config.toml` contains an unrelated ProtonGE experiment;
 it must not replace the operator's working global tool config.
+
+After the operator applied both installers, SSH verification on 2026-11-05
+returned **0 for all four checks**: baseline package status, permissions status,
+Mise2 catalog status and Zim2 catalog status. Fresh-shell Mise status still selects
+`~/.config/mise2/config` and `npm.package_manager=pnpm`. The package gate is cleared;
+ordinary-name promotion is the next stage. The receipt directory below now also
+holds `mise-status-post-baseline.txt` and `zim-status-post-baseline.txt`.
 
 ## What was actually missing on nanomachine
 
