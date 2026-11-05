@@ -1,4 +1,6 @@
 ---
+# Source deployment; keep the installed CLI independent of target/ and dev-tree
+# moves, as with term-preserver. Completion still comes from this checkout.
 - hosts: all
   vars:
     REPO: https://github.com/rektide/tta
@@ -6,6 +8,8 @@
     RUST_BIN: tta
     # Select only the launcher from the virtual workspace, not tta-verify.
     RUST_PKG: tta
+    RUST_LOCKED: True
+    RUST_COPY: True
 
     # Keep completion and binary on the same checkout. REPO_DIR is DIR/repo
     # in the default archive/git lane, not DIR itself. An absolute source is
@@ -21,16 +25,14 @@
           a session. Import through install-zim-user.sh after checkout/build.
 
     # tta is a Rust workspace whose root Cargo.toml path-depends on the
-    # sibling checkout ../tmux-interface-control (package tmax 0.4.0): our
-    # tmax rebrand of tmux-interface-rs. That stack is not pushed yet -- the
-    # fork's `control` branch predates the rebrand -- so until it lands,
-    # link-tmax.sh links the sibling from this machine's first-party checkout
-    # (TMAX_SRC below) before the rust build runs. Not portable to machines
-    # without that checkout; swap the link for a REPOS clone of the fork once
-    # the rebrand is pushed.
+    # sibling checkout ../tmux-interface-control (package tmax). The repo lane
+    # only prepares tta, so link-tmax.sh links the sibling from this machine's
+    # first-party checkout before the rust build runs. Not portable to machines
+    # without that checkout; override TMAX_SRC there or use a REPOS clone once
+    # a suitable revision is available remotely.
     TMAX_SRC: /home/rektide/src/tmux-interface-control
     RUST_COMMENT:
-      - workspace path-depends on ../tmux-interface-control (tmax 0.4.0);
+      - workspace path-depends on ../tmux-interface-control (tmax);
         link-tmax.sh links it from the first-party checkout before this build
     BINS:
       - name: link-tmax.sh
@@ -39,16 +41,23 @@
         content: |
           # cwd is the checkout (basedir: repo), and the path dependency is
           # ../tmux-interface-control relative to it -- anchor there, not on
-          # DIR, since the checkout lives at DIR/repo in the git lane.
-          sibling="$(dirname -- "$PWD")/tmux-interface-control"
-          target="{{TMAX_SRC}}"
+          # DIR, since the checkout lives at DIR/repo in the git lane. Use
+          # the actual cwd rather than a possibly stale inherited $PWD.
+          sibling="$(dirname -- "$(pwd)")/tmux-interface-control"
+          source={{ TMAX_SRC | quote }}
+          [ -n "$source" ] || { echo "link-tmax: no source configured" >&2; exit 1; }
+          target="$(readlink -f -- "$source" 2>/dev/null)" || target=""
+          if [ -z "$target" ] || [ ! -d "$target" ]; then
+            echo "link-tmax: source $source is missing or not a directory" >&2
+            exit 1
+          fi
           # Idempotent: skip when the sibling already resolves to the target
           # (including when it IS the first-party checkout itself), fail
           # loudly rather than replace anything else that occupies the path.
-          if [ "$(readlink -f -- "$sibling" 2>/dev/null || true)" = "$(readlink -f -- "$target")" ]; then
+          if [ "$(readlink -f -- "$sibling" 2>/dev/null)" = "$target" ]; then
             exit 0
           fi
-          if [ -e "$sibling" ]; then
+          if [ -e "$sibling" ] || [ -L "$sibling" ]; then
             echo "refusing to replace existing $sibling" >&2
             exit 1
           fi
