@@ -41,7 +41,8 @@ was an experiment boundary, not the intended permanent architecture.
 | Nanomachine Mise2 → Zim2 activation | **Done, live** | Fresh shells select the isolated config; effective tool selections preserved. |
 | Missing-Mise failure and fresh-shell health | **Done, tested and deployed to nanomachine** | Installation fails before startup edits if Mise is missing; status detects a missing import. |
 | Completion-setting divergence | **Fixed in source** | Next Zim render/install must deliberately disable the existing consumer's npm-completion input and project `insert-tab true`. |
-| Debian package baseline | **Ready for operator** | Apply [the baseline](/doc/debian-baseline.md); nanomachine lacks bat/eza/fzf/zoxide. |
+| Debian package baseline | **Deployed, ready for operator** | Run `/opt/debian-baseline-main/bin/install-apt.sh` on nanomachine; bat/eza/fzf/zoxide are missing. See [the baseline](/doc/debian-baseline.md). |
+| Debian deployment-root group access | **Deployed, application optional** | Inspect `/opt/debian-permissions-main/bin/install-permissions.sh --dry-run`; [scope and current state](/doc/debian-permissions.md). |
 | Ordinary-name promotion and local cutover | **Next stage** | Replace old behavior under the normal names, preserve existing tool declarations and contributions, and verify fresh shells. |
 | Activation transaction redesign / hash freshness | **Follow-up** | Not prerequisites for this bounded adoption. |
 | Larger Effect-native runtime | **Separate unfinished work** | Use the [runtime reading map](/design/runtime-direction/index.md); the shell cutover does not complete it. |

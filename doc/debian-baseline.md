@@ -7,7 +7,7 @@ status: draft
 generated: {at: '2026-11-05', by: 'model:openai/gpt-6.1-terra#high'}
 sources:
   - resource: opencode://ses_e53a9a82bffe0MuLfaxfOapIU2
-    title: Add operator apply commands, optional environment helper and connect live gen2 adoption
+    title: Deploy the baseline to nanomachine without installing packages, document operator commands and environment/permissions prerequisites
   - resource: opencode://ses_e52aaf27cffew97XQpzFbKHeqi
     title: Baseline selection, native lane inspection and read-only nanomachine simulation
   - resource: /debian-baseline.opt.pb
@@ -114,7 +114,29 @@ upgrades and zero removals. Its autoremove suggestion was not run. This is a
 point-in-time observation, not an assertion about other Debian suites or a
 later invocation.
 
-## Apply after inspection
+## Deployed on nanomachine: operator installation
+
+On 2026-11-05 this playbook was rendered to `/opt/debian-baseline-main` using:
+
+```sh
+ansible-playbook -i 'nanomachine,' debian-baseline.opt.pb \
+  -e PKGS_BYPASS=True -e APT_BYPASS=True -e BINS_RUN_BYPASS=True
+```
+
+Package installation and generated-script execution were bypassed. The live
+generated package list matches the twelve declared packages. Status reports
+bat/eza/fzf/zoxide missing. To perform the actual installation **on nanomachine**:
+
+```sh
+/opt/debian-baseline-main/bin/install-apt.sh
+/opt/debian-baseline-main/bin/status-apt.sh
+```
+
+The installer invokes sudo; nanomachine requires an interactive password.
+The [Debian group-permissions helper](/doc/debian-permissions.md) is also deployed
+for separate inspection/application.
+
+## Alternative: install packages during provisioning
 
 From this checkout, target nanomachine through SSH:
 
