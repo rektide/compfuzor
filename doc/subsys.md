@@ -775,6 +775,16 @@ at all. `GO_INSTALL_BINS` selects exactly which built outputs link into
 `GO_BUILD_OUTPUTS` together with `GO_BIN`/`GO_TARGET` fails validation —
 pick one shape.
 
+### `GO_COPY` — real files instead of symlinks
+
+Runtime knob (exported via the go ENV contrib when declared, so it can be
+flipped at `bin/install.sh` time without re-rendering), mirroring
+`RUST_COPY`: truthy `1|true|yes|on` installs with `cp` + `chmod 0755`
+instead of `ln -s`. Use it when the consumer is a non-root daemon — the
+default symlink resolves through `DIR` (DIRMODE 0770) and the source
+checkout, which a daemon under `ProtectHome=yes` with its own user cannot
+traverse.
+
 ### `GO_BINS: false` — toolchain-only
 
 The generic contribution suppression (Bun's `BUN_BINS` precedent): boolean

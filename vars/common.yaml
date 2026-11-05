@@ -325,19 +325,45 @@ SUBSYSTEM:
           # link into GLOBAL_BINS_DIR. Build outputs are NEVER installed
           # implicitly (a shared bin/ can hold unrelated or stale files);
           # absent/empty => the legacy single-binary install lane.
+          # GO_COPY=true (truthy: 1|true|yes|on, case-insensitive) installs
+          # real files instead of symlinks -- RUST_COPY's rationale: the
+          # default symlink resolves through DIR (DIRMODE 0770) and the
+          # source checkout (repo symlink, often ~/archive), which a daemon
+          # under ProtectHome=yes with its own user cannot traverse.
+          # (_copy defaults empty first: the setopts helper enables nounset,
+          # and bare ${VAR,,} aborts on unexported vars; env.export renders
+          # YAML booleans "True", so truthy acceptance lowercases first.
+          # --remove-destination: a previous symlink install would otherwise
+          # write *through* the link into the source tree.)
           generated: |
             {{ GO_COMMENT_INSTALL | join2(prefix='# ') }}
+            _copy="${GO_COPY:-}"
+            case "${_copy,,}" in
+                1|true|yes|on)
+                    _cf_go_install() {
+                        cp -f --remove-destination "$1" "$2"
+                        chmod 0755 "$2"
+                        printf 'copied %s -> %s\n' "$1" "$2"
+                    }
+                    ;;
+                *)
+                    _cf_go_install() { ln -sfv "$1" "$2"; }
+                    ;;
+            esac
             {% if GO_INSTALL_BINS is defined and GO_INSTALL_BINS | length > 0 -%}
             {%   for _out in GO_INSTALL_BINS -%}
-            ln -sfv "$(pwd)/{{ _out }}" "$GLOBAL_BINS_DIR/$(basename {{ _out }})"
+            _cf_go_install "$(pwd)/{{ _out }}" "${GLOBAL_BINS_DIR}/$(basename {{ _out }})"
             {%   endfor -%}
             {% else -%}
             [ -n "${INSTALL_BIN-}" ] || INSTALL_BIN="${GO_BIN:-$TYPE}"
-            ln -sfv "$(pwd)/${INSTALL_BIN}" $GLOBAL_BINS_DIR/$(basename $INSTALL_BIN)
+            _cf_go_install "$(pwd)/${INSTALL_BIN}" "${GLOBAL_BINS_DIR}/$(basename ${INSTALL_BIN})"
             {% endif -%}
-      ENV:
-        GO_BIN: "{{ GO_BIN | default(omit) }}"
-        GO_TARGET: "{{ GO_TARGET | default('./...') }}"
+      ENV: >-
+        {{ {} | combine_iff({
+          'GO_BIN': GO_BIN,
+          'GO_TARGET': GO_TARGET | default('./...'),
+          'GO_COPY': GO_COPY
+        }) }}
       TOOL_VERSIONS:
         go: true
 
