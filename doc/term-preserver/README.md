@@ -10,8 +10,8 @@ sources:
     title: tidy-tiger — publish term-preserver and settle the /opt deployment after repeated layout corrections
   - resource: opencode://ses_e5f869de1ffeVuxGIMaXT4Z6IN
     title: shiny-cactus — verify the live deck deployment, confirm the sudo precondition already done, push the embedded-SSH series
-  - resource: /term-preserver.src.pb
-    title: "The settled playbook: fixed /opt prefix, RUST_COPY, explicit build"
+  - resource: /term-preserver.opt.pb
+    title: "The playbook: conventional .opt carrier with INSTANCE git, RUST_COPY, explicit build"
   - resource: /afk-dim.src.pb
     title: RUST_COPY precedent for a real installed file
   - resource: /doc/subsys.md#build-time-version-manager-pins
@@ -20,8 +20,9 @@ sources:
 
 # term-preserver
 
-[`term-preserver.src.pb`](/term-preserver.src.pb) is a stock `RUST: True`
-deployment at **`/opt/term-preserver-git`**: `bin/` carries the generated
+[`term-preserver.opt.pb`](/term-preserver.opt.pb) is a stock `RUST: True`
+deployment at **`/opt/term-preserver-git`** — the `.opt` carrier plus
+`INSTANCE: git` (the ghost/aurora/android shape; no bespoke `DIR`): `bin/` carries the generated
 build/install utilities (`build-mise.sh`, `build-rust.sh`, `build.sh`,
 `install-rust.sh`, `install.sh`, plus the `clean-rust.sh` /
 `build-cleanup.sh` post-build reclaim pair and the Nov 5 refresh's zim-lane
@@ -44,7 +45,7 @@ the deploying user; the render itself then needs no privileges beyond that:
 
 ```sh
 sudo mkdir -p /opt/term-preserver-git && sudo chown "$USER": /opt/term-preserver-git
-ansible-playbook -i 'localhost,' -c local term-preserver.src.pb   # local
+ansible-playbook -i 'localhost,' -c local term-preserver.opt.pb   # local
 ```
 
 SteamOS has no system C compiler, so build there with an explicit target linker
