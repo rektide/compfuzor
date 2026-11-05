@@ -1,0 +1,12 @@
+# Relative workspace navigation: the niri home-row cluster, ported to
+# Umbriel actions (niri "down" == umbriel "next" in the workspace list).
+# Staged by umbriel.etc.pb; opt out by removing this file from the root
+# config's optional.files list. Page-key variants of the same actions live
+# in keybinds-local.toml.
+[keybinds]
+"Mod+U" = "workspace-next"
+"Mod+I" = "workspace-previous"
+"Mod+Ctrl+U" = "window-move-to-workspace-next"
+"Mod+Ctrl+I" = "window-move-to-workspace-previous"
+"Mod+Shift+U" = "workspace-move-down"
+"Mod+Shift+I" = "workspace-move-up"

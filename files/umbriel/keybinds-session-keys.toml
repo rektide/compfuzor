@@ -1,0 +1,8 @@
+# Session keys: the non-audio half of the old hand-written niri binds
+# (audio lives in the media-keys keybinding producer). Brightness and the
+# screen reader keep working on the lock screen, exactly as in niri.
+[keybinds]
+"XF86MonBrightnessUp" = { action = "spawn:brightnessctl --class=backlight set +10%", allow_when_locked = true }
+"XF86MonBrightnessDown" = { action = "spawn:brightnessctl --class=backlight set 10%-", allow_when_locked = true }
+"Mod+Alt+L" = "spawn:swaylock"
+"Mod+Alt+S" = { action = "spawn:sh -c 'pkill orca || exec orca'", allow_when_locked = true }

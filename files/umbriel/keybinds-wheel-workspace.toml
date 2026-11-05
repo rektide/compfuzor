@@ -1,0 +1,8 @@
+# Wheel-driven workspace switching with a 150ms cooldown, matching the
+# niri wheel binds (cooldown-ms=150) and umbriel's own commented recipe.
+# DELIBERATE OVERRIDE: the installed default binds Mod+WheelUp/Down to
+# window-focus-left/right; this fragment replaces those two chords. Drop
+# this file from optional.files to restore wheel window-focus.
+[keybinds]
+"Mod+WheelDown" = { action = "workspace-next", cooldown_ms = 150 }
+"Mod+WheelUp" = { action = "workspace-previous", cooldown_ms = 150 }

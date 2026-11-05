@@ -82,9 +82,23 @@
       # bound as the consumer profile's template_file, so a MISSING live
       # root is seeded from this exact shape by the runtime as well.
       - config.toml
+      # Optional keybind fragments, one small file per concern (the root
+      # template's optional.files lists them; opt in/out there):
+      # niri home-row workspace cluster -> built-in umbriel actions.
+      - keybinds-workspace-nav.toml
+      # Wheel workspace switching (overrides the default wheel focus binds).
+      - keybinds-wheel-workspace.toml
+      # Home/End column edges, focus + move.
+      - keybinds-column-homeend.toml
+      # Column/window centering (Mod+C / Mod+Shift+C).
+      - keybinds-center.toml
+      # Bracket focus/swap cycling.
+      - keybinds-window-cycling.toml
+      # Brightness, screen lock, screen reader (allow_when_locked).
+      - keybinds-session-keys.toml
       # Personal chord overrides; loaded by the root chain's optional.files
-      # AFTER the keybinding insertion area, so these win same-chord
-      # conflicts. Mod+Grave is owned by the consumer patch below.
+      # AFTER everything else, so these win same-chord conflicts.
+      # Mod+Grave is owned by the consumer patch below.
       - keybinds-local.toml
       # Animation tuning (focus-navigation reveal rides windows_move);
       # loaded by optional.files; merges key-by-key over the default.
@@ -163,6 +177,12 @@
           umbriel_seed "$UMBRIEL_DIR/config.toml" config.toml {{UMBRIEL_MIGRATIONS['config.toml']}}
           umbriel_seed "$UMBRIEL_DIR/keybinds-local.toml" keybinds-local.toml {{UMBRIEL_MIGRATIONS['keybinds-local.toml']}}
           umbriel_seed "$UMBRIEL_DIR/animation.toml" animation.toml {{UMBRIEL_MIGRATIONS['animation.toml']}}
+          # Group fragments have no previously-managed template (born after
+          # the umbriel.user.pb era), so their migration hash is empty: seed
+          # when missing, otherwise live text wins.
+          for _frag in keybinds-workspace-nav.toml keybinds-wheel-workspace.toml keybinds-column-homeend.toml keybinds-center.toml keybinds-window-cycling.toml keybinds-session-keys.toml; do
+            umbriel_seed "$UMBRIEL_DIR/$_frag" "$_frag" ""
+          done
           # A stale keybinds-vicinae.toml (old vicinae.src.pb installer
           # artifact) is deliberately NOT removed: the new root template
           # simply does not reference it.
@@ -209,6 +229,14 @@
 
       - `etc/config.toml` -- root include-chain template (baseline first,
         keybinding insertion area, optional personal fragments last)
+      - `etc/keybinds-workspace-nav.toml` -- niri home-row workspace cluster
+        (Mod+U/I focus, +Ctrl send window, +Shift reorder)
+      - `etc/keybinds-wheel-workspace.toml` -- wheel workspace switching
+        (overrides the default's Mod+Wheel window-focus chords)
+      - `etc/keybinds-column-homeend.toml` -- Home/End column edges
+      - `etc/keybinds-center.toml` -- column/window centering (Mod+C family)
+      - `etc/keybinds-window-cycling.toml` -- bracket focus/swap cycling
+      - `etc/keybinds-session-keys.toml` -- brightness, screen lock, screen reader
       - `etc/keybinds-local.toml` -- personal chord overrides (no Mod+Grave:
         the consumer patch in this playbook owns that chord)
       - `etc/animation.toml` -- focus-navigation animation tuning

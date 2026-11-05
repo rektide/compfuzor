@@ -1,0 +1,8 @@
+# Centering: Mod+C centers the focused column (niri parity), Mod+Shift+C
+# centers the focused window. window-focus-last from the same recipe
+# family is NOT bound: its chord Mod+Grave is owned on umbriel by the
+# vicinae-clipboard consumer patch, which loads after these fragments and
+# would win the chord anyway.
+[keybinds]
+"Mod+C" = "column-center"
+"Mod+Shift+C" = "window-center"

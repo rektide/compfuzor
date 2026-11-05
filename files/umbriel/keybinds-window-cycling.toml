@@ -1,0 +1,10 @@
+# Bracket cycling: Mod+Bracketright/Left cycles window focus in layout
+# order, +Shift swaps the focused window with its neighbor (umbriel's
+# commented recipes). Additive -- no default chord is overridden. In niri
+# these chords mean consume-or-expel instead; umbriel already binds
+# consume to Mod+Comma/Period, so that scheme is not ported.
+[keybinds]
+"Mod+Bracketright" = "window-focus-next"
+"Mod+Bracketleft" = "window-focus-previous"
+"Mod+Shift+Bracketright" = "window-swap-next"
+"Mod+Shift+Bracketleft" = "window-swap-previous"

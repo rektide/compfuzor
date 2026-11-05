@@ -10,9 +10,13 @@
 #   - tables merge key-by-key ([keybinds] merges chord-by-chord)
 #   - arrays of tables (window_rule, workspace, ...) accumulate
 #   - anything set below wins over the default
-# keybinds-local.toml and animation.toml (both staged by umbriel.etc.pb) are
-# optional so the config stays valid without them; they load last so local
-# chords win same-chord conflicts.
+# The optional fragments below are staged by umbriel.etc.pb, one small
+# file per concern: opt in/out by editing this list (each entry is
+# independent; a missing optional file is tolerated). They load in list
+# order after the system default and the keybinding insertion area, so a
+# later fragment wins same-chord conflicts; keybinds-local.toml stays
+# last so personal chords always win. wheel-workspace deliberately
+# overrides the default's Mod+Wheel focus binds.
 #
 # The insertion area between the compfuzor-keybindings markers lives INSIDE
 # the single required [include].files array: the keybinding consumer runtime
@@ -23,7 +27,7 @@
 # markers out of the files array.
 # Do not add a [keybinds] table here: in the root config it would REPLACE
 # the entire built-in default set. Chord overrides belong in included
-# fragments (keybinds-local.toml) or in named keybinding declarations.
+# fragments or in named keybinding declarations.
 
 [include]
 files = [
@@ -31,4 +35,4 @@ files = [
   # compfuzor-keybindings-begin
   # compfuzor-keybindings-end
 ]
-optional = { files = ["keybinds-local.toml", "animation.toml"] }
+optional = { files = ["keybinds-workspace-nav.toml", "keybinds-wheel-workspace.toml", "keybinds-column-homeend.toml", "keybinds-center.toml", "keybinds-window-cycling.toml", "keybinds-session-keys.toml", "keybinds-local.toml", "animation.toml"] }

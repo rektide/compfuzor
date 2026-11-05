@@ -1,0 +1,9 @@
+# Home/End jump to the first/last column; +Shift moves the column there
+# (umbriel's commented recipes). The move half intentionally differs from
+# niri's Mod+Ctrl+Home/End: umbriel's scheme uses Shift for layout
+# movement, so Shift+Home/End stays consistent with Mod+Shift+H/J/K/L.
+[keybinds]
+"Mod+Home" = "column-focus-first"
+"Mod+End" = "column-focus-last"
+"Mod+Shift+Home" = "column-move-to-first"
+"Mod+Shift+End" = "column-move-to-last"
