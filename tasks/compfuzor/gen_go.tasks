@@ -14,8 +14,13 @@
   assert:
     that:
       - GO_BASEDIR is not defined or (GO_BASEDIR is string and GO_BASEDIR | length > 0 and not GO_BASEDIR.startswith('/'))
+      - GO_ENV is not defined or (GO_ENV is mapping and (GO_ENV.keys() | select('search', '^[A-Za-z_][A-Za-z0-9_]*$') | list | length) == (GO_ENV | length) and (GO_ENV.values() | reject('string') | reject('number') | list | length) == 0)
+      - GO_FLAGS is not defined or (GO_FLAGS is sequence and GO_FLAGS is not string and (GO_FLAGS | reject('string') | list | length) == 0)
     fail_msg: >-
       GO_BASEDIR must be a nonempty relative path (a subdir of DIR, e.g.
-      repo/go for a module checked out below the deployment root), not
-      '{{ GO_BASEDIR | default("unset") }}'.
+      repo/go); GO_ENV must be a mapping of env-var names to scalar values,
+      e.g. {CGO_ENABLED: "0", GOTOOLCHAIN: local}; GO_FLAGS must be a list of
+      string arguments, e.g. ["-trimpath", "-ldflags", "-s -w"]. String forms
+      are rejected on purpose: parameter expansion does not re-parse shell
+      quotes, so GO_FLAGS: '-ldflags "-s -w"' would split wrongly at runtime.
   when: lookup('subsys', id='go', get='active', default=false) | bool

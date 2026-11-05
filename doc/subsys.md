@@ -737,6 +737,21 @@ GO_BIN: dolt
 GO_TARGET: ./cmd/dolt
 ```
 
+### `GO_ENV` / `GO_FLAGS`
+
+Structured build modifiers, rendered as literal shell at template time —
+**not** runtime env knobs, and string forms are rejected on purpose:
+parameter expansion does not re-parse shell quotes, so a string
+`'-ldflags "-s -w"'` would split wrongly.
+
+```yaml
+GO: True
+GO_ENV: {CGO_ENABLED: "0", GOTOOLCHAIN: local}
+GO_FLAGS: ["-trimpath", "-ldflags", "-s -w"]
+```
+
+renders `CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -ldflags '-s -w' -o …`.
+
 ## Contrib artifacts and merge behavior
 
 `merge_subsys` supports these contrib artifacts by default. The source of truth

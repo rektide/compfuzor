@@ -293,9 +293,25 @@ SUBSYSTEM:
           bypass: ["BUILD", "GO"]
           run: "{{ BINS_RUN_BYPASS is not deftruthy }}"
           basedir: "{{ GO_BASEDIR | default('repo') }}"
+          # GO_ENV (mapping) and GO_FLAGS (list) are render-time structured
+          # declarations, NOT runtime env knobs: expanded strings are not
+          # re-parsed as shell syntax, so '-ldflags "-s -w"' via ${GO_FLAGS}
+          # would split wrongly. Rendered as literal shell at template time,
+          # each unit shell-quoted. Knobs unset => byte-identical legacy line.
           generated: |
             {{ GO_COMMENT | join2(prefix='# ') }}
+            {% if GO_ENV is defined or GO_FLAGS is defined -%}
+            {%   set _env_parts = [] -%}
+            {%   for _k, _v in (GO_ENV | default({})).items() -%}
+            {%     set _ = _env_parts.append((_k ~ '=' ~ (_v | string)) | quote) -%}
+            {%   endfor -%}
+            {%   set _env = (_env_parts | join(' ') ~ ' ') if _env_parts | length > 0 else '' -%}
+            {%   set _flags = GO_FLAGS | default([]) | map('quote') | join(' ') -%}
+            {%   set _flagss = (_flags ~ ' ') if _flags | length > 0 else '' -%}
+            {{ _env }}go build {{ _flagss }}-o ${GO_BIN:-$TYPE} ${GO_TARGET:-./...}
+            {% else -%}
             go build -o ${GO_BIN:-$TYPE} ${GO_TARGET:-./...}
+            {% endif -%}
         - name: install-go.sh
           bypass: ["LINK", "GO"]
           basedir: "{{ GO_BASEDIR | default('repo') }}"
