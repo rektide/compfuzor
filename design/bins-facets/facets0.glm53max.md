@@ -7,6 +7,8 @@ tags: [compfuzor, bins, drop-ins, facets, argv0, compositors, layout]
 status: draft
 generated: { by: "model:zai-coding-plan/glm-5.3#max", at: 2026-11-04 }
 sources:
+  - resource: opencode://ses_e51ec450dffebrDA6ZWuzchJ3E
+    title: kind-forest — add navigation to the subsequent standalone runtime proposal; original facet argument retained
   - resource: opencode://ses_e5727811dffehjyqvsNHRABLak
     title: sunny-wolf — commissioned capture of the facet-drop-in bin layout idea (assess and record the shape for future refinement)
   - resource: /vars/common.yaml
@@ -382,6 +384,11 @@ the axis finally gets a *structural* home instead of a suffix convention.
 
 ## Cross-references
 
+- [Runtime direction after operational use](/design/runtime-direction/direction0.gpt6a.md) —
+  subsequent standalone proposal integrating this layout with shared execution,
+  audience binding and exact generated membership publication. Its retained
+  generations and separate local layer are additional recommendations, not
+  acceptance or implementation of this sketch.
 - [Build-lane modularization](/design/build-lanes/modularization0.glm53max.md) —
   the contrib-data-model counterpart (rows, fold precedence, deployment
   identity); its lane-maturity table is the facet content's natural menu.

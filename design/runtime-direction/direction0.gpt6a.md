@@ -64,6 +64,10 @@ sources:
     title: Shared image payload and private guest runtime prerequisites
   - resource: /runtime/registry/README.md
     title: Existing observation and rendezvous boundaries
+  - resource: /design/config-registry/receiver0.gpt61sol.md
+    title: Concurrent proposed MCP rendezvous and source/probe correction on canonical output visibility
+  - resource: /design/config-registry/readiness0.gpt61sol.md
+    title: Proposed bounded receiver landing, read during the final corpus pass
   - resource: /design/backup/draft0.gpt61sol.md
     title: Adjacent proposal exposing late systemd-generation and outcome-contract needs
   - resource: /package.json
@@ -338,8 +342,8 @@ memberships:
     automatic: false
 ```
 
-Stock declarations such as `RUST: true` produce this through their existing
-domain compiler. A native module can export annotated operations and inert
+Under this proposal, stock declarations such as `RUST: true` would produce this
+through their domain compiler. A native module can export annotated operations and inert
 membership data directly. A consumer can contribute a new membership referring
 to an existing operation without editing that operation's implementation.
 These are alternative authoring inputs to one normalized boundary, not three
@@ -351,7 +355,7 @@ exports are ordinary code. Direct invocation enters the same managed runner;
 import does not start work. No mandatory authored workflow AST is introduced.
 
 Use `<deployment>/runtime/` as the default native contribution root, recursively
-discovering `.ts`/`.mjs` modules under a stated exclusion policy for declarations,
+discovering `.ts`/`.mjs` modules under a stated exclusion policy for `.d.ts` files,
 dependencies and hidden/VCS trees. Additional roots are explicit; symlinks need
 declared source-root boundaries. Provider built-ins supply implementations, not
 another deployment's workload. Canonical module identity prevents duplicate
@@ -513,7 +517,7 @@ Proposed CLI and bound-entry spellings:
 ```sh
 cfr --deployment /opt/example list build --audience system
 cfr --deployment /opt/example explain build/rust --audience system
-cfr --deployment /opt/example plan install --audience user
+cfr --deployment /opt/example plan install --audience user --json
 cfr --deployment /opt/example run build/rust --audience system -- --locked
 bin/build.sh --only rust -- --locked
 bin/build-system.d/050-rust --locked
@@ -848,6 +852,17 @@ its representation, registration state, application-specific disconnected state
 and publication. CFR composes those complete operations with exact receiver
 bindings; it does not add an MCP activation flag to producer data.
 
+The concurrent [CONFIG receiver proposal](/design/config-registry/receiver0.gpt61sol.md)
+extends this toward advertised cross-deployment MCP fanout; it remains proposed,
+not a capability this revision assumes. Its
+[representation correction](/design/config-registry/receiver0.gpt61sol.md#publication-representation-what-canonical-only-actually-means)
+is important now: updating canonical output is already visible through a client
+symlink to that path. An independent copy retains its old bytes; a separate
+hardlink also retains them under the current rename-based runner. Thus “no extra
+publish call” does not prove staged isolation. Report the actual topology and
+preserve receiver-owned publication behavior; do not add a universal manual
+approval or copy-conversion requirement to make the diagram look cleaner.
+
 OpenCode's named system build/install family and user-default config family stay
 different selections. The new action tree should make that distinction easier
 to see, preserving the accepted global cap and the six fixed CONFIG command
@@ -1012,6 +1027,10 @@ structure, local references and session provenance, not architecture correctness
   exact-membership failure motivating the publication recommendation.
 - [Registry library](/runtime/registry/README.md) — reusable observation and
   rendezvous, not a universal authority over action membership or acceptance.
+- [CONFIG receiver proposal](/design/config-registry/receiver0.gpt61sol.md) and
+  [bounded handoff](/design/config-registry/readiness0.gpt61sol.md) — adjacent
+  unimplemented domain extension; its topology-aware publication account sharpens
+  the receiver case without making that extension a CFR prerequisite.
 - [Backup proposal](/design/backup/draft0.gpt61sol.md) — a proposed additional
   domain that tests compiler contribution order and complete outcome reporting.
 - [Original reset](/design/compfuzor-runtime/reset-draft0.gpt6a.md) — predecessor
