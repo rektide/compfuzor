@@ -6,6 +6,8 @@ resource: /doc/config/README.md
 status: active
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
 sources:
+  - resource: opencode://ses_e53a9a82bffe0MuLfaxfOapIU2
+    title: Connect the explicit live gen2 adoption and ordinary-name promotion checklist
   - resource: opencode://ses_e53aca82fffevaNEXyE5i6VBwu
     title: Connect the completed Zim substitution deletion to the configuration reading map
   - resource: opencode://ses_e61f4a277ffedFDNqffaqdzpDe
@@ -36,6 +38,8 @@ configuration for a selected consumer context.
 
 ## Start here
 
+- [Mise/Zim gen2 adoption](/doc/config/gen2-cutover.md) — live nanomachine
+  activation, package gate, runtime boundaries and next ordinary-name promotion.
 - [Btrfs compression and boot policy](/doc/compress/README.md#optional-grub-backend-through-gen_config) —
   CONFIG stages and validates an optional native GRUB drop-in; installation
   and boot-menu regeneration remain explicit. Both current hosts use systemd-boot.

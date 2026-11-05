@@ -6,6 +6,8 @@ resource: /doc/debian-baseline.md
 status: draft
 generated: {at: '2026-11-05', by: 'model:openai/gpt-6.1-terra#high'}
 sources:
+  - resource: opencode://ses_e53a9a82bffe0MuLfaxfOapIU2
+    title: Add operator apply commands, optional environment helper and connect live gen2 adoption
   - resource: opencode://ses_e52aaf27cffew97XQpzFbKHeqi
     title: Baseline selection, native lane inspection and read-only nanomachine simulation
   - resource: /debian-baseline.opt.pb
@@ -42,6 +44,11 @@ a sufficiently capable executable is first on PATH.
 - Config installation needs the separately deployed `block-in-file`
   standalone command. Building it from `block-in-file.src.pb` also needs its
   source, pnpm and the build toolchain; the installed `.mjs` is not that build.
+- Generated shell environments optionally use `envdefault` from
+  [`envdefault.src.pb`](/envdefault.src.pb) to preserve caller-provided values.
+  Without it, their fallback directly sources `env.export`, which can overwrite
+  overrides. It is present on nanomachine; account for it when provisioning a
+  fresh host or testing override behavior.
 - Some deployed Compfuzor bins run `.ts` directly: use a Node >=24.11 with
   native TypeScript support, and verify the actual executable selected in each
   execution context. A version alone is insufficient: nanomachine's Debian
@@ -100,9 +107,30 @@ and generated `bin/install.sh` are **real operations**, not dry runs;
 ## Observed check
 
 On 2026-11-05, the bounded local scratch render completed and both generated
-apt scripts contained the same eleven packages; local status reported all
+apt scripts contained the same twelve packages; local status reported all
 present. A read-only simulation on nanomachine with its then-current unstable
 indexes proposed four new packages (`bat`, `eza`, `fzf`, `zoxide`), zero
 upgrades and zero removals. Its autoremove suggestion was not run. This is a
 point-in-time observation, not an assertion about other Debian suites or a
 later invocation.
+
+## Apply after inspection
+
+From this checkout, target nanomachine through SSH:
+
+```sh
+ansible-playbook -i 'nanomachine,' debian-baseline.opt.pb -e BINS_RUN_BYPASS=True
+```
+
+Or from a checkout on the target itself:
+
+```sh
+ansible-playbook -i 'localhost,' -c local debian-baseline.opt.pb -e BINS_RUN_BYPASS=True
+```
+
+These run the real render-time `PKGS` install and generate the deployment;
+`BINS_RUN_BYPASS` avoids additionally executing generated bins. Privileged
+package installation needs working sudo; add `--ask-become-pass` if required.
+Then run `/opt/debian-baseline-main/bin/status-apt.sh`.
+
+This is the remaining package step for the [gen2 shell adoption](/doc/config/gen2-cutover.md).

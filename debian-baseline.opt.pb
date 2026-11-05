@@ -6,6 +6,8 @@
 # scripts, and check the feature, not just the version); Zim's fetched manager
 # and modules; and, for provisioning, Ansible/controller Python and network
 # access. Building block-in-file additionally needs its source and pnpm.
+# envdefault.src.pb supplies the optional envdefault helper that preserves
+# caller overrides when generated scripts load their deployment environment.
 # Installing nodejs does not guarantee any of these, or select PATH under sudo.
 - hosts: all
   vars:
