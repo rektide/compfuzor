@@ -802,6 +802,16 @@ default symlink resolves through `DIR` (DIRMODE 0770) and the source
 checkout, which a daemon under `ProtectHome=yes` with its own user cannot
 traverse.
 
+### User-scope installs
+
+No separate user lane (rust's `install-rust-user.sh` exists for `cargo
+install --path`, a mechanism go has no need for here): `USERMODE=True`
+remaps `GLOBAL_BINS_DIR` to `~/.local/bin` (see `vars/common.user.yaml`),
+so the same `install-go.sh` — both lanes, `GO_COPY` included — *is* the
+user-scope install, entirely unprivileged. The lane `mkdir -p`s the
+destination first: system scope always has `/usr/local/bin`, but a fresh
+host may not have `~/.local/bin` yet.
+
 ### `GO_BINS: false` — toolchain-only
 
 The generic contribution suppression (Bun's `BUN_BINS` precedent): boolean

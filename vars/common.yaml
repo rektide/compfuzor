@@ -350,6 +350,10 @@ SUBSYSTEM:
                     _cf_go_install() { ln -sfv "$1" "$2"; }
                     ;;
             esac
+            # User-scope installs (USERMODE remaps GLOBAL_BINS_DIR to
+            # ~/.local/bin) can hit a fresh host where the dir does not
+            # exist yet; system scope always has /usr/local/bin. Idempotent.
+            mkdir -p -- "${GLOBAL_BINS_DIR}"
             {% if GO_INSTALL_BINS is defined and GO_INSTALL_BINS | length > 0 -%}
             {%   for _out in GO_INSTALL_BINS -%}
             _cf_go_install "$(pwd)/{{ _out }}" "${GLOBAL_BINS_DIR}/$(basename {{ _out }})"
