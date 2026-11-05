@@ -1,0 +1,122 @@
+---
+type: Guide
+title: Btrfs image delivery and root slots
+description: How portable mkosi trees, repart-managed root slots, compression policy, and explicit boot activation fit together.
+resource: /doc/btrfs/README.md
+status: draft
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
+sources:
+  - resource: opencode://ses_e5f71206effeDzieTUO8ZOUuzg
+    title: Commission slot installation and image tooling, with independent midway and final purpose reviews
+  - resource: /mkosi.src.pb
+    title: Portable desktop-tree build and disk-image configuration
+  - resource: /files/mkosi/machine-install.ts
+    title: Existing machine installation and tree replication mechanisms
+  - resource: /repart.opt.pb
+    title: Repart kit, slot scheme, disk drafts, and default selection
+  - resource: /compress-etc-fstab.etc.pb
+    title: Fleet compression declarations and fstab tooling
+---
+
+# Btrfs image delivery and root slots
+
+**Build a portable OS tree; install it into a slot on an explicitly selected
+filesystem; prepare its boot configuration; activate separately.** These are
+useful independent operations, not one mandatory disk-formatting pipeline.
+
+This guide records the toolkit's purpose and boundaries. Command-level usage
+lives with the [repart kit](/repart.opt.pb) and [mkosi playbook](/mkosi.src.pb).
+Work in this build run is not evidence that an installed slot boots on hardware.
+
+## The pieces
+
+| Piece | Meaning and owner |
+| --- | --- |
+| Build tree | A complete OS directory produced by mkosi's `desktop-tree` variant. It has no final disk or deployment slot identity. |
+| Filesystem top level | Btrfs subvolume ID 5. Mount this view to address the slot rack; a mount of the current OS root is not necessarily this view. |
+| Root slot | A subvolume at filesystem path `/root/<flavor>/<arch>/<YYYYMMDD>`, following the repart kit's scheme. |
+| Home slot | An optional subvolume at `/home/<flavor>/<YYYYMMDD>`. Creating it alone does not arrange for the OS to mount it at `/home`. |
+| Installed tree | An OS tree populated into a destination root slot. Installation does not promise boot readiness. |
+| Default selection | A filesystem property changed by `repart btrfs-default`; it is not a bootloader installation or a way to select a different physical drive. |
+| Compression policy | Desired settings for new writes, represented by the compression toolkit's declarations and boot/mount configuration. |
+
+For example, if the filesystem top level is mounted at `/mnt/target`, the
+slot's host-visible location is:
+
+```text
+/mnt/target/root/superbfowle/amd64/20261105
+```
+
+The OS in that subvolume sees its own directory tree as `/` when mounted as
+root. Its `/root` is the root user's home inside the OS; it is not the
+filesystem's slot rack.
+
+## Operations stay separate
+
+1. **Build:** `bin/image.sh desktop-tree` produces the portable directory.
+   Mkosi's `UseSubvolumes=` can optimize local tree operations, but is not a
+   send/receive or deployment lifecycle contract.
+2. **Prepare/install:** operate on an already-mounted, explicitly selected
+   btrfs filesystem. Establish the scheme and populate a root slot. No disk
+   formatting or implicit default selection belongs here.
+3. **Configure for the target:** establish filesystem identity, mount policy,
+   machine identity, and any separate home mounting. Do not copy the builder
+   host's fleet mount declarations into an unidentified image.
+4. **Prepare boot:** arrange the target's ESP/bootloader/kernel artifacts and
+   kernel command line. This depends on the destination and boot method.
+5. **Activate:** deliberately select a prepared slot. Explicit `subvol=` or
+   `subvolid=` mount options, including `rootflags=`, can override the
+   filesystem default and defeat a switch if they still select an old slot.
+
+Fresh disks have an additional **partition/format** operation before slot
+installation. The repart kit already separates its disk-layout preview from
+the explicit write. Existing btrfs filesystems need not be repartitioned to
+acquire a new root slot.
+
+## Different uses of the same tools
+
+| Situation | Useful assembly |
+| --- | --- |
+| Try a build locally | Install into a spare slot and inspect or run it without changing the default. |
+| Install onto another btrfs disk | Copy the tree into that filesystem's slot; configure target identity and boot there. |
+| Prepare a fresh disk | Use the repart disk-layout operation, then populate a slot, including a deliberately prepared empty slot. |
+| Maintain an already-slotted system | Add a new slot, verify its configuration, and explicitly activate it. Retain old slots until deliberately removed. |
+| Replicate to another host | Send/receive retained read-only snapshots, then make a writable deployment slot. A received snapshot is not automatically a boot-ready installed system. |
+| Run a machined container | Use the machine store; a container does not need to become the disk's default root. |
+
+## Copying is not always zero-copy
+
+Same-filesystem subvolume snapshots can avoid copying file data. A directory
+on the same filesystem can use reflinks. Across filesystems, installation
+requires a real data copy or an independently managed send/receive operation.
+Neither snapshots nor reflinks recompress existing extents.
+
+Subvolume snapshots are not recursive snapshots of nested subvolumes. Separate
+home/data subvolumes, live mounts, and source/destination overlap need explicit
+handling rather than an assumption that a directory-shaped source is a fully
+self-contained artifact.
+
+## Compression tools are not activation
+
+The [compression playbook](/compress-etc-fstab.etc.pb) currently declares known
+fleet hosts and edits options on existing fstab entries. Its processor accepts
+an explicit fstab path, allowing offline file edits without a live remount.
+Shipping those processors in an image does not establish its root fstab entry,
+final hostname, boot arguments, or a target-specific compression declaration.
+
+Compression controls new writes; it does not rewrite old data. Btrfs mount
+policy also needs filesystem-wide consideration: slots sharing one filesystem
+are not independent compression-policy sandboxes. Do not remount a shared
+host filesystem merely to configure an offline slot.
+
+## Build-run boundaries
+
+Commissioned here: safe preparation/installation into repart-compatible slots,
+and useful repart/compression tools inside the images. Verification starts with
+mocked command tests and isolated rendering, not writes to live host disks.
+
+Further work remains explicit: boot-readiness checks and ESP deployment,
+target-specific fstab creation, home/data layout policy, received-snapshot
+promotion, and real disposable-filesystem/boot testing. Automatic deletion,
+snapshot pruning, formatting during installation, and default changes during
+installation are not part of this toolkit slice.

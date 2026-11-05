@@ -10,6 +10,8 @@ sources:
     title: tidy-tiger — publish term-preserver and settle its /opt rust deployment
   - resource: opencode://ses_eaf8225bdffePtIv2dlUZgAGb3
     title: brave-sailor — add the maintained Playwright/OpenCode/Firefox return point; prior toolkit account retained
+  - resource: opencode://ses_e5f71206effeDzieTUO8ZOUuzg
+    title: Add the btrfs image-delivery and root-slot toolkit reading map
 ---
 
 # Compfuzor Toolkit
@@ -34,6 +36,9 @@ filesystems, services, packages, and kernel state.
 
 ## Developer storage
 
+- [Btrfs image delivery and root slots](/doc/btrfs/README.md): portable mkosi
+  trees, installation into repart-compatible slots, image maintenance tools,
+  and the boundary between installation and boot activation.
 - [Rust cache and age-based reclamation](/doc/rust-storage/README.md): independent
   user-scoped sccache and cargo-sweep deployments, inert rendering, explicit
   tool installation, and approved persistent sweep timers.
