@@ -212,11 +212,12 @@
           clear: rm
     STATUSES:
       - status-mise-bash.sh
-      - status-mise-zsh.sh
       # --fast: sizes come from du, which can take minutes across ~100G of
       # caches; the aggregate status.sh skips du, direct runs measure.
       - name: mise-cache.ts
         args: [status, --fast]
+      # Append reporters: the catalog's generated filenames include list order.
+      - status-mise-zsh.sh
     BINS:
       - name: install-user.sh
         content: |
