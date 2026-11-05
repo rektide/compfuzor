@@ -11,8 +11,8 @@
 # deployment is subsystem-owned end to end and the pre-existing manual
 # /usr/local/bin/dolt link (already pointing at repo/go/dolt) is simply
 # managed from now on. INSTANCE: git converges on the existing
-# dolt-git deployment dir; the stale pre-v2 stock bins in its bin/ are
-# superseded by the regenerated ones.
+# dolt-git deployment dir; the superseded hand-rolled build-dolt.sh was
+# pruned from bin/ at adoption time.
 - hosts: all
   vars:
     TYPE: dolt
