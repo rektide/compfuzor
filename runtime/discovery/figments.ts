@@ -13,6 +13,14 @@ import { Json } from "figmen-ts/src/providers/data.ts";
 export { xdgConfigDirs, xdgDataDirs } from "figmen-ts/src/core/xdg.ts";
 export type { RootReport, ResolvedEntry, RegistryView };
 
+/** Re-resolve a captured inventory after a caller's explicit topology projection. */
+export function resolveObservations(
+  roots: RegistryView["roots"],
+  entries: ResolvedEntry["observations"],
+): RegistryView {
+  return resolveDropIns({ roots, entries }, { identity: "stem", symlinks: "follow", masks: true });
+}
+
 /** Roots are ordered LOW to HIGH precedence, matching Figments' resolution contract. */
 export async function observe(roots: readonly string[]): Promise<RegistryView> {
   return resolveDropIns(

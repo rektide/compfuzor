@@ -22,6 +22,7 @@ import { zimProviders } from "../zim/registry.ts";
 import { explicitPolicy, registryPolicy } from "../registry/policy.ts";
 import { inspectRegistry, lookup } from "../registry/read.ts";
 import { planRegistration, applyRegistration } from "../registry/register.ts";
+import { planAdministration, applyAdministration } from "../registry/admin.ts";
 import type { Domain, Scope } from "../registry/model.ts";
 import { shellQuote } from "../../files/config/keybindings/render.ts";
 import { bindRegistryPolicies } from "../keybindings/policy.ts";
@@ -47,7 +48,16 @@ const common = () =>
     option(name("registry-policy"), schema(optionalText)),
     toggle(name("json")),
   ] as const;
-const verbs = ["list", "explain", "register", "status", "complete"] as const;
+const adminVerbs = ["enable", "disable", "mask", "unmask"] as const;
+const verbs = ["list", "explain", "register", "status", ...adminVerbs, "complete"] as const;
+const administration = <const V extends (typeof adminVerbs)[number]>(verb: V) =>
+  command(
+    name(verb),
+    argument(name("id"), schema(text)),
+    option(name("target-root"), schema(optionalText)),
+    toggle(name("dry-run")),
+    ...common(),
+  );
 const registryRoute = route(
   name("registry"),
   routes(
@@ -55,16 +65,24 @@ const registryRoute = route(
     command(name("explain"), argument(name("id"), schema(text)), ...common()),
     command(name("register"), option(name("source"), schema(text)), ...common()),
     command(name("status"), option(name("source"), schema(text)), ...common()),
+    administration("enable"),
+    administration("disable"),
+    administration("mask"),
+    administration("unmask"),
     command(name("complete"), option(name("word"), multiple(), schema(strings)), ...common()),
   ),
 );
 
-export const REGISTRY_USAGE = `Registry inspection and owner registration (no native installation)
-node runtime/cli/registry.ts <list|explain ID|register|status|complete> \\
+export const REGISTRY_USAGE = `Registry inspection, owner registration and persistent administration (no native installation)
+node runtime/cli/registry.ts <list|explain ID|register|status|enable ID|disable ID|mask ID|unmask ID|complete> \\
   --collection <keybinding-providers|keybinding-consumers|zim-providers> --scope <user|system>
   [--root /absolute/low --root /absolute/high --write-root /absolute/low] [--json]
 register/status require --source /absolute/owner/descriptor.json
 Explicit roots replace XDG lookup; write-root must be one of those roots.
+enable/disable/mask/unmask accept --target-root /configured/root and --dry-run.
+The target defaults to write-root, never the effective winner; higher controls remain authoritative.
+enable/disable retain payloads; enabled:false requires an owner edit, not a registry override.
+mask needs an empty target layer (or an existing mask); unmask removes only that layer's mask.
 complete <bash|zsh|fish|powershell> prints shell setup; complete -- WORDS handles tab's protocol.
 Repeated --word values remain available for isolated completion probes.`;
 
@@ -145,6 +163,34 @@ export async function main(
     : model.root?.length
       ? explicitPolicy(audience, model.root, model["write-root"] ?? model.root[0]!)
       : registryPolicy(domain.collection, audience, env);
+  if (
+    parsed.route === "/enable" ||
+    parsed.route === "/disable" ||
+    parsed.route === "/mask" ||
+    parsed.route === "/unmask"
+  ) {
+    const adminAction = adminVerbs.find((verb) => parsed.route === `/${verb}`)!;
+    const request = {
+      domain,
+      policy,
+      id: parsed.model.id,
+      action: adminAction,
+      targetRoot: parsed.model["target-root"],
+    };
+    const planned = await planAdministration(request);
+    if (pair) {
+      planned.guard.filesBefore.push(...pair.guards);
+      planned.guard.filesAfter.push(...pair.guards);
+    }
+    const plan = parsed.model["dry-run"] ? planned : await applyAdministration(request, planned);
+    console.log(
+      model.json
+        ? JSON.stringify(plan, null, 2)
+        : `${plan.id}\t${plan.action}\t${plan.disposition}\t${plan.applied ? "applied" : "planned"}\ttarget:${plan.targetRoot}\n` +
+            `before:${plan.before.state}\t${plan.before.winner ?? "(absent)"}\nafter:${plan.after.state}\t${plan.after.winner ?? "(absent)"}\n${plan.reason}`,
+    );
+    return plan.disposition === "blocked" ? 1 : 0;
+  }
   if (parsed.route === "/register" || parsed.route === "/status") {
     const request = { domain, policy, source: parsed.model.source };
     const planned = await planRegistration(request);
@@ -177,10 +223,20 @@ export async function main(
         complete("user", "invocation XDG");
         complete("system", "system roots only");
       });
-      if (verb === "explain")
+      if (verb === "explain" || adminVerbs.some((action) => action === verb))
         entry.argument("id", (complete) => {
           for (const record of snapshot.records) complete(record.id, record.state);
         });
+      if (adminVerbs.some((action) => action === verb)) {
+        entry.option("target-root", "Layer to edit", (complete) => {
+          for (const root of policy.roots)
+            complete(
+              root,
+              root === policy.writeRoot ? "default writable layer" : "explicit control layer",
+            );
+        });
+        entry.option("dry-run", "Explain without writing");
+      }
     }
     tab.parse([...(parsed.model.word ?? [])]);
     return 0;

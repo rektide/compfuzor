@@ -1,4 +1,4 @@
-import { load, observe } from "../discovery/figments.ts";
+import { load, observe, type RegistryView, type ResolvedEntry } from "../discovery/figments.ts";
 import {
   assertId,
   type Domain,
@@ -15,13 +15,23 @@ export async function inspectRegistry<T>(
 ): Promise<RegistrySnapshot<T>> {
   const bound = explicitPolicy(policy.scope, policy.roots, policy.writeRoot);
   const view = await observe(bound.roots);
+  return projectRegistry(domain, bound, view);
+}
+
+/** Project captured topology without rediscovering membership (also used by admin plans). */
+export async function projectRegistry<T>(
+  domain: Domain<T>,
+  bound: RegistryPolicy,
+  view: RegistryView,
+  loadSource: (entry: ResolvedEntry) => Promise<unknown> = load,
+): Promise<RegistrySnapshot<T>> {
   const records = await Promise.all(
     view.entries.map(async (source): Promise<RegistryRecord<T>> => {
       const record: RegistryRecord<T> = { id: source.identity, state: source.state, source };
       if (source.state !== "active" && source.state !== "disabled") return record;
       try {
         assertId(source.identity);
-        const payload = domain.decode(await load(source));
+        const payload = domain.decode(await loadSource(source));
         if (domain.identity(payload) !== source.identity)
           throw new Error("filename and declaration identity disagree");
         const scope = domain.scope(payload);

@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON
 import { createRequire } from "node:module";
-import { access, chmod, constants, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { access, chmod, constants, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, matchesGlob, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile, spawn } from "node:child_process";
@@ -9748,6 +9748,17 @@ var init_xdg = __esmMin((() => {
 }));
 //#endregion
 //#region runtime/discovery/figments.ts
+/** Re-resolve a captured inventory after a caller's explicit topology projection. */
+function resolveObservations(roots, entries) {
+	return resolveDropIns({
+		roots,
+		entries
+	}, {
+		identity: "stem",
+		symlinks: "follow",
+		masks: true
+	});
+}
 /** Roots are ordered LOW to HIGH precedence, matching Figments' resolution contract. */
 async function observe(roots) {
 	return resolveDropIns(await discoverDropIns({
@@ -9822,7 +9833,10 @@ var init_policy$1 = __esmMin((() => {
 /** Read-only whole-definition registry projection, not accepted native membership. */
 async function inspectRegistry(domain, policy) {
 	const bound = explicitPolicy(policy.scope, policy.roots, policy.writeRoot);
-	const view = await observe(bound.roots);
+	return projectRegistry(domain, bound, await observe(bound.roots));
+}
+/** Project captured topology without rediscovering membership (also used by admin plans). */
+async function projectRegistry(domain, bound, view, loadSource = load) {
 	const records = await Promise.all(view.entries.map(async (source) => {
 		const record = {
 			id: source.identity,
@@ -9832,7 +9846,7 @@ async function inspectRegistry(domain, policy) {
 		if (source.state !== "active" && source.state !== "disabled") return record;
 		try {
 			assertId(source.identity);
-			const payload = domain.decode(await load(source));
+			const payload = domain.decode(await loadSource(source));
 			if (domain.identity(payload) !== source.identity) throw new Error("filename and declaration identity disagree");
 			const scope = domain.scope(payload);
 			if (scope !== void 0 && scope !== bound.scope) throw new Error(`declaration scope ${scope} disagrees with ${bound.scope} registry`);
@@ -32406,6 +32420,275 @@ var init_registry$1 = __esmMin((() => {
 	};
 }));
 //#endregion
+//#region runtime/registry/admin.ts
+/** Deliberate layer-local controls. Never edit descriptors, replace owners or prune. */
+function bind(request) {
+	assertId(request.id);
+	if (![
+		"enable",
+		"disable",
+		"mask",
+		"unmask"
+	].includes(request.action)) throw new Error("unknown registry administration action");
+	const policy = explicitPolicy(request.policy.scope, request.policy.roots, request.policy.writeRoot);
+	if (request.targetRoot !== void 0 && !isAbsolute(request.targetRoot)) throw new Error("targetRoot must be absolute");
+	const targetRoot = resolve(request.targetRoot ?? policy.writeRoot);
+	if (!policy.roots.includes(targetRoot)) throw new Error("targetRoot must belong to registry roots");
+	return {
+		policy,
+		targetRoot
+	};
+}
+function state(record, domain) {
+	if (!record) return { state: "missing" };
+	return {
+		state: record.state,
+		winner: record.source.winner.path,
+		storage: record.source.winner.mask ? "mask" : record.source.winner.disabled ? "disabled" : "active",
+		...record.payload === void 0 ? {} : { metadataEnabled: domain.enabled(record.payload) },
+		...record.error === void 0 ? {} : { error: record.error }
+	};
+}
+async function planAdministration(request) {
+	const { policy, targetRoot } = bind(request);
+	const view = await observe(policy.roots);
+	if (view.roots.some((root) => root.status === "failed")) throw new Error("cannot administer an incompletely observed registry; inspect root errors");
+	const parents = await Promise.all(policy.roots.map(async (root) => {
+		const path = join(root, `${request.id}.json`);
+		return {
+			path,
+			parent: await physicalParent(path)
+		};
+	}));
+	if (new Set(parents.map((entry) => entry.parent)).size !== parents.length) throw new Error("administration requires physically distinct registry roots");
+	const entry = view.entries.find((entry) => entry.identity === request.id);
+	const observations = entry?.observations ?? [];
+	const filesBefore = [];
+	for (const item of observations) if (!item.mask && !item.error && (item.kind === "file" || item.referent === "file")) filesBefore.push((await captureFile(item.path)).guard);
+	const selectedView = resolveObservations(view.roots, observations);
+	const beforeRecord = (await projectRegistry(request.domain, policy, selectedView)).records[0];
+	const before = state(beforeRecord, request.domain);
+	const index = policy.roots.indexOf(targetRoot);
+	const local = observations.filter((item) => item.root === targetRoot);
+	const bounded = resolveObservations(view.roots, observations.filter((item) => item.rootIndex <= index));
+	const selected = bounded.entries[0];
+	let effect = { kind: "none" };
+	let disposition = "current";
+	let reason = "requested local state is already present";
+	const block = (why) => {
+		disposition = "blocked";
+		reason = why;
+	};
+	if (local.length > 1) block("conflicting target-layer slots; resolve them explicitly first");
+	else if (request.action === "unmask") {
+		if (local[0]?.mask && !local[0].error) effect = {
+			kind: "unlink",
+			source: local[0].path
+		};
+		else reason = "no mask in target layer; no definition or other layer is removed";
+	} else if (request.action === "mask") {
+		if (local[0]?.mask && !local[0].error) reason = "target-layer mask is already present";
+		else if (local.length) block("target layer contains a definition; select a separate higher control root (no owner is replaced)");
+		else effect = {
+			kind: "link",
+			source: "/dev/null",
+			destination: join(targetRoot, `${request.id}.json`)
+		};
+	} else if (!selected) block("no definition at or below target layer; enable/disable never imports a higher override");
+	else if (selected.state === "masked") block("mask at or below target layer; unmask it explicitly before enable/disable");
+	else if (selected.state === "invalid" || selected.state === "conflict") block(`definition at or below target layer is ${selected.state}; no fallback is selected`);
+	else {
+		const record = (await projectRegistry(request.domain, policy, bounded)).records[0];
+		if (record.state === "invalid") block(`definition is invalid: ${record.error}`);
+		else if (request.action === "enable" && record.payload !== void 0 && !request.domain.enabled(record.payload)) block("owner metadata enabled:false; change the owner-held declaration or use invocation-only --force-enable (masks still veto)");
+		else {
+			const source = selected.winner;
+			const disabled = request.action === "disable";
+			if (local.length) {
+				if (source.disabled !== disabled) {
+					const destination = disabled ? `${source.path}.disabled` : join(targetRoot, source.logicalName);
+					effect = {
+						kind: "rename",
+						source: source.path,
+						destination
+					};
+				}
+			} else {
+				const owner = await realpath(source.path);
+				filesBefore.push((await captureFile(owner)).guard);
+				effect = {
+					kind: "link",
+					source: owner,
+					destination: join(targetRoot, `${request.id}.json${disabled ? ".disabled" : ""}`)
+				};
+			}
+		}
+	}
+	const paths = /* @__PURE__ */ new Set([
+		join(targetRoot, `${request.id}.json`),
+		join(targetRoot, `${request.id}.json.disabled`),
+		...local.map((item) => item.path),
+		...effect.kind === "none" ? [] : [effect.kind === "unlink" ? effect.source : effect.destination]
+	]);
+	const slotsBefore = await Promise.all([...paths].map(async (path) => ({
+		path,
+		entry: await inspectDeliveryEntry(path)
+	})));
+	if (effect.kind === "link" || effect.kind === "rename") {
+		const destination = effect.destination;
+		if (slotsBefore.find((slot) => slot.path === destination).entry.kind !== "missing") {
+			block("destination is occupied (including non-discoverable entries); nothing is overwritten");
+			effect = { kind: "none" };
+		}
+	}
+	let projected = [...observations];
+	if (effect.kind !== "none") {
+		disposition = "change";
+		const operation = effect;
+		if (operation.kind === "unlink") projected = projected.filter((item) => item.path !== operation.source);
+		else {
+			const isMask = operation.kind === "link" && operation.source === "/dev/null";
+			const original = isMask ? void 0 : operation.kind === "rename" ? local[0] : selected?.winner;
+			const disabled = request.action === "disable";
+			const physicalName = operation.destination.slice(targetRoot.length + 1);
+			const logicalName = disabled ? physicalName.slice(0, -9) : physicalName;
+			projected = [...projected.filter((item) => operation.kind !== "rename" || item.path !== operation.source), {
+				...original,
+				root: targetRoot,
+				rootIndex: index,
+				path: operation.destination,
+				physicalName,
+				logicalName,
+				stem: request.id,
+				extension: ".json",
+				disabled,
+				hidden: false,
+				matched: true,
+				mask: isMask,
+				...operation.kind === "link" ? {
+					kind: "symlink",
+					linkTarget: operation.source,
+					referentPath: operation.source,
+					referent: isMask ? "special" : "file"
+				} : { kind: original.kind }
+			}].sort((a, b) => a.rootIndex - b.rootIndex || (a.physicalName < b.physicalName ? -1 : a.physicalName > b.physicalName ? 1 : 0));
+		}
+		reason = operation.kind === "unlink" ? "remove only the target-layer mask; retained lower state is revealed" : operation.kind === "rename" ? "rename only the target-layer slot; descriptor bytes and reference target are retained" : operation.source === "/dev/null" ? "create a target-layer mask, including for an absent identity; no definition is removed" : "reference the exact lower descriptor in the target layer; lower ownership and bytes are retained";
+	}
+	const afterView = resolveObservations(view.roots, projected);
+	const afterEntry = afterView.entries[0];
+	const projectedLoad = (source) => {
+		if ((effect.kind === "link" || effect.kind === "rename") && source.winner.path === effect.destination) return load(selected);
+		return load(source);
+	};
+	const after = state((await projectRegistry(request.domain, policy, afterView, projectedLoad)).records[0], request.domain);
+	if (policy.roots.indexOf(afterEntry?.winner.root ?? "") > index) reason += `; higher layer remains authoritative: ${afterEntry.winner.path}`;
+	const slotsAfter = slotsBefore.map((slot) => {
+		if (effect.kind === "unlink" && slot.path === effect.source) return {
+			...slot,
+			entry: { kind: "missing" }
+		};
+		if (effect.kind === "rename") {
+			if (slot.path === effect.source) return {
+				...slot,
+				entry: { kind: "missing" }
+			};
+			if (slot.path === effect.destination) return {
+				...slot,
+				entry: slotsBefore.find((item) => item.path === effect.source).entry
+			};
+		}
+		if (effect.kind === "link" && slot.path === effect.destination) return {
+			...slot,
+			entry: {
+				kind: "symlink",
+				target: effect.source,
+				targetPath: effect.source
+			}
+		};
+		return slot;
+	});
+	const filesAfter = filesBefore.map((file) => effect.kind === "rename" && file.path === effect.source ? {
+		...file,
+		path: effect.destination
+	} : file);
+	if (effect.kind === "link" && effect.source !== "/dev/null") {
+		const owner = filesBefore.find((file) => file.path === effect.source);
+		filesAfter.push({
+			path: effect.destination,
+			parent: parents[index].parent,
+			kind: "symlink",
+			target: effect.source,
+			hash: owner.hash
+		});
+	}
+	const plan = {
+		collection: request.domain.collection,
+		policy,
+		id: request.id,
+		action: request.action,
+		targetRoot,
+		disposition,
+		reason,
+		effect,
+		before,
+		after,
+		applied: false,
+		guard: {
+			before: topology(entry),
+			after: topology(afterEntry),
+			parents,
+			slotsBefore,
+			slotsAfter,
+			filesBefore,
+			filesAfter
+		}
+	};
+	await verify(plan, "before");
+	return plan;
+}
+async function verify(plan, phase) {
+	for (const expected of plan.guard.parents) if (await physicalParent(expected.path) !== expected.parent) throw new Error("registry root parent changed since administration plan");
+	const view = await observe(plan.policy.roots);
+	if (view.roots.some((root) => root.status === "failed")) throw new Error("registry root failure during administration");
+	if (topology(view.entries.find((entry) => entry.identity === plan.id)) !== plan.guard[phase]) throw new Error(`selected registration changed since administration plan: ${plan.id}`);
+	for (const slot of phase === "before" ? plan.guard.slotsBefore : plan.guard.slotsAfter) if (JSON.stringify(await inspectDeliveryEntry(slot.path)) !== JSON.stringify(slot.entry)) throw new Error(`administration slot changed: ${slot.path}`);
+	await assertFileGuards(phase === "before" ? plan.guard.filesBefore : plan.guard.filesAfter);
+}
+/** Best-effort guarded edits, not locks or a multi-operation/native transaction. */
+async function applyAdministration(request, plan) {
+	const bound = bind(request);
+	if (request.domain.collection !== plan.collection || request.id !== plan.id || request.action !== plan.action || bound.targetRoot !== plan.targetRoot || JSON.stringify(bound.policy) !== JSON.stringify(plan.policy)) throw new Error("administration request disagrees with admitted plan");
+	const view = await observe(plan.policy.roots);
+	const already = plan.disposition === "change" && topology(view.entries.find((entry) => entry.identity === plan.id)) === plan.guard.after;
+	await verify(plan, already ? "after" : "before");
+	if (plan.disposition === "blocked") return plan;
+	if (!already) {
+		const effect = plan.effect;
+		if (effect.kind === "link") {
+			await localLinkDeliveryExecutor.mkdir(plan.targetRoot);
+			await localLinkDeliveryExecutor.symlink(effect.source, effect.destination);
+		} else if (effect.kind === "rename") await rename(effect.source, effect.destination);
+		else if (effect.kind === "unlink") await unlink(effect.source);
+	}
+	await verify(plan, "after");
+	return {
+		...plan,
+		applied: true,
+		disposition: already ? "current" : plan.disposition
+	};
+}
+var topology;
+var init_admin = __esmMin((() => {
+	init_capture$1();
+	init_delivery();
+	init_figments();
+	init_model$2();
+	init_policy$1();
+	init_read$1();
+	topology = (entry) => JSON.stringify(entry, (_key, value) => value !== null && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value) ?? "missing";
+}));
+//#endregion
 //#region runtime/cli/registry.ts
 /** Runnable Router inspection/owner-registration frontend. Domain execution remains downstream. */
 var registry_exports = /* @__PURE__ */ __exportAll({
@@ -32469,6 +32752,24 @@ async function main$1(argv, env = { ...process.env }) {
 	const pair = model["registry-policy"] ? await bindRegistryPolicies(audience, model["registry-policy"]) : void 0;
 	if (pair && model.collection === "zim-providers") throw new Error("keybinding policy pairs do not select Zim roots");
 	const policy = pair ? model.collection === "keybinding-providers" ? pair.providers : pair.consumers : model.root?.length ? explicitPolicy(audience, model.root, model["write-root"] ?? model.root[0]) : registryPolicy(domain.collection, audience, env);
+	if (parsed.route === "/enable" || parsed.route === "/disable" || parsed.route === "/mask" || parsed.route === "/unmask") {
+		const adminAction = adminVerbs.find((verb) => parsed.route === `/${verb}`);
+		const request = {
+			domain,
+			policy,
+			id: parsed.model.id,
+			action: adminAction,
+			targetRoot: parsed.model["target-root"]
+		};
+		const planned = await planAdministration(request);
+		if (pair) {
+			planned.guard.filesBefore.push(...pair.guards);
+			planned.guard.filesAfter.push(...pair.guards);
+		}
+		const plan = parsed.model["dry-run"] ? planned : await applyAdministration(request, planned);
+		console.log(model.json ? JSON.stringify(plan, null, 2) : `${plan.id}\t${plan.action}\t${plan.disposition}\t${plan.applied ? "applied" : "planned"}\ttarget:${plan.targetRoot}\nbefore:${plan.before.state}\t${plan.before.winner ?? "(absent)"}\nafter:${plan.after.state}\t${plan.after.winner ?? "(absent)"}\n${plan.reason}`);
+		return plan.disposition === "blocked" ? 1 : 0;
+	}
 	if (parsed.route === "/register" || parsed.route === "/status") {
 		const request = {
 			domain,
@@ -32494,9 +32795,15 @@ async function main$1(argv, env = { ...process.env }) {
 				complete("user", "invocation XDG");
 				complete("system", "system roots only");
 			});
-			if (verb === "explain") entry.argument("id", (complete) => {
+			if (verb === "explain" || adminVerbs.some((action) => action === verb)) entry.argument("id", (complete) => {
 				for (const record of snapshot.records) complete(record.id, record.state);
 			});
+			if (adminVerbs.some((action) => action === verb)) {
+				entry.option("target-root", "Layer to edit", (complete) => {
+					for (const root of policy.roots) complete(root, root === policy.writeRoot ? "default writable layer" : "explicit control layer");
+				});
+				entry.option("dry-run", "Explain without writing");
+			}
 		}
 		tab.parse([...parsed.model.word ?? []]);
 		return 0;
@@ -32513,7 +32820,7 @@ async function main$1(argv, env = { ...process.env }) {
 	}
 	return snapshot.complete ? 0 : 2;
 }
-var definitions, text, strings, optionalText, scope, collection, common, verbs, registryRoute, REGISTRY_USAGE, argvPath$1;
+var definitions, text, strings, optionalText, scope, collection, common, adminVerbs, verbs, administration, registryRoute, REGISTRY_USAGE, argvPath$1;
 var init_registry = __esmMin((() => {
 	init_esm();
 	init_dist();
@@ -32523,6 +32830,7 @@ var init_registry = __esmMin((() => {
 	init_policy$1();
 	init_read$1();
 	init_register();
+	init_admin();
 	init_render();
 	init_policy();
 	definitions = [
@@ -32552,20 +32860,32 @@ var init_registry = __esmMin((() => {
 		option(name("registry-policy"), schema(optionalText)),
 		toggle(name("json"))
 	];
+	adminVerbs = [
+		"enable",
+		"disable",
+		"mask",
+		"unmask"
+	];
 	verbs = [
 		"list",
 		"explain",
 		"register",
 		"status",
+		...adminVerbs,
 		"complete"
 	];
-	registryRoute = route(name("registry"), routes(command(name("list"), ...common()), command(name("explain"), argument(name("id"), schema(text)), ...common()), command(name("register"), option(name("source"), schema(text)), ...common()), command(name("status"), option(name("source"), schema(text)), ...common()), command(name("complete"), option(name("word"), multiple(), schema(strings)), ...common())));
-	REGISTRY_USAGE = `Registry inspection and owner registration (no native installation)
-node runtime/cli/registry.ts <list|explain ID|register|status|complete> \\
+	administration = (verb) => command(name(verb), argument(name("id"), schema(text)), option(name("target-root"), schema(optionalText)), toggle(name("dry-run")), ...common());
+	registryRoute = route(name("registry"), routes(command(name("list"), ...common()), command(name("explain"), argument(name("id"), schema(text)), ...common()), command(name("register"), option(name("source"), schema(text)), ...common()), command(name("status"), option(name("source"), schema(text)), ...common()), administration("enable"), administration("disable"), administration("mask"), administration("unmask"), command(name("complete"), option(name("word"), multiple(), schema(strings)), ...common())));
+	REGISTRY_USAGE = `Registry inspection, owner registration and persistent administration (no native installation)
+node runtime/cli/registry.ts <list|explain ID|register|status|enable ID|disable ID|mask ID|unmask ID|complete> \\
   --collection <keybinding-providers|keybinding-consumers|zim-providers> --scope <user|system>
   [--root /absolute/low --root /absolute/high --write-root /absolute/low] [--json]
 register/status require --source /absolute/owner/descriptor.json
 Explicit roots replace XDG lookup; write-root must be one of those roots.
+enable/disable/mask/unmask accept --target-root /configured/root and --dry-run.
+The target defaults to write-root, never the effective winner; higher controls remain authoritative.
+enable/disable retain payloads; enabled:false requires an owner edit, not a registry override.
+mask needs an empty target layer (or an existing mask); unmask removes only that layer's mask.
 complete <bash|zsh|fish|powershell> prints shell setup; complete -- WORDS handles tab's protocol.
 Repeated --word values remain available for isolated completion probes.`;
 	argvPath$1 = process.argv[1];
