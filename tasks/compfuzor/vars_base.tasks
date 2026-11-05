@@ -120,6 +120,13 @@
     - vars/common.yaml
     - vars/types/{{type|lower}}.yaml
 
+# Font catalog (FONTS_CATALOG: alias -> family/arch/deb), always available;
+# consumed through the fonts_pkgs/fonts_family filters. include_defaults only
+# sets UNDEFINED vars, so a playbook may still override it.
+- name: "include fonts catalog vars"
+  include_defaults:
+    file: vars/fonts.yaml
+
 - name: "Set archive download paths"
   set_fact:
     REPO_ORG: "{{ REPO|default('')|regex_replace('^[^/]+//[^/]+/', '')|regex_replace('/.*$', '') }}"

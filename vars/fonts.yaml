@@ -1,0 +1,509 @@
+---
+# FONTS_CATALOG — alias-keyed terminal font catalog.
+#
+# Loaded for every playbook by one include_defaults line in
+# tasks/compfuzor/vars_base.tasks (the same mechanism as vars/common.yaml;
+# include_defaults only sets UNDEFINED vars, so a playbook may override).
+#
+# Entry fields:
+#   alias - short stable reference used in playbooks (FONT_ALIAS / FONTS)
+#   name  - fontconfig family name, ALWAYS the DEFAULT (un-suffixed) variant
+#   mono  - optional: the "... Nerd Font Mono" family terminals should
+#           reference explicitly where it exists (fonts_family resolves
+#           mono first); omitted when the shipped family is Mono-only
+#   propo - optional: the "... Nerd Font Propo" family, documented for
+#           completeness (iosevka-term)
+#   arch  - Arch package (extra; ttf-/otf- *-nerd) or null
+#   deb   - Debian package or null. DEB COUNTERPARTS SHIP THE UNPATCHED
+#           FAMILY ("Iosevka Term", "JetBrains Mono", ...) — no nerd glyphs,
+#           different family name than `name` above. A config referencing a
+#           nerd-patched family needs the patched files from the arch
+#           package, a deck sidepkg sysext instance, or a manual Nerd Fonts
+#           drop; the deb package alone never satisfies it.
+#   note  - caveats, renames, verification hints
+#
+# Nerd Fonts family naming: "<Family> Nerd Font" (DEFAULT variant),
+# "<Family> Nerd Font Mono" (single-width glyphs — what terminals want),
+# "<Family> Nerd Font Propo". Some sources ship Mono-only (proggy, gohu).
+# Nerd Fonts applies OFL reserved-font-name renames — Bitstrom Wera (Bitstream
+# Vera Mono), Hurmit (Hermit), Hasklug (Hasklig), Shure Tech (Share Tech),
+# Blex (IBM Plex), TerminessTTF (Terminus), LiterationMono (Liberation Mono),
+# iM Writing (iA Writer), Caskaydia Cove/Mono (Cascadia Code/Mono), Fura Mono
+# (Fira Mono), Sauce Code Pro (Source Code Pro), Intone Mono (Intel One Mono).
+# When activating a commented entry, verify the exact family with
+# `fc-list :family="<guess>"` after installing.
+#
+# Font FILE lanes (this catalog only maps names -> packages):
+#   Debian hosts: the FONTS selection feeds PKGS via `FONTS | fonts_pkgs('deb')`.
+#   Arch hosts:   ARCH_PKGS via `fonts_pkgs('arch')`.
+#   SteamOS deck: font files arrive as sidepkg sysext instances
+#                 (sidepkg.opt.pb) — IosevkaTerm full family + Hack Mono live
+#                 there; renders pass PKGS_BYPASS/APT_BYPASS anyway.
+#
+# Verified against Arch extra (nerd-fonts 3.5.1-2, checked 2026-11-03) and
+# Debian candidates via apt on workhorse (2026-11-03). Entries below the
+# active four are COMMENTED: uncomment to activate one, then rerender.
+FONTS_CATALOG:
+  iosevka-term:
+    alias: iosevka-term
+    name: IosevkaTerm Nerd Font
+    mono: IosevkaTerm Nerd Font Mono
+    propo: IosevkaTerm Nerd Font Propo
+    arch: ttf-iosevkaterm-nerd
+    deb: fonts-iosevka-term
+    note: >-
+      name matches the DEFAULT variant; terminal configs reference the Mono
+      family explicitly (fonts_family resolves mono). Deb package ships the
+      unpatched "Iosevka Term" family. Deck: full patched family delivered as
+      a sidepkg sysext instance; 27 faces verified live 2026-11-05.
+  symbols:
+    alias: symbols
+    name: Symbols Nerd Font Mono
+    arch: ttf-nerd-fonts-symbols-mono
+    deb: fonts-nerd-symbols
+    note: >-
+      symbols-only fallback for terminal glyph maps (kitty symbol_map); the
+      Mono variant is what terminals reference. Non-mono "Symbols Nerd Font"
+      is arch ttf-nerd-fonts-symbols; ttf-nerd-fonts-symbols-common carries
+      only shared metadata. Deb package ships both variants (verified in the
+      3.4.0+dfsg1-2 .deb contents).
+  proggy:
+    alias: proggy
+    name: ProggyClean Nerd Font Mono
+    arch: ttf-proggyclean-nerd
+    deb: null
+    note: >-
+      Mono-only patched family (no default/propo variants). Deck ghostty's
+      chosen font. No Debian package.
+  hack-mono:
+    alias: hack-mono
+    name: Hack Nerd Font Mono
+    arch: ttf-hack-nerd
+    deb: fonts-hack
+    note: >-
+      all three variants exist (Hack Nerd Font / Mono / Propo); alias selects
+      the Mono family for terminals. Deb package ships the unpatched "Hack"
+      family. Deck: Hack Mono delivered as a sidepkg sysext instance.
+
+  # -------------------------------------------------------------------
+  # Remaining Arch nerd-font families (extra 3.5.1-2). Uncomment to use.
+  # deb counterparts verified against workhorse's apt index 2026-11-03;
+  # deb: null where Debian ships nothing. Remember the deb caveat above.
+  # -------------------------------------------------------------------
+  #0xproto:
+  #  alias: 0xproto
+  #  name: 0xProto Nerd Font
+  #  arch: ttf-0xproto-nerd
+  #  deb: null
+  #  note: null
+  #3270:
+  #  alias: 3270
+  #  name: 3270 Nerd Font
+  #  arch: ttf-3270-nerd
+  #  deb: fonts-3270
+  #  note: IBM 3270.
+  #adwaitamono:
+  #  alias: adwaitamono
+  #  name: Adwaita Mono Nerd Font
+  #  arch: ttf-adwaitamono-nerd
+  #  deb: null
+  #  note: Debian fonts-adwaita is the Adwaita sans collection, not this mono.
+  #agave:
+  #  alias: agave
+  #  name: Agave Nerd Font
+  #  arch: ttf-agave-nerd
+  #  deb: fonts-agave
+  #  note: null
+  #annotationmono:
+  #  alias: annotationmono
+  #  name: Annotation Mono Nerd Font
+  #  arch: ttf-annotationmono-nerd
+  #  deb: null
+  #  note: null
+  #anonymouspro:
+  #  alias: anonymouspro
+  #  name: AnonymousPro Nerd Font
+  #  arch: ttf-anonymouspro-nerd
+  #  deb: fonts-anonymous-pro
+  #  note: some nerd releases name the family AnonymicePro; fc-list to confirm.
+  #arimo:
+  #  alias: arimo
+  #  name: Arimo Nerd Font
+  #  arch: ttf-arimo-nerd
+  #  deb: fonts-croscore
+  #  note: fonts-croscore also carries Tinos and Cousine (metric compatibles).
+  #atkinsonhyperlegiblemono:
+  #  alias: atkinsonhyperlegiblemono
+  #  name: Atkinson Hyperlegible Mono Nerd Font
+  #  arch: otf-atkinsonhyperlegiblemono-nerd
+  #  deb: null
+  #  note: null
+  #aurulent:
+  #  alias: aurulent
+  #  name: Aurulent Sans Mono Nerd Font
+  #  arch: otf-aurulent-nerd
+  #  deb: null
+  #  note: null
+  #bigblueterminal:
+  #  alias: bigblueterminal
+  #  name: Big Blue Terminal Nerd Font
+  #  arch: ttf-bigblueterminal-nerd
+  #  deb: null
+  #  note: null
+  #bitstream-vera-mono:
+  #  alias: bitstream-vera-mono
+  #  name: Bitstrom Wera Nerd Font
+  #  arch: ttf-bitstream-vera-mono-nerd
+  #  deb: null
+  #  note: OFL rename Bitstream Vera Sans Mono -> Bitstrom Wera.
+  #berkeley-mono:
+  #  alias: berkeley-mono
+  #  name: Berkeley Mono
+  #  arch: null
+  #  deb: null
+  #  note: >-
+  #    paid font (berkeleymono.com), no repository package anywhere; manual
+  #    file drop into a font dir or a sidepkg instance, then reference by
+  #    this family name. No nerd variants.
+  #cascadia-code:
+  #  alias: cascadia-code
+  #  name: Caskaydia Cove Nerd Font
+  #  arch: ttf-cascadia-code-nerd
+  #  deb: fonts-cascadia-code
+  #  note: OFL rename Cascadia Code -> Caskaydia Cove.
+  #cascadia-mono:
+  #  alias: cascadia-mono
+  #  name: Caskaydia Mono Nerd Font
+  #  arch: ttf-cascadia-mono-nerd
+  #  deb: fonts-cascadia-code
+  #  note: OFL rename Cascadia Mono -> Caskaydia Mono; deb package ships both.
+  #codenewroman:
+  #  alias: codenewroman
+  #  name: Code New Roman Nerd Font
+  #  arch: otf-codenewroman-nerd
+  #  deb: null
+  #  note: null
+  #comicshanns:
+  #  alias: comicshanns
+  #  name: Comic Shanns Nerd Font
+  #  arch: otf-comicshanns-nerd
+  #  deb: null
+  #  note: null
+  #commit-mono:
+  #  alias: commit-mono
+  #  name: Commit Mono Nerd Font
+  #  arch: otf-commit-mono-nerd
+  #  deb: null
+  #  note: null
+  #cousine:
+  #  alias: cousine
+  #  name: Cousine Nerd Font
+  #  arch: ttf-cousine-nerd
+  #  deb: fonts-croscore
+  #  note: null
+  #d2coding:
+  #  alias: d2coding
+  #  name: D2Coding Nerd Font
+  #  arch: ttf-d2coding-nerd
+  #  deb: null
+  #  note: null
+  #daddytime-mono:
+  #  alias: daddytime-mono
+  #  name: Daddy Time Mono Nerd Font
+  #  arch: ttf-daddytime-mono-nerd
+  #  deb: null
+  #  note: null
+  #dejavu:
+  #  alias: dejavu
+  #  name: DejaVu Sans Mono Nerd Font
+  #  arch: ttf-dejavu-nerd
+  #  deb: fonts-dejavu
+  #  note: null
+  #droid:
+  #  alias: droid
+  #  name: Droid Sans Mono Nerd Font
+  #  arch: otf-droid-nerd
+  #  deb: fonts-droid
+  #  note: null
+  #envycoder:
+  #  alias: envycoder
+  #  name: Envy Code R Nerd Font
+  #  arch: ttf-envycoder-nerd
+  #  deb: null
+  #  note: null
+  #fantasque:
+  #  alias: fantasque
+  #  name: FantasqueSansM Nerd Font
+  #  arch: ttf-fantasque-nerd
+  #  deb: null
+  #  note: >-
+  #    workhorse kitty's pre-compfuzor font (BEGIN_KITTY_FONTS block); no
+  #    Debian package found 2026-11-03.
+  #firacode:
+  #  alias: firacode
+  #  name: FiraCode Nerd Font
+  #  arch: ttf-firacode-nerd
+  #  deb: fonts-firacode
+  #  note: Fira Code keeps its name (only Fira Mono/Sans rename to Fura).
+  #firamono:
+  #  alias: firamono
+  #  name: Fura Mono Nerd Font
+  #  arch: otf-firamono-nerd
+  #  deb: null
+  #  note: OFL rename Fira Mono -> Fura Mono.
+  #geist-mono:
+  #  alias: geist-mono
+  #  name: Geist Mono Nerd Font
+  #  arch: otf-geist-mono-nerd
+  #  deb: null
+  #  note: null
+  #go-mono:
+  #  alias: go-mono
+  #  name: Go Mono Nerd Font
+  #  arch: ttf-go-nerd
+  #  deb: null
+  #  note: null
+  #gohu:
+  #  alias: gohu
+  #  name: Gohu Nerd Font
+  #  arch: ttf-gohu-nerd
+  #  deb: null
+  #  note: bitmap-style source; Mono-only patched family.
+  #googlesanscode:
+  #  alias: googlesanscode
+  #  name: Google Sans Code Nerd Font
+  #  arch: ttf-googlesanscode-nerd
+  #  deb: null
+  #  note: null
+  #hasklig:
+  #  alias: hasklig
+  #  name: Hasklug Nerd Font
+  #  arch: otf-hasklig-nerd
+  #  deb: null
+  #  note: OFL rename Hasklig -> Hasklug.
+  #heavydata:
+  #  alias: heavydata
+  #  name: Heavy Data Nerd Font
+  #  arch: ttf-heavydata-nerd
+  #  deb: null
+  #  note: null
+  #hermit:
+  #  alias: hermit
+  #  name: Hurmit Nerd Font
+  #  arch: otf-hermit-nerd
+  #  deb: null
+  #  note: OFL rename Hermit -> Hurmit.
+  #iawriter:
+  #  alias: iawriter
+  #  name: iM Writing Nerd Font
+  #  arch: ttf-iawriter-nerd
+  #  deb: null
+  #  note: OFL rename iA Writer -> iM Writing.
+  #ibmplex-mono:
+  #  alias: ibmplex-mono
+  #  name: Blex Nerd Font
+  #  arch: ttf-ibmplex-mono-nerd
+  #  deb: fonts-ibm-plex
+  #  note: OFL rename IBM Plex Mono -> Blex; deb package is the unpatched IBM Plex Mono.
+  #inconsolata:
+  #  alias: inconsolata
+  #  name: Inconsolata Nerd Font
+  #  arch: ttf-inconsolata-nerd
+  #  deb: fonts-inconsolata
+  #  note: null
+  #inconsolata-go:
+  #  alias: inconsolata-go
+  #  name: InconsolataGo Nerd Font
+  #  arch: ttf-inconsolata-go-nerd
+  #  deb: null
+  #  note: null
+  #inconsolata-lgc:
+  #  alias: inconsolata-lgc
+  #  name: InconsolataLGC Nerd Font
+  #  arch: ttf-inconsolata-lgc-nerd
+  #  deb: null
+  #  note: null
+  #input:
+  #  alias: input
+  #  name: Input Nerd Font
+  #  arch: ttf-input-nerd
+  #  deb: null
+  #  note: null
+  #intone:
+  #  alias: intone
+  #  name: Intone Mono Nerd Font
+  #  arch: ttf-intone-nerd
+  #  deb: null
+  #  note: OFL rename Intel One Mono -> Intone Mono.
+  #iosevka:
+  #  alias: iosevka
+  #  name: Iosevka Nerd Font
+  #  arch: ttf-iosevka-nerd
+  #  deb: fonts-iosevka
+  #  note: the full Iosevka (default variant set; cf. iosevka-term).
+  #iosevka-term-slab:
+  #  alias: iosevka-term-slab
+  #  name: IosevkaTerm Slab Nerd Font
+  #  arch: ttf-iosevkatermslab-nerd
+  #  deb: null
+  #  note: null
+  #jetbrains-mono:
+  #  alias: jetbrains-mono
+  #  name: JetBrainsMono Nerd Font
+  #  arch: ttf-jetbrains-mono-nerd
+  #  deb: fonts-jetbrains-mono
+  #  note: deb package is the unpatched JetBrains Mono.
+  #lekton:
+  #  alias: lekton
+  #  name: Lekton Nerd Font
+  #  arch: ttf-lekton-nerd
+  #  deb: null
+  #  note: null
+  #liberation-mono:
+  #  alias: liberation-mono
+  #  name: LiterationMono Nerd Font
+  #  arch: ttf-liberation-mono-nerd
+  #  deb: fonts-liberation
+  #  note: OFL rename Liberation Mono -> LiterationMono.
+  #lilex:
+  #  alias: lilex
+  #  name: Lilex Nerd Font
+  #  arch: ttf-lilex-nerd
+  #  deb: null
+  #  note: null
+  #martian-mono:
+  #  alias: martian-mono
+  #  name: Martian Mono Nerd Font
+  #  arch: ttf-martian-mono-nerd
+  #  deb: null
+  #  note: null
+  #meslo:
+  #  alias: meslo
+  #  name: MesloLGS Nerd Font
+  #  arch: ttf-meslo-nerd
+  #  deb: null
+  #  note: the patched face is Meslo LG S.
+  #monaspace:
+  #  alias: monaspace
+  #  name: Monaspice Nerd Font
+  #  arch: otf-monaspace-nerd
+  #  deb: null
+  #  note: >-
+  #    nerd family name is Monaspice (source family Monaspace; hub styles Ne/
+  #    Rn/Xe may appear in face names); fc-list to confirm. Arch also ships
+  #    otf-monaspace-nerdfonts (the UNPATCHED upstream release), which this
+  #    catalog deliberately does not carry.
+  #monofur:
+  #  alias: monofur
+  #  name: Monofur Nerd Font
+  #  arch: ttf-monofur-nerd
+  #  deb: fonts-monofur
+  #  note: null
+  #monoid:
+  #  alias: monoid
+  #  name: Monoid Nerd Font
+  #  arch: ttf-monoid-nerd
+  #  deb: fonts-monoid
+  #  note: null
+  #mononoki:
+  #  alias: mononoki
+  #  name: Mononoki Nerd Font
+  #  arch: ttf-mononoki-nerd
+  #  deb: fonts-mononoki
+  #  note: null
+  #mplus:
+  #  alias: mplus
+  #  name: MPlus Nerd Font
+  #  arch: ttf-mplus-nerd
+  #  deb: fonts-mplus
+  #  note: null
+  #noto:
+  #  alias: noto
+  #  name: Noto Nerd Font
+  #  arch: ttf-noto-nerd
+  #  deb: fonts-noto-mono
+  #  note: patches Noto Sans Mono; deb package is the unpatched Noto Sans Mono.
+  #opendyslexic:
+  #  alias: opendyslexic
+  #  name: OpenDyslexic Nerd Font
+  #  arch: otf-opendyslexic-nerd
+  #  deb: fonts-opendyslexic
+  #  note: null
+  #overpass:
+  #  alias: overpass
+  #  name: Overpass Nerd Font
+  #  arch: otf-overpass-nerd
+  #  deb: fonts-overpass
+  #  note: null
+  #profont:
+  #  alias: profont
+  #  name: ProFontIIx Nerd Font
+  #  arch: ttf-profont-nerd
+  #  deb: null
+  #  note: the patched face is ProFontIIx.
+  #recursive:
+  #  alias: recursive
+  #  name: RecMono Nerd Font
+  #  arch: ttf-recursive-nerd
+  #  deb: null
+  #  note: patches Recursive Mono ("Rec Mono").
+  #roboto-mono:
+  #  alias: roboto-mono
+  #  name: RobotoMono Nerd Font
+  #  arch: ttf-roboto-mono-nerd
+  #  deb: fonts-roboto-unhinted
+  #  note: deb package carries unpatched Roboto Mono among the Roboto set.
+  #sharetech-mono:
+  #  alias: sharetech-mono
+  #  name: Shure Tech Mono Nerd Font
+  #  arch: ttf-sharetech-mono-nerd
+  #  deb: null
+  #  note: OFL rename Share Tech Mono -> Shure Tech Mono.
+  #sourcecodepro:
+  #  alias: sourcecodepro
+  #  name: Sauce Code Pro Nerd Font
+  #  arch: ttf-sourcecodepro-nerd
+  #  deb: null
+  #  note: OFL rename Source Code Pro -> Sauce Code Pro.
+  #spacemono:
+  #  alias: spacemono
+  #  name: SpaceMono Nerd Font
+  #  arch: ttf-space-mono-nerd
+  #  deb: null
+  #  note: null
+  #terminus:
+  #  alias: terminus
+  #  name: TerminessTTF Nerd Font
+  #  arch: ttf-terminus-nerd
+  #  deb: fonts-terminus
+  #  note: OFL rename Terminus TTF -> TerminessTTF; deb package is bitmap+TTF Terminus.
+  #tinos:
+  #  alias: tinos
+  #  name: Tinos Nerd Font
+  #  arch: ttf-tinos-nerd
+  #  deb: fonts-croscore
+  #  note: null
+  #ubuntu:
+  #  alias: ubuntu
+  #  name: Ubuntu Nerd Font
+  #  arch: ttf-ubuntu-nerd
+  #  deb: fonts-ubuntu
+  #  note: proportional source font (the non-Mono Ubuntu).
+  #ubuntu-mono:
+  #  alias: ubuntu-mono
+  #  name: UbuntuMono Nerd Font
+  #  arch: ttf-ubuntu-mono-nerd
+  #  deb: fonts-ubuntu
+  #  note: deb package carries both Ubuntu and Ubuntu Mono.
+  #victor-mono:
+  #  alias: victor-mono
+  #  name: Victor Mono Nerd Font
+  #  arch: ttf-victor-mono-nerd
+  #  deb: null
+  #  note: null
+  #zed-mono:
+  #  alias: zed-mono
+  #  name: ZedMono Nerd Font
+  #  arch: ttf-zed-mono-nerd
+  #  deb: null
+  #  note: null
