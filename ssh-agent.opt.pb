@@ -26,6 +26,19 @@
     #            unmasked+enabled and preferred -- for hosts without
     #            gcr/keyring. Identities then need ssh-add or
     #            AddKeysToAgent; the distro unit sets SSH_ASKPASS_REQUIRE=force.
+    #
+    # Flipping a keyring-less host to the openssh channel (never needed on
+    # gcr+gmellon hosts -- passphrases live in the keyring and are served
+    # per-use, so there is nothing to load per boot):
+    #   ansible-playbook -i 'localhost,' -c local ssh-agent.opt.pb \
+    #     -e ssh_agent_channel=openssh
+    #   then re-run bin/install-user.sh (it unmasks+enables the socket and
+    #   rewrites the shell blocks to prefer %t/openssh_agent). Budget a
+    #   key-loading story too: the openssh agent starts empty at every
+    #   activation and holds keys in memory only. `AddKeysToAgent yes` in
+    #   ~/.ssh/config loads each key on first use (passphrase prompts
+    #   in-terminal from a tty); non-tty adds need an askpass that actually
+    #   renders under that host's compositor (/usr/bin/ssh-askpass is X11).
     ssh_agent_channel: gcr
     # Runtime-relative rendezvous paths, expanded by the loading shell (NOT
     # systemd EnvironmentFile literals -- systemd does no expansion; see
