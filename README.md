@@ -12,6 +12,8 @@ sources:
     title: brave-sailor — add the maintained Playwright/OpenCode/Firefox return point; prior toolkit account retained
   - resource: opencode://ses_e5f71206effeDzieTUO8ZOUuzg
     title: Add the btrfs image-delivery and root-slot toolkit reading map
+  - resource: opencode://ses_e5258aa44fferj6FGQtHxF4dpc
+    title: quick-eagle — add the proposed shared-backup subsystem assessment to the storage reading map
 ---
 
 # Compfuzor Toolkit
@@ -42,6 +44,9 @@ filesystems, services, packages, and kernel state.
 - [Rust cache and age-based reclamation](/doc/rust-storage/README.md): independent
   user-scoped sccache and cargo-sweep deployments, inert rendering, explicit
   tool installation, and approved persistent sweep timers.
+- [Shared backup jobs proposal](/design/backup/draft0.gpt61sol.md): assessment of
+  the k3s/OpenCode helpers and a proposed capture/verify/deliver subsystem;
+  application recovery stays native. Design only, not an installed capability.
 
 ## Terminal tools and Rust delivery
 
