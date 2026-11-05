@@ -3,8 +3,8 @@
 
 from __future__ import annotations
 
-import os
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -52,6 +52,21 @@ def test_help_explains_commands_and_durable_state(install) -> None:
     assert fmt.returncode == 0
     assert "DIR/var" in fmt.stdout
     assert "intentionally forbidden" in fmt.stdout
+
+
+def test_source_and_symlinked_installed_entrypoints(install, tmp_path: Path) -> None:
+    cli, env, _ = install
+    source = subprocess.run(
+        ["node", str(ROOT / "files/repart/repart.ts"), "btrfs-install", "--help"],
+        env=env, text=True, capture_output=True, check=False,
+    )
+    assert source.returncode == 0, source.stderr
+    assert "Usage: repart btrfs-install" in source.stdout
+    alias = tmp_path / "repart-alias"; alias.symlink_to(cli)
+    tree = tmp_path / "source"; tree.mkdir()
+    rendered = run(alias, env, "render", "--from", str(tree))
+    assert rendered.returncode == 0, rendered.stderr
+    assert Path(rendered.stdout.strip()).parent == cli.parent.parent / "var"
 
 
 def test_render_overlays_tokens_and_stdout(install, tmp_path: Path) -> None:
@@ -309,12 +324,14 @@ def test_btrfs_subvols_and_default_keep_data_and_narration_separate(install, tmp
         mock_bin,
         "btrfs",
         """case "$1 $2" in
+          'inspect-internal rootid') echo 5 ;;
           'subvolume get-default') echo 'ID 257 gen 1 top level 5 path root/superbfowle/amd64/20260101' ;;
           'subvolume list') printf 'ID 257 gen 1 top level 5 path root/superbfowle/amd64/20260101\\nID 258 gen 2 top level 5 path root/superbfowle/amd64/20260817\\nID 259 gen 2 top level 5 path home/superbfowle/20260817\\n' ;;
           'subvolume set-default') echo "$3 $4" >>"$MOCK_LOG" ;;
         esac""",
     )
     mountpoint = tmp_path / "mount"; mountpoint.mkdir()
+    mock(mock_bin, "findmnt", f"echo '{json.dumps({'filesystems': [{'target': str(mountpoint), 'fstype': 'btrfs', 'fsroot': '/', 'options': 'rw,subvolid=5'}]})}'")
     shown = run(cli, env, "btrfs-subvols", str(mountpoint))
     assert shown.returncode == 0, shown.stderr
     assert shown.stdout.splitlines() == [
@@ -347,7 +364,10 @@ def slots(install, tmp_path: Path):
 import json, os, sys
 with open(os.environ['MOCK_LOG'], 'a') as f: f.write(json.dumps(['findmnt', *sys.argv[1:]]) + '\\n')
 if os.environ.get('MOCK_FINDMNT_FAIL'): sys.exit(2)
-if '--target' in sys.argv:
+if '--list' in sys.argv:
+    print(json.dumps({'filesystems': [{'target': os.environ['MOCK_MOUNT']}, *json.loads(os.environ.get('MOCK_SOURCE_MOUNTS', '[]'))]}))
+    sys.exit(0)
+elif '--target' in sys.argv:
     row = {'fstype': 'btrfs', 'uuid': os.environ.get('MOCK_SOURCE_UUID', 'test-fs')}
 else:
     row = {'target': os.environ['MOCK_MOUNT'], 'fstype': 'btrfs', 'fsroot': '/', 'options': 'rw,relatime,subvolid=5', 'uuid': 'test-fs'}
@@ -368,13 +388,20 @@ elif a[:2] == ['subvolume', 'show']:
 elif a[:2] == ['property', 'get']:
     print(os.environ.get('MOCK_RO', 'ro=false'))
 elif a[:2] == ['subvolume', 'list']:
-    print(os.environ.get('MOCK_NESTED', ''), end='')
+    if a[2] == '-o': print(os.environ.get('MOCK_NESTED', ''), end='')
+    else:
+        mount = pathlib.Path(os.environ['MOCK_MOUNT'])
+        for i, volume in enumerate(volumes):
+            if pathlib.Path(volume).is_relative_to(mount):
+                print(f'ID {256+i} gen 1 top level 5 path {pathlib.Path(volume).relative_to(mount)}')
 elif a[:2] == ['subvolume', 'create']:
     pathlib.Path(a[2]).mkdir()
     volumes.append(a[2]); registry.write_text(json.dumps(volumes))
 elif a[:2] == ['subvolume', 'snapshot']:
     shutil.copytree(a[2], a[3], symlinks=True)
     volumes.append(a[3]); registry.write_text(json.dumps(volumes))
+elif a[:2] == ['subvolume', 'set-default']:
+    pass
 else:
     sys.exit('unexpected btrfs operation: ' + str(a))
 """)
@@ -637,3 +664,112 @@ def test_slot_flags_override_scheme_environment(slots) -> None:
     assert result.stdout == f"{mountpoint}/root/lab/amd64/20261105\n"
     pure = run(cli, env, "subvol-path", "20261105", "--flavor", "lab", "--arch", "x86_64")
     assert pure.stdout == "/root/lab/amd64/20261105\n"
+
+
+@pytest.mark.parametrize("method", ["auto", "copy", "reflink", "snapshot"])
+def test_install_rejects_mounted_descendants_of_source_before_mutation(slots, method) -> None:
+    cli, env, _, mountpoint, source, log, registry = slots
+    registry.write_text(json.dumps([str(source)]))
+    env["MOCK_SOURCE_MOUNTS"] = json.dumps([{"target": str(source / "proc")}])
+    result = run(cli, env, "btrfs-install", str(mountpoint), "20261105", "--from", str(source), "--method", method)
+    assert result.returncode != 0
+    assert "mounted descendant" in result.stderr
+    assert not mutations(log)
+    assert not list(mountpoint.iterdir())
+
+
+def test_install_rejects_target_mount_below_source(slots) -> None:
+    cli, env, _, mountpoint, _, log, _ = slots
+    result = run(cli, env, "btrfs-install", str(mountpoint), "20261105", "--from", str(mountpoint.parent))
+    assert result.returncode != 0
+    assert f"mounted descendant: {mountpoint}" in result.stderr
+    assert not mutations(log)
+
+
+def test_copy_flattens_unmounted_nested_subvolume_contents(slots) -> None:
+    cli, env, _, mountpoint, source, log, registry = slots
+    nested = source / "nested"; nested.mkdir()
+    (nested / "data").write_text("included, not a nested destination subvolume")
+    registry.write_text(json.dumps([str(source), str(nested)]))
+    result = run(cli, env, "btrfs-install", str(mountpoint), "20261105", "--from", str(source), "--method", "copy")
+    assert result.returncode == 0, result.stderr
+    assert (slot_path(mountpoint) / "nested/data").read_text().startswith("included")
+    assert len(mutations(log)) == 1  # Only root is a subvolume on the destination.
+
+
+@pytest.mark.parametrize("contents", [
+    '{"version":1,"status":"installing"}', '{"version":1,"status":"failed"}',
+    '{"version":1,"status":"complete"}', 'broken json',
+])
+def test_existing_install_record_always_blocks_reinstallation(slots, contents) -> None:
+    cli, env, _, mountpoint, source, log, _ = slots
+    slot = slot_path(mountpoint); slot.parent.mkdir(parents=True)
+    install_record(slot).write_text(contents)
+    result = run(cli, env, "btrfs-install", str(mountpoint), "20261105", "--from", str(source))
+    assert result.returncode != 0
+    assert "installation record already exists" in result.stderr
+    assert not mutations(log)
+    assert install_record(slot).read_text() == contents
+
+
+def test_dangling_record_symlink_does_not_get_overwritten(slots) -> None:
+    cli, env, _, mountpoint, source, log, _ = slots
+    slot = slot_path(mountpoint); slot.parent.mkdir(parents=True)
+    install_record(slot).symlink_to("missing-record")
+    result = run(cli, env, "btrfs-install", str(mountpoint), "20261105", "--from", str(source))
+    assert result.returncode != 0
+    assert not mutations(log)
+    assert install_record(slot).is_symlink()
+
+
+@pytest.mark.parametrize("state", ["installing", "failed", "invalid"])
+def test_default_cannot_activate_incomplete_or_invalid_slot_and_latest_skips_it(slots, state) -> None:
+    cli, env, _, mountpoint, _, log, registry = slots
+    legacy = slot_path(mountpoint, "20261101"); legacy.mkdir(parents=True)
+    incomplete = slot_path(mountpoint); incomplete.mkdir()
+    registry.write_text(json.dumps([str(legacy), str(incomplete)]))
+    record = install_record(incomplete)
+    record.write_text("bad json" if state == "invalid" else json.dumps({"version": 1, "status": state}))
+    for selector in ["20261105", "/root/superbfowle/amd64/20261105"]:
+        result = run(cli, env, "btrfs-default", str(mountpoint), selector)
+        assert result.returncode != 0
+        assert f"installation {state}" in result.stderr
+        assert not mutations(log)
+    latest = run(cli, env, "btrfs-default", str(mountpoint), "latest")
+    assert latest.returncode == 0, latest.stderr
+    assert "skipping" in latest.stderr
+    assert mutations(log) == [["btrfs", "subvolume", "set-default", "256", str(mountpoint)]]
+
+
+def test_default_accepts_completed_record_and_legacy_slot(slots) -> None:
+    cli, env, _, mountpoint, _, log, registry = slots
+    legacy = slot_path(mountpoint, "20261101"); legacy.mkdir(parents=True)
+    complete = slot_path(mountpoint); complete.mkdir()
+    registry.write_text(json.dumps([str(legacy), str(complete)]))
+    install_record(complete).write_text(json.dumps({"version": 1, "status": "complete"}))
+    for selector, expected in [("20261101", "256"), ("latest", "257")]:
+        before = len(mutations(log))
+        result = run(cli, env, "btrfs-default", str(mountpoint), selector)
+        assert result.returncode == 0, result.stderr
+        assert mutations(log)[before:] == [["btrfs", "subvolume", "set-default", expected, str(mountpoint)]]
+
+
+def test_default_latest_fails_if_all_candidates_are_incomplete(slots) -> None:
+    cli, env, _, mountpoint, _, log, registry = slots
+    slot = slot_path(mountpoint); slot.mkdir(parents=True)
+    registry.write_text(json.dumps([str(slot)]))
+    install_record(slot).write_text(json.dumps({"version": 1, "status": "failed"}))
+    result = run(cli, env, "btrfs-default", str(mountpoint), "latest")
+    assert result.returncode != 0
+    assert not mutations(log)
+
+
+def test_subvolume_paths_with_spaces_cannot_impersonate_scheme_slots(slots) -> None:
+    cli, env, _, mountpoint, _, log, registry = slots
+    legacy = slot_path(mountpoint); legacy.mkdir(parents=True)
+    impostor = mountpoint / "unrelated root/superbfowle/amd64/20991231"
+    impostor.mkdir(parents=True)
+    registry.write_text(json.dumps([str(legacy), str(impostor)]))
+    result = run(cli, env, "btrfs-default", str(mountpoint), "latest")
+    assert result.returncode == 0, result.stderr
+    assert mutations(log) == [["btrfs", "subvolume", "set-default", "256", str(mountpoint)]]

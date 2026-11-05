@@ -15,7 +15,7 @@
  *   btrfs-subvols  list the dated subvolumes on a mounted filesystem
  *   btrfs-prepare  prepare empty dated root (optionally home) slots
  *   btrfs-install  install a portable tree into a deliberate root slot
- *   btrfs-default  choose which subvolume boots (btrfs default subvolume)
+ *   btrfs-default  select the filesystem's default root subvolume
  *
  * Subvolume scheme: /root/<flavor>/<arch>/<DATE> and /home/<flavor>/<DATE>,
  * defaults flavor=superbfowle, arch=mapped host, DATE=today. Controlled by
@@ -31,8 +31,10 @@
  *     the draft digest and the target fingerprint, requires --confirm to
  *     name the same target, and refuses mounted targets
  */
-const { createHash } = require("node:crypto")
-const { spawn } = require("node:child_process")
+// Works both as source in this ESM package and as an extensionless installed
+// executable (CommonJS). getBuiltinModule is available in Node >=20.16.
+const { createHash } = process.getBuiltinModule("node:crypto")
+const { spawn } = process.getBuiltinModule("node:child_process")
 const {
   cp,
   lstat,
@@ -46,10 +48,10 @@ const {
   rm,
   rmdir,
   writeFile,
-} = require("node:fs/promises")
-const { arch: hostArch } = require("node:os")
-const { basename, dirname, isAbsolute, join, relative, sep } = require("node:path")
-const { parseArgs } = require("node:util")
+} = process.getBuiltinModule("node:fs/promises")
+const { arch: hostArch } = process.getBuiltinModule("node:os")
+const { basename, dirname, isAbsolute, join, relative, sep } = process.getBuiltinModule("node:path")
+const { parseArgs } = process.getBuiltinModule("node:util")
 
 const HELP = `Usage: repart <command> [options]
 
@@ -66,7 +68,7 @@ Commands:
   btrfs-subvols  List the dated subvolumes on a mounted filesystem
   btrfs-prepare  Prepare empty root (optionally home) slots on mounted btrfs
   btrfs-install  Install a portable tree into a dated root slot
-  btrfs-default  Choose which subvolume boots
+  btrfs-default  Select the filesystem's default root subvolume
 
 Disk-layout changes are two steps: "format"/"pivot" dry-run and persist a
 draft; "write" executes it after re-verification. Mounted btrfs preparation,
@@ -220,7 +222,8 @@ List the dated subvolumes on the btrfs mounted at MOUNT, as stable TSV on
 stdout: kind, date, path, is-default. Only subvolumes matching the scheme
 (root/<flavor>/<arch>/YYYYMMDD or home/<flavor>/YYYYMMDD) are shown;
 everything else on the filesystem is invisible to this toolkit by design.
-Which subvolume is the default (boots) is marked true.
+Which subvolume is the filesystem default is marked true. Explicit boot or
+mount root selectors can override it.
 
 Options (flag wins over its REPART_* variable):
   --base BASE         root, home, or all (default: all) [REPART_BASE]
@@ -231,10 +234,16 @@ Options (flag wins over its REPART_* variable):
 
 const BTRFS_DEFAULT_HELP = `Usage: repart btrfs-default MOUNT <YYYYMMDD|PATH|latest>
 
-Set the btrfs default subvolume — which subvolume boots — on the filesystem
-mounted at MOUNT. The selector must resolve to an exact known root-base
+Set the btrfs default subvolume on the filesystem mounted at MOUNT. MOUNT
+must expose writable subvolid=5 (as for btrfs-prepare), so installation records
+can be checked. The selector must resolve to an exact known root-base
 subvolume: a date, an absolute subvolume path, or "latest" (highest date).
 Home subvolumes are never valid defaults. No output; narration on stderr.
+Failed, interrupted, and invalid installation records block selection;
+latest skips those candidates. Legacy slots without records remain usable.
+Changing this property is atomic, NOT a whole-system rollback or proof of
+bootability. Explicit rootflags=subvol=..., subvolid=..., or equivalent
+boot/mount selectors override the filesystem default.
 
 The candidate set always uses --base root. Flavor and arch come from
 --flavor/--arch, or REPART_FLAVOR/REPART_ARCH (defaults superbfowle and the
@@ -280,6 +289,8 @@ without nested subvolumes; destination MUST be absent, not precreated.
 Snapshots are writable. Copy methods preserve ownership, modes, hardlinks,
 symlinks, timestamps, and xattrs (including capabilities); run privileged
 when the source requires it. Keep source and destination quiescent.
+Source trees with mounted descendants are refused. Copy methods flatten
+ordinary nested btrfs subvolumes into directories; structure is not preserved.
 
 Before mutation, an exclusive .YYYYMMDD.install.json record is created next
 to the slot. It remains complete, failed, or installing (interrupted).
@@ -295,12 +306,11 @@ the absolute root slot path only. No default or boot changes are made.`
  */
 class CliError extends Error {}
 
-const script = __filename
-const scriptDir = dirname(script)
-// Installed as DIR/bin/repart; source-tree execution keeps defs beside repart.ts.
-const root = basename(scriptDir) === "bin" ? dirname(scriptDir) : scriptDir
-const stateRoot = join(root, "var")
-const mountsRoot = join(stateRoot, "mounts")
+// Resolved asynchronously at executable entry, including invocation via symlink.
+let scriptDir
+let root
+let stateRoot
+let mountsRoot
 
 /** Abort with a user-facing error message and exit code 2. */
 function fail(message) {
@@ -945,10 +955,11 @@ function subvolPath(base, date, flavor, arch = archSegment()) {
 /** Parse `btrfs subvolume list` output into {id, path} pairs. */
 async function listSubvolumes(mountpoint) {
   const output = await commandOutput("btrfs", ["subvolume", "list", mountpoint])
-  return output.split("\n").filter(Boolean).map((line) => ({
-    id: line.match(/^ID\s+(\d+)/)?.[1],
-    path: line.trim().split(/\s+/).at(-1),
-  }))
+  return output.split("\n").filter(Boolean).map((line) => {
+    const match = line.match(/^ID\s+(\d+)\b.*? path (.+)$/)
+    if (!match) fail("cannot parse btrfs subvolume list output")
+    return { id: match[1], path: match[2] }
+  })
 }
 
 /**
@@ -1016,8 +1027,8 @@ async function btrfsSubvolsCommand(args) {
 }
 
 /**
- * `repart btrfs-default MOUNT SELECTOR`: set the default subvolume (what
- * boots). The selector must resolve to an exact known root-base subvolume —
+ * `repart btrfs-default MOUNT SELECTOR`: set the default root subvolume.
+ * The selector must resolve to an exact known root-base subvolume —
  * a YYYYMMDD date, an absolute scheme path, or "latest" — because a typo here
  * means an unbootable disk. Home subvols are rejected outright.
  */
@@ -1032,14 +1043,24 @@ async function btrfsDefaultCommand(args) {
     return
   }
   if (positionals.length !== 2) fail("btrfs-default needs MOUNT and DATE|PATH|latest")
-  const mountpoint = await directory(positionals[0], "mount")
+  const { mountpoint } = await mountedTopLevel(positionals[0])
   const selector = positionals[1]
   const flavor = setting(values, "flavor") || flavorSegment()
   const arch = mappedArch(setting(values, "arch") || hostArch())
   const subvols = await knownSubvols(mountpoint, "root", flavor, arch)
+  const candidates = []
+  for (const subvol of subvols) {
+    const slot = await checkSlotPath(mountpoint, subvol.path)
+    const state = await slotInstallState(slot)
+    if (state === "untracked" || state === "complete") candidates.push(subvol)
+    else if (selector === "latest") note("btrfs-default", `skipping ${subvol.path}: installation ${state}`)
+    else if (subvol.path === (isAbsolute(selector) ? selector : subvolPath("root", validDate(selector), flavor, arch))) {
+      fail(`cannot select ${subvol.path}: installation ${state}; inspect ${installRecordPath(slot)}`)
+    }
+  }
   const target = selector === "latest"
-    ? subvols.sort((a, b) => a.path.localeCompare(b.path)).at(-1)
-    : subvols.find((subvol) => subvol.path === (isAbsolute(selector) ? selector : subvolPath("root", validDate(selector), flavor, arch)))
+    ? candidates.sort((a, b) => a.path.localeCompare(b.path)).at(-1)
+    : candidates.find((subvol) => subvol.path === (isAbsolute(selector) ? selector : subvolPath("root", validDate(selector), flavor, arch)))
   if (!target) fail(selector === "latest" ? "no known root-base subvolumes" : `not an exact known root-base subvolume path: ${selector}`)
   await run("btrfs", ["subvolume", "set-default", target.id, mountpoint])
   note("btrfs-default", `default subvolume set to ${target.path} (id ${target.id})`)
@@ -1111,6 +1132,22 @@ async function rejectInstallRecord(slot) {
   if (await maybeLstat(record)) fail(`installation record already exists; inspect before reuse: ${record}`)
 }
 
+/** Missing records are legacy/untracked; anything but valid completion blocks. */
+async function slotInstallState(slot) {
+  const record = installRecordPath(slot)
+  const info = await maybeLstat(record)
+  if (!info) return "untracked"
+  if (!info.isFile() || info.isSymbolicLink()) return "invalid"
+  let metadata
+  try {
+    metadata = JSON.parse(await readFile(record, "utf8"))
+  } catch (error) {
+    if (error instanceof SyntaxError) return "invalid"
+    throw error
+  }
+  return metadata?.version === 1 && ["complete", "installing", "failed"].includes(metadata.status) ? metadata.status : "invalid"
+}
+
 /** An ordinary empty directory is NOT an empty slot. No destructive conversion. */
 async function inspectEmptySlot(slot) {
   const info = await maybeLstat(slot)
@@ -1172,6 +1209,42 @@ function atOrBelow(path, parent) {
   return local === "" || (!isAbsolute(local) && local !== ".." && !local.startsWith(`..${sep}`))
 }
 
+/** Reject mounted descendants, including an installation target below source. */
+async function rejectSourceMounts(from) {
+  const mounts = JSON.parse(await commandOutput("findmnt", ["--json", "--list", "--all", "--output", "TARGET"])).filesystems
+  if (!Array.isArray(mounts) || !mounts.length || mounts.some((mount) => typeof mount.target !== "string" || !isAbsolute(mount.target))) {
+    fail("findmnt could not enumerate source mount boundaries")
+  }
+  const nested = mounts.find((mount) => mount.target !== from && atOrBelow(mount.target, from))
+  if (nested) fail(`source tree contains a mounted descendant: ${nested.target}`)
+}
+
+/** Compare existing ancestors by inode/device too, catching simple mount aliases. */
+async function rejectSourceOverlap(from, slot, mountpoint) {
+  if (atOrBelow(slot, from) || atOrBelow(from, slot)) fail("source tree and root slot must not overlap")
+  async function identity(path) {
+    try {
+      const info = await lstat(path, { bigint: true })
+      return `${info.dev}:${info.ino}`
+    } catch (error) {
+      if (error.code === "ENOENT") return undefined
+      throw error
+    }
+  }
+  const sourceIdentity = await identity(from)
+  const slotIdentity = await identity(slot)
+  for (let path = slot; ; path = dirname(path)) {
+    if (await identity(path) === sourceIdentity) fail("source tree and root slot overlap through a filesystem alias")
+    if (path === mountpoint) break
+  }
+  if (slotIdentity) {
+    for (let path = from; ; path = dirname(path)) {
+      if (await identity(path) === slotIdentity) fail("source tree and root slot overlap through a filesystem alias")
+      if (path === dirname(path)) break
+    }
+  }
+}
+
 /** Direct installation with an exclusive, durable completion/failure record. */
 async function btrfsInstallCommand(args) {
   const { values, positionals } = parsed(args, {
@@ -1186,7 +1259,8 @@ async function btrfsInstallCommand(args) {
   const { mountpoint, uuid } = await mountedTopLevel(positionals[0])
   const schemePath = subvolPath("root", date, flavor, arch)
   const slot = await checkSlotPath(mountpoint, schemePath)
-  if (atOrBelow(slot, from) || atOrBelow(from, slot)) fail("source tree and root slot must not overlap")
+  await rejectSourceMounts(from)
+  await rejectSourceOverlap(from, slot, mountpoint)
   await rejectInstallRecord(slot)
   const exists = await inspectEmptySlot(slot)
   if (method === "snapshot") {
@@ -1254,6 +1328,11 @@ const COMMANDS = {
 }
 
 async function main() {
+  scriptDir = dirname(await realpath(process.argv[1]))
+  // Installed as DIR/bin/repart; source-tree execution keeps defs beside it.
+  root = basename(scriptDir) === "bin" ? dirname(scriptDir) : scriptDir
+  stateRoot = join(root, "var")
+  mountsRoot = join(stateRoot, "mounts")
   const args = process.argv.slice(2)
   const command = args.shift()
   if (!command || command === "--help" || command === "-h") return console.log(HELP)

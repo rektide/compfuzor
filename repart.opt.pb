@@ -7,6 +7,7 @@
       - var
     PKGS:
       - btrfs-progs
+      - coreutils
       - fdisk
       - nodejs
       - systemd
@@ -42,7 +43,7 @@
       # repart-main
 
       `repart` builds a specific kind of machine: a disk whose root filesystem
-      is a rack of dated, bootable OS snapshots you can switch between. This
+      is a rack of dated OS slots you can explicitly install and select. This
       playbook installs the one CLI that creates that disk and manages it.
       It is TypeScript; the playbook installs Node.js alongside it.
 
@@ -54,34 +55,39 @@
           ├── bios grub or ESP
           ├── swap (fixed size, before root so root stays last and growable)
           └── btrfs
-              ├── root/superbfowle/amd64/20260817   <- a complete bootable OS
-              ├── root/superbfowle/amd64/20260824   <- newer build, also bootable
+              ├── root/superbfowle/amd64/20260817   <- an installed OS tree
+              ├── root/superbfowle/amd64/20260824   <- another deliberately installed tree
               └── home/superbfowle/20260824         <- matching home directories
 
-      The dated directories are btrfs subvolumes. Which one boots is a single
-      btrfs property (the default subvolume), so switching — or rolling back
-      to an older date — is instant and atomic. The scheme is parameterized:
+      The dated directories are btrfs subvolumes. Changing the filesystem's
+      default-subvolume property is atomic; it is not an atomic boot change
+      or whole-system rollback. Explicit boot/mount root selectors (such as
+      `rootflags=subvol=...` or `subvolid=...`) override that default. Boot
+      readiness and separate home/data state remain separate concerns.
+      The scheme is parameterized:
       base (`root` or `home`), flavor (default `superbfowle`), arch, date.
 
       ## the commands
 
-      Nine flat commands, no nesting:
+      Flat commands, no nesting:
 
       | command | does |
       |---|---|
       | `render` | copy a tokenized tree, stamp `@TOKEN@s` |
       | `format` | dry-run a blank-disk layout; persist the draft |
       | `pivot` | dry-run a live-root migration; persist the draft |
-      | `write` | execute a draft — the ONLY command that modifies a disk |
+      | `write` | execute a partition/format draft after re-verification |
       | `loop-mount` | attach an image file, print its private mountpoint |
       | `loop-unmount` | tear down a `loop-mount` |
       | `subvol-path` | print where a dated subvolume lives |
       | `btrfs-subvols` | list dated subvolumes on a mounted filesystem |
-      | `btrfs-default` | choose which subvolume boots |
+      | `btrfs-prepare` | prepare empty root slots; matching home is opt-in |
+      | `btrfs-install` | install a portable directory tree INTO a root slot |
+      | `btrfs-default` | select the filesystem default root subvolume |
 
       ## the core rule: draft, then write
 
-      Disk changes are always two steps, never one:
+      Partitioning/formatting changes are two steps, never one:
 
           $R format /dev/sda                    # dry-run; touches nothing
           $R write "$draft" --confirm /dev/sda  # does the damage
@@ -95,6 +101,10 @@
       `--empty=force` — wipe. Think "review the diff, then commit", except
       the commit destroys a disk unless you name the same device twice and
       nothing about that device changed in between.
+
+      This rule governs partitioning/formatting. The mounted-filesystem
+      `btrfs-prepare`, `btrfs-install`, and `btrfs-default` commands mutate
+      directly; they never invoke `write` or format a filesystem.
 
       ## quick start
 
@@ -134,8 +144,65 @@
 
       `subvol-path 20260824` prints where a dated subvolume lives (pure
       string computation); `btrfs-subvols MOUNT` lists them as TSV with the
-      default marked; `btrfs-default MOUNT 20260817` changes which one
-      boots.
+      default marked; `btrfs-default MOUNT 20260817` changes the filesystem
+      default, not boot configuration. Default selection requires a writable
+      top-level mount, refuses failed/interrupted/invalid installation
+      records, and `latest` skips such candidates. Untracked legacy slots
+      remain selectable; an absent record is not a boot-readiness assertion.
+
+      ## install a portable tree into an existing btrfs filesystem
+
+      Build the directory tree independently, then install it INTO a deliberate
+      dated root slot. Do not build at the eventual slot path. Mount an
+      existing btrfs filesystem at its **top level**, e.g. manually with
+      `mount -o subvolid=5 DEVICE MOUNT`; for an image, use
+      `$R loop-mount IMAGE --subvol /`. No new formatting is needed.
+
+          sudo $R btrfs-prepare /mnt/target-top 20261105 --arch amd64
+          sudo $R btrfs-install /mnt/target-top 20261105 --arch amd64 --from /srv/build/desktop-tree
+
+      Both commands require an explicit mount and date, verify writable
+      btrfs subvolid=5 with no nested mounts, and share the `subvol-path`
+      flavor/arch scheme. Root-only is the default. `btrfs-prepare --home`
+      additionally prepares `/home/<flavor>/<date>`; it does not populate or
+      mount home in the root tree. Installation never prepares home.
+
+      Preparation reuses an empty writable root subvolume (including one
+      precreated by repart), but refuses ordinary directories, occupied
+      slots, symlinked path components, and installation records. It can be
+      skipped: installation also creates an absent root slot. Both operations
+      leave any already-created state in place on error; nothing is pruned.
+
+      | install `--method` | behavior |
+      |---|---|
+      | `auto` (default) | GNU archive copy; reflinks when possible, real copy across filesystems or otherwise unsupported |
+      | `copy` | archive copy, reflinks disabled |
+      | `reflink` | archive copy requiring reflinks; fails instead of falling back |
+      | `snapshot` | writable same-filesystem btrfs snapshot; source must be a subvolume without nested subvolumes, destination must be absent |
+
+      Snapshot mode deliberately refuses a precreated empty slot instead of
+      deleting it. Use auto/copy/reflink to install into prepared slots.
+      Copy preserves ownership, modes, hardlinks, symlinks, timestamps and
+      xattrs; source privileges/capabilities may require running as root.
+      Copy includes ordinary unmounted nested subvolume contents as ordinary
+      directories, not nested subvolume structure. All methods refuse source
+      trees with mounted descendants. Keep source and target quiescent and
+      trusted: lexical and existing inode/device ancestor checks catch common
+      overlap/alias cases, not arbitrary topology changes or hostile races.
+
+      Installation creates a sibling `.YYYYMMDD.install.json` record before
+      slot mutation and retains it on success or failure. `complete` means
+      the transfer succeeded, not boot readiness. `failed` or `installing`
+      (interrupted) blocks retries and default selection even if the slot is
+      still empty. Inspect the record and partial slot; only deliberate
+      removal/renaming of both permits a fresh attempt. No replace, resume,
+      automatic cleanup, atomic publication, or power-loss transaction is
+      promised. Never consume the slot before successful completion.
+
+      Preparation/installation do not switch defaults, write boot files,
+      repartition, mount/unmount filesystems, or perform whole-system rollback.
+      Source guide and verification limits:
+      https://github.com/rektide/compfuzor/blob/main/files/repart/README.md
 
       ```mermaid
       graph LR
@@ -143,6 +210,7 @@
         pivot[pivot] --> render
         write[write] --> draft[draft from format/pivot]
         loopmount[loop-mount] -.-> subvols[btrfs-subvols / btrfs-default]
+        prepare[btrfs-prepare] --> install[btrfs-install]
       ```
 
       ## durable state
@@ -166,6 +234,8 @@
       | `loop-unmount` | no data | reverses exactly one `loop-mount` |
       | `subvol-path` / `btrfs-subvols` | path or stable TSV only | no resources touched |
       | `btrfs-default` | no data | mutation narration is stderr only |
+      | `btrfs-prepare` | absolute slot paths, one per line | empty slots retained, including on partial failure |
+      | `btrfs-install` | absolute root slot path on success only | sibling attempt record and any partial contents retained |
 
       All diagnostics, dry-run output, and mutation narration go to stderr.
 
@@ -190,8 +260,12 @@
       | `--read-only` | `REPART_READ_ONLY` (truthy) | read-only mount |
       | `--base` | `REPART_BASE` | subvol scheme base: root or home |
       | `--flavor` | `REPART_FLAVOR` | scheme flavor (default: superbfowle) |
+      | `--home` | `REPART_HOME` (truthy) | opt into matching home slot preparation |
+      | `--method` | `REPART_METHOD` | install method: auto, copy, reflink, snapshot |
 
       Positional arguments (targets, drafts, mounts) always stay explicit.
+      For btrfs-prepare/install the date is also required positionally;
+      `REPART_DATE` does not silently choose a destination slot.
 
       ## reference: what write enforces
 
