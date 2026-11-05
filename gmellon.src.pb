@@ -35,10 +35,11 @@
         source: "{{SRC}}/zimfw"
         phase: tools
         comment: >
-          Validated SSH_AUTH_SOCK selection (GMELLON_SSH_AUTH_SOCK override,
-          never clobbers an existing live agent, discovers gcr/ssh then
-          keyring/ssh; opt-in systemd-user publish) plus zsh completions
-          regenerated from the gmellon binary when newer. Loading never
-          prompts and works without the binary installed.
+          Zsh completions regenerated from the gmellon binary when newer
+          (silent skip when the binary is absent; loading never prompts
+          and never touches the environment). The module's former
+          SSH_AUTH_SOCK selection was retired 2026-11-05: compfuzor's
+          ssh-agent.opt.pb owns SSH_AUTH_SOCK channel policy for all
+          shells now.
   tasks:
     - import_tasks: tasks/compfuzor.includes
