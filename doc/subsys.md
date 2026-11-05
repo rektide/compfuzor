@@ -721,6 +721,22 @@ Each entry creates a `global: true` bin pointing at `.venv/bin/<name>`, linked
 into `GLOBAL_BINS_DIR` with `force: true` (so the link may be dangling until
 build creates the venv).
 
+## Go subsystem extensions
+
+Beyond the stock single-binary shape (`GO_BIN`/`GO_TARGET` env knobs):
+
+### `GO_BASEDIR`
+
+Where the Go module lives relative to `DIR`, applied to the stock
+`build-go.sh` **and** `install-go.sh` alike (default `repo`):
+
+```yaml
+GO: True
+GO_BASEDIR: repo/go        # dolt: module checked out below the deployment root
+GO_BIN: dolt
+GO_TARGET: ./cmd/dolt
+```
+
 ## Contrib artifacts and merge behavior
 
 `merge_subsys` supports these contrib artifacts by default. The source of truth

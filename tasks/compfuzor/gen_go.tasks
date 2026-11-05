@@ -5,3 +5,17 @@
     ENV: "{{ lookup('merge_subsys', id='go', contrib='ENV') }}"
     TOOL_VERSIONS: "{{ lookup('merge_subsys', id='go', contrib='TOOL_VERSIONS') }}"
   when: lookup('subsys', id='go', get='active', default=false) | bool
+
+# GO_BASEDIR: where the Go module lives relative to DIR (default `repo`).
+# Applied to the stock build AND install bins alike -- dolt's module is
+# repo/go, so its build and install both run from there. Render-time
+# declaration only; the runtime env knobs stay GO_BIN/GO_TARGET.
+- name: "Compfuzor: validate go subsystem declarations"
+  assert:
+    that:
+      - GO_BASEDIR is not defined or (GO_BASEDIR is string and GO_BASEDIR | length > 0 and not GO_BASEDIR.startswith('/'))
+    fail_msg: >-
+      GO_BASEDIR must be a nonempty relative path (a subdir of DIR, e.g.
+      repo/go for a module checked out below the deployment root), not
+      '{{ GO_BASEDIR | default("unset") }}'.
+  when: lookup('subsys', id='go', get='active', default=false) | bool

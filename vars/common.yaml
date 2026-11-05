@@ -292,13 +292,13 @@ SUBSYSTEM:
         - name: build-go.sh
           bypass: ["BUILD", "GO"]
           run: "{{ BINS_RUN_BYPASS is not deftruthy }}"
-          basedir: repo
+          basedir: "{{ GO_BASEDIR | default('repo') }}"
           generated: |
             {{ GO_COMMENT | join2(prefix='# ') }}
             go build -o ${GO_BIN:-$TYPE} ${GO_TARGET:-./...}
         - name: install-go.sh
           bypass: ["LINK", "GO"]
-          basedir: repo
+          basedir: "{{ GO_BASEDIR | default('repo') }}"
           generated: |
             {{ GO_COMMENT_INSTALL | join2(prefix='# ') }}
             [ -n "${INSTALL_BIN-}" ] || INSTALL_BIN="${GO_BIN:-$TYPE}"
