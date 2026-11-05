@@ -5,10 +5,21 @@ description: Build-ready owner-held receiver and offer contracts, layered regist
 resource: /design/config-registry/receiver0.gpt61sol.md
 status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
 tags: [config, registry, mcp, receivers, discovery, ownership]
 sources:
   - resource: opencode://ses_e51ed188affe2KmvDK6kMRoGaA
-    title: calm-falcon — design the CONFIG receiver registry and MCP build sequence from current implementation, without production changes
+    title: calm-falcon — design the receiver registry, then correct force semantics and publication guarantees using source and isolated runner/compiler probes
+  - resource: /design/registry-discovery/handoff0.gpt6a.md
+    title: Accepted force-enable override applies to default collection and explicit subsets
+  - resource: /files/config/publication.ts
+    title: Receiver copy/link publication delegates to existing delivery primitives
+  - resource: /files/links/delivery.ts
+    title: Link and copy replace destination directory entries rather than mutating referents in place
+  - resource: /library/filter_plugins/action_audiences.py
+    title: Actual aggregate and CONFIG-subgroup publication alias generation
+  - resource: /tests/integration/mcp_cli_config.test.py
+    title: Current real mcp-cli receiver exercises publish.mjs and independent copied output
   - resource: /runtime/registry/README.md
     title: Existing owner-reference rendezvous, root-major policy, admission guards and prospective publication
   - resource: /runtime/registry/model.ts
@@ -77,11 +88,23 @@ and commands marked proposed below are not shipped interfaces. The appealing
 distinction that **installation publishes references in XDG data; XDG config
 holds operator policy**.
 
-The recommended first usable build is deliberately staged: producer installation
-updates registered input links and validates/commits each receiver's canonical
-configuration. It does **not** publish to the running client's file, connect an
-MCP, restart a service, source a producer environment or collect older providers
-automatically. Those are separate operations, not consequences of discovery.
+The recommended first usable build updates registered input links and validates/
+commits each receiver's canonical configuration, without an additional client
+publication call. **This is staged isolation only when the client destination is
+absent or an independent copy.** An existing client symlink to canonical output
+sees that update immediately. Receiver-owned copy/link/publication policy remains
+authoritative; the registry does not impose a new universal manual approval gate.
+No MCP connect, service restart, producer environment sourcing or older-provider
+collection is added, but a client may itself observe changed linked bytes.
+
+## Review correction from the preserved predecessor
+
+Commit `8ed049c4` preserves the original proposal. This revision corrects three
+points after parent review: accepted force-enable semantics include default
+collection; canonical-only execution is not a guarantee of live-file isolation;
+and mcp-cli examples should use its documented aggregate `publish.mjs`. The
+source/probe findings and conditional pilot proof are recorded below. These are
+design corrections only, not production implementation.
 
 ## Decisions proposed for acceptance
 
@@ -90,7 +113,9 @@ automatically. Those are separate operations, not consequences of discovery.
 2. One stable receiver ID names one definition/recipe/input/context binding in
    an audience. It is not a client format, deployment path or glob pattern.
 3. Explicit versioned portable-record compatibility, not `*.json` inference.
-4. Stage-only producer fanout first; preserve explicit client publication.
+4. Canonical-update fanout first, demonstrated as a staged pilot with absent/
+   independent copied client destinations; preserve receiver-owned publication
+   semantics rather than mandate manual apply for every domain or receiver.
 5. Link registrations first, retaining native disabled state and conservative
    automatic source ownership. Preserve existing explicit source-copy refresh
    capabilities; do not quietly reinterpret adopted regular files.
@@ -242,7 +267,7 @@ selection. Do not add a new interpolation language.
 
 For the first slice, the intended `context` is noncanonical, declared in this
 spec and of the advertised audience. Remote registration and assembly operate
-on canonical material; `context` identifies the separately publishable client
+on canonical material; `context` identifies the intended client
 destination. All inputs of the selected recipe in that context must resolve to
 the same canonical input inventory, as the three pilot playbooks already declare.
 Reject a split-input context rather than claiming that staging updates it.
@@ -449,20 +474,70 @@ nested object `amp.mcpServers`. None of those decisions belongs to the producer
 offer or shared registry. The current [real playbooks](/doc/mcp/README.md#context7-pilot)
 already encode the translation; the registry must not duplicate it.
 
-After reviewing staged changes, existing commands publish the client files:
+For the pilot's absent/independent-copy destinations, existing receiver commands
+publish the canonical result when that receiver's workflow calls for publication:
 
 ```sh
 /owned/opencode/bin/apply-config.mjs --strategy copy server
-/owned/mcp-cli/bin/publish-config.mjs --strategy copy
+/owned/mcp-cli/bin/publish.mjs --strategy copy
 ```
 
-These are existing explicit publication surfaces, not new registry behavior.
+These are existing receiver-owned publication surfaces, not a new registry
+approval protocol. OpenCode's explicit adoption/apply boundary is its own policy;
+it does not impose the same boundary on mcp-cli or another receiver.
 The first file is the user OpenCode server config; the second is
 `${XDG_CONFIG_HOME:-$HOME/.config}/mcp/mcp_servers.json`. A later direct
 `assemble.mjs` can validate/commit at the receiver through its same input inventory.
 Neither registry delivery nor file publication proves the client process has
-reloaded or a server successfully connected. Concurrent Playwright profile use
+reloaded or a server successfully connected, although linked bytes may already
+be visible and a client may reload them itself. Concurrent Playwright profile use
 by several clients remains a real application concern, not a registry lock.
+
+## Publication representation: what canonical-only actually means
+
+The current mcp-cli `install: copy` is a default for an invoked installation,
+not evidence that an existing deployment uses a copy. Historical linked
+deployments must be considered. [CONFIG publication](/files/config/publication.ts)
+uses `replaceWithLink` or `replaceWithCopy`: both stage a new entry and rename it
+over the destination. Copy publication detaches a prior destination symlink; it
+does not write through it. Link publication intentionally establishes a continuing
+path relationship to canonical output.
+
+For the ordinary JSON recipes, the [CONFIG runner](/files/config-run.sh) stages a
+new regular file beside canonical output and replaces that output entry, preserving
+backups for rollback. It does not rewrite the existing canonical inode in place.
+Consequently the representations differ:
+
+| Client representation before canonical update | Effect of a successful changed canonical JSON output |
+|---|---|
+| Absent destination | Remains absent; the canonical-only operation does not create it. |
+| Independent regular copy | Retains its old bytes until a receiver-owned publication/assembly operation updates it. |
+| Symlink whose target resolves through canonical output | Reads new canonical bytes without another publication call; this may affect the client immediately or on its next read. |
+| Separate hardlink to the old canonical inode | Retains old bytes under this runner's rename-based publication; canonical now has a new inode. This is not a continuing symlink relationship. |
+| Same effective canonical entry through a directory alias | Not an independent staged destination; changing that entry is already visible through the alias. |
+
+A disposable probe invoked the actual runner with a controlled candidate leaf:
+after changing canonical `before` to `after`, the client symlink read `after`,
+while an independent copy and separate hardlink still read `before`; canonical
+and the hardlink no longer shared an inode. This verifies the runner's ordinary
+regular-output behavior, not every possible custom processor, explicit `link`
+recipe or application reload behavior. No live deployment was accessed.
+
+**Product choice:** keep receiver-owned publication semantics. The minimal pilot
+makes no extra publication call and proves isolation only for absent/independent
+copied destinations. Test existing linked destinations as intentionally observing
+canonical updates; do not silently convert or reject them to uphold an overstated
+stage-only promise. An owner wanting isolation can deliberately select existing
+copy publication before use; that is a deployment choice, not automatic fencing.
+When ordinary generated installation is integrated, any copy/link publication or
+direct-context assembly follows the receiver owner's existing CONFIG operation
+and adoption policy. Manual review/apply is not a universal registry requirement.
+
+The alias check is likewise concrete: a read-only compiler probe of mcp-cli's
+actual CONFIGS/contexts/audience declarations generated `publish-user.mjs` with
+alias `publish.mjs`, delegating to CONFIG subgroup `publish-config-user.mjs` with
+alias `publish-config.mjs`. Both exist; these examples use the aggregate documented
+by `mcp-cli.src.pb` and exercised by its [receiver integration](/tests/integration/mcp_cli_config.test.py).
 
 # Admission, delivery and transactions
 
@@ -478,9 +553,10 @@ workflow schema. It captures:
    not silently redirect the installing owner's workload.
 2. Complete consumer registry observation and the selected eligible receiver IDs.
    Masks are skipped for implicit collection, errors for explicit selection.
-   Disabled entries are skipped unless explicitly targeted with invocation-only
-   force. Invalid/conflicting observed receiver declarations fail admission rather
-   than being mistaken for unsupported formats. Failed roots always fail closed.
+   Disabled entries are skipped unless invocation-only `--force-enable` is set,
+   for default collection as well as explicit subsets. Invalid/conflicting
+   observed receiver declarations fail admission rather than being mistaken for
+   unsupported formats. Failed roots always fail closed.
 3. Captured receiver descriptors, exact definition specs, selectors bound to
    physical owner directories, runner/leaf locators, remote bindings and intended
    context. Ambient body exports cannot redirect any of these.
@@ -530,8 +606,9 @@ membership database is introduced.
 
 Every selected receiver is admitted before the first mutation. Runtime failure
 in receiver A is reported, receiver B is still attempted, and B's success is
-retained. Results identify each receiver and its staged/failed state; aggregate
-failure is nonzero. This follows current remote fanout rather than the current
+retained. Results identify each receiver's canonical-update success/failure and
+observed client-output representation, not an unconditional staged-isolation state.
+Aggregate failure is nonzero. This follows current remote fanout rather than the current
 keybinding batch's stop-on-first-execution-failure detail.
 
 Registry offer publication is separate from native acceptance: it may remain
@@ -564,7 +641,7 @@ operator's explicit retarget, ordinary producer fanout becomes idempotent again.
 | Offer/receiver availability | Registry descriptor plus layer/disable/mask controls. It does not remove already installed configuration. |
 | Imported input participation | Receiver's active or `.disabled` registration slot. Existing choice survives producer reinstall. |
 | Native client connection default | OpenCode injects `disabled:true`; mcp-cli and Amp do not. A disconnected visible record is not a disabled input. |
-| Applied/loaded application state | Explicit file publication, then any client-native reload/connect. Not established by rendezvous or staging. |
+| Applied/loaded application state | Receiver-owned publication topology/operations determine visible bytes; an existing symlink may already expose canonical updates. Actual reload/connect remains client-native and is not proven by a registry operation. |
 
 ## Initial-disabled and adopted-copy behavior, precisely
 
@@ -607,10 +684,14 @@ the finished interface, not its own admin engine.
 
 Expected integration: persistent operations use shared guarded admin planning;
 ordinary offer install respects disabled/masked entries; invocation-only
-`--force-enable` requires explicit targets for disabled receivers and never
-removes a mask or changes imported-input/client activation choices. A disabled
-provider may likewise require an explicit force invocation. Payload false may
-remain a separate reason to be disabled after a filename operation; use the
+`--force-enable` overrides registration disables in **default collection and
+explicit subsets**, preserving saved state. This reuses the [accepted user
+decision](/design/registry-discovery/handoff0.gpt6a.md#user-decisions-that-supersede-older-proposals)
+and current keybinding admission; there is no MCP-specific reason to narrow it.
+Force never removes a mask or bypasses audience/schema/native validation, and it
+does not change imported-input/client activation choices. A disabled provider
+likewise requires the force invocation rather than persistent re-enabling. Payload
+false may remain a separate reason to be disabled after a filename operation; use the
 admin's actual semantics and show them, rather than claiming an enable always
 overrides every participation control.
 
@@ -643,8 +724,8 @@ Proposed combined selection data reuses the existing precedent:
 ```
 
 Prospective references are explicit owner-held data, not fabricated observed
-registrations. They supplement absence, never bypass a mask/disable/invalid
-override. If an already-effective declaration redirects an owned combined
+registrations. They supplement absence, never bypass a mask/invalid override or
+evade the ordinary disabled/force policy. If an already-effective declaration redirects an owned combined
 receiver's operative binding, fail rather than bootstrap one host and deliver
 to another under the same name. A late new receiver is ignored until the next
 admission. `--target` narrows producer fanout only; it must not change a focused
@@ -665,15 +746,16 @@ CONFIG/MCP has no cache/loader/bootstrap lifecycle like Zim. Do not add one.
 | Search every CONFIG spec and match `*.json` | No authored receiver map | Infers semantic compatibility from a filename and risks feeding wrapped/native fragments into portable placement. Explicit advertisement is the authorization/contract seam. |
 | Hardcoded producer list of client paths | Very small first script | Repeats deployment identity in every producer, cannot discover multiple instances and loses layer/mask controls. Retain direct remote commands as escape hatches. |
 | Separate JSON-to-client adapters per producer | Easy to generate immediately | Duplicates the already working receiver-side placement and credential policies. |
-| Automatic stage, copy, service reload and connect | Immediate apparent end-to-end activation | Violates OpenCode's explicit adoption/apply boundary; invents a universal activation lifecycle. |
+| One registry-wide copy/reload/connect policy | Immediate apparent end-to-end activation | Overrides receiver ownership, including OpenCode's own adoption/apply boundary. Existing linked output may already follow canonical updates; preserve that distinction rather than invent a universal activation or approval lifecycle. |
 | Universal fuze/Zim/CONFIG offer executor | Broad future vocabulary | Premature extra engine. Reuse CONFIG binding and small registry primitives; let MCP interpret connection schemas and Zim retain its own lifecycle. |
 
-The lean is toward a **thin discovery/admission addition**, with staged delivery
-that a human can understand. It becomes less attractive if users require ordinary
-producer install to modify running clients immediately; that changes the acceptance
-and adoption question and should be decided explicitly, not hidden in a registry
-implementation. If a second real CONFIG domain needs the same binding/selection
-code, extract that demonstrated common part then.
+The lean is toward a **thin discovery/admission addition**, with receiver-owned
+publication semantics. The pilot bounds its extra effects to canonical updates;
+actual visibility depends on existing representation. Whether ordinary producer
+installation also invokes a receiver's configured publication operation is the
+next integration choice, not a universal approval rule or a promise of live-file
+isolation. If a second real CONFIG domain needs the same binding/selection code,
+extract that demonstrated common part then.
 
 # Build slices and meaningful acceptance
 
@@ -708,20 +790,30 @@ tests rather than a second implementation.
 - Default automatic collision policy stays conservative. Existing explicit
   receiver remote put remains the deliberate retarget operation.
 
-**Acceptance:** one real Context7 offer stages both actual receiver outputs in
-disposable HOME/XDG trees. Auth refresh translates only OpenCode references,
+**Acceptance:** one real Context7 offer updates both actual canonical receiver
+outputs in disposable HOME/XDG trees. Stage-isolation fixtures explicitly use
+absent or independent-copy destinations, not merely current `install: copy`
+defaults. Auth refresh translates only OpenCode references,
 requires no key in the test environment, leaves mcp-cli references intact and
 rejects Amp explicitly. One Playwright offer proves two records delivered in one
-callback and command/args/environment differences. Client files and processes
-remain untouched until explicit existing publication commands run in that
-disposable HOME. Broken native validation restores the failed receiver's inputs
-and outputs while a second receiver succeeds and stays installed.
+callback and command/args/environment differences. Absent/copied client files
+remain unchanged until existing receiver publication runs; a separate existing-
+symlink fixture sees new canonical bytes without another publication call. Prove
+separate hardlinks retain old bytes under the existing rename-based runner, not
+that every inode alias is an isolated copy. No application process is started;
+do not infer that a real running watcher could not react. Broken native validation
+restores the failed receiver's inputs and outputs while a second receiver succeeds
+and stays installed.
 
 ## 3. Generated ordinary/combined actions and first-install proof
 
 - Join explicit producer opt-in to ordinary audience-bound installation, with
   admission before authored bodies and fixed typed transport.
 - Integrate receiver owner/passive publication and exact prospective descriptors.
+- Preserve the receiver owner's publication/assembly policy when composing its
+  ordinary operations; no registry-wide manual review/apply requirement. Decide
+  whether producer-driven integration also invokes that configured operation,
+  documenting linked-output visibility even when it does not.
 - Rebuild the existing single deployed artifact; no managed-machine package
   installation or sibling source checkout is needed.
 
@@ -736,12 +828,15 @@ retain their own meaning. Render alone never mutates a rendezvous root.
 ## 4. Optional follow-on, not part of first-build readiness
 
 Only after the pilot is useful: explicit host-side provider collection,
-receiver-declared refreshable source-copy registration, or an explicit apply
-operation that uses the intended context's existing CONFIG transaction. These
+receiver-declared refreshable source-copy registration, or producer invocation
+of a receiver-owned apply operation using its existing CONFIG semantics. These
 are independently selectable; none implies pruning or live client restart.
-If stage then apply is added, they are two separate CONFIG transactions. Failure
-of the second keeps valid staged membership but leaves the prior client file;
-do not advertise cross-context atomicity.
+If canonical assembly then direct-context assembly is composed, they are two
+separate CONFIG transactions; plain copy/link publication instead uses existing
+delivery primitives, not a new validation transaction. For an independent copy,
+second-operation failure can leave valid canonical membership and an old client
+file. An existing client symlink may already expose the first operation's result.
+Do not advertise cross-context atomicity or universally unchanged client bytes.
 
 ## Regression and failure matrix
 
@@ -750,9 +845,10 @@ Required tests, with real workers where the property concerns publication:
 - Registry: data versus config ordering, root-major lower-mask/higher-override,
   local mask, invalid higher whole definition, incomplete roots, literal dotted
   IDs, foreign source reference and operator regular-file refusal.
-- Participation: disabled receiver/provider, force only explicit disabled
-  selection, masks unforceable, new remote initial-disabled and later enabled/
-  disabled retention, OpenCode visible-disconnected distinct from omission.
+- Participation: disabled receiver/provider; force-enabled default collection
+  and explicit subsets, saved registry state unchanged, masks unforceable,
+  audience/schema/native checks retained; new remote initial-disabled and later
+  enabled/disabled retention, OpenCode visible-disconnected distinct from omission.
 - Ownership: receiver source changes after admission, producer source changes,
   source retarget requires direct action, copied adopted input blocks, private
   capture link retarget preserves choice, no record values in logs/plans.
@@ -770,6 +866,11 @@ Required tests, with real workers where the property concerns publication:
   still works; output-copy refresh is distinct from source-copy refresh.
 - Real schema: actual Context7 and Playwright producers; actual OpenCode server,
   mcp-cli and Amp recipes, including literal dotted Amp key and reference rejection.
+- Publication topology: absent destination, independent copy, historical client
+  symlink to canonical, separate hardlink, and physical path alias. Check observed
+  bytes/inodes and rollback with the real runner; copy publication deliberately
+  detaches the client symlink. Do not infer topology from the declared install
+  default or claim client-reload isolation from canonical-only execution.
 
 Existing foundations to retain are [remote integration](/tests/integration/config_remote.test.py),
 [independent definitions](/tests/integration/config_definitions.test.py),
@@ -795,7 +896,8 @@ prove native transaction rollback or real receiver placement.
 - [MCP guide](/doc/mcp/README.md) remains the source for current manual producer/
   receiver UX; after implementation it should explain advertised discovery without
   erasing direct per-receiver operations. [OpenCode adoption](/doc/opencode/config.md)
-  remains the explicit publication gate, not a registry side effect.
+  remains that receiver's own publication gate; it is not a registry-wide approval
+  requirement. Existing linked clients can observe canonical delivery immediately.
 - [Zim complete installation](/doc/config/consumer-toolkit.md#zim-complete-installation)
   has caches/loaders/import lifecycle that MCP configuration does not have. Shared
   discovery is reusable; Zim registration/activation semantics are not universal

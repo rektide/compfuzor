@@ -5,9 +5,20 @@ description: Concrete starting slice, source seams, decisions and stop condition
 resource: /design/config-registry/readiness0.gpt61sol.md
 status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
 sources:
   - resource: opencode://ses_e51ed188affe2KmvDK6kMRoGaA
-    title: calm-falcon — preserve concrete build readiness separately from implementation authorization
+    title: calm-falcon — preserve build readiness, then correct accepted force semantics, topology-dependent staging and current publication aliases after review
+  - resource: /design/registry-discovery/handoff0.gpt6a.md
+    title: Accepted force-enable semantics for default collection and explicit subsets
+  - resource: /files/config-run.sh
+    title: Real runner probe confirms symlinks follow canonical replacement while copies and separate hardlinks retain old bytes
+  - resource: /files/config/publication.ts
+    title: Existing receiver-owned copy/link publication
+  - resource: /library/filter_plugins/action_audiences.py
+    title: Read-only compiler probe verifies publish.mjs aggregate and publish-config.mjs subgroup
+  - resource: /mcp-cli.src.pb
+    title: Current documented publish.mjs command and copy default, which does not establish existing topology
   - resource: /design/config-registry/receiver0.gpt61sol.md
     title: Full proposed contracts, policy, examples and acceptance
   - resource: /files/config-remote/runtime.ts
@@ -27,14 +38,24 @@ sources:
 The [design](./receiver0.gpt61sol.md) recommends paired
 `configs/mcp/providers.d` and `configs/mcp/consumers.d` collections. XDG data holds
 installer-created owner references; XDG config holds operator overrides/masks.
-The first build stages two real clients through their existing independent CONFIG
-transactions. It does not apply live client files or invent activation hooks.
+The first build updates two real clients' canonical configs through their existing
+independent CONFIG transactions, without an additional client publication call.
+Staged isolation is demonstrated only with absent/independent-copy destinations;
+an existing client symlink to canonical follows the update. Receiver-owned
+publication semantics remain authoritative; no universal approval gate is added.
+
+This revision follows preserved predecessor `8ed049c4`. It restores the accepted
+force-enable semantics and corrects publication/alias claims, without production
+code or live deployment changes. The [design's publication account](./receiver0.gpt61sol.md#publication-representation-what-canonical-only-actually-means)
+records the actual runner/compiler probes and the copy/link/hardlink distinctions.
 
 ## Human/parent choices
 
 The recommendation is ready as written if these defaults are acceptable:
 
-1. **Stage-only producer install**, explicit existing receiver publication later.
+1. **Canonical-update pilot**, proved as staged delivery under explicit absent/
+   independent-copy conditions; linked clients may already observe changes.
+   Preserve receiver-owned publication operations, not a universal manual apply.
 2. **Opt-in advertisements and producer delivery**, no automatic discovery of
    arbitrary CONFIG globs and no retroactive host collection on receiver install.
 3. **Conservative automatic collisions**: existing same-source links refresh;
@@ -46,6 +67,9 @@ The recommendation is ready as written if these defaults are acceptable:
 These are proposed decisions, not implied human acceptance. Shared registry
 enable/disable/mask/unmask work is an interface dependency owned by another Sol;
 coordinate its finished CLI/domain registration seam rather than editing it now.
+The accepted `--force-enable` semantic is not a new choice: it works for default
+collection and explicit subsets, leaves saved state intact and never bypasses
+masks, audience checks or schema/native validation.
 
 ## First coherent implementation slice
 
@@ -82,10 +106,16 @@ conventions; these names are suggestions, not new test frameworks.
    changed. Re-registration retains a disabled slot and refuses a foreign owner.
 3. Dry-run one offer. Assert stable IDs, exact `default` definitions, server versus
    mcp-cli recipes, selected input paths and two receivers; no writes or validators.
-4. Execute. Assert two canonical inputs reference the same Context7 payload;
+4. Establish absent destinations or inspect independent copied files explicitly;
+   a declared `install: copy` alone is insufficient. Execute. Assert two canonical
+   inputs reference the same Context7 payload;
    actual outputs have `mcp.servers.context7` versus `mcpServers.context7`, with
-   OpenCode `disabled:true` and mcp-cli active membership. Client files stay absent
-   or byte-identical to their initial fixtures.
+   OpenCode `disabled:true` and mcp-cli active membership. Under those explicit
+   topology conditions, client files stay absent or byte-identical to their
+   initial fixtures. In a separate historical-symlink fixture, assert the client
+   path sees updated canonical bytes without a publication call; a separate
+   hardlink retains old bytes under the real rename-based runner. Do not add
+   automatic conversion/fencing merely to force every case into staged isolation.
 5. Render authenticated Context7 using references only. Rerun; verify OpenCode
    `{env:CONTEXT7_API_KEY}` and mcp-cli `${CONTEXT7_API_KEY}`, without any key read
    from the environment. Assert explicit Amp selection rejects reference mismatch.
@@ -95,8 +125,16 @@ conventions; these names are suggestions, not new test frameworks.
 7. Deliver real Playwright main+named records as one receiver batch and prove no
    partial first-record output on second-record failure. Check argv splitting and
    `environment` to `env` adaptation in actual client recipes.
-8. Check explicit existing receiver publication in the disposable HOME separately.
-   Do not claim reload, authentication or network-service health from file equality.
+8. Check existing receiver publication in the disposable HOME separately:
+   OpenCode `bin/apply-config.mjs --strategy copy server`, mcp-cli
+   `bin/publish.mjs --strategy copy`. Assert copy publication detaches an existing
+   client symlink. The verified mcp-cli aggregate delegates to a generated CONFIG
+   subgroup whose `publish-config.mjs` alias also exists; use the documented
+   aggregate in examples. Do not claim reload, authentication or network-service
+   health from file equality, or invent a registry-wide approval requirement.
+9. Exercise `--force-enable` with default collection and explicit subsets; disabled
+   registrations participate without saved-state edits, while masks/audience/
+   schema/native validation remain enforced and input/client disables are retained.
 
 ### Before checkpointing
 
@@ -118,4 +156,8 @@ explicit domain discriminator, not an accidental reuse of that assumption.
 
 Stop for a shape decision if implementation requires a universal schema plugin
 framework, persistent CONFIG membership database, automatic cleanup or hidden
-client activation. None is required for the described first proof.
+client activation. None is required for the described first proof. Existing linked
+output visibility is not a new activation hook: report/test it rather than adding
+fencing machinery. At ordinary-install integration, explicitly decide whether
+producer delivery invokes the receiver owner's existing publication operation;
+do not impose manual review/apply as the universal alternative.
