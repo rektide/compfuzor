@@ -18,6 +18,8 @@ sources:
     title: Fleet compression declarations and fstab tooling
   - resource: /files/repart/README.md
     title: Implemented slot preparation, installation methods, and completion-record safeguards
+  - resource: /doc/mkosi/toolkit.md
+    title: Shared image include, private TypeScript runtime, generic compression processors, and isolated packaging checks
   - resource: opencode://ses_e5377d8a3ffeXcHbgs6h58nZDi
     title: Independent midway assessment of scope, source boundaries, incomplete-slot selection, and raw-image expectations
 ---
@@ -130,6 +132,14 @@ self-contained artifact.
 
 ## Compression tools are not activation
 
+The [shared image toolkit](/doc/mkosi/toolkit.md) packages `repart`,
+`fstab-options`, and `status-fstab-options` for `desktop`, `desktop-tree`, and
+`disk`. It uses the canonical source payloads and a private official Node
+runtime, with build-time guest executable/TypeScript probes. Existing generated
+configs can retain older per-image payloads; the image wrapper refuses those
+known conflicting locations rather than deleting them. Use the packaging guide
+for deliberate regeneration and runtime details.
+
 The [compression playbook](/compress-etc-fstab.etc.pb) currently declares known
 fleet hosts and edits options on existing fstab entries. Its processor accepts
 an explicit fstab path, allowing offline file edits without a live remount.
@@ -176,5 +186,10 @@ It identified source mount boundaries and selection of incomplete slots as
 pre-completion safety requirements; these were returned to the slot builder.
 Both safeguards are implemented and covered by the slot builder's reported
 74 passing tests. It also prompted the explicit raw-desktop boundary above.
-Final integrated review is still pending; no real btrfs/boot exercise has been
-performed in this run.
+The image toolkit builder reports nine passing focused tests covering isolated
+Ansible rendering, native mkosi include parsing, token preservation, stale-overlay
+refusal, mocked guest runtime probes, and real offline compression processing.
+The parent also checked the installed mise CLI supports the runtime installer's
+configuration/environment/hook isolation flags. Final integrated review is still
+pending; no real image build, btrfs/boot exercise, or toolkit runtime download has
+been performed in this run.
