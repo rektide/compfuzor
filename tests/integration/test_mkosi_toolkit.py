@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Shared image toolkit packaging: isolated renders/mocks, no builds or downloads."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRATCH = ROOT / ".test-agent/mkosi-toolkit"
+
+
+def run(*args, env=None, cwd=ROOT):
+    return subprocess.run(args, cwd=cwd, env=env, text=True, capture_output=True)
+
+
+def executable(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
+    path.chmod(0o755)
+
+
+@pytest.fixture(scope="module")
+def rendered():
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
+        root = Path(tmp)
+        # No package install, repo fetch, service action, or generated bin runs.
+        variables = {
+            "SRCS_DIR": str(root / "src"), "ETCS_DIR": str(root / "etc"),
+            "USERMODE": True, "PKGS_BYPASS": True, "APT_BYPASS": True,
+            "REPO_BYPASS": True, "GIT_BYPASS": True, "MODULES_BYPASS": True,
+            "SYSTEMD_INSTALL_BYPASS": True, "SYSTEMD_THUNK_BYPASS": True,
+            "LINKS_BYPASS": True, "GLOBAL_BINS_BYPASS": True,
+            "BINS_RUN_BYPASS": True, "MKOSI_PKGSETS": [],
+            "CONSOLE_PKGSETS": [], "DESKTOP_PKGSETS": [],
+            "password": "scratch-only-not-a-deployment",
+        }
+        result = run("ansible-playbook", "-i", "localhost,", "-c", "local",
+                     "mkosi.src.pb", "-e", json.dumps(variables))
+        assert result.returncode == 0, result.stdout + result.stderr
+        yield root, root / "src/mkosi-git", root / "etc/mkosi-git"
+
+
+def test_shared_include_and_canonical_payloads(rendered):
+    _, _, etc = rendered
+    for image in ("desktop", "desktop-tree", "disk"):
+        conf = (etc / f"mkosi.images/{image}/mkosi.conf").read_text()
+        assert "Include=../../mkosi.toolkit" in conf
+        assert not (etc / f"mkosi.images/{image}/mkosi.postinst").exists()
+        assert not (etc / f"mkosi.images/{image}/mkosi.extra/opt/repart-main").exists()
+    for image in ("console", "oci", "vps-seed"):
+        assert "mkosi.toolkit" not in (etc / f"mkosi.images/{image}/mkosi.conf").read_text()
+    shared = etc / "mkosi.toolkit"
+    conf = (shared / "mkosi.conf").read_text()
+    for package in ("btrfs-progs", "systemd-repart", "util-linux", "coreutils", "fdisk", "mount"):
+        assert package in conf
+    extra = shared / "mkosi.extra"
+    assert (extra / "opt/repart-main/bin/repart.ts").read_bytes().rstrip() == (ROOT / "files/repart/repart.ts").read_bytes().rstrip()
+    for destination in (extra / "opt/repart-main/etc/defs").rglob("*.conf"):
+        source = ROOT / "files/repart/defs" / destination.relative_to(extra / "opt/repart-main/etc/defs")
+        assert destination.read_bytes().rstrip() == source.read_bytes().rstrip()
+    assert len(list((extra / "opt/repart-main/etc/defs").rglob("*.conf"))) == 6
+    for name in ("fstab-options", "status-fstab-options"):
+        assert (extra / f"opt/compress-tools/bin/{name}.ts").read_bytes().rstrip() == (ROOT / f"files/compress/{name}.ts").read_bytes().rstrip()
+        wrapper = extra / f"usr/local/bin/{name}"
+        assert "/opt/compfuzor-toolkit/bin/node" in wrapper.read_text()
+        assert run("sh", "-n", str(wrapper)).returncode == 0
+    # No desired mount declaration, kernel command line, or remount action.
+    assert not list(extra.rglob("fstab.options.json"))
+    assert not list(extra.rglob("*fstab-options.sh"))
+    for tier in ("desktop", "desktop-tree"):
+        assert "compress-etc-fstab" not in (etc / f"provision/debos-{tier}").read_text()
+    desktop_root = (etc / "mkosi.images/desktop/mkosi.repart/50-root.conf").read_text()
+    assert "CopyFiles=/:/" in desktop_root
+    assert "Subvolumes=" not in desktop_root
+    assert "DefaultSubvolume=" not in desktop_root
+
+
+def test_native_mkosi_resolves_shared_extra_tree_and_postinst(rendered):
+    _, _, etc = rendered
+    # Use the installed mkosi parser directly. Its CLI resource copier trips
+    # over this host's root-only resources/__pycache__, unrelated to config.
+    script = """
+import json, sys
+from pathlib import Path
+import mkosi
+from mkosi.config import parse_config
+_, _, images = parse_config(sys.argv[1:], resources=Path(mkosi.__file__).parent / 'resources')
+print(json.dumps([dict(Image=c.image, Packages=c.packages,
+    PostInstallationScripts=[str(p) for p in c.postinst_scripts],
+    ExtraTrees=[str(t.source) for t in c.extra_trees]) for c in images]))
+"""
+    result = run("python3", "-c", script, "-C", str(etc),
+                 "--dependency", "desktop", "--dependency", "desktop-tree", "--dependency", "disk", "summary")
+    assert result.returncode == 0, result.stderr
+    # mkosi's real parser must discover the include's conventional extra tree
+    # and postinst, not merely accept the Include= spelling.
+    configs = json.loads(result.stdout)
+    for image in ("desktop", "desktop-tree", "disk"):
+        config = next(c for c in configs if c["Image"] == image)
+        assert str(etc / "mkosi.toolkit/mkosi.postinst") in config["PostInstallationScripts"]
+        assert any(str(etc / "mkosi.toolkit/mkosi.extra") in str(tree) for tree in config["ExtraTrees"])
+        assert "systemd-repart" in config["Packages"]
+
+
+@pytest.mark.parametrize("variant", ["desktop", "desktop-tree", "disk"])
+def test_image_wrapper_preserves_all_opaque_toolkit_tokens(rendered, variant):
+    root, deployment, etc = rendered
+    cli = root / "repart-main/bin/repart"
+    cli.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "files/repart/repart.ts", cli)
+    (cli.parent.parent / "package.json").write_text('{"type":"commonjs"}')
+    cli.chmod(0o755)
+    mockbin = root / "mock-bin"
+    capture = root / f"captured-{variant}"
+    executable(mockbin / "mkosi", """
+printf '%s\\n' "$@" > "$CAPTURE.args"
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = -C ]; then shift; cp -a "$1" "$CAPTURE"; exit; fi
+    shift
+done
+exit 9
+""")
+    env = os.environ | {"PATH": f"{mockbin}:{os.environ['PATH']}",
+                       "REPART_DIR": str(cli.parent.parent), "MKOSI_DATE": "20261105",
+                       "CAPTURE": str(capture)}
+    result = run("bash", str(deployment / "bin/image.sh"), variant, env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    extra = Path("mkosi.toolkit/mkosi.extra")
+    for source in (etc / extra).rglob("*"):
+        if source.is_file():
+            assert (capture / extra / source.relative_to(etc / extra)).read_bytes() == source.read_bytes()
+    assert "@DATE@" not in (capture / "mkosi.images/disk/mkosi.repart/50-root.conf").read_text()
+    assert "20261105" in (capture / "mkosi.images/disk/mkosi.repart/50-root.conf").read_text()
+    assert "--with-network=yes" in Path(str(capture) + ".args").read_text()
+
+
+def test_image_wrapper_refuses_stale_overlays_without_deleting_them(rendered):
+    _, deployment, etc = rendered
+    legacy = etc / "mkosi.images/desktop/mkosi.postinst"
+    legacy.write_text("legacy installer\n")
+    try:
+        result = run("bash", str(deployment / "bin/image.sh"), "desktop")
+        assert result.returncode != 0
+        assert "retire legacy generated" in result.stderr
+        assert legacy.read_text() == "legacy installer\n"
+    finally:
+        legacy.unlink()
+
+
+@pytest.mark.parametrize("typescript_ok", [True, False])
+def test_postinst_installs_private_runtime_and_rejects_missing_typescript(rendered, tmp_path, typescript_ok):
+    _, _, etc = rendered
+    mockbin = tmp_path / "bin"
+    buildroot = tmp_path / "root"
+    buildroot.mkdir()
+    log = tmp_path / "commands"
+    executable(mockbin / "curl", """
+case "$*" in *url_effective*) echo https://github.com/jdx/mise/releases/tag/v2026.1.0 ;; esac
+""")
+    executable(mockbin / "tar", """
+while [ "$1" != -C ]; do shift; done
+shift
+mkdir -p "$1/mise/bin" "$1/mise/man/man1"
+printf 'mock mise\\n' > "$1/mise/bin/mise"
+printf 'mock manual\\n' > "$1/mise/man/man1/mise.1"
+""")
+    executable(mockbin / "mkosi-chroot", """
+printf '%s\\n' "$*" >> "$TOOLKIT_LOG"
+case "$*" in
+    *' where node@24') echo /opt/compfuzor-toolkit/mise/installs/node/24.99.0 ;;
+    *--input-type=module-typescript*) [ "$TYPESCRIPT_OK" = yes ] ;;
+esac
+""")
+    env = os.environ | {"PATH": f"{mockbin}:{os.environ['PATH']}",
+                       "BUILDROOT": str(buildroot), "ARCHITECTURE": "x86-64",
+                       "TOOLKIT_LOG": str(log), "TYPESCRIPT_OK": "yes" if typescript_ok else "no"}
+    result = run("sh", str(etc / "mkosi.toolkit/mkosi.postinst"), env=env)
+    assert (result.returncode == 0) == typescript_ok, result.stderr
+    commands = log.read_text()
+    assert "MISE_DATA_DIR=/opt/compfuzor-toolkit/mise" in commands
+    assert "install node@24" in commands
+    assert "--input-type=module-typescript" in commands
+    assert os.readlink(buildroot / "opt/compfuzor-toolkit/bin/node") == "/opt/compfuzor-toolkit/mise/installs/node/24.99.0/bin/node"
+    assert os.readlink(buildroot / "usr/local/bin/repart") == "/opt/repart-main/bin/repart"
+    assert ("/usr/local/bin/fstab-options --help" in commands) == typescript_ok
+
+
+def test_compress_payload_edits_explicit_offline_target_without_fleet_policy(rendered, tmp_path):
+    _, _, etc = rendered
+    payload = etc / "mkosi.toolkit/mkosi.extra/opt/compress-tools/bin"
+    fstab = tmp_path / "fstab"
+    fstab.write_text("LABEL=target / btrfs defaults,compress=lzo 0 0\nLABEL=data /data btrfs defaults 0 0\n")
+    spec = tmp_path / "policy.json"
+    spec.write_text('{"/":{"assert":{"compress":"zstd:7"}}}')
+    edit = run("node", str(payload / "fstab-options.ts"), "--fstab", str(fstab), "--spec", str(spec))
+    assert edit.returncode == 0, edit.stderr
+    assert fstab.read_text() == "LABEL=target / btrfs defaults,compress=zstd:7 0 0\nLABEL=data /data btrfs defaults 0 0\n"
+    report = run("node", str(payload / "status-fstab-options.ts"), "--compfuzor", str(spec), "--system", str(fstab), "-q",
+                 env=os.environ | {"FSTAB_OPTIONS_JSON": "/builder/policy/must-not-be-read.json"})
+    assert report.returncode == 0, report.stderr
+    assert report.stdout.strip() == "OK"

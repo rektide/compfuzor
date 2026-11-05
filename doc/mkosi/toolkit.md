@@ -1,0 +1,137 @@
+---
+type: Guide
+title: Shared mkosi image toolkit
+description: Repart and generic compression tools on desktop, desktop-tree, and disk without adopting builder host policy or changing boot layout.
+resource: /doc/mkosi/toolkit.md
+status: draft
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
+sources:
+  - resource: opencode://ses_e537a36fbffeTNOJvoiIZjySqo
+    title: Implement shared image toolkit packaging and isolated render, parser, runtime-boundary, and offline compression tests
+  - resource: /mkosi.src.pb
+    title: Shared mkosi include, canonical payload wiring, and image wrapper
+  - resource: /files/mkosi/toolkit.postinst.sh
+    title: Private Node installation and actual guest executable probes
+  - resource: /files/compress/fstab-options.ts
+    title: Existing explicit-file fstab editor
+  - resource: /files/compress/status-fstab-options.ts
+    title: Existing desired-versus-deployed fstab reporter
+  - resource: /tests/integration/test_mkosi_toolkit.py
+    title: Isolated packaging and runtime-boundary checks
+---
+
+# Shared mkosi image toolkit
+
+`desktop`, `desktop-tree`, and `disk` include the same `mkosi.toolkit/`
+directory. Mkosi's directory include discovers its `mkosi.extra/` and
+`mkosi.postinst`; this was checked against the installed mkosi parser, not
+assumed from the configuration spelling.
+
+## Interfaces
+
+| Guest command | Payload | Purpose |
+| --- | --- | --- |
+| `/usr/local/bin/repart` | Canonical `files/repart/repart.ts` and six current kit definition files | The complete current repart command surface, including future source updates |
+| `/usr/local/bin/fstab-options` | Canonical `files/compress/fstab-options.ts` | Explicit per-mount edits or a caller-supplied JSON policy against an existing fstab |
+| `/usr/local/bin/status-fstab-options` | Canonical `files/compress/status-fstab-options.ts` | Compare a caller-supplied desired policy with a selected fstab |
+
+Repart's existing `/opt/repart-main/bin/repart` entrypoint remains available;
+it invokes the opaque source at sibling `repart.ts` through the private runtime.
+Definitions stay under `/opt/repart-main/etc/defs/`; durable state stays under
+`/opt/repart-main/var/`. `image.sh` preserves the entire shared extra tree
+while rendering build-time partition definitions. Guest `@TOKEN@` strings are
+not accidentally bound to the builder's date, architecture, or source mount.
+
+The shared package list explicitly includes `btrfs-progs`, `systemd-repart`,
+`util-linux`, `fdisk`, `mount`, and `coreutils`, plus shell/download dependencies.
+Having `systemd` installed alone is not proof that Debian's split-out
+`systemd-repart` executable exists. Individual operations can still require
+newer systemd versions or optional boot-specific tooling; their own checks
+remain authoritative.
+
+## Runtime handling
+
+The shared postinst replaces the duplicated desktop/desktop-tree mise installers.
+It installs mise publicly for later provisioning and installs official Node
+through mise into `/opt/compfuzor-toolkit/`. `MKOSI_TOOLKIT_NODE` defaults to
+major `24`; operators can pin a full release. Major-only selection and latest
+mise are not reproducible release pins.
+
+Wrappers use `/opt/compfuzor-toolkit/bin/node` directly, without changing the
+system Node or depending on root's/user's PATH, shell activation, or sudo-user
+runtime discovery. Mise installation uses isolated config/data/install/state
+paths and a toolkit working directory.
+Config loading, environment loading, and hooks are disabled for these explicit
+mise install/where commands.
+
+The postinst runs a typed expression inside the guest with
+`--input-type=module-typescript`, then runs the three actual command wrappers'
+`--help` paths and verifies required system executables. A Debian Node version
+string alone would miss builds without native TypeScript support. A failing
+probe fails the build. Mise downloads support x86-64 and arm64; other
+architectures fail explicitly. The existing default package sets remain
+amd64-oriented; this is not a claim of full arm64 image support.
+
+Actual image construction needs network access to GitHub and Node downloads;
+`image.sh` enables network for these variants. This work did not download,
+build, provision, mount, format, or boot an image.
+
+## Compression before target identity
+
+The generic processors are useful before an image has a final filesystem UUID
+or machine identity. Select the **target file and target policy** explicitly:
+
+```sh
+fstab-options --fstab /mnt/target/etc/fstab --mount / --assert compress=zstd:7
+status-fstab-options --compfuzor /path/to/target-policy.json --system /mnt/target/etc/fstab
+```
+
+The policy file is a JSON object keyed by target mount point, for example:
+
+```json
+{"/": {"assert": {"compress": "zstd:7"}}}
+```
+
+The editor requires matching existing fstab entries; it does not discover or
+invent target identity. The reporter compares files, not live mount options.
+No desired policy is installed by this include, and no fleet `FSTAB_OPTIONS_JSON`
+is sourced. The processors retain their native CLI defaults, so pass explicit
+paths for offline work rather than relying on `/etc/fstab`.
+
+The [fleet compression playbook](/compress-etc-fstab.etc.pb) remains unchanged.
+Its install/apply/uninstall lanes are not added to image provisioning: they can
+carry fleet-specific rootflags and live remount behavior. Boot cmdline policy,
+including any `rootflags=`, is a separate target-specific action.
+
+## Layout and upgrade boundaries
+
+**Desktop's raw image stays flat btrfs.** Shipping repart does not adopt the
+dated-slot layout, change the filesystem default, rewrite a bootloader, or alter
+its ESP/root/first-boot growth definitions. `desktop-tree` remains an OS directory,
+not a boot-ready deployment. The existing `disk` sample keeps its universal-kit
+layout. See [btrfs delivery and root slots](/doc/btrfs/README.md) for how portable
+trees, explicit slot installation, target configuration, and activation differ.
+
+Compfuzor regeneration does not prune old output. Existing generated configs can
+retain the obsolete disk-local repart payload and desktop-local postinsts; these
+could mask the shared tools or execute duplicate installers. `image.sh` refuses
+those three known stale locations. Inspect and explicitly retire them, or render
+into a fresh config directory. No automatic cleanup is introduced.
+
+## Verification
+
+Run the focused suite without building images:
+
+```sh
+python3 -m pytest -q tests/integration/test_mkosi_toolkit.py
+ansible-playbook mkosi.src.pb --syntax-check
+sh -n files/mkosi/toolkit.postinst.sh
+```
+
+The suite renders into isolated scratch roots with fetch/install/run/service/link
+lanes bypassed; checks canonical payloads and shared prerequisites; uses mkosi's
+actual parser for include discovery; exercises the real repart renderer through
+`image.sh` with mkosi mocked; checks postinst success/failure with downloads and
+chroot mocked; and runs the actual compression processors on an explicit fixture.
+These checks establish packaging and safety boundaries, not successful downloads,
+guest runtime installation, hardware boot, or a real target's compression state.

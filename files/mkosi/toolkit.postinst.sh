@@ -1,0 +1,54 @@
+#!/bin/sh
+# Host-side mkosi postinst for the shared toolkit include. All runtime
+# installation and checks run in the image, never against the builder's Node.
+set -eu
+
+case "${ARCHITECTURE:?}" in
+    x86-64) mise_arch=x64 ;;
+    arm64) mise_arch=arm64 ;;
+    *) echo "toolkit: unsupported mise architecture: $ARCHITECTURE" >&2; exit 1 ;;
+esac
+
+# Same mise release installation as the console tier. Keep mise public for
+# subsequent desktop provisioning; Node and its mise state are toolkit-private.
+url="$(curl -fsSL --noproxy '*' -o /dev/null -w '%{url_effective}' https://github.com/jdx/mise/releases/latest)"
+ver="${url##*/tag/}"; ver="${ver#v}"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+curl -fsSL --noproxy '*' "https://github.com/jdx/mise/releases/download/v${ver}/mise-v${ver}-linux-${mise_arch}.tar.gz" \
+    | tar -xz -C "$tmp"
+install -D -m 0755 "$tmp/mise/bin/mise" "${BUILDROOT:?}/usr/local/bin/mise"
+install -D -m 0644 "$tmp/mise/man/man1/mise.1" "$BUILDROOT/usr/local/share/man/man1/mise.1"
+
+# Do not consult the builder's/user's configuration, shims, or tool versions.
+# apt's ProxyUrl is not a general download proxy: bypass it for mise/Node.
+toolkit_mise() {
+    mkosi-chroot env \
+        NO_PROXY='*' no_proxy='*' \
+        MISE_CONFIG_DIR=/opt/compfuzor-toolkit/config \
+        MISE_DATA_DIR=/opt/compfuzor-toolkit/mise \
+        MISE_INSTALLS_DIR=/opt/compfuzor-toolkit/mise/installs \
+        MISE_CACHE_DIR=/opt/compfuzor-toolkit/cache \
+        MISE_STATE_DIR=/opt/compfuzor-toolkit/state \
+        /usr/local/bin/mise --no-config --no-env --no-hooks --yes \
+        --cd /opt/compfuzor-toolkit "$@"
+}
+node_version="COMPFUZOR_TOOLKIT_NODE_VERSION"
+toolkit_mise install "node@$node_version"
+node_dir="$(toolkit_mise where "node@$node_version")"
+case "$node_dir" in
+    /opt/compfuzor-toolkit/mise/installs/node/*) ;;
+    *) echo "toolkit: unexpected Node install path: $node_dir" >&2; exit 1 ;;
+esac
+install -d "$BUILDROOT/opt/compfuzor-toolkit/bin" "$BUILDROOT/usr/local/bin"
+ln -sfn "$node_dir/bin/node" "$BUILDROOT/opt/compfuzor-toolkit/bin/node"
+ln -sfn /opt/repart-main/bin/repart "$BUILDROOT/usr/local/bin/repart"
+
+# Version strings are insufficient: Debian can ship Node 24 without TS.
+# Probe type stripping, then execute the actual payloads through their wrappers.
+mkosi-chroot /opt/compfuzor-toolkit/bin/node --input-type=module-typescript \
+    -e 'const value: number = 1; if (value !== 1) process.exit(1)'
+mkosi-chroot /usr/local/bin/repart --help
+mkosi-chroot /usr/local/bin/fstab-options --help
+mkosi-chroot /usr/local/bin/status-fstab-options --help
+mkosi-chroot sh -ec 'for tool in btrfs systemd-repart lsblk sfdisk findmnt mount umount losetup cp; do command -v "$tool"; done'

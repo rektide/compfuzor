@@ -20,6 +20,9 @@
     # disk root still grows into everything the fixed partitions don't claim
     # (GrowFileSystem=yes, root is last).
     MKOSI_ROOT_SIZE: "16G"
+    # Official Node binary via mise, private to the toolkit (Debian's nodejs
+    # may be built without native TypeScript). Postinst verifies actual TS.
+    MKOSI_TOOLKIT_NODE: "24"
     ENV:
       scratchsize: "{{scratchsize|default()}}"
       INSTANCE: git
@@ -119,11 +122,14 @@
       - mkosi.images/disk
       - mkosi.images/disk/mkosi.repart
       - mkosi.images/disk/mkosi.extra/usr/local/bin
-      - mkosi.images/disk/mkosi.extra/opt/repart-main/bin
-      - mkosi.images/disk/mkosi.extra/opt/repart-main/var
-      - mkosi.images/disk/mkosi.extra/opt/repart-main/etc/defs/universal.d
-      - mkosi.images/disk/mkosi.extra/opt/repart-main/etc/defs/format.d
-      - mkosi.images/disk/mkosi.extra/opt/repart-main/etc/defs/bdr.d
+      - mkosi.toolkit/mkosi.extra/usr/local/bin
+      - mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/bin
+      - mkosi.toolkit/mkosi.extra/opt/repart-main/bin
+      - mkosi.toolkit/mkosi.extra/opt/repart-main/var
+      - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/universal.d
+      - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/format.d
+      - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/bdr.d
+      - mkosi.toolkit/mkosi.extra/opt/compress-tools/bin
     ETC_FILES:
       - name: pkgs.txt
         content: "{{ lookup('template', '../../files/_pkgs') }}"
@@ -214,22 +220,52 @@
       - name: mkosi.images/disk/mkosi.extra/usr/local/bin/identity.sh
         content: "{{ lookup('file', '../../files/mkosi/identity.sh') }}"
         mode: "0755"
-      # Burn the same one-public-bin layout used by repart.opt.pb into images.
-      - name: mkosi.images/disk/mkosi.extra/opt/repart-main/bin/repart
+      # Shared include: one payload, prerequisite list, and verified runtime
+      # for desktop, desktop-tree, and disk. No fleet compression policy or
+      # automatic install/remount lanes are included.
+      - name: mkosi.toolkit/mkosi.conf
+        content: |
+          [Content]
+          Packages=bash,btrfs-progs,ca-certificates,coreutils,curl,dosfstools,fdisk,mount,systemd-repart,util-linux
+      - name: mkosi.toolkit/mkosi.postinst
+        mode: "0755"
+        content: "{{ lookup('file', '../../files/mkosi/toolkit.postinst.sh') | replace('COMPFUZOR_TOOLKIT_NODE_VERSION', MKOSI_TOOLKIT_NODE) }}"
+      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/bin/repart.ts
         content: "{{ lookup('file', '../../files/repart/repart.ts') }}"
         mode: "0755"
-      - name: mkosi.images/disk/mkosi.extra/opt/repart-main/etc/defs/universal.d/00-grub.conf
+      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/package.json
+        content: '{"type":"commonjs"}'
+      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/bin/repart
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          exec /opt/compfuzor-toolkit/bin/node /opt/repart-main/bin/repart.ts "$@"
+      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/universal.d/00-grub.conf
         content: "{{ lookup('file', '../../files/repart/defs/universal.d/00-grub.conf') }}"
-      - name: mkosi.images/disk/mkosi.extra/opt/repart-main/etc/defs/universal.d/10-esp.conf
+      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/universal.d/10-esp.conf
         content: "{{ lookup('file', '../../files/repart/defs/universal.d/10-esp.conf') }}"
-      - name: mkosi.images/disk/mkosi.extra/opt/repart-main/etc/defs/universal.d/20-swap.conf
+      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/universal.d/20-swap.conf
         content: "{{ lookup('file', '../../files/repart/defs/universal.d/20-swap.conf') }}"
-      - name: mkosi.images/disk/mkosi.extra/opt/repart-main/etc/defs/universal.d/50-root.conf
+      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/universal.d/50-root.conf
         content: "{{ lookup('file', '../../files/repart/defs/universal.d/50-root.conf') }}"
-      - name: mkosi.images/disk/mkosi.extra/opt/repart-main/etc/defs/format.d/50-root.conf
+      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/format.d/50-root.conf
         content: "{{ lookup('file', '../../files/repart/defs/format.d/50-root.conf') }}"
-      - name: mkosi.images/disk/mkosi.extra/opt/repart-main/etc/defs/bdr.d/50-root.conf
+      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/bdr.d/50-root.conf
         content: "{{ lookup('file', '../../files/repart/defs/bdr.d/50-root.conf') }}"
+      - name: mkosi.toolkit/mkosi.extra/opt/compress-tools/bin/fstab-options.ts
+        content: "{{ lookup('file', '../../files/compress/fstab-options.ts') }}"
+      - name: mkosi.toolkit/mkosi.extra/opt/compress-tools/bin/status-fstab-options.ts
+        content: "{{ lookup('file', '../../files/compress/status-fstab-options.ts') }}"
+      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/fstab-options
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          exec /opt/compfuzor-toolkit/bin/node /opt/compress-tools/bin/fstab-options.ts "$@"
+      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/status-fstab-options
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          exec /opt/compfuzor-toolkit/bin/node /opt/compress-tools/bin/status-fstab-options.ts "$@"
       - name: mkosi.images/disk/mkosi.extra/usr/local/bin/networkd-static.sh
         content: "{{ lookup('file', '../../files/mkosi/networkd-static.sh') }}"
         mode: "0755"
@@ -403,6 +439,8 @@
       # disk sample. dd-able to USB for UEFI boot (see README).
       - name: mkosi.images/desktop/mkosi.conf
         content: |
+          [Include]
+          Include=../../mkosi.toolkit
           [Output]
           Format=disk
           Output=debos-desktop
@@ -420,11 +458,9 @@
           RootPassword={{ENV.password}}
           # Bootable=yes wants the split-out systemd-boot EFI binary.
           Packages=systemd-boot-efi
-          # Runtime for the embedded repart TypeScript CLI (kit parity).
-          Packages=nodejs
           # First-boot root growth (see the mkosi.extra repart.d def below):
-          # dd-ed sticks larger than the image grow root on first boot.
-          Packages=systemd-repart
+          # dd-ed sticks larger than the image grow root on first boot;
+          # mkosi.toolkit supplies the systemd-repart executable.
           {% for setname in DESKTOP_PKGSETS %}# {{ setname }} ({{ lookup('pkgs', setname) | length }})
           Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
           {% endfor %}
@@ -506,6 +542,8 @@
       # with the raw variant above -- same DESKTOP_PKGSETS loop.
       - name: mkosi.images/desktop-tree/mkosi.conf
         content: |
+          [Include]
+          Include=../../mkosi.toolkit
           [Output]
           Format=directory
           Output=debos-desktop-tree
@@ -515,54 +553,11 @@
           # Bootable=yes wants the split-out systemd-boot EFI binary
           # (parity with the raw variant; UKIs land in the tree's /boot).
           Packages=systemd-boot-efi
-          Packages=nodejs
           {% for setname in DESKTOP_PKGSETS %}# {{ setname }} ({{ lookup('pkgs', setname) | length }})
           Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
           {% endfor %}
-      # Same mise release install as the console subimage (mkosi postinsts
-      # are per-image; src provisioning pins nodejs via mise .tool-versions
-      # and execs `mise install`, so the binary must exist at build time).
-      - name: mkosi.images/desktop/mkosi.postinst
-        mode: "0755"
-        content: |
-          #!/bin/sh
-          # Install mise (jdx/mise) — no Debian package; static musl release
-          # binary. Host-side finalize script: $BUILDROOT is the image root.
-          # --noproxy: GitHub is not behind the apt cacher (ProxyUrl is).
-          # The tarball is a mise/ tree (bin/mise is the binary, man/ docs),
-          # not a top-level member — extract to a scratch dir and install.
-          set -eu
-          url="$(curl -fsSL --noproxy '*' -o /dev/null -w '%{url_effective}' https://github.com/jdx/mise/releases/latest)"
-          ver="${url##*/tag/}"; ver="${ver#v}"
-          tmp="$(mktemp -d)"
-          curl -fsSL --noproxy '*' "https://github.com/jdx/mise/releases/download/v${ver}/mise-v${ver}-linux-x64.tar.gz" \
-            | tar -xz -C "$tmp"
-          install -m 0755 "$tmp/mise/bin/mise" "${BUILDROOT:?}/usr/local/bin/mise"
-          install -D -m 0644 "$tmp/mise/man/man1/mise.1" "${BUILDROOT:?}/usr/local/share/man/man1/mise.1"
-          rm -rf "$tmp"
-          echo "mise v${ver} -> ${BUILDROOT:?}/usr/local/bin/mise"
-      # Tree-model twin of the same postinst (mkosi postinsts are
-      # per-image; without it the tree ships no mise and mise-pnpm's
-      # install lane dies "mise: command not found").
-      - name: mkosi.images/desktop-tree/mkosi.postinst
-        mode: "0755"
-        content: |
-          #!/bin/sh
-          # Install mise (jdx/mise) — no Debian package; static musl release
-          # binary. Host-side finalize script: $BUILDROOT is the image root.
-          # --noproxy: GitHub is not behind the apt cacher (ProxyUrl is).
-          # The tarball is a mise/ tree (bin/mise is the binary, man/ docs),
-          # not a top-level member — extract to a scratch dir and install.
-          set -eu
-          url="$(curl -fsSL --noproxy '*' -o /dev/null -w '%{url_effective}' https://github.com/jdx/mise/releases/latest)"
-          ver="${url##*/tag/}"; ver="${ver#v}"
-          tmp="$(mktemp -d)"
-          curl -fsSL --noproxy '*' "https://github.com/jdx/mise/releases/download/v${ver}/mise-v${ver}-linux-x64.tar.gz" \
-            | tar -xz -C "$tmp"
-          install -m 0755 "$tmp/mise/bin/mise" "${BUILDROOT:?}/usr/local/bin/mise"
-          install -D -m 0644 "$tmp/mise/man/man1/mise.1" "${BUILDROOT:?}/usr/local/share/man/man1/mise.1"
-          rm -rf "$tmp"
-          echo "mise v${ver} -> ${BUILDROOT:?}/usr/local/bin/mise"
+      # desktop and desktop-tree inherit mise + the toolkit runtime from
+      # mkosi.toolkit, including the build-time executable/TypeScript checks.
       # Sample subimage that consumes the compfuzor PKGSETS list.
       # This is the config-driven replacement for build-debian.sh's
       # --package "$(commaSep etc/pkgs.txt)": the same lookup('pkgs') that
@@ -573,6 +568,8 @@
       # Dependencies= (heavy) — build with: image.sh disk
       - name: mkosi.images/disk/mkosi.conf
         content: |
+          [Include]
+          Include=../../mkosi.toolkit
           [Output]
           Format=disk
           Output=mkosi-disk
@@ -584,8 +581,6 @@
           # this, Debian's package-default root is locked and the image has
           # no console login at all.
           RootPassword={{ENV.password}}
-          # Runtime for the embedded /opt/repart-main/bin/repart TypeScript CLI.
-          Packages=nodejs
           # Bootable=yes wants a bootloader binary; Debian splits systemd-boot
           # out of the main systemd package (mkosi looks in
           # /usr/lib/systemd/boot/efi). The 00-grub BIOS-boot partition in
@@ -645,6 +640,16 @@
           # (/opt/repart-main/var — never tmpfs); etc/ stays tokenized, never stale.
           DATE="${MKOSI_DATE:-}"
           case "$DATE" in *[!0-9]*) echo "Error: bad MKOSI_DATE '$DATE' (want YYYYMMDD)" >&2; exit 1 ;; esac
+          # Regeneration does not prune old generated files. Never let a stale
+          # per-image payload mask the shared toolkit (or run a second postinst).
+          # Retirement is operator-owned; a fresh generated config tree is safe.
+          for legacy in mkosi.images/disk/mkosi.extra/opt/repart-main \
+            mkosi.images/desktop/mkosi.postinst mkosi.images/desktop-tree/mkosi.postinst; do
+            [ ! -e "{{ETC}}/$legacy" ] || {
+              echo "Error: retire legacy generated $legacy explicitly before building; see README.md: shared image toolkit" >&2
+              exit 1
+            }
+          done
           mkdir -p "{{DIR}}/var/output" "{{DIR}}/var/cache" "{{DIR}}/var/package-cache" "{{DIR}}/var/tmp"
           # Render the whole mkosi tree through the public repart seam. This
           # resolves DATE, ARCH, and SWAP before mkosi sees any configuration.
@@ -653,7 +658,7 @@
           # The toolkit copied into the guest is an opaque payload: preserve
           # its tokens so the spawned machine renders its own future trees.
           args=(render --from {{ETC}} --swap "{{SWAP_SIZE}}" \
-            --preserve mkosi.images/disk/mkosi.extra/opt/repart-main)
+            --preserve mkosi.toolkit/mkosi.extra)
           [ -z "$DATE" ] || args+=(--date "$DATE")
           BUILD="$("$REPART/bin/repart" "${args[@]}")"
           trap 'rm -rf "$BUILD"' EXIT
@@ -672,7 +677,7 @@
           # network for postinsts that fetch (mise from github; the cacher
           # is bare-IP but github is not). desktop-tree matches desktop* --
           # any future tier twin (X-tree etc.) gets it too.
-          case "$variant" in console|desktop*) set -- --with-network=yes "$@" ;; esac
+          case "$variant" in console|desktop*|disk) set -- --with-network=yes "$@" ;; esac
           [ -n "$variant" ] && set -- --dependency "$variant" "$@"
           mkosi -B -f -C "$BUILD" "$@"
       # depsolve.ts (files/mkosi/depsolve.ts, copied raw): pre-solve the
@@ -789,6 +794,46 @@
       BASE_amd64` = 238 pkgs; uncomment the rest for a ~1000-pkg workstation
       image). Use this for full disk/workstation subimages — keep initrd/oci
       subimages lean with explicit `Packages=`.
+
+      ## shared image toolkit
+
+      `desktop`, `desktop-tree`, and `disk` include `mkosi.toolkit/`: one extra
+      tree and postinst, not per-variant copies of source or definitions.
+      Public guest commands are `repart`, `fstab-options`, and
+      `status-fstab-options` under `/usr/local/bin`. Repart's compatible private
+      entrypoint remains `/opt/repart-main/bin/repart`; its canonical definitions
+      remain tokenized for the target's future renders.
+
+      The postinst installs mise, then official Node `{{MKOSI_TOOLKIT_NODE}}`
+      into `/opt/compfuzor-toolkit/` (override via `MKOSI_TOOLKIT_NODE`). Wrappers
+      use that private runtime, not Debian nodejs, user shims, or sudo-user
+      discovery. Builds fail unless actual guest type stripping, all three
+      command help paths, and required system tools execute successfully.
+      Building these variants needs network access for mise/Node downloads;
+      `image.sh` enables it. No image build was performed as packaging validation.
+
+      Compression is tool-only: no fleet mount declaration, kernel parameters,
+      install/apply lane, or automatic remount is shipped. For an offline target:
+
+          fstab-options --fstab /mnt/target/etc/fstab --mount / --assert compress=zstd:7
+          status-fstab-options --compfuzor /path/to/target-policy.json --system /mnt/target/etc/fstab
+
+      These edit/report existing fstab entries, not filesystem or machine
+      identity. The caller chooses mounts and policy. Boot rootflags must be
+      arranged separately for the target; nothing remounts or activates a slot.
+      `desktop` remains flat btrfs with its existing ESP and first-boot growth
+      policy: installing a toolkit does not install a dated-slot layout or
+      select a new default. `desktop-tree` remains a portable OS directory.
+
+      Regeneration deliberately does not remove old generated files. When
+      updating an existing mkosi config tree, inspect and explicitly retire
+      `mkosi.images/disk/mkosi.extra/opt/repart-main/` and the old
+      `mkosi.images/{desktop,desktop-tree}/mkosi.postinst` files, or render into
+      a fresh directory. `image.sh` refuses these known stale overlays rather
+      than deleting them or silently running old code.
+
+      Maintained packaging details and verification limits:
+      `doc/mkosi/toolkit.md` in the compfuzor checkout.
 
       ## pre-solving package dependencies (`bin/depsolve.ts`)
 
