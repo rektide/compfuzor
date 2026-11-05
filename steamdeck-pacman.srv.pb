@@ -39,7 +39,6 @@
       - ripgrep
       - fd
       - sshpass
-      - mise
       - pkgconfig
       - irssi
       - mosh
@@ -48,6 +47,10 @@
       # update-wiped partition — fonts belong in the sidepkg/confext lane
       # on the offload partition (see sidepkg.opt.pb and the confext
       # rebase quest), not in /usr.
+      # mise likewise left this lane 2026-11-05: delivered as the
+      # sysext-mise extension (portable, update-surviving /usr/bin/mise
+      # via systemd-sysext merge); pacman cannot write a merged /usr, so
+      # keeping mise here would break install-pkgs.sh while merged.
     BINS:
       - name: install-pkgs.sh
         content: |
