@@ -18,7 +18,12 @@ templates, covering literal special-character paths, runtime overrides, emergenc
 and legacy handling, anonymous zimenv cleanup, newline-byte agreement, read-only
 status, and missing/malformed-template preflight. Both playbook syntax checks,
 the Zim context compiler test, runtime build, scoped test lint/format checks, and
-the full `pnpm check` pass. The committed multicall runtime was rebuilt.
+the full `pnpm check` pass. Zim fragment tests pass all 96 assertions. The full
+`python tests/integration/zim_consumer.test.py` run also passes, covering real
+Ansible rendering, packaged runtime installation, user and explicit system
+contexts, producer imports, registry preflight, and direct/aggregate status.
+Its initial two-minute command allowance expired; the rerun completed with a
+longer allowance. The committed multicall runtime was rebuilt.
 
 No live startup files, caches, or `/opt` deployments were changed. Deployment
 must rerender templates and runtime together; there is no old-token fallback.
