@@ -16,6 +16,10 @@ sources:
     title: Repart kit, slot scheme, disk drafts, and default selection
   - resource: /compress-etc-fstab.etc.pb
     title: Fleet compression declarations and fstab tooling
+  - resource: /files/repart/README.md
+    title: Implemented slot preparation, installation methods, and completion-record safeguards
+  - resource: opencode://ses_e5377d8a3ffeXcHbgs6h58nZDi
+    title: Independent midway assessment of scope, source boundaries, incomplete-slot selection, and raw-image expectations
 ---
 
 # Btrfs image delivery and root slots
@@ -50,6 +54,34 @@ slot's host-visible location is:
 The OS in that subvolume sees its own directory tree as `/` when mounted as
 root. Its `/root` is the root user's home inside the OS; it is not the
 filesystem's slot rack.
+
+## Install a tree into a slot
+
+After installing [repart.opt.pb](/repart.opt.pb), with the destination
+filesystem already mounted at `/mnt/target-top` using `subvolid=5`:
+
+```sh
+R=/opt/repart-main/bin/repart
+# Optional: prepare an empty root slot; add --home only if wanted.
+sudo "$R" btrfs-prepare /mnt/target-top 20261105 --arch amd64
+# Populate that slot, or create it directly if preparation was skipped.
+sudo "$R" btrfs-install /mnt/target-top 20261105 --arch amd64 \
+  --from /usr/local/src/mkosi-git/var/output/debos-desktop-tree
+"$R" btrfs-subvols /mnt/target-top --arch amd64
+```
+
+The date is an explicit destination identity, not an automatic build timestamp.
+Use the intended target architecture; there is one slot per flavor, architecture,
+and day. Default `--method auto` copies with reflinks where possible and real
+copy otherwise. `--method snapshot` explicitly requests a same-filesystem
+snapshot and requires an absent slot, not a prepared empty one.
+
+Occupied slots are refused. Installation retains a sibling attempt record;
+failed/interrupted installations are not silently overwritten, and
+`btrfs-default` refuses their selection. It skips those slots for `latest`.
+Successful installation still does not establish boot readiness. See the
+[slot command guide](/files/repart/README.md) for methods, record recovery,
+source constraints, and the mocked-versus-real verification boundary.
 
 ## Operations stay separate
 
@@ -142,5 +174,7 @@ installation remains distinct and does not need to select a filesystem default.
 supported the separation of portable builds, slot installation, and activation.
 It identified source mount boundaries and selection of incomplete slots as
 pre-completion safety requirements; these were returned to the slot builder.
-It also prompted the explicit raw-desktop boundary above. Final review and
-completed verification evidence are still pending.
+Both safeguards are implemented and covered by the slot builder's reported
+74 passing tests. It also prompted the explicit raw-desktop boundary above.
+Final integrated review is still pending; no real btrfs/boot exercise has been
+performed in this run.
