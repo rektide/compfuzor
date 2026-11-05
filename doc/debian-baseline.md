@@ -6,6 +6,8 @@ resource: /doc/debian-baseline.md
 status: draft
 generated: {at: '2026-11-05', by: 'model:openai/gpt-6.1-terra#high'}
 sources:
+  - resource: opencode://ses_e61f4a277ffedFDNqffaqdzpDe
+    title: Repair Node-selection guidance to the generalized misebin home
   - resource: opencode://ses_e53a9a82bffe0MuLfaxfOapIU2
     title: Deploy the baseline to nanomachine without installing packages, document operator commands and environment/permissions prerequisites
   - resource: opencode://ses_e52aaf27cffew97XQpzFbKHeqi
@@ -16,7 +18,7 @@ sources:
     title: Render-time package lane
   - resource: /vars/common.yaml
     title: Generated apt install and status lanes
-  - resource: /doc/nodebin.md
+  - resource: /doc/misebin.md
     title: Native TypeScript capability and interpreter selection across sudo
 ---
 
@@ -53,7 +55,7 @@ a sufficiently capable executable is first on PATH.
   native TypeScript support, and verify the actual executable selected in each
   execution context. A version alone is insufficient: nanomachine's Debian
   `/usr/bin/node` 24.21 reported `process.features.typescript === false`.
-  See [Node selection across sudo](/doc/nodebin.md). For example:
+  See [tool selection across sudo](/doc/misebin.md). For example:
 
   ```sh
   command -v node

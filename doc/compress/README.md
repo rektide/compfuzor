@@ -12,7 +12,7 @@ sources:
     title: Host policies and staged artifacts
   - resource: /doc/config/consumer-toolkit.md
     title: Canonical CONFIG assembly and explicit install ownership
-  - resource: /doc/nodebin.md
+  - resource: /doc/misebin.md
     title: Shared Node resolution and sudo trust boundary
 ---
 
@@ -145,7 +145,7 @@ fstab uninstall leaf does not remove bootloader files or boot parameters.
   checks nano's policy, explicit root path, pinned Node, multi-mount writes,
   permissions, whitespace, retained subvolume on uninstall, lzo, and GRUB
   rootflags merging/idempotence. It uses scratch roots, never live fstab.
-- [Node helper tests](/tests/integration/nodebin.test.py) exercise sudo-user
+- [Tool helper tests](/tests/integration/misebin.test.py) exercise sudo-user
   discovery, bad pins, capability failure, real executable resolution, and
   numeric version ordering. [Bin rendering tests](/tests/integration/bin_helpers.test.py)
   verify helper inclusion in actual generated shells.

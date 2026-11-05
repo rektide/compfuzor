@@ -37,7 +37,7 @@
       {%- endfor -%}
       {{ result }}
 
-    NODE_BIN_PIN: true
+    MISE_BIN_PINS: {node: {check: node-typescript}}
     # Generation is staging only; no install, remount, or boot regeneration.
     BINS_RUN_BYPASS: true
     GLOBAL_BINS_BYPASS: true
@@ -73,14 +73,14 @@
       - name: status-fstab-options.ts
         raw: true
       - name: install-fstab-options.sh
-        helpers: [nodebin]
+        helpers: &mise_node [{name: misebin, args: {tools: {node: {check: node-typescript}}}}]
       - name: uninstall-fstab-options.sh
-        helpers: [nodebin]
+        helpers: *mise_node
       - name: apply-fstab-options.sh
-        helpers: [nodebin]
+        helpers: *mise_node
     _compress_grub_bins:
       - name: install-grub-compress.sh
-        helpers: [nodebin]
+        helpers: *mise_node
     STATUSES: [status-fstab-options.ts]
     README: |
       # compress-etc-fstab

@@ -22,7 +22,8 @@
   ['report', 'guard'] if _active_bypass else none,
   _item_helpers,
 ] %}
-{% set _helpers = [] if _nuclear else _helper_layers | resolve_helpers %}
+{% set _helper_specs = [] if _nuclear else _helper_layers | resolve_helper_specs %}
+{% set _helpers = _helper_specs | map(attribute='name') | list %}
 {% if _deployment_rooted %}
 # Deployment orchestrators never inherit another deployment's DIR.
 _cf_script="$(readlink -f -- "$0")"
@@ -39,7 +40,9 @@ fi
 "$DIR/bin/compfuzor-runtime.mjs" actions guard '{{ item.action_body.name }}' '{{ item.action_body.audience }}' '{{ item.action_body.path }}' || exit "$?"
 fi
 {% endif %}
-{% for _h in _helpers %}
+{% for _helper_spec in _helper_specs %}
+{% set _h = _helper_spec.name %}
+{% set helper_args = _helper_spec.args %}
 {% if item.action_body is defined and _h != 'env' %}
 if [ -z "${COMPFUZOR_ACTION_PREPARE_ENV:-}" ]; then
 {% endif %}

@@ -259,10 +259,11 @@ label, for example `apply-network.sh: apply network (direct-tools)`.
 
 ## Action runner: `_cf_action`
 
-For native TypeScript tools, opt in to `helpers: [nodebin]` and
-`NODE_BIN_PIN: true`: [Node execution across sudo](nodebin.md) describes
-capability checking, target-side absolute-path pinning, and the trust boundary.
-This is a shared execution helper, not the Node.js package/build subsystem.
+Helper records accept `{name, args}` alongside ordinary names. For managed
+tools, `misebin` takes `args.tools` (e.g. `node: {check: node-typescript}`),
+while `MISE_BIN_PINS` opts in to target-side executable pinning. See
+[tool selection across sudo](misebin.md) for calls, capability checking, and
+the trust boundary. This is separate from language package/build subsystems.
 
 Every rendered action script (`build*.sh`, `install*.sh`, `apply*.sh`,
 `uninstall*.sh`) follows the same four-phase shape: announce, evaluate guards,

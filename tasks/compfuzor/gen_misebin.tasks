@@ -1,0 +1,30 @@
+---
+- name: "Compfuzor: validate target tool pins"
+  ansible.builtin.assert:
+    that:
+      - MISE_BIN_PINS is mapping
+      - item.key is match('^[a-zA-Z][a-zA-Z0-9_-]*$')
+      - item.value is mapping
+      - item.value.keys() | difference(['check']) | length == 0
+      - item.value.get('check', 'executable') in ['executable', 'node-typescript']
+      - item.value.get('check') != 'node-typescript' or item.key == 'node'
+  loop: "{{ MISE_BIN_PINS | dict2items }}"
+
+- name: "Compfuzor: resolve real target executables"
+  ansible.builtin.shell:
+    cmd: >-
+      {{ lookup('file', playbook_dir ~ '/files/misebin/resolve.sh') }}
+
+      _cf_misebin_resolve {{ item.key | quote }} {{ item.value.get('check', 'executable') | quote }}
+    executable: /bin/bash
+  environment: "{{ {(item.key | upper | replace('-', '_') ~ '_BIN'): lookup('vars', item.key | upper | replace('-', '_') ~ '_BIN', default=lookup('env', item.key | upper | replace('-', '_') ~ '_BIN'))} }}"
+  loop: "{{ MISE_BIN_PINS | dict2items }}"
+  register: _cf_misebin_pins
+  changed_when: false
+  become: false
+
+- name: "Compfuzor: export target tool pins"
+  ansible.builtin.set_fact:
+    ENV: "{{ ENV | default({}) | combine({(item.item.key | upper | replace('-', '_') ~ '_BIN'): item.stdout | trim}) }}"
+    ENV_LIST: "{{ ENV_LIST | default([]) | union([item.item.key | upper | replace('-', '_') ~ '_BIN']) }}"
+  loop: "{{ _cf_misebin_pins.results }}"

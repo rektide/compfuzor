@@ -14,12 +14,12 @@
 : "${FSTAB_OPTIONS_JSON:?FSTAB_OPTIONS_JSON is required (env from DIR/etc/fstab.options.json)}"
 
 if [ "$(id -u)" -ne 0 ]; then
-  _cf_node_select
+  _cf_misebin_select node
   exec sudo -n env \
     FSTAB_OPTIONS_JSON="$FSTAB_OPTIONS_JSON" \
     NODE_BIN="$NODE_BIN" \
     "$0" "$@"
 fi
 
-_cf_node "$DIR/bin/fstab-options.ts" --fstab "${FSTAB:-/etc/fstab}" --spec "$FSTAB_OPTIONS_JSON"
+_cf_misebin node "$DIR/bin/fstab-options.ts" --fstab "${FSTAB:-/etc/fstab}" --spec "$FSTAB_OPTIONS_JSON"
 echo "install-fstab-options: drift check: bin/status-fstab-options.ts"

@@ -618,7 +618,7 @@ REFINES = {
 #: Helper-specific implication policy used by the ``helpers`` value preset.
 HELPER_IMPLICATIONS = {"report": ("loud",)}
 #: Canonical helper emission order and allowed helper names.
-HELPER_REGISTRY = ("env", "setopts", "loud", "report", "guard", "nodebin")
+HELPER_REGISTRY = ("env", "setopts", "loud", "report", "guard", "misebin")
 
 
 #: Fixed pipeline declarations keyed by public preset name.

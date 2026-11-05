@@ -24,7 +24,7 @@
 : "${FSTAB_OPTIONS_JSON:?FSTAB_OPTIONS_JSON is required (env from DIR/etc/fstab.options.json)}"
 
 if [ "$(id -u)" -ne 0 ]; then
-  _cf_node_select
+  _cf_misebin_select node
   exec sudo -n env \
     FSTAB_OPTIONS_JSON="$FSTAB_OPTIONS_JSON" \
     NODE_BIN="$NODE_BIN" \
@@ -36,7 +36,7 @@ _skipped=0
 
 # Capture first: a failing process substitution used to look like an empty,
 # successful plan. Validation must complete before any remount begins.
-_plan="$(_cf_node "$DIR/bin/fstab-options.ts" --spec "$FSTAB_OPTIONS_JSON" --plan)"
+_plan="$(_cf_misebin node "$DIR/bin/fstab-options.ts" --spec "$FSTAB_OPTIONS_JSON" --plan)"
 if [ -z "$_plan" ]; then
   echo "apply-fstab-options: no asserted options to apply"
   exit 0

@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-HELPER = ROOT / "files/_helpers/nodebin"
+HELPER = ROOT / "files/misebin/resolve.sh"
 
 
 def executable(path, body):
@@ -16,7 +16,7 @@ def executable(path, body):
 
 
 def test_resolver():
-    with tempfile.TemporaryDirectory(dir="/tmp/opencode", prefix="nodebin-") as tmp:
+    with tempfile.TemporaryDirectory(dir="/tmp/opencode", prefix="misebin-") as tmp:
         root = Path(tmp)
         tools = root / "tools"
         tools.mkdir()
@@ -24,7 +24,7 @@ def test_resolver():
         # PATH Node exists but lacks TS. No version-number assumption.
         executable(tools / "node", "exit 1")
         executable(tools / "getent", f"printf 'invoker:x:1:1::%s:/bin/bash\\n' {str(home)!r}")
-        for tool in ("cut", "id", "sort"):
+        for tool in ("cut", "id", "sort", "readlink"):
             (tools / tool).symlink_to(f"/usr/bin/{tool}")
         real = home / ".local/share/mise/installs/node/26.13.0/bin/node"
         older = home / ".local/share/mise/installs/node/9.0.0/bin/node"
@@ -33,9 +33,9 @@ def test_resolver():
         env = {**os.environ, "PATH": str(tools), "SUDO_USER": "invoker"}
         env.pop("NODE_BIN", None)
 
-        def run(extra=None):
+        def run(extra=None, tool="node", check="node-typescript"):
             return subprocess.run(
-                ["/bin/bash", "-c", 'source "$1"; _cf_node_resolve', "test", str(HELPER)],
+                ["/bin/bash", "-c", 'source "$1"; _cf_misebin_resolve "$2" "$3"', "test", str(HELPER), tool, check],
                 env={**env, **(extra or {})}, capture_output=True, text=True,
             )
 
@@ -45,16 +45,21 @@ def test_resolver():
         assert run({"NODE_BIN": str(older)}).stdout.strip() == str(older)
         bad = run({"NODE_BIN": str(root / "missing")})
         assert bad.returncode != 0 and "re-render" in bad.stderr
-        # Shim resolution must return process.execPath, not the shim path.
-        executable(tools / "node", f"printf '%s' {str(real)!r}")
-        assert run().stdout.strip() == str(real)
+        # An executable in shims must never itself be pinned. Without a
+        # usable mise command, fallback discovery selects a real installation.
+        shim = root / "shims/node"
+        executable(shim, "exit 0")
+        assert run({"NODE_BIN": str(shim)}).returncode != 0
+        python = tools / "python"
+        executable(python, "exit 0")
+        assert run(tool="python", check="executable").stdout.strip() == str(python)
         executable(tools / "node", "exit 1")
         real.unlink()
         older.unlink()
         failed = run()
-        assert failed.returncode != 0 and "no Node" in failed.stderr
+        assert failed.returncode != 0 and "no usable node" in failed.stderr
 
 
 if __name__ == "__main__":
     test_resolver()
-    print("ok: nodebin explicit pin, capability failure, sudo home, numeric versions, shim realpath")
+    print("ok: misebin tool selection, capability failure, sudo home, numeric versions, shim refusal")

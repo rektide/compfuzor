@@ -4,7 +4,7 @@ import sys
 
 sys.path.insert(0, "library/filter_plugins")
 
-from helpers import HELPERS_DESCRIPTIONS, helper_comment, resolve_helpers  # noqa: E402
+from helpers import HELPERS_DESCRIPTIONS, helper_comment, resolve_helpers, resolve_helper_specs  # noqa: E402
 
 
 DEFAULT = ["env", "setopts", "loud"]
@@ -88,8 +88,11 @@ def test_unknown_helper_names_are_dropped_by_the_preset():
     )
 
 
-def test_nodebin_is_opt_in():
-    check("nodebin opt-in", resolve_bin_helpers({"helpers": ["nodebin"]}), DEFAULT + ["nodebin"])
+def test_misebin_is_opt_in():
+    selection = {"name": "misebin", "args": {"tools": {"node": {"check": "node-typescript"}}}}
+    check("misebin opt-in", resolve_bin_helpers({"helpers": [selection]}), DEFAULT + ["misebin"])
+    specs = resolve_helper_specs([[selection], [{"name": "misebin", "args": {"tools": {"python": {}}}}]])
+    check("helper arguments compose", specs, [{"name": "misebin", "args": {"tools": {"node": {"check": "node-typescript"}, "python": {}}}}])
 
 
 def test_helper_comment_formats():
@@ -112,4 +115,4 @@ if __name__ == "__main__":
     test_base_and_author_layers_remain_explicit()
     test_unknown_helper_names_are_dropped_by_the_preset()
     test_helper_comment_formats()
-    test_nodebin_is_opt_in()
+    test_misebin_is_opt_in()

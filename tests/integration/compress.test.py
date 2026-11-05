@@ -43,7 +43,7 @@ def test_compression():
         assert 'export NODE_BIN="/' in env and "/shims/" not in env
         for leaf in ("install-fstab-options.sh", "apply-fstab-options.sh", "uninstall-fstab-options.sh"):
             script = (nano / "bin" / leaf).read_text()
-            assert "_cf_node_resolve()" in script
+            assert "_cf_misebin_resolve()" in script
             run(["bash", "-n", str(nano / "bin" / leaf)])
 
         # One multi-mount pass; root selection and all unrelated text survive.

@@ -8,8 +8,8 @@
   tags: ['vars', 'always']
 - import_tasks: compfuzor/vars_env.tasks
   tags: ['vars', 'always']
-- import_tasks: compfuzor/gen_nodebin.tasks
-  when: NODE_BIN_PIN | default(false) | bool
+- import_tasks: compfuzor/gen_misebin.tasks
+  when: MISE_BIN_PINS | default({}) | length > 0
   tags: ['vars', 'always']
 - import_tasks: compfuzor/sub_attribution.tasks
   tags: ['vars', 'always']
