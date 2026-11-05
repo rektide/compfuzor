@@ -220,6 +220,7 @@ already represented by the broad scope when deriving the nested action:
 | `build-go.sh` | `GO` | `BUILD` | `GO`, `GO:BUILD` |
 | `install-kernel-cmdline.sh` | `KERNEL` | `INSTALL_CMDLINE` | `KERNEL`, `KERNEL:INSTALL_CMDLINE` |
 | `install-rust-user.sh` | `RUST` | `INSTALL` | `RUST`, `RUST:INSTALL` |
+| `clean-rust.sh` | `RUST` | `CLEAN` | `RUST`, `RUST:CLEAN` |
 
 Explicit `bypass` scalar/list entries extend automatic entries, preserving
 useful global phase guards. `bypass: false` disables both automatic and explicit

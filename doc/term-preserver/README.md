@@ -22,8 +22,10 @@ sources:
 
 [`term-preserver.src.pb`](/term-preserver.src.pb) is a stock `RUST: True`
 deployment at **`/opt/term-preserver-git`**: `bin/` carries the generated
-`build-mise.sh`, `build-rust.sh`, `build.sh`, `install-rust.sh`, `install.sh`
-utilities, `repo` is the source workspace, `etc → /etc/opt/term-preserver-git`.
+build/install utilities (`build-mise.sh`, `build-rust.sh`, `build.sh`,
+`install-rust.sh`, `install.sh`, plus the `clean-rust.sh` /
+`build-cleanup.sh` post-build reclaim pair and the Nov 5 refresh's zim-lane
+and runtime bins), `repo` is the source workspace, `etc → /etc/opt/term-preserver-git`.
 `RUST_COPY` installs a real 0755 `term-preserver` into `GLOBAL_BINS_DIR`
 (`/usr/local/bin`), not a symlink into `target/`.
 
@@ -59,10 +61,17 @@ user-writable, so `bin/install.sh` needs no sudo there (it does locally).
 
 ## State
 
-- **Local (2026-10-21): complete.** Rendered, built, installed; a real-PTY
-  smoke test (relay, OSC passthrough, space-retry, q-quit) passed against
-  `/usr/local/bin/term-preserver`. The earlier improvisations (`/opt/term-preserver`
-  bare binary, `~/.cache/compfuzor/term-preserver` staging) are removed.
+- **Local (2026-11-05): refreshed; target trimmed.** A clean-lane render
+  refreshed `bin/` to current repo state (zim-lane bins, compfuzor-runtime,
+  catalog, `clean-rust.sh` + `build-cleanup.sh`) and the first real
+  keep-bins reclaim removed the target bulk (~190M: deps, build scripts,
+  fingerprints, debug tree) while keeping `target/release/term-preserver`
+  and the installed binaries; the next `bin/build.sh` is a cold full build.
+  Earlier (2026-10-21): rendered, built, installed; a real-PTY smoke test
+  (relay, OSC passthrough, space-retry, q-quit) passed against
+  `/usr/local/bin/term-preserver`. The earlier improvisations
+  (`/opt/term-preserver` bare binary, `~/.cache/compfuzor/term-preserver`
+  staging) are removed.
 - **Deck (2026-11-03): deployed and verified.** The one-time
   `sudo mkdir/chown` of `/opt/term-preserver-git` was already done (deck-owned
   since Oct 21); the Oct 21 render lives there with

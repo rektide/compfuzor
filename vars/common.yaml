@@ -581,12 +581,150 @@ SUBSYSTEM:
             else
                 cargo install ${LOCKED_FLAG:-} --path .
             fi
+        - name: clean-rust.sh
+          bypass: ["CLEAN", "RUST"]
+          basedir: repo
+          generated: |
+            {{ RUST_COMMENT | join2(prefix='# ') }}
+            # Shared body for clean-rust.sh and its build-lane alias
+            # build-cleanup.sh (a symlink via bins_link). Dispatch on the
+            # invoked basename: standalone defaults to keep-bins (trim the
+            # bulk, keep final binaries) with --full/--dry-run flags;
+            # build-cleanup.sh is the post-build reclaim seat, strictly
+            # opt-in via RUST_CLEAN_BUILD (skips loudly otherwise). Final
+            # binaries stay valid through bulk removal: cargo hardlinks
+            # target/<p>/<bin> to deps/<bin>-<hash>, so removing deps keeps
+            # the top-level file -- and the GLOBAL_BINS_DIR symlinks pointing
+            # at it -- intact.
+            if [[ -n "${RUST_PROFILE:-}" ]]; then
+                _target_dir="target/${RUST_PROFILE}"
+            elif [[ -z "${RELEASE+x}" ]] || [[ "${RELEASE:-}" != "debug" ]]; then
+                _target_dir="target/release"
+            else
+                _target_dir="target/debug"
+            fi
+            _profile_name="$(basename "${_target_dir}")"
+            _invoked="$(basename "$0")"
+            _mode="keep-bins"
+            _dry=0
+            if [ "${_invoked}" = "build-cleanup.sh" ]; then
+                # Truthy acceptance (1|true|yes|on, case-insensitive) matches
+                # RUST_COPY/RUST_LOCKED; env.export renders YAML booleans
+                # "True".
+                _gate="${RUST_CLEAN_BUILD:-}"
+                case "${_gate,,}" in
+                    1|true|yes|on) ;;
+                    *)
+                        _cf_report_skip "${_invoked}" "RUST_CLEAN_BUILD not set (post-build reclaim is opt-in)" "rust"
+                        exit 0
+                        ;;
+                esac
+                # The compositor forwards its args to every child; tolerate
+                # anything but the flags we know.
+                for _arg in "$@"; do
+                    case "${_arg}" in
+                        --dry-run) _dry=1 ;;
+                        *) [ "$_cf_loud" = 1 ] && printf 'clean-rust: ignoring %s\n' "${_arg}" >&2 || true ;;
+                    esac
+                done
+            else
+                for _arg in "$@"; do
+                    case "${_arg}" in
+                        --full) _mode="full" ;;
+                        --dry-run) _dry=1 ;;
+                        *) printf 'clean-rust: unknown argument %s\n' "${_arg}" >&2; exit 2 ;;
+                    esac
+                done
+            fi
+            _base="${CARGO_TARGET_DIR:-target}"
+            if [ -n "${CARGO_TARGET_DIR:-}" ]; then
+                printf 'clean-rust: CARGO_TARGET_DIR set; cleaning %s (may be shared)\n' "${_base}" >&2
+            fi
+            if [ ! -d "${_base}" ]; then
+                _cf_report_skip "${_invoked}" "no target dir at ${_base}" "rust"
+                exit 0
+            fi
+            _cf_rust_rm() {
+                _p="$1"
+                [ -e "$_p" ] || return 0
+                _sz="$(du -sh "$_p" 2>/dev/null | cut -f1)"
+                if [ "$_dry" = 1 ]; then
+                    printf 'would remove %s (%s)\n' "$_p" "$_sz" >&2
+                else
+                    printf 'removing %s (%s)\n' "$_p" "$_sz" >&2
+                    rm -rf "$_p"
+                fi
+            }
+            # $1: a directory containing profile dirs -- the target base or a
+            # <triple> subdir. Trims the current profile's bulk and removes
+            # other known profile dirs entirely.
+            _cf_rust_clean_tree() {
+                _root="$1"
+                for _sub in deps build incremental examples tmp .fingerprint; do
+                    _cf_rust_rm "${_root}/${_profile_name}/${_sub}"
+                done
+                for _pd in debug release; do
+                    if [ "${_pd}" = "${_profile_name}" ]; then continue; fi
+                    _cf_rust_rm "${_root}/${_pd}"
+                done
+            }
+            if [ "${_mode}" = "full" ]; then
+                _base_abs="$(cd "${_base}" && pwd)"
+                _linked=""
+                _force="${RUST_CLEAN_FORCE:-}"
+                case "${_force,,}" in
+                    1|true|yes|on) _force=1 ;;
+                    *) _force=0 ;;
+                esac
+                if [ "${_force}" = 0 ]; then
+                    # Scan, don't enumerate: any GLOBAL_BINS_DIR symlink
+                    # resolving into the target tree dangles after --full,
+                    # whatever its name (bin metadata enumeration would miss
+                    # hand-made links and vacuously pass in non-cargo dirs).
+                    for _lnk in "${GLOBAL_BINS_DIR:-/usr/local/bin}"/*; do
+                        if [ -L "${_lnk}" ] && [[ "$(readlink "${_lnk}")" == "${_base_abs}"/* ]]; then
+                            _linked="${_linked} $(basename "${_lnk}")"
+                        fi
+                    done
+                    if [ -n "${_linked}" ]; then
+                        printf 'clean-rust: --full would break installed symlinks into target:%s\n' "${_linked}" >&2
+                        printf 'clean-rust: install with RUST_COPY=true first, or set RUST_CLEAN_FORCE=1 to override\n' >&2
+                        exit 1
+                    fi
+                fi
+                _cf_rust_rm "${_base}"
+                exit 0
+            fi
+            _cf_rust_clean_tree "${_base}"
+            _cf_rust_rm "${_base}/doc"
+            # Cross-compile trees (target/<triple>/...) get the same
+            # treatment; the two-dash glob shape excludes plain dirs.
+            for _t in "${_base}"/*-*-*/; do
+                if [ -d "$_t" ]; then
+                    _cf_rust_clean_tree "${_t%/}"
+                fi
+            done
+            if [ "${_dry}" = 1 ]; then
+                printf 'clean-rust: dry-run; nothing removed\n' >&2
+            else
+                printf 'clean-rust: keep-bins complete; %s now %s\n' "${_base}" "$(du -sh "${_base}" 2>/dev/null | cut -f1)" >&2
+            fi
+        # Post-build reclaim seat: the name classifies as a build leaf, so
+        # bin_composers wires it into build.sh after build-rust.sh (list
+        # order). The symlink shares clean-rust.sh's body, which dispatches
+        # on basename $0; RUST_CLEAN_BUILD gates it (default skip, never a
+        # `run:` so no playbook-time cleaning). dest must stay explicit:
+        # bins_link defaults dest to the link target's basename, not name.
+        - name: build-cleanup.sh
+          link: clean-rust.sh
+          dest: build-cleanup.sh
       ENV: >-
         {{ {} | combine_iff({
           'RUST_BIN': RUST_BIN, 'RUST_PKG': RUST_PKG,
           'RUST_FEATURES': RUST_FEATURES, 'RUST_PROFILE': RUST_PROFILE,
           'RUST_CARGO_ARGS': RUST_CARGO_ARGS, 'RUST_ALL': RUST_ALL,
-          'RUST_LOCKED': RUST_LOCKED, 'RUST_COPY': RUST_COPY
+          'RUST_LOCKED': RUST_LOCKED, 'RUST_COPY': RUST_COPY,
+          'RUST_CLEAN_BUILD': RUST_CLEAN_BUILD, 'RUST_CLEAN_FORCE': RUST_CLEAN_FORCE
         }) }}
       PKGS: "{{ RUST_PKGS | default([]) }}"
       TOOL_VERSIONS:
