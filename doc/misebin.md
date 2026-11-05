@@ -101,7 +101,8 @@ whole caller environment with `sudo -E` as an interpreter-selection shortcut.
 
 Aggregate `status.sh` honors a `NODE_BIN` pin for raw TS reporters. Direct raw
 bins do not acquire these helpers automatically. Their caller must choose the
-runtime explicitly. Current adopter: [compression](/doc/compress/README.md).
+runtime explicitly. Current adopters: [compression](/doc/compress/README.md)
+and the [standalone GRUB receiver](/doc/grub/README.md).
 Tests: [resolver](/tests/integration/misebin.test.py),
 [arguments](/tests/filter_plugins/helpers.test.py), and
 [actual bin rendering](/tests/integration/bin_helpers.test.py).

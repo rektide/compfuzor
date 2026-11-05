@@ -27,6 +27,7 @@
     COMPRESS_ROOT_SUBVOL: "{{ COMPRESS_HOST.root_subvol }}"
     COMPRESS_MOUNTS: "{{ COMPRESS_HOST.mounts }}"
     COMPRESS_ROOTFLAGS: "rw,compress={{COMPRESS}},subvol={{COMPRESS_ROOT_SUBVOL}}"
+    COMPRESS_GRUB_RECEIVER: /etc/opt/grub-main
     KERNEL_PARAMS: "{{ ['rootflags=' ~ COMPRESS_ROOTFLAGS] if COMPRESS_BOOTLOADER == 'systemd-boot' else [] }}"
     FSTAB_OPTIONS: >-
       {%- set result = {} -%}
@@ -44,30 +45,22 @@
     ETC_FILES:
       - name: fstab.options.json
         content: "{{ FSTAB_OPTIONS | to_nice_json }}"
-      - name: rootflags.input.cfg
-        content: "{{ lookup('template', 'files/compress/rootflags.cfg.j2') }}"
+      - name: grub-contribution.json
+        json:
+          rootflags:
+            remove: [ro, subvolid]
+            set: {rw: true, compress: "{{COMPRESS}}", subvol: "{{COMPRESS_ROOT_SUBVOL}}"}
     ENV:
       FSTAB_OPTIONS_JSON: "{{ DIR }}/etc/fstab.options.json"
       COMPRESS_ALGO: "{{COMPRESS_ALGO}}"
       ZSTD_LEVEL: "{{ZSTD_LEVEL}}"
       COMPRESS: "{{COMPRESS}}"
+      GRUB_RECEIVER_DIR: "{{COMPRESS_GRUB_RECEIVER}}"
     ENV_LIST: [FSTAB_OPTIONS_JSON, COMPRESS_ALGO, ZSTD_LEVEL, COMPRESS]
 
-    # CONFIG owns assembly/validation of the GRUB fragment. It stages inside
-    # the deployment, never into /etc/default/grub.d during generation.
-    CONFIG_CONTEXT: canonical
-    CONFIG_CONTEXTS_BYPASS: true
-    CONFIG_INSTALL_OWNER: compress
-    CONFIGS: "{{ _compress_grub_configs if COMPRESS_BOOTLOADER == 'grub' else {} }}"
-    _compress_grub_configs:
-      grub-rootflags.cfg:
-        name: compress-grub
-        processor: concat
-        validate: 'sh -n "$CONFIG_CANDIDATE"'
-        inputs:
-          - file: rootflags.input.cfg
-    BINS: "{{ _compress_bins + (_compress_grub_bins if COMPRESS_BOOTLOADER == 'grub' else []) }}"
-    _compress_bins:
+    # GRUB itself is owned by grub.etc.pb. Only a selected GRUB policy joins
+    # the contributor registration leaf to install.sh; current hosts do not.
+    BINS:
       - name: fstab-options.ts
         raw: true
       - name: status-fstab-options.ts
@@ -78,8 +71,9 @@
         helpers: *mise_node
       - name: apply-fstab-options.sh
         helpers: *mise_node
-    _compress_grub_bins:
-      - name: install-grub-compress.sh
+      - name: install-grub-contribution.sh
+        deployment_rooted: true
+        compose: "{{ COMPRESS_BOOTLOADER == 'grub' }}"
         helpers: *mise_node
     STATUSES: [status-fstab-options.ts]
     README: |
@@ -101,10 +95,9 @@
 
           sudo KERNEL_INSTALL=1 bash bin/install-kernel-bls.sh
 
-      For GRUB, CONFIG stages and validates grub-rootflags.cfg; install copies
-      it to /etc/default/grub.d/90-compfuzor-compress.cfg. To regenerate:
-
-          sudo GRUB_UPDATE=1 bash bin/install-grub-compress.sh
+      For GRUB, first render grub.etc.pb as the receiver. Compression install
+      registers grub-contribution.json with it, staging only. The GRUB
+      receiver's install/apply actions own publication and menu regeneration.
 
       Neither regeneration reboots. /proc/cmdline remains the old boot's
       immutable arguments until reboot, even after live compression changes.

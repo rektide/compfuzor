@@ -39,6 +39,7 @@ def test_compression():
         params = json.loads((nano / "etc/kernel.params.json").read_text())
         assert params == ["rootflags=rw,compress=zstd:5,subvol=/root/default/voodoowarez/amd64"]
         assert "rootflags=" in (nano / "README.md").read_text() or "systemd-boot" in (nano / "README.md").read_text()
+        assert "install-grub-contribution.sh" not in (nano / "bin/install.sh").read_text()
         env = (nano / "env.export").read_text()
         assert 'export NODE_BIN="/' in env and "/shims/" not in env
         for leaf in ("install-fstab-options.sh", "apply-fstab-options.sh", "uninstall-fstab-options.sh"):
@@ -70,28 +71,13 @@ def test_compression():
         grub = root / "grub"
         render(grub, COMPRESS_BOOTLOADER="grub", COMPRESS_ALGO="lzo")
         assert not (grub / "bin/install-kernel-bls.sh").exists()
-        run(["node", str(grub / "bin/config-assemble.sh"), "--context", "canonical", "compress-grub"])
-        cfg = grub / "etc/grub-rootflags.cfg"
-        run(["sh", "-n", str(cfg)])
-        script = '''
-GRUB_CMDLINE_LINUX='loglevel=4 rootflags=ro,compress=zstd:3,space_cache=v2,subvolid=42'
-GRUB_CMDLINE_LINUX_DEFAULT='quiet splash rootflags=subvol=wrong,discard=async'
-. "$1"
-first="$GRUB_CMDLINE_LINUX|$GRUB_CMDLINE_LINUX_DEFAULT"
-. "$1"
-[ "$first" = "$GRUB_CMDLINE_LINUX|$GRUB_CMDLINE_LINUX_DEFAULT" ] || exit 1
-printf '%s\n%s\n' "$GRUB_CMDLINE_LINUX" "$GRUB_CMDLINE_LINUX_DEFAULT"
-'''
-        result = run(["sh", "-c", script, "test", str(cfg)]).splitlines()
-        assert result[1] == "quiet splash", result
-        assert result[0].startswith("loglevel=4 rootflags="), result
-        assert result[0].count("rootflags=") == 1 and "compress=lzo" in result[0]
-        assert "subvol=/root/default/voodoowarez/amd64" in result[0]
-        assert "discard=async" in result[0] and "space_cache=v2" in result[0]
-        assert ",ro," not in result[0] and "wrong" not in result[0]
-        assert "subvolid=" not in result[0]
+        assert not (grub / "bin/install-grub-compress.sh").exists()
+        assert not (grub / "etc/config.spec.json").exists()
+        contribution = json.loads((grub / "etc/grub-contribution.json").read_text())
+        assert contribution["rootflags"]["set"]["compress"] == "lzo"
+        assert (grub / "bin/install-grub-contribution.sh").exists()
 
 
 if __name__ == "__main__":
     test_compression()
-    print("ok: nano policy, Node pin/helpers, multi-mount fstab, GRUB CONFIG assembly, idempotent cmdline merge, lzo")
+    print("ok: nano policy, misebin pin/helpers, multi-mount fstab, GRUB producer isolation, lzo")

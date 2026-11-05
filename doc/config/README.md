@@ -11,7 +11,7 @@ sources:
   - resource: opencode://ses_e53aca82fffevaNEXyE5i6VBwu
     title: Connect the completed Zim substitution deletion to the configuration reading map
   - resource: opencode://ses_e61f4a277ffedFDNqffaqdzpDe
-    title: Connect the optional CONFIG-owned GRUB compression drop-in and bootloader verification
+    title: Connect the standalone CONFIG-owned GRUB receiver, ordinary compression contribution and bootloader verification
   - resource: opencode://ses_e76df39e9ffe6nVLwcdVeTdvqY
     title: Connect automatic block uninstall and transactional retire operation
   - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
@@ -40,9 +40,10 @@ configuration for a selected consumer context.
 
 - [Mise/Zim gen2 adoption](/doc/config/gen2-cutover.md) — live nanomachine
   activation, package gate, runtime boundaries and next ordinary-name promotion.
-- [Btrfs compression and boot policy](/doc/compress/README.md#optional-grub-backend-through-gen_config) —
-  CONFIG stages and validates an optional native GRUB drop-in; installation
-  and boot-menu regeneration remain explicit. Both current hosts use systemd-boot.
+- [Standalone GRUB receiver](/doc/grub/README.md) — ordered settings/kernel
+  contributions, native drop-in delivery and explicit checked menu regeneration;
+  [compression](/doc/compress/README.md#optional-grub-receiver-contribution) is
+  an ordinary producer. Neither current host changes away from systemd-boot.
 - [OpenCode server and CLI facets](/doc/opencode/config.md) — two selectable
   recipes, private adoption of handmade settings, modern assemble/apply actions,
   and portable MCP records shared with mcp-cli.

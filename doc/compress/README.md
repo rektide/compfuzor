@@ -7,7 +7,7 @@ status: active
 modified: {at: '2026-11-05', by: 'model:openai/gpt-6.1-sol#high'}
 sources:
   - resource: opencode://ses_e61f4a277ffedFDNqffaqdzpDe
-    title: Correct nano bootloader inference, preserve root selection, add optional CONFIG GRUB delivery and shared target-pinned Node support, stage nano without privilege
+    title: Correct bootloader inference, preserve root selection, stage nano, then extract standalone GRUB ownership and argument-configured misebin support
   - resource: /compress-etc-fstab.etc.pb
     title: Host policies and staged artifacts
   - resource: /doc/config/consumer-toolkit.md
@@ -117,34 +117,31 @@ current boot; a mismatch there is expected until reboot. Merely rebooting
 does **not** regenerate BLS entries. The live mount options reported by
 `findmnt` are the evidence for current compression, not `/proc/cmdline`.
 
-## Optional GRUB backend through gen_config
+## Optional GRUB receiver contribution
 
-`COMPRESS_BOOTLOADER=grub` opts in to a CONFIG `concat` recipe with shell
-candidate validation. CONFIG stages `grub-rootflags.cfg` inside the deployment;
-it does not write the system drop-in during generation. The install leaf
-assembles the recipe, copies it to
-`/etc/default/grub.d/90-compfuzor-compress.cfg`, and only runs `update-grub`
-when `GRUB_UPDATE=1` is explicitly set:
+[The standalone GRUB receiver](/doc/grub/README.md) owns CONFIG assembly,
+the native defaults fragment, and explicit menu regeneration. Compression
+owns only `etc/grub-contribution.json`. Selecting `COMPRESS_BOOTLOADER=grub`
+joins `install-grub-contribution.sh` to the normal install lane; it registers
+that JSON through the receiver's existing `config-remote.mjs` interface,
+rebuilding staged output only. Set `COMPRESS_GRUB_RECEIVER` for another
+receiver location. Render `grub.etc.pb` first, and use its install/apply actions
+when ready. Registration does not publish or regenerate anything live.
 
-```sh
-sudo GRUB_UPDATE=1 bash bin/install-grub-compress.sh
-```
-
-The sourced drop-in merges rootflags from both `GRUB_CMDLINE_LINUX` variables,
-preserves unrelated options and arguments, and places one final token on
-`GRUB_CMDLINE_LINUX`. It replaces compression and root path, drops the
-conflicting `ro`/numeric-subvolume selector, and is idempotent when sourced
-again. Debian's native `grub-mkconfig` drop-in sourcing was verified on nano;
-generation and sourcing are tested in scratch. **No GRUB configuration was
-installed on either live host.** Drop-in removal is deliberate; the generic
-fstab uninstall leaf does not remove bootloader files or boot parameters.
+Both current hosts keep systemd-boot. On those hosts the contribution file
+is inert and the registration action is not composed. There is no GRUB
+auto-detection, fallback, or native GRUB installer inside compression anymore.
+Superseded rendered GRUB files from the earlier compression-owned experiment
+are not automatically pruned; no such native configuration was installed by
+this session. The generic fstab uninstall still does not remove boot parameters.
 
 ## Verification and history
 
 - [Real render/CONFIG integration test](/tests/integration/compress.test.py)
   checks nano's policy, explicit root path, pinned Node, multi-mount writes,
-  permissions, whitespace, retained subvolume on uninstall, lzo, and GRUB
-  rootflags merging/idempotence. It uses scratch roots, never live fstab.
+   permissions, whitespace, retained subvolume on uninstall, lzo, and GRUB
+   producer isolation. [Receiver integration](/tests/integration/grub.test.py)
+   verifies the cross-deployment flow. Both use scratch roots, never live fstab.
 - [Tool helper tests](/tests/integration/misebin.test.py) exercise sudo-user
   discovery, bad pins, capability failure, real executable resolution, and
   numeric version ordering. [Bin rendering tests](/tests/integration/bin_helpers.test.py)

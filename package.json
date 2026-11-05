@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "check:grub": "vp fmt files/grub tests/grub --check && vp lint files/grub tests/grub",
+    "test:grub": "node --test tests/grub/*.test.ts && python3 tests/integration/grub.test.py",
     "check:sidepkg": "vp fmt files/sidepkg tests/sidepkg --check && vp lint files/sidepkg tests/sidepkg",
     "test:sidepkg": "vitest run tests/sidepkg",
     "check:fuzings": "vp fmt files/fuzings tests/fuzings --check && vp lint files/fuzings tests/fuzings",
