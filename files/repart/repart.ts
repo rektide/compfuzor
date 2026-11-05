@@ -8,11 +8,13 @@
  *   render         copy a tokenized tree and stamp @TOKEN@s into it
  *   format         dry-run a blank-disk layout; persist the draft under var/
  *   pivot          dry-run a live-root migration onto a target; persist draft
- *   write          EXECUTE a draft. The only command that modifies a disk
+ *   write          EXECUTE a disk-layout draft
  *   loop-mount     attach an image file's loop + root partition, privately
  *   loop-unmount   tear down everything `repart loop-mount` created
  *   subvol-path    print where a dated subvolume lives (base/flavor scheme)
  *   btrfs-subvols  list the dated subvolumes on a mounted filesystem
+ *   btrfs-prepare  prepare empty dated root (optionally home) slots
+ *   btrfs-install  install a portable tree into a deliberate root slot
  *   btrfs-default  choose which subvolume boots (btrfs default subvolume)
  *
  * Subvolume scheme: /root/<flavor>/<arch>/<DATE> and /home/<flavor>/<DATE>,
@@ -57,15 +59,18 @@ Commands:
   render         Copy a tokenized tree and stamp @TOKEN@s into it
   format         Dry-run a blank-disk layout; persist the draft
   pivot          Dry-run a live-root migration; persist the draft
-  write          Execute a draft (the ONLY command that modifies a disk)
+  write          Execute a disk-layout draft
   loop-mount     Attach an image file; print its private mountpoint
   loop-unmount   Tear down a mount made by "repart loop-mount"
   subvol-path    Print where a dated subvolume lives
   btrfs-subvols  List the dated subvolumes on a mounted filesystem
+  btrfs-prepare  Prepare empty root (optionally home) slots on mounted btrfs
+  btrfs-install  Install a portable tree into a dated root slot
   btrfs-default  Choose which subvolume boots
 
-Disk changes are always two steps: "format"/"pivot" dry-run and persist a
-draft that touches nothing; "write" later executes it after re-verification.
+Disk-layout changes are two steps: "format"/"pivot" dry-run and persist a
+draft; "write" executes it after re-verification. Mounted btrfs preparation,
+installation, and default selection are separate, directly mutating commands.
 Every flag pairs with a REPART_* environment variable, shown beside it in
 each command's --help; flags always win. Run "repart <command> --help" for
 options, env vars, and examples.`
@@ -152,8 +157,8 @@ intentionally forbidden.`
 
 const WRITE_HELP = `Usage: repart write DRAFT --confirm TARGET
 
-Execute a draft made by "repart format" or "repart pivot". This is the only
-command that modifies disk contents. Before anything runs it re-verifies:
+Execute a disk-layout draft made by "repart format" or "repart pivot".
+Before anything runs it re-verifies:
 the draft digest (nothing edited since preview), the target fingerprint
 (same device, same partition table), the --confirm target matching the
 drafted target, and that the target and its partitions are not mounted.
@@ -235,6 +240,55 @@ The candidate set always uses --base root. Flavor and arch come from
 --flavor/--arch, or REPART_FLAVOR/REPART_ARCH (defaults superbfowle and the
 mapped host architecture).`
 
+const BTRFS_PREPARE_HELP = `Usage: repart btrfs-prepare MOUNT YYYYMMDD [options]
+
+Create an empty root/<flavor>/<arch>/YYYYMMDD btrfs subvolume on an already
+mounted filesystem. Existing EMPTY subvolumes are reusable; ordinary
+directories, occupied slots, symlinks, and installation records are refused.
+Prints the absolute slot path(s), one per line. No formatting, default
+selection, boot changes, or deletion. A failure may leave prepared slots.
+
+MOUNT must be an exact writable btrfs top-level (subvolid=5) mount with no
+nested mounts. Mount it yourself (mount -o subvolid=5 DEVICE MOUNT), or use
+"repart loop-mount IMAGE --subvol /". Targets and dates stay explicit.
+
+Options (flag wins over its REPART_* variable):
+  --home              Also prepare home/<flavor>/YYYYMMDD [REPART_HOME: truthy]
+  --flavor NAME       Scheme flavor (default: superbfowle) [REPART_FLAVOR]
+  --arch ARCH         Architecture (default: mapped host arch) [REPART_ARCH]
+  -h, --help          Show this help`
+
+const BTRFS_INSTALL_HELP = `Usage: repart btrfs-install MOUNT YYYYMMDD --from TREE [options]
+
+Install an independently built directory tree INTO the dated root slot;
+never build at that slot path. Requires an absent or empty root subvolume.
+An existing ordinary directory, occupied slot, or installation record is
+refused. MOUNT has the same top-level/writable/no-nested-mount requirements
+as btrfs-prepare. Root only: home preparation is a separate opt-in command.
+
+Options (flag wins over its REPART_* variable):
+  --from TREE         Portable source tree (required) [REPART_FROM]
+  --method METHOD     auto (default), copy, reflink, snapshot [REPART_METHOD]
+  --flavor NAME       Scheme flavor (default: superbfowle) [REPART_FLAVOR]
+  --arch ARCH         Architecture (default: mapped host arch) [REPART_ARCH]
+  -h, --help          Show this help
+
+auto: GNU cp archive copy, reflinking when possible, real copy otherwise.
+copy: archive copy with reflinks disabled. reflink: require reflinks (no
+fallback). snapshot: require a btrfs source subvolume on the same filesystem,
+without nested subvolumes; destination MUST be absent, not precreated.
+Snapshots are writable. Copy methods preserve ownership, modes, hardlinks,
+symlinks, timestamps, and xattrs (including capabilities); run privileged
+when the source requires it. Keep source and destination quiescent.
+
+Before mutation, an exclusive .YYYYMMDD.install.json record is created next
+to the slot. It remains complete, failed, or installing (interrupted).
+Failures retain partial contents and refuse retries, even if still empty.
+Inspect and explicitly remove/rename both record and partial slot before a
+new attempt; there is no replace, resume, or automatic cleanup. Installation
+is NOT atomic; do not boot or consume a slot before success. Success prints
+the absolute root slot path only. No default or boot changes are made.`
+
 /**
  * Fatal user-facing error: printed as "repart: error: ..." with exit code 2.
  * Distinguished from programming/IO errors, which crash with a stack (exit 1).
@@ -268,14 +322,18 @@ function mappedArch(value) {
 
 /** The arch segment for the subvolume scheme: REPART_ARCH or mapped host arch. */
 function archSegment() {
-  return mappedArch(process.env.REPART_ARCH || hostArch())
+  return schemeSegment(mappedArch(process.env.REPART_ARCH || hostArch()), "architecture")
 }
 
 /** The scheme flavor: REPART_FLAVOR or "superbfowle". Validated on use. */
 function flavorSegment() {
-  const value = process.env.REPART_FLAVOR || "superbfowle"
+  return schemeSegment(process.env.REPART_FLAVOR || "superbfowle", "flavor")
+}
+
+/** A scheme segment is one non-special, non-option path component. */
+function schemeSegment(value, description) {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)) {
-    fail(`invalid flavor '${value}' (use letters, digits, dot, dash, or underscore)`)
+    fail(`invalid ${description} '${value}' (use letters, digits, dot, dash, or underscore)`)
   }
   return value
 }
@@ -300,6 +358,9 @@ function timestamp() {
 /** Validate a YYYYMMDD date or fail. */
 function validDate(value) {
   if (!/^\d{8}$/.test(value)) fail(`bad date '${value}' (want YYYYMMDD)`)
+  const iso = `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
+  const date = new Date(`${iso}T00:00:00Z`)
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== iso) fail(`bad calendar date '${value}'`)
   return value
 }
 
@@ -475,7 +536,7 @@ async function renderCommand(args, { internal = false } = {}) {
   const flavor = flavorSegment()
   const tokens = new Map([
     ["DATE", validDate(setting(values, "date") || today())],
-    ["ARCH", mappedArch(setting(values, "arch") || hostArch())],
+    ["ARCH", schemeSegment(mappedArch(setting(values, "arch") || hostArch()), "architecture")],
     ["SWAP", setting(values, "swap") || "16G"],
     ["ROOT_PREFIX", `/root/${flavor}`],
     ["HOME_PREFIX", `/home/${flavor}`],
@@ -876,9 +937,9 @@ async function loopUnmountCommand(args) {
  * computation against the base/flavor/arch/date rules — no filesystem access.
  * root base carries the arch segment; home base does not.
  */
-function subvolPath(base, date, flavor) {
-  const f = flavor || flavorSegment()
-  return base === "home" ? `/home/${f}/${date}` : `/root/${f}/${archSegment()}/${date}`
+function subvolPath(base, date, flavor, arch = archSegment()) {
+  const f = schemeSegment(flavor || flavorSegment(), "flavor")
+  return base === "home" ? `/home/${f}/${date}` : `/root/${f}/${schemeSegment(arch, "architecture")}/${date}`
 }
 
 /** Parse `btrfs subvolume list` output into {id, path} pairs. */
@@ -895,9 +956,9 @@ async function listSubvolumes(mountpoint) {
  * Everything not matching root/<flavor>/<arch>/YYYYMMDD or
  * home/<flavor>/YYYYMMDD is invisible to this toolkit by design.
  */
-async function knownSubvols(mountpoint, base, flavor) {
-  const f = flavor || flavorSegment()
-  const rootBase = `root/${f}/${archSegment()}/`
+async function knownSubvols(mountpoint, base, flavor, arch = archSegment()) {
+  const f = schemeSegment(flavor || flavorSegment(), "flavor")
+  const rootBase = `root/${f}/${schemeSegment(arch, "architecture")}/`
   const homeBase = `home/${f}/`
   const volumes = await listSubvolumes(mountpoint)
   return volumes.flatMap(({ id, path }) => {
@@ -915,6 +976,7 @@ async function subvolPathCommand(args) {
   const { values, positionals } = parsed(args, {
     base: { type: "string" },
     flavor: { type: "string" },
+    arch: { type: "string" },
     help: { type: "boolean", short: "h" },
   })
   if (values.help) {
@@ -924,7 +986,7 @@ async function subvolPathCommand(args) {
   if (positionals.length > 1) fail("subvol-path accepts at most one date")
   const base = baseSegment(setting(values, "base") || "root")
   const flavor = setting(values, "flavor") || flavorSegment()
-  console.log(subvolPath(base, validDate(positionals[0] || process.env.REPART_DATE || today()), flavor))
+  console.log(subvolPath(base, validDate(positionals[0] || process.env.REPART_DATE || today()), flavor, mappedArch(setting(values, "arch") || hostArch())))
 }
 
 /** `repart btrfs-subvols MOUNT`: TSV of dated subvolumes, root rows first. */
@@ -932,6 +994,7 @@ async function btrfsSubvolsCommand(args) {
   const { values, positionals } = parsed(args, {
     base: { type: "string" },
     flavor: { type: "string" },
+    arch: { type: "string" },
     help: { type: "boolean", short: "h" },
   })
   if (values.help) {
@@ -943,7 +1006,7 @@ async function btrfsSubvolsCommand(args) {
   if (base !== "root" && base !== "home" && base !== "all") fail(`invalid --base '${base}' (want root, home, or all)`)
   const flavor = setting(values, "flavor") || flavorSegment()
   const mountpoint = await directory(positionals[0], "mount")
-  const subvols = await knownSubvols(mountpoint, base, flavor)
+  const subvols = await knownSubvols(mountpoint, base, flavor, mappedArch(setting(values, "arch") || hostArch()))
   const defaultOutput = await commandOutput("btrfs", ["subvolume", "get-default", mountpoint], true)
   const defaultPath = `/${defaultOutput.match(/ path (.+)$/)?.[1] || ""}`
   console.log("kind\tdate\tpath\tdefault")
@@ -961,6 +1024,7 @@ async function btrfsSubvolsCommand(args) {
 async function btrfsDefaultCommand(args) {
   const { values, positionals } = parsed(args, {
     flavor: { type: "string" },
+    arch: { type: "string" },
     help: { type: "boolean", short: "h" },
   })
   if (values.help) {
@@ -971,13 +1035,207 @@ async function btrfsDefaultCommand(args) {
   const mountpoint = await directory(positionals[0], "mount")
   const selector = positionals[1]
   const flavor = setting(values, "flavor") || flavorSegment()
-  const subvols = await knownSubvols(mountpoint, "root", flavor)
+  const arch = mappedArch(setting(values, "arch") || hostArch())
+  const subvols = await knownSubvols(mountpoint, "root", flavor, arch)
   const target = selector === "latest"
     ? subvols.sort((a, b) => a.path.localeCompare(b.path)).at(-1)
-    : subvols.find((subvol) => subvol.path === (isAbsolute(selector) ? selector : subvolPath("root", validDate(selector), flavor)))
+    : subvols.find((subvol) => subvol.path === (isAbsolute(selector) ? selector : subvolPath("root", validDate(selector), flavor, arch)))
   if (!target) fail(selector === "latest" ? "no known root-base subvolumes" : `not an exact known root-base subvolume path: ${selector}`)
   await run("btrfs", ["subvolume", "set-default", target.id, mountpoint])
   note("btrfs-default", `default subvolume set to ${target.path} (id ${target.id})`)
+}
+
+/** Missing is meaningful here; permission and other IO errors are not absence. */
+async function maybeLstat(path) {
+  try {
+    return await lstat(path)
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined
+    throw error
+  }
+}
+
+/** Verify an exact, writable top-level mount, not just a path on btrfs. */
+async function mountedTopLevel(path) {
+  const mountpoint = await directory(path, "mount")
+  const output = await commandOutput("findmnt", [
+    "--json", "--submounts", "--mountpoint", mountpoint,
+    "--output", "TARGET,FSTYPE,FSROOT,OPTIONS,UUID",
+  ])
+  const mounts = JSON.parse(output).filesystems
+  const mount = mounts?.[0]
+  if (mounts?.length !== 1 || mount.target !== mountpoint || mount.fstype !== "btrfs" || mount.fsroot !== "/") {
+    fail("MOUNT must be an exact btrfs top-level mount (mount -o subvolid=5)")
+  }
+  if (!mount.options?.split(",").includes("rw")) fail("MOUNT must be writable")
+  if (mount.children?.length) fail("MOUNT must have no nested mounts")
+  if (await commandOutput("btrfs", ["inspect-internal", "rootid", mountpoint]) !== "5") {
+    fail("MOUNT must expose the top-level subvolume (subvolid=5)")
+  }
+  return { mountpoint, uuid: mount.uuid }
+}
+
+/** Never traverse a symlink in the scheme path, including dangling links. */
+async function checkSlotPath(mountpoint, schemePath) {
+  let path = mountpoint
+  for (const segment of schemePath.slice(1).split("/")) {
+    path = join(path, segment)
+    const info = await maybeLstat(path)
+    if (!info) break
+    if (info.isSymbolicLink() || !info.isDirectory()) fail(`slot path component is not a real directory: ${path}`)
+  }
+  return join(mountpoint, schemePath.slice(1))
+}
+
+/** Create checked ordinary parents only; never replace an existing component. */
+async function createSlotParents(mountpoint, schemePath) {
+  let path = mountpoint
+  for (const segment of schemePath.slice(1).split("/").slice(0, -1)) {
+    path = join(path, segment)
+    try {
+      await mkdir(path)
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error
+    }
+    const info = await lstat(path)
+    if (info.isSymbolicLink() || !info.isDirectory()) fail(`slot parent is not a real directory: ${path}`)
+  }
+}
+
+function installRecordPath(slot) {
+  return join(dirname(slot), `.${basename(slot)}.install.json`)
+}
+
+async function rejectInstallRecord(slot) {
+  const record = installRecordPath(slot)
+  if (await maybeLstat(record)) fail(`installation record already exists; inspect before reuse: ${record}`)
+}
+
+/** An ordinary empty directory is NOT an empty slot. No destructive conversion. */
+async function inspectEmptySlot(slot) {
+  const info = await maybeLstat(slot)
+  if (!info) return false
+  if (info.isSymbolicLink() || !info.isDirectory()) fail(`slot is not a real directory: ${slot}`)
+  await run("btrfs", ["subvolume", "show", slot])
+  if ((await readdir(slot)).length) fail(`slot is occupied: ${slot}`)
+  const property = await commandOutput("btrfs", ["property", "get", "-ts", slot, "ro"])
+  if (property !== "ro=false") fail(`empty slot must be writable: ${slot}`)
+  return true
+}
+
+/** Shared mounted-slot options; MOUNT and date are always explicit. */
+function slotOptions() {
+  return {
+    flavor: { type: "string" },
+    arch: { type: "string" },
+    help: { type: "boolean", short: "h" },
+  }
+}
+
+function slotScheme(values, date) {
+  return {
+    date: validDate(date),
+    flavor: schemeSegment(setting(values, "flavor") || flavorSegment(), "flavor"),
+    arch: schemeSegment(mappedArch(setting(values, "arch") || hostArch()), "architecture"),
+  }
+}
+
+/** Prepare only; no format, default selection, boot changes, or cleanup. */
+async function btrfsPrepareCommand(args) {
+  const { values, positionals } = parsed(args, { ...slotOptions(), home: { type: "boolean" } })
+  if (values.help) return console.log(BTRFS_PREPARE_HELP)
+  if (positionals.length !== 2) fail("btrfs-prepare needs explicit MOUNT and YYYYMMDD")
+  const { date, flavor, arch } = slotScheme(values, positionals[1])
+  const { mountpoint } = await mountedTopLevel(positionals[0])
+  const slots = []
+  // Preflight every requested slot before creating anything, including root.
+  for (const base of settingBool(values, "home") ? ["root", "home"] : ["root"]) {
+    const schemePath = subvolPath(base, date, flavor, arch)
+    const slot = await checkSlotPath(mountpoint, schemePath)
+    await rejectInstallRecord(slot)
+    const exists = await inspectEmptySlot(slot)
+    slots.push({ schemePath, slot, exists })
+  }
+  for (const { schemePath, slot, exists } of slots) {
+    await createSlotParents(mountpoint, schemePath)
+    await checkSlotPath(mountpoint, schemePath)
+    await rejectInstallRecord(slot)
+    if (!exists) await run("btrfs", ["subvolume", "create", slot])
+    else await inspectEmptySlot(slot)
+    note("btrfs-prepare", `${exists ? "reused empty" : "created"} slot ${slot}`)
+  }
+  for (const { slot } of slots) console.log(slot)
+}
+
+function atOrBelow(path, parent) {
+  const local = relative(parent, path)
+  return local === "" || (!isAbsolute(local) && local !== ".." && !local.startsWith(`..${sep}`))
+}
+
+/** Direct installation with an exclusive, durable completion/failure record. */
+async function btrfsInstallCommand(args) {
+  const { values, positionals } = parsed(args, {
+    ...slotOptions(), from: { type: "string" }, method: { type: "string" },
+  })
+  if (values.help) return console.log(BTRFS_INSTALL_HELP)
+  if (positionals.length !== 2 || !setting(values, "from")) fail("btrfs-install needs MOUNT YYYYMMDD --from TREE")
+  const { date, flavor, arch } = slotScheme(values, positionals[1])
+  const method = setting(values, "method") || "auto"
+  if (!["auto", "copy", "reflink", "snapshot"].includes(method)) fail(`unknown install method: ${method}`)
+  const from = await directory(setting(values, "from"), "source tree")
+  const { mountpoint, uuid } = await mountedTopLevel(positionals[0])
+  const schemePath = subvolPath("root", date, flavor, arch)
+  const slot = await checkSlotPath(mountpoint, schemePath)
+  if (atOrBelow(slot, from) || atOrBelow(from, slot)) fail("source tree and root slot must not overlap")
+  await rejectInstallRecord(slot)
+  const exists = await inspectEmptySlot(slot)
+  if (method === "snapshot") {
+    if (exists) fail("snapshot requires an absent slot; use auto/copy/reflink for a prepared empty slot")
+    await run("btrfs", ["subvolume", "show", from])
+    const sourceMounts = JSON.parse(await commandOutput("findmnt", ["--json", "--target", from, "--output", "FSTYPE,UUID"])).filesystems
+    if (!uuid || sourceMounts?.length !== 1 || sourceMounts[0].fstype !== "btrfs" || sourceMounts[0].uuid !== uuid) {
+      fail("snapshot source must be on the same btrfs filesystem as MOUNT")
+    }
+    if (await commandOutput("btrfs", ["subvolume", "list", "-o", from])) {
+      fail("snapshot source contains nested subvolumes; snapshots are not recursive")
+    }
+  }
+
+  await createSlotParents(mountpoint, schemePath)
+  await checkSlotPath(mountpoint, schemePath)
+  const record = installRecordPath(slot)
+  const metadata = { version: 1, status: "installing", method, source: from, slot, started: new Date().toISOString() }
+  // wx refuses even a dangling symlink and serializes cooperating installers.
+  await writeFile(record, `${JSON.stringify(metadata, null, 2)}\n`, { flag: "wx", mode: 0o600 })
+  try {
+    // Recheck after taking the record: never merge into a newly occupied slot.
+    const nowExists = await inspectEmptySlot(slot)
+    if (nowExists !== exists) fail("slot changed during installation preflight")
+    if (method === "snapshot") {
+      await run("btrfs", ["subvolume", "snapshot", from, slot])
+    } else {
+      if (!exists) await run("btrfs", ["subvolume", "create", slot])
+      const reflink = method === "copy" ? "never" : method === "reflink" ? "always" : "auto"
+      await run("cp", ["--archive", "--preserve=xattr", `--reflink=${reflink}`, "--", `${from}/.`, slot])
+    }
+    metadata.status = "complete"
+    metadata.finished = new Date().toISOString()
+    await writeFile(record, `${JSON.stringify(metadata, null, 2)}\n`)
+  } catch (error) {
+    note("btrfs-install", `incomplete slot retained at ${slot}; inspect ${record}; no cleanup or retry performed`)
+    metadata.status = "failed"
+    metadata.error = error.message
+    // If this update fails, the exclusive record still blocks reuse. Preserve
+    // both errors rather than hiding the operation that originally failed.
+    try {
+      await writeFile(record, `${JSON.stringify(metadata, null, 2)}\n`)
+    } catch (recordError) {
+      throw new AggregateError([error, recordError], `installation and failure-record update failed: ${record}`)
+    }
+    throw error
+  }
+  note("btrfs-install", `installed ${from} into ${slot} (${method}); completion record ${record}`)
+  console.log(slot)
 }
 
 /** Flat dispatch: one command word, one function. */
@@ -990,6 +1248,8 @@ const COMMANDS = {
   "loop-unmount": loopUnmountCommand,
   "subvol-path": subvolPathCommand,
   "btrfs-subvols": btrfsSubvolsCommand,
+  "btrfs-prepare": btrfsPrepareCommand,
+  "btrfs-install": btrfsInstallCommand,
   "btrfs-default": btrfsDefaultCommand,
 }
 
