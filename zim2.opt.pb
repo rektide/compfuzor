@@ -291,6 +291,8 @@
         comment: Fish-like autosuggestions. Set ZSH_AUTOSUGGEST_MANUAL_REBIND=1 for performance.
       - source: https://github.com/lukechilds/zsh-better-npm-completion
         phase: late
+        enabled: false
+        comment: Disabled deliberately; generic TAB completion otherwise spawns npm. Matches the ordinary Zim roster.
       - source: zsh-users/zsh-history-substring-search
         phase: late
         enabled: false
@@ -350,6 +352,8 @@
             source "${ZIM_HOME}/init.zsh"
           }
           export ZSH_AUTOSUGGEST_MANUAL_REBIND=1
+          # Match the ordinary host's empty-prompt TAB behavior.
+          zstyle ':completion:*' insert-tab true
     ARCH_PKGS:
       - bat
       - eza
