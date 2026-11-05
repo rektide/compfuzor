@@ -120,3 +120,27 @@ target-specific fstab creation, home/data layout policy, received-snapshot
 promotion, and real disposable-filesystem/boot testing. Automatic deletion,
 snapshot pruning, formatting during installation, and default changes during
 installation are not part of this toolkit slice.
+
+### Existing image variants and entry points
+
+The `disk` sample already declares dated root/home subvolumes through the
+canonical repart definitions. **The `desktop` raw image still uses a flat
+btrfs root in this slice.** Shipping the maintenance toolkit there does not
+move that OS into a slot or change its boot layout. Aligning the raw desktop
+layout remains separate work; the slot-installer path here serves directory
+tree delivery.
+
+Use the repart toolkit as the root-slot installation entry point. The older
+`tree-install` multicall mode in `machine-install.ts` is an arbitrary-path
+installer, not a scheme-aware root deployment workflow; its backing check and
+snapshot/reflink assumptions still need attention before wider use. Machined
+installation remains distinct and does not need to select a filesystem default.
+
+### Mid-build review
+
+[Astra's independent midway review](opencode://ses_e5377d8a3ffeXcHbgs6h58nZDi)
+supported the separation of portable builds, slot installation, and activation.
+It identified source mount boundaries and selection of incomplete slots as
+pre-completion safety requirements; these were returned to the slot builder.
+It also prompted the explicit raw-desktop boundary above. Final review and
+completed verification evidence are still pending.
