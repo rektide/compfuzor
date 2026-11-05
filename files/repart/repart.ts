@@ -240,7 +240,9 @@ can be checked. The selector must resolve to an exact known root-base
 subvolume: a date, an absolute subvolume path, or "latest" (highest date).
 Home subvolumes are never valid defaults. No output; narration on stderr.
 Failed, interrupted, and invalid installation records block selection;
-latest skips those candidates. Legacy slots without records remain usable.
+empty slots are also refused regardless of record state. latest skips those
+candidates. Nonempty legacy slots without records remain usable. Contents
+alone are NOT proof of boot readiness.
 Changing this property is atomic, NOT a whole-system rollback or proof of
 bootability. Explicit rootflags=subvol=..., subvolid=..., or equivalent
 boot/mount selectors override the filesystem default.
@@ -1052,16 +1054,18 @@ async function btrfsDefaultCommand(args) {
   for (const subvol of subvols) {
     const slot = await checkSlotPath(mountpoint, subvol.path)
     const state = await slotInstallState(slot)
-    if (state === "untracked" || state === "complete") candidates.push(subvol)
-    else if (selector === "latest") note("btrfs-default", `skipping ${subvol.path}: installation ${state}`)
+    const rejection = !(await readdir(slot)).length ? "slot is empty"
+      : state === "untracked" || state === "complete" ? undefined : `installation ${state}`
+    if (!rejection) candidates.push(subvol)
+    else if (selector === "latest") note("btrfs-default", `skipping ${subvol.path}: ${rejection}`)
     else if (subvol.path === (isAbsolute(selector) ? selector : subvolPath("root", validDate(selector), flavor, arch))) {
-      fail(`cannot select ${subvol.path}: installation ${state}; inspect ${installRecordPath(slot)}`)
+      fail(`cannot select ${subvol.path}: ${rejection}; inspect slot and ${installRecordPath(slot)}`)
     }
   }
   const target = selector === "latest"
     ? candidates.sort((a, b) => a.path.localeCompare(b.path)).at(-1)
     : candidates.find((subvol) => subvol.path === (isAbsolute(selector) ? selector : subvolPath("root", validDate(selector), flavor, arch)))
-  if (!target) fail(selector === "latest" ? "no known root-base subvolumes" : `not an exact known root-base subvolume path: ${selector}`)
+  if (!target) fail(selector === "latest" ? "no eligible known root-base subvolumes" : `not an exact known root-base subvolume path: ${selector}`)
   await run("btrfs", ["subvolume", "set-default", target.id, mountpoint])
   note("btrfs-default", `default subvolume set to ${target.path} (id ${target.id})`)
 }

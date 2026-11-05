@@ -147,8 +147,10 @@
       default marked; `btrfs-default MOUNT 20260817` changes the filesystem
       default, not boot configuration. Default selection requires a writable
       top-level mount, refuses failed/interrupted/invalid installation
-      records, and `latest` skips such candidates. Untracked legacy slots
-      remain selectable; an absent record is not a boot-readiness assertion.
+      records and empty slots regardless of record state. `latest` skips
+      such candidates with diagnostics and fails if none remain eligible.
+      Nonempty untracked legacy slots remain selectable; neither contents
+      nor an absent record is proof of boot readiness.
 
       ## install a portable tree into an existing btrfs filesystem
 

@@ -331,6 +331,9 @@ def test_btrfs_subvols_and_default_keep_data_and_narration_separate(install, tmp
         esac""",
     )
     mountpoint = tmp_path / "mount"; mountpoint.mkdir()
+    for date in ["20260101", "20260817"]:
+        slot = mountpoint / f"root/superbfowle/amd64/{date}"
+        (slot / "usr").mkdir(parents=True)
     mock(mock_bin, "findmnt", f"echo '{json.dumps({'filesystems': [{'target': str(mountpoint), 'fstype': 'btrfs', 'fsroot': '/', 'options': 'rw,subvolid=5'}]})}'")
     shown = run(cli, env, "btrfs-subvols", str(mountpoint))
     assert shown.returncode == 0, shown.stderr
@@ -727,6 +730,8 @@ def test_default_cannot_activate_incomplete_or_invalid_slot_and_latest_skips_it(
     cli, env, _, mountpoint, _, log, registry = slots
     legacy = slot_path(mountpoint, "20261101"); legacy.mkdir(parents=True)
     incomplete = slot_path(mountpoint); incomplete.mkdir()
+    (legacy / "usr").mkdir()
+    (incomplete / "usr").mkdir()
     registry.write_text(json.dumps([str(legacy), str(incomplete)]))
     record = install_record(incomplete)
     record.write_text("bad json" if state == "invalid" else json.dumps({"version": 1, "status": state}))
@@ -745,6 +750,8 @@ def test_default_accepts_completed_record_and_legacy_slot(slots) -> None:
     cli, env, _, mountpoint, _, log, registry = slots
     legacy = slot_path(mountpoint, "20261101"); legacy.mkdir(parents=True)
     complete = slot_path(mountpoint); complete.mkdir()
+    (legacy / "usr").mkdir()
+    (complete / "usr").mkdir()
     registry.write_text(json.dumps([str(legacy), str(complete)]))
     install_record(complete).write_text(json.dumps({"version": 1, "status": "complete"}))
     for selector, expected in [("20261101", "256"), ("latest", "257")]:
@@ -757,6 +764,7 @@ def test_default_accepts_completed_record_and_legacy_slot(slots) -> None:
 def test_default_latest_fails_if_all_candidates_are_incomplete(slots) -> None:
     cli, env, _, mountpoint, _, log, registry = slots
     slot = slot_path(mountpoint); slot.mkdir(parents=True)
+    (slot / "usr").mkdir()
     registry.write_text(json.dumps([str(slot)]))
     install_record(slot).write_text(json.dumps({"version": 1, "status": "failed"}))
     result = run(cli, env, "btrfs-default", str(mountpoint), "latest")
@@ -767,9 +775,43 @@ def test_default_latest_fails_if_all_candidates_are_incomplete(slots) -> None:
 def test_subvolume_paths_with_spaces_cannot_impersonate_scheme_slots(slots) -> None:
     cli, env, _, mountpoint, _, log, registry = slots
     legacy = slot_path(mountpoint); legacy.mkdir(parents=True)
+    (legacy / "usr").mkdir()
     impostor = mountpoint / "unrelated root/superbfowle/amd64/20991231"
     impostor.mkdir(parents=True)
     registry.write_text(json.dumps([str(legacy), str(impostor)]))
     result = run(cli, env, "btrfs-default", str(mountpoint), "latest")
     assert result.returncode == 0, result.stderr
     assert mutations(log) == [["btrfs", "subvolume", "set-default", "256", str(mountpoint)]]
+
+
+@pytest.mark.parametrize("empty_kind", ["prepared", "complete"])
+@pytest.mark.parametrize("nonempty_legacy", [False, True])
+def test_default_refuses_empty_slots_regardless_of_record_and_latest_skips_them(slots, empty_kind, nonempty_legacy) -> None:
+    cli, env, _, mountpoint, source, log, registry = slots
+    if nonempty_legacy:
+        legacy = slot_path(mountpoint, "20261101")
+        (legacy / "usr").mkdir(parents=True)
+        registry.write_text(json.dumps([str(legacy)]))
+    if empty_kind == "prepared":
+        result = run(cli, env, "btrfs-prepare", str(mountpoint), "20261105")
+        assert not install_record(slot_path(mountpoint)).exists()
+    else:
+        result = run(cli, env, "btrfs-install", str(mountpoint), "20261105", "--from", str(source))
+        assert json.loads(install_record(slot_path(mountpoint)).read_text())["status"] == "complete"
+    assert result.returncode == 0, result.stderr
+    assert list(slot_path(mountpoint).iterdir()) == []
+    before = mutations(log)
+    for selector in ["20261105", "/root/superbfowle/amd64/20261105"]:
+        refused = run(cli, env, "btrfs-default", str(mountpoint), selector)
+        assert refused.returncode != 0
+        assert "slot is empty" in refused.stderr
+        assert mutations(log) == before
+    latest = run(cli, env, "btrfs-default", str(mountpoint), "latest")
+    assert "skipping /root/superbfowle/amd64/20261105: slot is empty" in latest.stderr
+    if nonempty_legacy:
+        assert latest.returncode == 0, latest.stderr
+        assert mutations(log)[len(before):] == [["btrfs", "subvolume", "set-default", "256", str(mountpoint)]]
+    else:
+        assert latest.returncode != 0
+        assert "no eligible known root-base subvolumes" in latest.stderr
+        assert mutations(log) == before

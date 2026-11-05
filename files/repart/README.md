@@ -7,7 +7,7 @@ status: active
 generated: { by: 'model:openai/gpt-6.1-sol#high', at: '2026-11-05' }
 sources:
   - resource: opencode://ses_e537ac5d8ffeI5UMtKLgPM5BKA
-    title: Implemented mounted-slot preparation and installation, retained attempt records, source-mount refusal, activation guards, and focused tests
+    title: Implemented mounted-slot preparation and installation, retained attempt records, source-mount refusal, incomplete/empty-slot activation guards, and focused tests
   - resource: /files/repart/repart.ts
     title: CLI implementation and inline help
   - resource: /repart.opt.pb
@@ -87,9 +87,11 @@ power-loss transaction**; never consume an incomplete slot.
 
 `btrfs-default MOUNT DATE|PATH|latest` now also requires a writable top-level
 mount to read those sibling records. Failed, installing, or invalid records
-cannot activate; `latest` skips them. Completed and legacy/untracked slots
-remain eligible. A completed copy or missing legacy record is not proof of
-boot readiness. The older `btrfs-subvols` TSV inventories matching scheme
+cannot activate; empty slots are also refused regardless of installation
+record state. `latest` skips these candidates with diagnostics and fails if
+none remain eligible. Nonempty completed and legacy/untracked slots remain
+eligible. Contents, a completed copy, or a missing legacy record are not proof
+of boot readiness. The older `btrfs-subvols` TSV inventories matching scheme
 slots, including incomplete ones; it is not an eligibility list.
 
 Preparation and installation never format, change defaults, alter boot files,
