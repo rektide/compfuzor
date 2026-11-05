@@ -5,6 +5,9 @@
 {% if not _mise_tools is mapping or _mise_tools | length == 0 %}
 {{ undef(hint='misebin helper requires args.tools: {node: {check: node-typescript}}') | mandatory }}
 {% endif %}
+{% if _mise_tools.keys() | map('upper') | map('replace', '-', '_') | unique | list | length != _mise_tools | length %}
+{{ undef(hint='misebin tool names collide after normalization to environment pin names') | mandatory }}
+{% endif %}
 {% include 'misebin/resolve.sh' %}
 
 _cf_misebin_check() {

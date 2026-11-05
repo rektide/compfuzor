@@ -11,6 +11,8 @@ HELPER = ROOT / "files/misebin/resolve.sh"
 
 def executable(path, body):
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        path.unlink()
     path.write_text("#!/bin/bash\n" + body + "\n")
     path.chmod(0o755)
 
@@ -43,6 +45,17 @@ def test_resolver():
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == str(real), result.stdout
         assert run({"NODE_BIN": str(older)}).stdout.strip() == str(older)
+        # Honor mise's selected version instead of always picking the newest
+        # installation. Under sudo, query as the invoking user via runuser.
+        executable(tools / "id", 'if [ "$1" = -u ]; then echo 0; else echo invoker; fi')
+        executable(tools / "mise", f"printf '%s' {str(older)!r}")
+        log = root / "runuser.log"
+        executable(tools / "runuser", f"printf '%s' \"$*\" > {str(log)!r}\nshift 3\nexec \"$@\"")
+        assert run().stdout.strip() == str(older)
+        assert log.read_text().startswith("-u invoker -- ")
+        (tools / "mise").unlink()
+        (tools / "id").unlink()
+        (tools / "id").symlink_to("/usr/bin/id")
         bad = run({"NODE_BIN": str(root / "missing")})
         assert bad.returncode != 0 and "re-render" in bad.stderr
         # An executable in shims must never itself be pinned. Without a

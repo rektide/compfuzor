@@ -1,9 +1,9 @@
 """Bin helper resolution for compfuzor.
 
-``resolve_helpers`` runs caller-prepared helper layers through the cfmerge
-``helpers`` preset (concat, dedupe, implicate, canonicalize). The caller
-(``files/_bin``) owns bypass and nuclear (``helpers: false``) policy; this
-filter only applies the central fixed preset.
+``resolve_helper_specs`` accepts names or name/args records, merges argument
+data, and delegates helper identity/order/implications to cfmerge's fixed
+``helpers`` preset. ``resolve_helpers`` retains the names-only view. The caller
+(``files/_bin``) owns bypass and nuclear (``helpers: false``) policy.
 
 ``helper_comment`` formats the ``# <name> helper: <description>`` line
 emitted before each helper inclusion in generated bin scripts.

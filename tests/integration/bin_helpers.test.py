@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 
@@ -71,10 +72,10 @@ def render_bins(output: Path, playbook: Path) -> None:
           basedir: false
           bypass: false
           content: printf '%s\\n' "$_cf_loud"
-        - name: node-runtime.sh
+        - name: tool-runtime.sh
           basedir: false
-          helpers: [{{name: misebin, args: {{tools: {{node: {{check: node-typescript}}}}}}}}]
-          content: type _cf_misebin_resolve >/dev/null
+          helpers: [{{name: misebin, args: {{tools: {{node: {{check: node-typescript}}, python: {{}}}}}}}}]
+          content: _cf_misebin python -c 'import sys; print(sys.argv[1])' "two words"
         - name: macro.sh
           basedir: false
           bypass: false
@@ -126,13 +127,18 @@ def test_rendered_helpers() -> None:
             "bypass-false.sh",
             "helpers-false.sh",
             "loud-state.sh",
-            "node-runtime.sh",
+            "tool-runtime.sh",
             "macro.sh",
         }:
             raise AssertionError(f"unexpected rendered scripts: {sorted(scripts)}")
 
         automatic = scripts["build-go.sh"]
-        require(scripts["node-runtime.sh"], "# misebin helper:", "opt-in misebin")
+        require(scripts["tool-runtime.sh"], "# misebin helper:", "opt-in misebin")
+        tools = subprocess.run([str(output / "tool-runtime.sh")], check=True,
+                               env={**os.environ, "PYTHON_BIN": os.path.realpath(sys.executable)},
+                               capture_output=True, text=True)
+        if tools.stdout.strip() != "two words":
+            raise AssertionError(f"generic helper lost arguments: {tools!r}")
         require(automatic, "# report helper:", "automatic bypass")
         require(automatic, "# guard helper:", "automatic bypass")
         require(automatic, '_cf_guard_bypass "GO" "build"', "automatic broad")

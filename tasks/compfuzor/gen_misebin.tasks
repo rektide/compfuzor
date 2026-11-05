@@ -1,4 +1,10 @@
 ---
+- name: "Compfuzor: reject colliding executable pin names"
+  ansible.builtin.assert:
+    that:
+      - MISE_BIN_PINS is mapping
+      - MISE_BIN_PINS.keys() | map('upper') | map('replace', '-', '_') | unique | list | length == MISE_BIN_PINS | length
+
 - name: "Compfuzor: validate target tool pins"
   ansible.builtin.assert:
     that:
