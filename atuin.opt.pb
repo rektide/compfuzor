@@ -3,7 +3,7 @@
 # the tool is a mise-registry binary; no rust toolchain needs to ride in
 # the image). Two pieces:
 #   install-atuin.sh (run: True, playbook time): ensures atuin is pinned
-#     into mise2's shared global config -- conservative and
+#     into mise's shared global config -- conservative and
 #     preserve-existing: probe the SELECTED GLOBAL config from the
 #     deployment dir (a caller's project pin must not fake health), skip
 #     when atuin already resolves so working declarations are never
@@ -18,6 +18,10 @@
     TYPE: atuin
     INSTANCE: main
     RUNTIME_FLOW_EXECUTION: true
+    # Shared mise config root with the house mise setup (same knob and
+    # precedence as mise.opt.pb): install-atuin.sh pins into the global
+    # config shells actually activate. Explicit caller MISE_CONFIG_DIR wins.
+    mise_config_dir: "${XDG_CONFIG_HOME:-$HOME/.config}/mise"
     ZIM_MODULES:
       - name: atuin
         source: atuin.zsh
@@ -32,7 +36,7 @@
         basedir: False
         content: |
           set -e
-          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-$HOME/.config/mise2/config}"
+          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise_config_dir}}}"
           # Controlled cwd: avoids the CALLER's project config overriding
           # the probe. Bounded assumption: the standard deployment DIR has
           # no mise config at or above it; an arbitrarily overridden DIR is

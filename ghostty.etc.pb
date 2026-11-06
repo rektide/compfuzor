@@ -14,7 +14,7 @@
 #
 # CONFIG assembles etc/ghostty.conf from the config.d pieces with the
 # block-in-file
-# processor (zim2.opt.pb's CONFIGS shape): 10-fonts.conf selects the family
+# processor (the Zim host playbooks' config shape): 10-fonts.conf selects the family
 # from FONT_ALIAS through FONTS_CATALOG (fonts_family resolves the Mono family
 # where one exists), 20-window.conf carries size/padding. Window defaults are
 # preserved from the deck's hand-written ghostty config (font-size 20,

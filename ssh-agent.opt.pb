@@ -42,7 +42,7 @@
     ssh_agent_channel: gcr
     # Runtime-relative rendezvous paths, expanded by the loading shell (NOT
     # systemd EnvironmentFile literals -- systemd does no expansion; see
-    # mise2's mise_npm_package_manager note). An inherited SSH_AUTH_SOCK that
+    # mise's mise_npm_package_manager note). An inherited SSH_AUTH_SOCK that
     # still resolves to a unix socket is never clobbered: `ssh -A` agent
     # forwarding and session-provided agents always win. Only unset or stale
     # values fall through to candidate discovery.

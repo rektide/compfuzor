@@ -22,7 +22,7 @@
  * ansible-playbook in system mode so rendering lands in the machine.
  * After the playbook loop, an install-lane phase runs each rendered
  * deployment's bin/install.sh (build+install+user wiring) in the same
- * nspawn context. Default playbooks: mise2.opt.pb zim2.opt.pb. Composes
+ * nspawn context. Default playbooks: mise.opt.pb zim.opt.pb. Composes
  * with snapshots: machinectl clone the base, provision the clone, discard.
  *
  * Cross-fs note: reflink/snapshot never cross btrfs filesystems — a GPT
@@ -59,7 +59,7 @@ const MACHINES_DIR = "/var/lib/machines"
 //   "--setenv=PNPM_HOME=/root/.local/share/pnpm",
 //   "--setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/share/pnpm/bin:/root/.local/share/pnpm",
 // ]
-const DEFAULT_PLAYBOOKS = ["mise2.opt.pb", "zim2.opt.pb"]
+const DEFAULT_PLAYBOOKS = ["mise.opt.pb", "zim.opt.pb"]
 
 /**
  * Run a command to completion, failing loudly with captured output.
@@ -350,8 +350,8 @@ async function resolvePlaybooks(a) {
  * src scope renders beside its /usr/local/src/<name> home. The result is
  * conventional — callers tolerate it not existing.
  *
- * @param {string} pb - playbook filename (e.g. "zim2.opt.pb")
- * @returns {string} deployment path (e.g. "/opt/zim2-main")
+ * @param {string} pb - playbook filename (e.g. "zim.opt.pb")
+ * @returns {string} deployment path (e.g. "/opt/zim-main")
  */
 function deploymentDir(pb) {
   const parts = pb.replace(/\.pb$/, "").split(".")
@@ -469,7 +469,7 @@ async function provisionMachine(a) {
   // (install-apt, build, install-*, install-user as declared). Run them
   // per deployment in the same nspawn context so apt installs, source
   // builds, and dotfile wiring land in the machine. Deployments without
-  // an install.sh (mise2: user wiring lives in its own bins plus zim2's
+  // an install.sh (mise: user wiring lives in its own bins plus zim's
   // channels) skip gracefully; a failing lane fails provisioning with the
   // same per-item semantics as the playbook loop.
   for (const pb of playbooks) {
@@ -494,11 +494,11 @@ async function provisionMachine(a) {
   }
   // Zim contributor imports: ZIM_MODULES materializes fragments plus a
   // register/import bridge per deployment (bin/install-zim-user.sh -> the
-  // zim2 host's install-zim-context.sh import). Nothing else invokes that
+  // zim host's install-zim-context.sh import). Nothing else invokes that
   // bridge; without this sweep provider fragments never reach
-  // ~/.config/zsh/zim2 (observed: providers.d empty, no 90-atuin.conf,
+  // ~/.config/zsh (observed: providers.d empty, no 90-atuin.conf,
   // no 12-mise-pnpm.conf while catalog modules assembled fine). Runs
-  // after ALL lanes so the zim2 host deployment is fully assembled.
+  // after ALL lanes so the zim host deployment is fully assembled.
   for (const pb of playbooks) {
     const dep = deploymentDir(pb)
     const zimUser = `${dep}/bin/install-zim-user.sh`
@@ -507,7 +507,7 @@ async function provisionMachine(a) {
       [
         "--quiet", ...target,
         `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, ...RESOLV_BIND, "--setenv=HOME=/root",
-        "--setenv=ZIM_HOST_DIR=/opt/zim2-main",
+        "--setenv=ZIM_HOST_DIR=/opt/zim-main",
         "/bin/bash", "-c",
         'if [ ! -f "$1" ] || [ ! -d "${ZIM_HOST_DIR:-}" ]; then exit 0; fi\n' +
           `echo "machine-install: ${dep}: zim user import"\n` +

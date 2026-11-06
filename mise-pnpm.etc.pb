@@ -18,19 +18,19 @@
 #
 # This replaces the provision runner's ad-hoc PNPM_HOME/PATH injection:
 # once proven in-machine, etc/provision/<machine> lists mise-pnpm.etc.pb
-# after mise2.opt.pb and the runner's PNPM_ENV block retires.
+# after mise.opt.pb and the runner's PNPM_ENV block retires.
 - hosts: all
   vars:
     TYPE: mise-pnpm
     INSTANCE: main
     RUNTIME_FLOW_EXECUTION: true
-    # Shared mise config root with mise2: `mise use -g pnpm` lands in the
-    # same global config the house mise2 setup activates, so shells see one
-    # toolset.
-    mise2_config_dir: "$HOME/.config/mise2/config"
+    # Shared mise config root with the house mise setup: `mise use -g pnpm`
+    # lands in the same global config mise.opt.pb activates, so shells see
+    # one toolset. Explicit caller MISE_CONFIG_DIR wins at every consumer.
+    mise_config_dir: "${XDG_CONFIG_HOME:-$HOME/.config}/mise"
     ENV:
       PNPM_HOME: "$HOME/.local/share/pnpm"
-      MISE_CONFIG_DIR: "{{mise2_config_dir}}"
+      MISE_CONFIG_DIR: "{{mise_config_dir}}"
     ENV_LIST:
       - PNPM_HOME
       - MISE_CONFIG_DIR
@@ -58,7 +58,7 @@
         bypass: [MISE]
         content: |
           set -e
-          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise2_config_dir}}}"
+          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise_config_dir}}}"
           # Controlled cwd: avoids the CALLER's project config overriding
           # the probe. Bounded assumption: the standard deployment DIR has
           # no mise config at or above it; an arbitrarily overridden DIR is
@@ -123,7 +123,7 @@
         basedir: False
         content: |
           #!/bin/sh
-          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise2_config_dir}}}"
+          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise_config_dir}}}"
           export PNPM_HOME="${PNPM_HOME:-$HOME/.local/share/pnpm}"
           # Self-sufficient since the provision runner retired its env
           # injection: pnpm global ops demand PNPM_HOME's bin dirs ON PATH
@@ -150,7 +150,7 @@
         basedir: False
         content: |
           #!/bin/sh
-          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise2_config_dir}}}"
+          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise_config_dir}}}"
           self="$(readlink -f "$0")"
           npm_bin="$(mise which npm 2>/dev/null)" || npm_bin=""
           if [ -z "$npm_bin" ] || [ ! -e "$npm_bin" ] || [ "$npm_bin" = "/usr/local/bin/npm" ] || [ "$npm_bin" = "$self" ]; then
@@ -164,7 +164,7 @@
         basedir: False
         content: |
           #!/bin/sh
-          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise2_config_dir}}}"
+          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise_config_dir}}}"
           self="$(readlink -f "$0")"
           npx_bin="$(mise which npx 2>/dev/null)" || npx_bin=""
           if [ -z "$npx_bin" ] || [ ! -e "$npx_bin" ] || [ "$npx_bin" = "/usr/local/bin/npx" ] || [ "$npx_bin" = "$self" ]; then

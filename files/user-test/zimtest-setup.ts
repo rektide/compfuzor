@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * zimtest-setup.ts — provision a fresh user-test band account with the
- * zim2 host + mise2 and verify their integration. Operator-side fixture
+ * zim host + mise and verify their integration. Operator-side fixture
  * runner for user-test.etc.pb (beside the user-add/user-status/user-remove
  * factory bins); automates the hand sequence recorded in
  * doc/config/zimtest-native-stack.md:
  *
  *   create (user-test factory) -> stage a target-owned source subset ->
- *   render zim2/mise2 as the target in a clean environment -> generated
+ *   render zim/mise as the target in a clean environment -> generated
  *   installers (canonical registry donor first) -> disable unavailable-tool
  *   modules -> optional mise end-to-end tool proof -> zimtest_account.py
  *
@@ -315,22 +315,22 @@ class Fixture {
   }
 
   install(): void {
-    this.banner(`install zim2 host (canonical registry donor first)`);
+    this.banner(`install zim host (canonical registry donor first)`);
     this.run(
       `zim canonical assemble`,
-      this.userSh(`$HOME/.local/opt/zim2-main/bin/config-assemble.sh --context canonical`),
+      this.userSh(`$HOME/.local/opt/zim-main/bin/config-assemble.sh --context canonical`),
     );
     this.run(
       `zim aggregate install`,
-      this.userSh(`exec $HOME/.local/opt/zim2-main/bin/install.sh`, {
+      this.userSh(`exec $HOME/.local/opt/zim-main/bin/install.sh`, {
         COMPFUZOR_APTLANE_BYPASS: "1",
         COMPFUZOR_ARCHLANE_BYPASS: "1",
       }),
     );
-    this.banner(`install mise2 user lane (bash blocks + zim contribution)`);
+    this.banner(`install mise user lane (bash blocks + zim contribution)`);
     this.run(
-      `mise2 user install`,
-      this.userSh(`$HOME/.local/opt/mise2-main/bin/install-user.sh`),
+      `mise user install`,
+      this.userSh(`$HOME/.local/opt/mise-main/bin/install-user.sh`),
     );
   }
 
@@ -344,12 +344,12 @@ class Fixture {
       this.run(
         `disable ` + module,
         this.userSh(
-          `$HOME/.local/opt/zim2-main/bin/config-inputs.sh disable zimrc/zimrc 55-`
+          `$HOME/.local/opt/zim-main/bin/config-inputs.sh disable zimrc/zimrc 55-`
             + quote(module) + `.conf`,
         ),
       );
     }
-    this.run(`rebuild zim`, this.userSh(`$HOME/.local/opt/zim2-main/bin/install-zim.sh`));
+    this.run(`rebuild zim`, this.userSh(`$HOME/.local/opt/zim-main/bin/install-zim.sh`));
   }
 
   miseTool(): void {
@@ -361,7 +361,7 @@ class Fixture {
     this.run(
       `mise tool install`,
       this.userSh(
-        `export MISE_CONFIG_DIR=$HOME/.config/mise2/config && exec mise use -g `
+        `export MISE_CONFIG_DIR=$HOME/.config/mise && exec mise use -g `
           + quote(this.options.miseTool),
       ),
     );

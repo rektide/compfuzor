@@ -1,5 +1,6 @@
 ---
-# Narrow Debian host baseline for mise2/zim2 and deployed Compfuzor, not the
+# Narrow Debian host baseline for the gen2 mise/zim cutover and deployed
+# Compfuzor, not the
 # much broader BASE/WORKSTATION sets. See doc/debian-baseline.md before use.
 # Non-PKGS gates: a working mise executable; deployed block-in-file standalone;
 # a Node executable with native TypeScript support (Node >=24.11 for these

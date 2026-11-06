@@ -87,7 +87,7 @@
       - BT
       - MEDIA
       - CONTAINER_CORE
-      - ZIM2_HOST
+      - ZIM_HOST_PREREQS
       - SSH
       - WORKSTATION
     # Desktop tier: the console base plus modern KDE (g-maintained sets)
@@ -109,7 +109,7 @@
       - WORKSTATION_KDE_BASE
       - WORKSTATION_KDE
       - SSH
-      - ZIM2_HOST
+      - ZIM_HOST_PREREQS
     ETC_DIRS:
       - mkosi.images/vps-seed
       - mkosi.images/vps-seed/mkosi.extra/usr/lib/systemd/system-preset
@@ -393,27 +393,27 @@
       - name: provision/debos-console
         content: |
           # Provisioning for the console tier machine (mkosi.images/console).
-          mise2.opt.pb
-          zim2.opt.pb
+          mise.opt.pb
+          zim.opt.pb
       - name: provision/debos-desktop
         content: |
           # Provisioning for the desktop tier machine (mkosi.images/desktop):
           # house user setups + the Wayland source stack, built in-machine
           # (their PKGS lanes install build deps; see machine-install.ts).
-          # block-in-file precedes zim2: the config subsystem's processors
+          # block-in-file precedes zim: the config subsystem's processors
           # exec it during config assembly. mise-pnpm precedes all source
           # builds: it owns PNPM_HOME/PATH + a system pnpm (via mise), so
           # lanes stop depending on runner-injected env (retire PNPM_ENV in
           # machine-install.ts once this is proven in-machine). atuin rides
-          # mise2's config too; its zsh module lands via the zimrc channel.
+          # mise's config too; its zsh module lands via the zimrc channel.
           # Policy roles run as playbooks, not runner plumbing:
           # resolved-mdns.etc.pb (fleet mDNS) and ssh-key.etc.pb
           # (operator authorized_keys) close out the list.
-          mise2.opt.pb
+          mise.opt.pb
           mise-pnpm.etc.pb
           atuin.opt.pb
           block-in-file.src.pb
-          zim2.opt.pb
+          zim.opt.pb
           umbriel.src.pb
           vicinae.src.pb
           resolved-mdns.etc.pb
@@ -423,11 +423,11 @@
       # a directory target). Keep both lists in lockstep.
       - name: provision/debos-desktop-tree
         content: |
-          mise2.opt.pb
+          mise.opt.pb
           mise-pnpm.etc.pb
           atuin.opt.pb
           block-in-file.src.pb
-          zim2.opt.pb
+          zim.opt.pb
           umbriel.src.pb
           vicinae.src.pb
           resolved-mdns.etc.pb
@@ -986,9 +986,9 @@
         Research: `design/mdns/research0.sol61m.md` in the compfuzor checkout.
       - **post-build compfuzor against built images**: **v0 exists —
         `machine-install-provision` (multi-call `machine-install`)**
-        runs the user-mode playbooks (default mise2+zim2) inside a machine
+        runs the user-mode playbooks (default mise+zim) inside a machine
         via nspawn direct-exec with the host checkout bind-mounted RO;
-        ZIM2_HOST carries the prereq packages. Open next steps: no nspawn
+        ZIM_HOST_PREREQS carries the prereq packages. Open next steps: no nspawn
         (postinst/chroot against a tree), offline/proxy-aware fetches, a
         provision lane in `install.sh`.
       - **build-dep cleanup for in-image src builds** (DECLINED 2026-10-29):

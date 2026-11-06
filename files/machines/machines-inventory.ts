@@ -10,7 +10,7 @@
  * compfuzor-mkosi-inventory; mkosi's machine tools are expected to consume
  * this system rather than grow their own.
  *
- * Machine records are DROP-INS on the zim2 pattern (inputs + drop-ins +
+ * Machine records are DROP-INS on the Zim config pattern (inputs + drop-ins +
  * assembly), one file per machine, filename = machine name, `key=value`
  * lines, assembled from two inputs (user values win per key):
  *   seed  DIR/etc/machines.d/      playbook-rendered; regenerated —
@@ -320,7 +320,7 @@ async function readDropinDir(dir) {
 }
 
 /**
- * Assemble machine records from the two inputs (zim2 drop-in pattern):
+ * Assemble machine records from the two inputs (Zim config drop-in pattern):
  * seed first, then user — per-key merge with user values winning.
  *
  * @param {string} userDir - resolved user drop-in dir

@@ -2,7 +2,7 @@
 - hosts: all
   vars:
     # Test-account factory: throwaway shell users for rehearsing user-scope
-    # compfuzor installs (zim2/mise2 with USERMODE=True) without polluting
+    # compfuzor installs (zim/mise with USERMODE=True) without polluting
     # real accounts. Users land in a UID/GID band above the normal range
     # (login.defs UID_MAX/GID_MAX is 60000; default band 61000-61199), and
     # the operator gets passwordless sudo TO them (never from them):
@@ -16,7 +16,7 @@
     # other subsystem. user-remove is manual-only.
     #
     # Fixture runner: beside the factory bins, zimtest-setup.ts turns a band
-    # account into a live zim2+mise2 fixture and verifies their integration —
+    # account into a live zim+mise fixture and verifies their integration —
     # user-test factory, target-owned source staging, clean-environment
     # renders as the target, generated installers (canonical registry donor
     # first), unavailable-module disables, optional mise end-to-end tool
@@ -42,7 +42,7 @@
     # execute yet, one mise tool installed globally as the config-root proof).
     zimtest_source: "$HOME/src/compfuzor"
     zimtest_stage_subdir: "src/compfuzor"
-    zimtest_playbooks: "zim2.opt.pb,mise2.opt.pb"
+    zimtest_playbooks: "zim.opt.pb,mise.opt.pb"
     zimtest_disable_modules: "k,zim-atuin,zim-atuin-session,zim-beads,zim-helm,zim-jujutsu,zim-kubectl,zim-timoni"
     zimtest_mise_tool: "just"
     ENV_LIST:
@@ -237,7 +237,7 @@
               echo "user-test: removed $sudoers"
             fi
           done
-      # Fixture runner: fresh band account -> live zim2+mise2 fixture ->
+      # Fixture runner: fresh band account -> live zim+mise fixture ->
       # verified integration. TypeScript (node:util parse-args CLI) via the
       # Node bin template; runs via Node type stripping. Operator-invoked
       # only (never runs at render or install).

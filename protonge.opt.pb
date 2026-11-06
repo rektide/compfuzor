@@ -4,18 +4,18 @@
     TYPE: protonge
     INSTANCE: main
     # GE-Proton (GloriousEggroll's Proton build) for Steam, provisioned as a
-    # mise tool through the mise2 deployment's isolated config root
-    # (mise2.opt.pb). This playbook contributes exactly one tool pin to
-    # mise2's config and owns nothing else there.
+    # mise tool through the house mise deployment's selected config root
+    # (mise.opt.pb). This playbook contributes exactly one tool pin to that
+    # config and owns nothing else there.
     #
     # Integration map -- this tool has NO shell/env surface at all (no shims,
     # no STEAM_EXTRA_COMPAT_TOOL_PATHS, no zim channel):
     #   plugin    augustobmoura/asdf-protonge, an asdf-backend plugin. mise's
-    #             data root is shared (mise2 isolates only the config root),
-    #             so the plugin and install payload are shared with any other
-    #             mise deployment; only the pin is mise2-scoped. The
-    #             mise-plugins/mise-protonge fork is a stale 2024-11 snapshot
-    #             of this same plugin; upstream stays maintained.
+    #             data root is shared, so the plugin and install payload are
+    #             shared with any other mise deployment; only the pin is
+    #             config-scoped. The mise-plugins/mise-protonge fork is a
+    #             stale 2024-11 snapshot of this same plugin; upstream stays
+    #             maintained.
     #   payload   Steam's compatibilitytools.d: the plugin downloads the
     #             GE-Proton release (tarball + sha512sum from GitHub),
     #             extracts it there, and symlinks mise's installs entry at
@@ -35,8 +35,12 @@
     # `asdf uninstall protonge <ver>` while mise manages that version -- the
     # plugin's uninstall removes the compat-dir payload both managers share.
     protonge_plugin_url: https://github.com/augustobmoura/asdf-protonge
-    # mise2 config root (mirrors mise2.opt.pb; override via MISE2_CONFIG_DIR).
-    mise2_config_dir: "${XDG_CONFIG_HOME:-$HOME/.config}/mise2/config"
+    # Config root (mirrors mise.opt.pb's canonical default; override via
+    # MISE_CONFIG_DIR). The retired mise2 experiment's pin lives on as data
+    # at ~/.config/mise2/config/config.toml and is NOT read silently by this
+    # default -- operate on it deliberately by selecting that root via
+    # MISE_CONFIG_DIR, or migrate the pin into the canonical config.
+    mise_config_dir: "${XDG_CONFIG_HOME:-$HOME/.config}/mise"
     # Steam's compat root follows the plugin's own resolution: STEAM_ROOT
     # (default ~/.steam/root, here -> ~/.steam/debian-installation). Override
     # via PROTONGE_STEAM_COMPAT_DIR for e.g. flatpak Steam
@@ -47,22 +51,22 @@
       - protonge_plugin_url
       - protonge_steam_root
       - protonge_steam_compat_dir
-      - mise2_config_dir
+      - mise_config_dir
     STATUSES:
       - status-protonge.sh
     BINS:
       # Operator lane: resolve latest GE-Proton, adopt or install it, pin it
-      # in mise2's global config. Idempotent: re-running with no new release
+      # in the selected global mise config. Idempotent: re-running with no new release
       # is a no-op; a new release downloads, symlinks, and re-pins.
       - name: install-user.sh
         basedir: False
         content: |
           set -e
           # Deferred defaults in the rendered vars carry their own env
-          # overrides (STEAM_ROOT, PROTONGE_STEAM_COMPAT_DIR, MISE2_CONFIG_DIR).
+          # overrides (STEAM_ROOT, PROTONGE_STEAM_COMPAT_DIR, MISE_CONFIG_DIR).
           steam_root="{{protonge_steam_root}}"
           steam_compat="{{protonge_steam_compat_dir}}"
-          config_dir="{{mise2_config_dir}}"
+          config_dir="{{mise_config_dir}}"
           export ASDF_PROTONGE_STEAM_COMPAT_DIR="$steam_compat"
           # MISE_CONFIG_DIR isolates only the config root; plugin and payload
           # live in the shared data root either way.
@@ -118,7 +122,7 @@
         content: |
           status=0
           steam_compat="{{protonge_steam_compat_dir}}"
-          config_dir="{{mise2_config_dir}}"
+          config_dir="{{mise_config_dir}}"
           installs_root="${MISE_DATA_DIR:-$HOME/.local/share/mise}/installs/protonge"
           _mise() { MISE_CONFIG_DIR="$config_dir" mise "$@"; }
 
@@ -131,9 +135,9 @@
           fi
 
           if [ -f "$config_dir/config.toml" ] && grep -q '^protonge[[:space:]]*=' "$config_dir/config.toml"; then
-            echo "protonge: mise2 pin: $(grep '^protonge[[:space:]]*=' "$config_dir/config.toml")"
+            echo "protonge: mise pin: $(grep '^protonge[[:space:]]*=' "$config_dir/config.toml")"
           else
-            echo "protonge: no mise2 pin in $config_dir/config.toml (run {{DIR}}/bin/install-user.sh)"
+            echo "protonge: no mise pin in $config_dir/config.toml (run {{DIR}}/bin/install-user.sh)"
             status=1
           fi
 

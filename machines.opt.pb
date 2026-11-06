@@ -85,7 +85,7 @@
 
       ## machine records: machines.d drop-ins
 
-      Records follow the zim2 drop-in pattern (inputs + drop-ins +
+      Records follow the Zim config drop-in pattern (inputs + drop-ins +
       assembly). One file per machine, filename = machine name,
       `key=value` lines, assembled from two inputs (user values win per
       key):

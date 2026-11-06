@@ -39,7 +39,7 @@ direct-exec, no boot: the compfuzor checkout bind-mounts read-only at
 `/opt/compfuzor` and ansible runs `USERMODE=True` inside the machine
 tree. Playbooks resolve data-driven: CLI args win; else the mkosi tree's
 `etc/provision/<machine>` (one playbook per line); else the defaults
-(mise2 + zim2).
+(mise + zim).
 
 ## inventory regen & machine records
 

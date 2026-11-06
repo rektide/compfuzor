@@ -284,7 +284,7 @@ WORKSTATION:
   #- pcp # provides dstat # forky: removed from testing (dstat gone too)
   - strace
   - htop
-  # standard cli workstation tooling (2026-10-29: moved from ZIM2_HOST --
+  # standard cli workstation tooling (2026-10-29: moved from ZIM_HOST_PREREQS --
   # these are every-machine tools, not provisioning prereqs; fzf/ripgrep
   # already ride in BASE). jujutsu doubles as a provisioning prereq:
   # repo-jj-archive deploys sources as jj-colocated workspaces, so .src.pb
@@ -1013,10 +1013,10 @@ SSH:
   # key baking is compfuzor-mkosi-ssh-key.
   - openssh-server
 
-ZIM2_HOST:
-  # Prereqs to run zim2.opt.pb + mise2.opt.pb user-mode INSIDE a built
+ZIM_HOST_PREREQS:
+  # Prereqs to run zim.opt.pb + mise.opt.pb user-mode INSIDE a built
   # machine (machine-install-provision): the Zim host packages from
-  # zim2.opt.pb plus the provisioning toolchain (ansible, git for module
+  # zim.opt.pb plus the provisioning toolchain (ansible, git for module
   # fetches, jq for mise-systemd-env). Named for the playbook it serves.
   # nodejs+node-corepack: block-in-file.src.pb (a provision dependency of
   # the config subsystem) builds via pnpm and its standalone runs on stock

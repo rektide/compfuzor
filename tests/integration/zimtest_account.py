@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Opt-in live-account smoke test. Run AS the prepared account, from its HOME.
 
-No installs, service starts, config writes, or model requests. The zim2/mise2
-integration checks always run: isolated MISE_CONFIG_DIR selection (mise2's
-phase-10 zimenv contribution), pnpm npm.package_manager, mise shims in
+No installs, service starts, config writes, or model requests. The zim/mise
+integration checks always run: MISE_CONFIG_DIR selection (mise's phase-10
+zimenv contribution), pnpm npm.package_manager, mise shims in
 noninteractive PATH, _mise_hook activation interactively, and user-bin keeping
 ~/.local/bin ahead of shared PATH entries. OpenCode checks (environment
 projection, native discovery, credentials, completions) run when --opencode is
@@ -42,7 +42,7 @@ def shell_probe(
     mise_tool: str,
 ) -> None:
     probe = r'''
-      [[ $MISE_CONFIG_DIR == $HOME/.config/mise2/config ]] || exit 21
+      [[ $MISE_CONFIG_DIR == $HOME/.config/mise ]] || exit 21
       [[ $(mise settings get npm.package_manager) == pnpm ]] || exit 22
       # user-bin (zimenv phase 25) keeps the account's binaries ahead of shared
       # PATH entries in both shell modes, after mise activation.
@@ -61,7 +61,7 @@ def shell_probe(
           [[ -r $OPENCODE_PASSWORD_FILE && -n $OPENCODE_PASSWORD ]] || exit 25
           [[ $OPENCODE_PASSWORD == "$(<$OPENCODE_PASSWORD_FILE)" ]] || exit 26
           (( ! ${+functions[opencode]} )) || exit 27
-          [[ -s $HOME/.cache/zim2/modules/zim-opencode/functions/_opencode ]] || exit 28
+          [[ -s $HOME/.cache/zim/modules/zim-opencode/functions/_opencode ]] || exit 28
           [[ $(command -v opencode) == $HOME/.local/bin/opencode ]] || exit 33
         fi
       else
@@ -155,7 +155,7 @@ def main() -> None:
     }
     for interactive in (False, True):
         shell_probe(home, env, interactive, args.origin_url, args.proxy_url, args.http, opencode, args.mise_tool)
-    for deployment, command in (("zim2-main", "status-zim.sh"), ("mise2-main", "status.sh")):
+    for deployment, command in (("zim-main", "status-zim.sh"), ("mise-main", "status.sh")):
         result = subprocess.run(
             [str(home / ".local/opt" / deployment / "bin" / command)],
             cwd=home, env=env, capture_output=True, timeout=60,
