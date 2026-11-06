@@ -65,7 +65,8 @@ export const publish = Effect.fn("publication.publish")(function* (
     for (const item of [...members].sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))) {
       const file = `${String(entries.length).padStart(4, "0")}-${encodeURIComponent(item.id)}.json`;
       const content = `${JSON.stringify(item)}\n`;
-      await writeFile(path.join(temporary, "actions.d", file), content);
+      await writeFile(path.join(temporary, "actions.d", file), content, { mode: 0o600 });
+      await chmod(path.join(temporary, "actions.d", file), 0o600);
       entries.push({ file, digest: digest(content) });
     }
     if (executable) {
@@ -99,7 +100,9 @@ export const publish = Effect.fn("publication.publish")(function* (
     await writeFile(
       path.join(temporary, "manifest.json"),
       `${JSON.stringify({ version: 1, generation, binding, members: entries, executables }, null, 2)}\n`,
+      { mode: 0o600 },
     );
+    await chmod(path.join(temporary, "manifest.json"), 0o600);
     await rename(temporary, physical);
     const pointer = path.join(root, `.current-${generation}`);
     await symlink(path.relative(root, physical), pointer);
