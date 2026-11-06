@@ -22,15 +22,19 @@
 # block is namespaced through block-in-file -n "${NAME:-kitty-user}" (the
 # old --names= spelling was a silent no-op; markers came out un-namespaced).
 #
-# Include only the managed font drop-in. A root-level globinclude *.conf
+# Use globinclude conf.d/*.conf, not a root-level *.conf wildcard: the latter
 # includes kitty.conf itself, repeats explicit includes (e.g. rc.conf), and
-# activates unrelated files (e.g. test-listen.conf). Kitty reports these
-# duplicate includes as configuration errors, not harmless duplicates.
+# activates unrelated files (e.g. test-listen.conf). conf.d is the extensible
+# drop-in surface; Kitty resolves it relative to kitty.conf and sorts matches
+# by filename. 50-fonts.conf supplies defaults; e.g. 90-local.conf can override
+# scalar settings. Do not separately include a file already matched by the glob.
 #
-# Delivery (Pattern A): install-user.sh links the drop-in into
-# ~/.config/kitty/ and manages the explicit include in kitty.conf via
-# block-in-file (additive; no archiving needed -- no existing text is
-# replaced). install-flatpak.sh does the same into a flatpaked kitty's
+# Delivery (Pattern A): install-user.sh links each generated drop-in into
+# ~/.config/kitty/conf.d/ and manages the globinclude hook in kitty.conf via
+# block-in-file (only the owned hook block is replaced). conf.d is a real,
+# shared directory, not a deployment-owned directory symlink; unrelated snippets
+# are preserved, filename collisions fail, and obsolete links are not pruned.
+# install-flatpak.sh does the same into a flatpaked kitty's
 # config dir, skipping loudly when flatpak/app absent (no official kitty
 # flatpak exists today; set KITTY_FLATPAK_ID for a community one). Native
 # first, flatpak second.
@@ -61,14 +65,26 @@
       - name: install-user.sh
         deployment_rooted: True
         content: |
-          # Native receiver: link the font drop-in, then include only that file.
-          # A root-level *.conf glob would include kitty.conf itself and unrelated
-          # user config. Manage the hook with block-in-file (idempotent, additive).
+          # Native receiver: a shared drop-in directory, never a root-level glob.
           KITTY_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/kitty"
           KITTY_CONF="$KITTY_DIR/kitty.conf"
-          mkdir -p "$KITTY_DIR"
-          ln -sfnv "$DIR/etc/conf.d/50-fonts.conf" "$KITTY_DIR/50-fonts.conf"
-          printf 'include 50-fonts.conf\n' | block-in-file -n "${NAME:-kitty-user}" -C true -i - -o "$KITTY_CONF"
+          if [ -L "$KITTY_DIR/conf.d" ]; then
+            echo "kitty: refusing to write through symlinked drop-in directory $KITTY_DIR/conf.d" >&2
+            exit 1
+          fi
+          mkdir -p "$KITTY_DIR/conf.d"
+          for DROPIN in "$DIR/etc/conf.d/"*.conf; do
+            [ -f "$DROPIN" ] || continue
+            TARGET="$KITTY_DIR/conf.d/${DROPIN##*/}"
+            if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
+              if [ ! -L "$TARGET" ] || [ "$(readlink -- "$TARGET")" != "$DROPIN" ]; then
+                echo "kitty: refusing to replace existing drop-in $TARGET" >&2
+                exit 1
+              fi
+            fi
+            ln -sfnv "$DROPIN" "$TARGET"
+          done
+          printf 'globinclude conf.d/*.conf\n' | block-in-file -n "${NAME:-kitty-user}" -C true -i - -o "$KITTY_CONF"
       - name: install-flatpak.sh
         deployment_rooted: True
         content: |
@@ -85,9 +101,23 @@
           fi
           KITTY_DIR="$HOME/.var/app/$FLATPAK_ID/config/kitty"
           KITTY_CONF="$KITTY_DIR/kitty.conf"
-          mkdir -p "$KITTY_DIR"
-          ln -sfnv "$DIR/etc/conf.d/50-fonts.conf" "$KITTY_DIR/50-fonts.conf"
-          printf 'include 50-fonts.conf\n' | block-in-file -n "${NAME:-kitty-user}" -C true -i - -o "$KITTY_CONF"
+          if [ -L "$KITTY_DIR/conf.d" ]; then
+            echo "kitty: refusing to write through symlinked drop-in directory $KITTY_DIR/conf.d" >&2
+            exit 1
+          fi
+          mkdir -p "$KITTY_DIR/conf.d"
+          for DROPIN in "$DIR/etc/conf.d/"*.conf; do
+            [ -f "$DROPIN" ] || continue
+            TARGET="$KITTY_DIR/conf.d/${DROPIN##*/}"
+            if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
+              if [ ! -L "$TARGET" ] || [ "$(readlink -- "$TARGET")" != "$DROPIN" ]; then
+                echo "kitty: refusing to replace existing drop-in $TARGET" >&2
+                exit 1
+              fi
+            fi
+            ln -sfnv "$DROPIN" "$TARGET"
+          done
+          printf 'globinclude conf.d/*.conf\n' | block-in-file -n "${NAME:-kitty-user}" -C true -i - -o "$KITTY_CONF"
     README: |
       # {{NAME}} — Kitty terminal configuration
 
@@ -101,11 +131,24 @@
           bin/install-user.sh          # native: ~/.config/kitty/
           bin/install-flatpak.sh       # flatpak receiver (skips loudly if absent)
 
-      install-user.sh links the drop-in as ~/.config/kitty/50-fonts.conf and
-      appends a block-in-file-managed `include 50-fonts.conf` hook to kitty.conf
-      (only the managed block is replaced on reruns; user settings are preserved).
-      The explicit include avoids loading kitty.conf recursively or activating
-      unrelated *.conf files in kitty's config dir.
+      install-user.sh links generated `etc/conf.d/*.conf` files individually
+      into `~/.config/kitty/conf.d/` and appends a block-in-file-managed
+      `globinclude conf.d/*.conf` hook to kitty.conf. The Flatpak installer uses
+      the same layout under its receiver config directory. Only the managed
+      hook block is replaced on reruns; existing user settings are preserved.
+
+      `conf.d/` is a shared, real directory: add further `*.conf` snippets there
+      without editing kitty.conf or rerunning the installer. Kitty loads matches
+      in filename order at the hook's position; `50-fonts.conf` overrides earlier
+      font settings, and e.g. `90-local.conf` can override scalar settings later.
+      Not every Kitty option replaces its previous value; mappings and other
+      accumulating options retain their native semantics. Do not explicitly
+      include snippets also covered by the glob.
+
+      The root-level kitty.conf, rc.conf and unrelated *.conf files are outside
+      the glob. Existing explicit includes remain effective. Installers refuse
+      to replace colliding user snippets and do not prune obsolete files/links;
+      old root-level font links are inert once the managed hook is replaced.
 
       Render knobs: `-e FONT_ALIAS=proggy` (family + package selection);
       `FONTS` gains the symbols alias automatically for the symbol_map.
