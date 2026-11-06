@@ -13,5 +13,12 @@
   done
   bindkey -M vicmd k up-line-or-history
   bindkey -M vicmd j down-line-or-history
+  # fzf initializes before Atuin and also claims Ctrl-R in vi command mode;
+  # Atuin's init only replaces it in emacs/vi insert mode. Make it consistent.
+  if (( ${+widgets[atuin-search]} )); then
+    bindkey -M emacs '^R' atuin-search
+    bindkey -M viins '^R' atuin-search-viins
+    bindkey -M vicmd '^R' atuin-search-vicmd
+  fi
   typeset -ga ZSH_AUTOSUGGEST_STRATEGY=(history)
 }

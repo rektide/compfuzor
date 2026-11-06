@@ -7,6 +7,8 @@ status: active
 modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-06}
 updated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-11-06}
 sources:
+  - resource: opencode://ses_e4de9d927ffedw8vc1SKBCwW9o
+    title: Connect operator-selected native shell history policy and workhorse Atuin slowdown evidence
   - resource: opencode://ses_e509da877ffeYq3fM5EX3ClEXo
     title: Connect completed upstream render-input adoption and removal of temporary Zim projection blocks
   - resource: opencode://ses_e50b545f2ffeyg1TXcCL6XtVnO
@@ -45,6 +47,9 @@ configuration for a selected consumer context.
 
 ## Start here
 
+- [Atuin and ordinary shell history](/doc/atuin/README.md) — native chronological
+  arrows and shell-local suggestions, Atuin on Ctrl-R, and the limits of the
+  workhorse slowdown investigation.
 - [Mise/Zim gen2 adoption](/doc/config/gen2-cutover.md) — live nanomachine
   activation, package gate, runtime boundaries and next ordinary-name promotion.
 - [Standalone GRUB receiver](/doc/grub/README.md) — ordered settings/kernel

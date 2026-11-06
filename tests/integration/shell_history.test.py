@@ -25,6 +25,10 @@ for keymap in emacs viins vicmd; do
 done
 bindkey -M vicmd k atuin-up-search
 bindkey -M vicmd / atuin-search
+bindkey -M vicmd '^R' fzf-history-widget
+for widget in atuin-search atuin-search-viins atuin-search-vicmd; do
+  zle -N "$widget" _atuin_preexec
+done
 
 # Exercise initial load, warm-shell reapplication, and caller option isolation.
 setopt ksharrays
@@ -39,8 +43,10 @@ for keymap in emacs viins vicmd; do
   for key in '^[[B' '^[OB'; do
     [[ $(bindkey -M "$keymap" "$key") == *' down-line-or-history' ]]
   done
-  [[ $(bindkey -M "$keymap" '^R') == *' atuin-search' ]]
 done
+[[ $(bindkey -M emacs '^R') == *' atuin-search' ]]
+[[ $(bindkey -M viins '^R') == *' atuin-search-viins' ]]
+[[ $(bindkey -M vicmd '^R') == *' atuin-search-vicmd' ]]
 [[ $(bindkey -M vicmd k) == *' up-line-or-history' ]]
 [[ $(bindkey -M vicmd j) == *' down-line-or-history' ]]
 [[ $(bindkey -M vicmd /) == *' atuin-search' ]]
