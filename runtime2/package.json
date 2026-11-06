@@ -1,0 +1,12 @@
+{
+  "name": "@compfuzor/runtime2-experiment",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:type": "tsgo -p tsconfig.json",
+    "check:style": "vp fmt . --check && vp lint .",
+    "fix": "vp fmt . --write",
+    "test": "node --test tests/*.test.ts",
+    "demo": "node cli/main.ts demo"
+  }
+}

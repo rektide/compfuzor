@@ -1,0 +1,182 @@
+import { Cause, Effect, Exit, Schema, type Scope } from "effect";
+import { WorkflowEngine } from "effect/workflow";
+import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { Binding, type Binding as BindingType } from "./binding.ts";
+import { decode, fault, type Fault } from "./fault.ts";
+import { Invocation, type Calls, type CallOptions, type Program, type Ticket } from "./program.ts";
+import { Workspace, initialize, type Initializer } from "./workspace.ts";
+
+export interface Event {
+  readonly sequence: number;
+  readonly at: string;
+  readonly run: string;
+  readonly occurrence: string;
+  readonly event: string;
+  readonly data: unknown;
+}
+export interface Session extends Calls {
+  readonly run: string;
+  readonly workspace: Workspace;
+  readonly events: Event[];
+  readonly reportingFailures: string[];
+}
+
+/** Each session must live inside its engine's Scope. Never advertises crash resume. */
+export const openSession = Effect.fn("runtime2.openSession")(function* (options: {
+  readonly binding: BindingType;
+  readonly journal?: string;
+  readonly workspace?: Workspace;
+  readonly init?: readonly Initializer[];
+}): Effect.fn.Return<Session, Fault, WorkflowEngine.WorkflowEngine | Scope.Scope> {
+  const binding = yield* decode(Binding, options.binding);
+  const engine = yield* WorkflowEngine.WorkflowEngine;
+  const scope = yield* Effect.scope;
+  const run = randomUUID();
+  const workspace = options.workspace ?? new Workspace();
+  const events: Event[] = [];
+  const reportingFailures: string[] = [];
+  const registered = new Map<string, unknown>();
+  const contexts = new Map<string, Invocation["Service"]>();
+  let counter = 0;
+  let journalTail = Promise.resolve();
+
+  // Reporting is secondary. In particular, a failed append NEVER retries a mutation.
+  const record = (occurrence: string, event: string, data: unknown) =>
+    Effect.promise(async () => {
+      const entry: Event = {
+        sequence: events.length + 1,
+        at: new Date().toISOString(),
+        run,
+        occurrence,
+        event,
+        data,
+      };
+      events.push(entry);
+      if (options.journal) {
+        journalTail = journalTail.then(async () => {
+          try {
+            await mkdir(path.dirname(options.journal!), { recursive: true });
+            await appendFile(options.journal!, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+          } catch (cause) {
+            reportingFailures.push(String(cause));
+          }
+        });
+        await journalTail;
+      }
+    });
+
+  const makeCalls = (parent?: string, inherited = binding): Calls => ({
+    invoke: <I, A, O>(definition: Program<I, A, O>, input: I, opts?: CallOptions) =>
+      makeCalls(parent, inherited)
+        .admit(definition, input, opts)
+        .pipe(Effect.flatMap((ticket) => ticket.execute)),
+    admit: <I, A, O>(
+      definition: Program<I, A, O>,
+      input: I,
+      opts: CallOptions = {},
+    ): Effect.Effect<Ticket<O>, Fault> =>
+      Effect.gen(function* () {
+        const occurrence = `${++counter}:${opts.label ?? definition.id}`;
+        const selected = yield* decode(Binding, opts.binding ?? inherited);
+        const context: Invocation["Service"] = {
+          run,
+          occurrence,
+          binding: structuredClone(selected),
+          workspace,
+          calls: makeCalls(occurrence, selected),
+          evidence: (event, data) => record(occurrence, event, data),
+        };
+        yield* record(occurrence, "requested", {
+          definition: definition.id,
+          parent,
+          membership: opts.membership,
+          binding: selected,
+        });
+        const request = yield* decode(definition.request, input);
+        const admissionExit = yield* Effect.exit(definition.admit(request, context));
+        if (Exit.isFailure(admissionExit)) {
+          yield* record(occurrence, "admission-rejected", {
+            cause: Cause.pretty(admissionExit.cause),
+          });
+          return yield* Effect.failCause(admissionExit.cause);
+        }
+        const admission = admissionExit.value;
+        const value = structuredClone(yield* decode(definition.admission, admission.value));
+        const description = {
+          definition: definition.id,
+          occurrence,
+          conditions: admission.conditions,
+          claims: admission.claims,
+        };
+        yield* record(occurrence, "admitted", description);
+        let consumed = false;
+        return {
+          occurrence,
+          description,
+          execute: Effect.gen(function* () {
+            if (consumed) return yield* fault("invocation", "ticket-consumed", occurrence);
+            consumed = true;
+            yield* admission.verify;
+            const known = registered.get(definition.id);
+            if (known && known !== definition)
+              return yield* fault("invocation", "definition-conflict", definition.id);
+            if (!known) {
+              // Handlers read occurrence payloads; no request is captured at registration.
+              yield* engine
+                .register(definition.native, ({ occurrence: id, input: admittedInput }) =>
+                  Effect.suspend(() => {
+                    const current = contexts.get(id);
+                    if (!current) return Effect.fail(fault("invocation", "missing-occurrence", id));
+                    return definition
+                      .body(admittedInput)
+                      .pipe(Effect.provideService(Invocation, current));
+                  }),
+                )
+                .pipe(Effect.provideService(ScopeTag, scope));
+              registered.set(definition.id, definition);
+            }
+            contexts.set(occurrence, context);
+            yield* record(occurrence, "started", { definition: definition.id });
+            const payload = { run, occurrence, input: value };
+            const executionId = yield* definition.native.executionId(payload);
+            const exit = yield* Effect.exit(
+              definition.native.execute(payload).pipe(
+                Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+                Effect.onInterrupt(() => engine.interrupt(definition.native, executionId)),
+              ),
+            );
+            contexts.delete(occurrence);
+            if (Exit.isFailure(exit)) {
+              yield* record(
+                occurrence,
+                Cause.hasInterrupts(exit.cause) ? "interrupted" : "failed",
+                { cause: Cause.pretty(exit.cause) },
+              );
+              return yield* Effect.failCause(exit.cause);
+            }
+            const output = yield* decode(definition.result, exit.value);
+            // Do not copy results/requests to history by default; they may contain secrets.
+            yield* record(occurrence, "completed", { definition: definition.id });
+            return output;
+          }),
+        };
+      }),
+  });
+  yield* initialize(workspace, options.init ?? []);
+  return { ...makeCalls(), run, workspace, events, reportingFailures };
+});
+
+// Use the actual Scope service token without confusing its type with a Context key.
+import * as ScopeModule from "effect/Scope";
+const ScopeTag = ScopeModule.Scope;
+
+export const readHistory = (file: string): Promise<unknown[]> =>
+  readFile(file, "utf8").then((text) =>
+    text
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as unknown),
+  );
