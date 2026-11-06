@@ -5,9 +5,10 @@ description: Source-grounded assessment of the Mise/Zim convergence and current 
 resource: /design/runtime-direction/config-construction0.gpt6a.md
 status: proposed
 generated: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-06}
+modified: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-06}
 sources:
   - resource: opencode://ses_e5094afe9ffebi5LDbkqt5UVmu
-    title: cosmic-rocket — recover broad runtime ambition, trace Mise/Zim and CONFIG construction, and propose binding and observation semantics
+    title: cosmic-rocket — recover broad runtime ambition, trace CONFIG construction, propose binding/observation semantics, and record that disputed Zim changes are not design requirements
   - resource: /design/runtime-direction/direction0.gpt6a.md
     title: Proposed facets, publications, shared runtime and domain-owned operations
   - resource: /design/compfuzor-runtime/composition-problem0.gpt6a.md
@@ -30,6 +31,10 @@ sources:
     title: Promoted Mise settings, shell contributions, independent Bash blocks and catalog execution
   - resource: /zim.opt.pb
     title: Named CONFIG ownership combined with projected startup and explicit cache construction
+  - resource: /mise2.opt.pb
+    title: Restored last pre-deletion isolated Mise declaration, retained as comparison ground
+  - resource: /zim2.opt.pb
+    title: Restored last pre-deletion top-level CONFIG and catalog-driven Zim declaration
   - resource: /doc/config/gen2-cutover.md
     title: Dated live rollout and ordinary-name promotion evidence
   - resource: /doc/config/definitions.md
@@ -79,6 +84,14 @@ The operator's current commission is an extensive enhancement of Compfuzor servi
 many roles. The design should be evaluated across those roles. A convenient build
 example can illustrate an interface; it cannot set the ambition or become the
 gate through which all other requirements must wait.
+
+**Operator clarification during this inquiry:** the recent Zim changes were
+upsetting, are not must-do behavior, and do not select a design direction. The
+operator requested restoring `zim2.opt.pb` and `mise2.opt.pb`, the work that had
+been evolving, as key references with a different style. There is explicit liberty
+to build what is good and no expressed preference selecting one of these styles.
+The source observations below explain mechanisms and consequences; they do not
+convert the disputed promotion into architectural requirements.
 
 This inquiry concentrates on CONFIG/Mise/Zim and on the provider/binding and input
 capture questions raised in conversation. The independently commissioned Sol
@@ -146,7 +159,25 @@ replaced an older one.
 The [rollout account](/doc/config/gen2-cutover.md) records a commission to promote
 verified behavior while retaining the newer definitions. That recorded source
 promotion does not settle the operator's present architectural concern about the
-combined design, nor establish that every current source change is deployed.
+combined design, nor establish that every current source change is deployed. The
+operator's current clarification above governs this inquiry; a previous agent's
+description of the promotion is historical evidence, not continuing acceptance.
+
+The last pre-deletion numbered Zim declaration uses top-level `CONFIGS`,
+`CONFIG_CONTEXTS` and `CONFIG_INSTALL_OWNER`, while ordinary Zim carries the named
+`CONFIG_DEFINITIONS.zim` packaging. The numbered Mise declaration also expresses
+an isolated config/startup environment and `MISE2_*` selection paths. Both sets
+use substantial shared CONFIG/Zim implementation, but their declaration and
+selection styles deserve comparison on their own terms. Restoring the files
+preserves that comparison; neither style is selected by restoration.
+
+Terra medium restored both playbooks in `ca7c3921`, with byte equality against
+their last pre-deletion versions and passing Ansible syntax checks. Companion
+`files/zim2` (symlink to `zim`) and `files/mise2/mise2-config.zsh` were restored
+with exact type/target/content/mode checks in `dbce3f96`. The shared Zim discovery
+and Mise cache/status helpers still contain post-promotion changes. This is
+restoration evidence, not a new live deployment or reconstruction of the whole
+historical runtime.
 
 ### The combined result has several distinct owners
 
@@ -207,6 +238,9 @@ both projected loaders, installs them, builds both caches, then wires dotfiles.
 These are useful facts to expose, but that sequence is not one rollback-capable
 transaction. Existing loader locations may already be sourced by running shell
 startup, so writing a loader before final wiring can still be externally visible.
+The sequence itself is open to redesign, including what is prepared, installed,
+activated or left to shell startup; the operator has not required the promoted
+Zim sequence as the destination.
 
 A successful CONFIG commit followed by a failed Zim cache build must be expressible
 as partial completion with an owner-specific recovery direction. A process exit

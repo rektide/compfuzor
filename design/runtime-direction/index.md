@@ -5,8 +5,10 @@ description: Reading map for the current proposed runtime revision, operational 
 resource: /design/runtime-direction/index.md
 status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-10-12}
-modified: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-05}
+modified: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-06}
 sources:
+  - resource: opencode://ses_e5094afe9ffebi5LDbkqt5UVmu
+    title: cosmic-rocket — reopen broad runtime construction, center CONFIG, and restore numbered Mise/Zim references without selecting the disputed promoted style
   - resource: opencode://ses_e51ec450dffebrDA6ZWuzchJ3E
     title: kind-forest — connect the standalone post-usage runtime proposal, facet layout, recent task evolution and current operational evidence
   - resource: opencode://ses_ed178679dffeCgFbocaRLfqrm2
@@ -19,12 +21,24 @@ sources:
 
 ## Latest direction and constraints
 
+- **Current inquiry (November 6): broad runtime construction remains open.**
+  The operator wants an extensive enhancement serving many roles. Recent Zim
+  promotion changes are **not requirements or a selected destination**; the
+  operator was unhappy with those changes and requested the numbered reference
+  playbooks restored. Compare [`zim2.opt.pb`](/zim2.opt.pb) and
+  [`mise2.opt.pb`](/mise2.opt.pb) with their ordinary counterparts on their own
+  terms. Restoration preserves reference material, not acceptance of either style.
+- [CONFIG as a formative runtime consumer](/design/runtime-direction/config-construction0.gpt6a.md)
+  (November 6): source-grounded Mise/Zim convergence and runtime packaging;
+  proposes richer domain-service integration, explicit invocation binding,
+  operation-scoped observations and typed material handoffs. Includes the
+  operator's clarification above; **proposed, not implemented**.
 - **[Runtime direction after operational use — standalone proposal](/design/runtime-direction/direction0.gpt6a.md)**
   (November 5): fresh assessment of recent `tasks/`, compiler, runtime and
   deployment work. Recommends `build.d/` / `install.d/` over multicall `facet.d/`,
   exact generated membership publication, explicit target/tool binding, and a
   real build-facet replacement before broader native composition. **Proposed,
-  not accepted or implemented.** Start here for the new direction; its
+  not accepted or implemented.** This remains the preceding direction proposal; its
   [decision table](/design/runtime-direction/direction0.gpt6a.md#direction-decisions)
   exposes the recommendations and costs.
 - [Original facet drop-in sketch](/design/bins-facets/facets0.glm53max.md): the
