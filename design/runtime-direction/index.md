@@ -28,6 +28,15 @@ sources:
   are in scope. Context rollover is requested around 230k–330k. This commissions an
   experiment; it does not select the preceding proposals wholesale or adopt it into
   existing deployments.
+- [Runtime2 executable guide](/runtime2/README.md) and
+  [first implementation learning](/runtime2/design/learning0.gpt61sol.md): native
+  CONFIG candidates, real builds, typed future results, shared init, receiver
+  transactions, publications and copied-provider execution are implemented in the
+  experiment. The first builder reports 38 passing tests and actual isolated demos.
+  [Parent checkpoint review](/design/runtime-direction/runtime2-review0.gpt6a.md)
+  commissions independent hosting, richer domain contracts, provider closure and
+  unlike multi-workload construction in a fresh Sol xhigh session after rollover
+  at 249,583 measured active context tokens.
 - **Current inquiry (November 6): broad runtime construction remains open.**
   The operator wants an extensive enhancement serving many roles. Recent Zim
   promotion changes are **not requirements or a selected destination**; the
