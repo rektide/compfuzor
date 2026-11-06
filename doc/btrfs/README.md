@@ -4,10 +4,10 @@ title: Btrfs image delivery and root slots
 description: How portable mkosi trees, repart-managed root slots, compression policy, and explicit boot activation fit together.
 resource: /doc/btrfs/README.md
 status: draft
-modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-06}
 sources:
   - resource: opencode://ses_e5f71206effeDzieTUO8ZOUuzg
-    title: Commission slot installation and image tooling, with independent midway and final purpose reviews
+    title: Build slot/image tools with independent reviews, then distinguish simple native build subvolumes from richer deployment workflows
   - resource: /mkosi.src.pb
     title: Portable desktop-tree build and disk-image configuration
   - resource: /files/mkosi/machine-install.ts
@@ -26,9 +26,9 @@ sources:
 
 # Btrfs image delivery and root slots
 
-**Build a portable OS tree; install it into a slot on an explicitly selected
-filesystem; prepare its boot configuration; activate separately.** These are
-useful independent operations, not one mandatory disk-formatting pipeline.
+**A build needs an OS subvolume, not a dated deployment slot.** Replication,
+installation into a destination slot, target configuration, and activation are
+separate operations that can compose into a deployment flow.
 
 This guide records the toolkit's purpose and boundaries. Command-level usage
 lives with the [repart kit](/repart.opt.pb) and [mkosi playbook](/mkosi.src.pb).
@@ -57,7 +57,26 @@ The OS in that subvolume sees its own directory tree as `/` when mounted as
 root. Its `/root` is the root user's home inside the OS; it is not the
 filesystem's slot rack.
 
-## Install a tree into a slot
+## Build an OS subvolume first
+
+`bin/image.sh console` and `bin/image.sh desktop-tree` request mkosi's native
+`--use-subvolumes=yes`. Mkosi creates build roots as btrfs subvolumes and uses
+snapshots for tree copies where possible; the directory-format output is a
+subvolume. There is no slot preparation, deployment date, or root-mount change
+in this operation. Workspace and output locations need btrfs support; explicit
+`yes` rejects failure rather than silently producing an ordinary directory.
+
+This option is universal in mkosi, so the wrapper passes it on the main
+invocation rather than putting it in a subimage's config. For direct mkosi
+usage, supply `--use-subvolumes=yes` yourself. Other wrapper variants keep their
+existing behavior. A later explicit CLI override can still change the setting.
+
+The subvolume inherits the backing filesystem's effective compression policy
+for new writes. The image's fstab does not control host-side build writes.
+Creating a subvolume neither requires another compression configuration layer
+nor justifies automatically remounting the builder filesystem.
+
+## Install a tree into a destination slot
 
 After installing [repart.opt.pb](/repart.opt.pb), with the destination
 filesystem already mounted at `/mnt/target-top` using `subvolid=5`:
@@ -88,9 +107,9 @@ source constraints, and the mocked-versus-real verification boundary.
 
 ## Operations stay separate
 
-1. **Build:** `bin/image.sh desktop-tree` produces the portable directory.
-   Mkosi's `UseSubvolumes=` can optimize local tree operations, but is not a
-   send/receive or deployment lifecycle contract.
+1. **Build:** `bin/image.sh desktop-tree` produces the portable OS subvolume.
+   Native mkosi subvolume creation is not a deployment-slot or send/receive
+   lifecycle contract.
 2. **Prepare/install:** operate on an already-mounted, explicitly selected
    btrfs filesystem. Establish the scheme and populate a root slot. No disk
    formatting or implicit default selection belongs here.

@@ -337,7 +337,9 @@
           Output=mkosi-oci
       # console: headless mid tier -- same pkgset machinery, Format=directory
       # (no repart/GPT; builds unprivileged) feeding the btrfs-native
-      # machined path (bin/machine-install.ts). mise has no Debian package;
+      # machined path. image.sh requests UseSubvolumes=yes for this variant;
+      # that universal option belongs on the main invocation, not here.
+      # mise has no Debian package;
       # its static release binary lands via mkosi.postinst.
       - name: mkosi.images/console/mkosi.conf
         content: |
@@ -535,10 +537,10 @@
           CopyFiles=/:/
           MountPoint=/:compress=zstd,noatime,lazytime
       # Tree-model output: the same desktop (pkgsets, postinst) as a
-      # PLAIN DIRECTORY tree -- the send/receive-native artifact for the
-      # btrfs tree deploy model (tree-install/tree-replicate; not a
-      # machined concern). Boots nothing by itself: consumers install it
-      # as a subvolume, replicate, and personalize. Deliberate parity
+      # directory-shaped BTRFS SUBVOLUME -- image.sh requests native mkosi
+      # UseSubvolumes=yes. No dated deployment slot is required to build.
+      # Boots nothing by itself: consumers replicate/install/personalize
+      # it separately. Deliberate parity
       # with the raw variant above -- same DESKTOP_PKGSETS loop.
       - name: mkosi.images/desktop-tree/mkosi.conf
         content: |
@@ -671,6 +673,11 @@
           # normal user. Extra args after the variant pass through to mkosi.
           variant=""; [ "$#" -gt 0 ] && { variant="$1"; shift; }
           [ "$variant" = disk ] || set -- --repart-offline=yes "$@"
+          # A build subvolume is independent of a deployment root slot.
+          # UseSubvolumes is UNIVERSAL: set it on this mkosi invocation,
+          # never in a subimage config. Explicit yes fails rather than
+          # silently falling back when workspace/output cannot use btrfs.
+          case "$variant" in console|desktop-tree) set -- --use-subvolumes=yes "$@" ;; esac
           # console/desktop postinsts fetch the mise release from github.com:
           # the sandbox has no DNS by default (apt only works through the
           # apt-cacher, which resolves hostnames for its clients).
@@ -734,6 +741,14 @@
       | `machine-install.ts` + `machine-install-image` / `machine-install-provision` | **multi-call machine bin** — image: btrfs-native machined install (subvolume snapshot O(1) or reflink copy); provision: compfuzor user-mode playbooks inside the machine; bare `machine-install` composes both. `--link` creates the mode symlinks; see below |
 
       ## config-driven multi-build (`etc/mkosi.conf` + `etc/mkosi.images/`)
+
+      `image.sh console` and `image.sh desktop-tree` request mkosi's native
+      `--use-subvolumes=yes`: their roots/outputs are btrfs subvolumes, not
+      dated deployment slots. Workspace and output locations must support btrfs
+      subvolumes; failure is an error rather than a plain-directory fallback.
+      Direct mkosi invocations must supply that universal flag themselves.
+      These builds inherit the backing filesystem's compression policy; this
+      flag neither selects a compression level nor remounts the host.
 
       `image.sh` drives the mkosi config tree in `etc/`:
 

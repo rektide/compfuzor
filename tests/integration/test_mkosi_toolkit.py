@@ -109,7 +109,41 @@ print(json.dumps([dict(Image=c.image, Packages=c.packages,
         assert "systemd-repart" in config["Packages"]
 
 
-@pytest.mark.parametrize("variant", ["desktop", "desktop-tree", "disk"])
+def test_native_directory_build_flag_and_no_plain_directory_fallback(rendered, tmp_path):
+    _, _, etc = rendered
+    script = """
+import json, sys
+from pathlib import Path
+import mkosi
+from mkosi.config import parse_config
+_, _, images = parse_config(sys.argv[1:], resources=Path(mkosi.__file__).parent / 'resources')
+print(json.dumps({c.image: c.use_subvolumes.name for c in images}))
+"""
+    result = run("python3", "-c", script, "-C", str(etc),
+                 "--use-subvolumes=yes", "--dependency", "console",
+                 "--dependency", "desktop-tree", "summary")
+    assert result.returncode == 0, result.stderr
+    configs = json.loads(result.stdout)
+    assert configs["console"] == configs["desktop-tree"] == "enabled"
+
+    # Exercise mkosi's own refusal, not a second subvolume implementation.
+    # Mock filesystem detection only: never issue a real subvolume ioctl.
+    target = tmp_path / "must-not-become-an-ordinary-directory"
+    script = """
+import sys
+from pathlib import Path
+import mkosi.tree as tree
+from mkosi.config import ConfigFeature
+tree.statfs = lambda _: 0
+tree.make_tree(Path(sys.argv[1]), use_subvolumes=ConfigFeature.enabled)
+"""
+    result = run("python3", "-c", script, str(target))
+    assert result.returncode != 0
+    assert "not located on a btrfs filesystem" in result.stderr
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("variant", ["desktop", "desktop-tree", "disk", "console"])
 def test_image_wrapper_preserves_all_opaque_toolkit_tokens(rendered, variant):
     root, deployment, etc = rendered
     cli = root / "repart-main/bin/repart"
@@ -139,6 +173,8 @@ exit 9
     assert "@DATE@" not in (capture / "mkosi.images/disk/mkosi.repart/50-root.conf").read_text()
     assert "20261105" in (capture / "mkosi.images/disk/mkosi.repart/50-root.conf").read_text()
     assert "--with-network=yes" in Path(str(capture) + ".args").read_text()
+    args = Path(str(capture) + ".args").read_text().splitlines()
+    assert ("--use-subvolumes=yes" in args) == (variant in ("console", "desktop-tree"))
 
 
 def test_image_wrapper_refuses_stale_overlays_without_deleting_them(rendered):
