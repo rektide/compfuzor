@@ -45,7 +45,7 @@ was an experiment boundary, not the intended permanent architecture.
 | Debian package baseline | **Applied by operator, verified** | Native package status exits 0; all twelve declared packages satisfy requirements. See [the baseline](/doc/debian-baseline.md). |
 | Debian deployment-root group access | **Applied by operator, verified** | All five declared roots are staff-group writable; status exits 0. [Scope](/doc/debian-permissions.md). |
 | Git, mise-pnpm and Atuin contributor trials | **Complete; parent review closed** | All three live; declared-unavailable and failed-inventory paths preserve configuration. [Trial evidence](/doc/config/contributor-trials.md). |
-| Ordinary-name promotion and local cutover | **Next stage** | Replace old behavior under the normal names, preserve existing tool declarations and contributions, and verify fresh shells. |
+| Ordinary-name promotion and local cutover | **In progress** | G owns source promotion/tests; parent owns backed-up live migration, nanomachine first and local workhorse second. |
 | Activation transaction redesign / hash freshness | **Follow-up** | Not prerequisites for this bounded adoption. |
 | Larger Effect-native runtime | **Separate unfinished work** | Use the [runtime reading map](/design/runtime-direction/index.md); the shell cutover does not complete it. |
 
@@ -53,6 +53,35 @@ Local operator shells still run the original `mise-main`/`zim-main` deployments.
 No local shell rewiring or directory rename occurred in this pass. Local
 `~/.config/mise2/config/config.toml` contains an unrelated ProtonGE experiment;
 it must not replace the operator's working global tool config.
+
+### Ordinary-name promotion commissioned
+
+The operator requested execution after the contributor trials closed. G session
+`ses_e51416895ffen14P5TPyt5lkOg` owns source consolidation and focused tests;
+the parent owns live migration. Target: one normal pair of playbooks, normal
+deployment/config/cache names, prepared startup loaders and catalog execution,
+with the newer named CONFIG-definition integration retained.
+
+Pre-change inventories and private backups are complete:
+
+- Nanomachine: `~/.local/state/compfuzor/canonical-promotion/20261106T024647Z/`.
+  Its active `mise2/config` is authoritative; migrate its five selected tools
+  and the verified Git/pnpm/Atuin/OpenCode contributions into canonical state.
+- Local workhorse: `~/.local/state/compfuzor/canonical-promotion/20261106T024716Z/`.
+  Its ordinary Mise config is authoritative. Preserve its Android SDK,
+  bright and tta contributions, and leave the separate ProtonGE experiment intact.
+  The backup omits rebuildable `.zwc` bytecode (including an unreadable root-owned
+  file in the dormant numbered deployment), recording exclusions in its manifest.
+
+Migration inventory corrected another earlier observation: the extra local Bash
+Mise activations are **mislabelled `opencode-git` blocks**, not markerless content.
+Only blocks whose read-back bodies match those exact activation commands are
+eligible for retirement. Both hosts also retain old `mise-main` `.zprofile`
+blocks, active on nanomachine and commented out locally. Nanomachine's existing
+`.profile` must remain in its login chain when the normal Bash profile is created.
+
+Local scripts/receipts: `.test-agent/canonical-promotion/`. No host rename or
+startup switch has happened at this preparation checkpoint.
 
 After the operator applied both installers, SSH verification on 2026-11-05
 returned **0 for all four checks**: baseline package status, permissions status,
