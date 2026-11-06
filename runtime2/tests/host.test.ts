@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Effect, Exit } from "effect";
 import { assembleHost } from "../host/assembly.ts";
@@ -82,6 +82,26 @@ void test("published member and broad/narrow executables share explicit binding,
       (await Effect.runPromise(invoke(path.join(first.physical, "members.d/site.lines")))).stdout,
     ) as { result: { lines: number; target: string } }[];
     assert.deepEqual(narrow[0].result, { lines: 2, target: root });
+    const otherTarget = path.join(root, "must-not-retarget");
+    const redirected = await Effect.runPromise(
+      runProcess(selected, {
+        tool: "node",
+        args: [
+          path.join(sourceRoot, "cli/entry.ts"),
+          "run",
+          "inspect",
+          "--target",
+          otherTarget,
+          "--publication",
+          directory,
+          "--module",
+          moduleFile,
+        ],
+      }),
+    );
+    assert.notEqual(redirected.code, 0);
+    assert.match(redirected.stderr, /publication-binding-mismatch/);
+    await assert.rejects(access(otherTarget));
     const broad = JSON.parse(
       (await Effect.runPromise(invoke(path.join(first.physical, "bin/inspect"), ["site"]))).stdout,
     ) as unknown[];

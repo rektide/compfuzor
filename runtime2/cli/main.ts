@@ -200,6 +200,13 @@ export const main = Effect.fn("runtime2.cli")(function* (
       env: { PATH: "/usr/bin:/bin", HOME: target, LANG: "C.UTF-8" },
     },
   };
+  const publication = publicationOption ?? path.join(target, ".runtime2/publication");
+  const published =
+    !manifest && ["plan", "run", "member"].includes(command)
+      ? yield* loadPublication(publication)
+      : undefined;
+  if (published && !isDeepStrictEqual(published.binding, binding))
+    return yield* fault("cli", "publication-binding-mismatch", published.physical);
   const requested = manifest?.modules ?? modules.map((file) => ({ file, digest: "" }));
   const loaded = yield* Effect.forEach(requested, (reference) =>
     Effect.gen(function* () {
@@ -230,7 +237,6 @@ export const main = Effect.fn("runtime2.cli")(function* (
     loaded.map((module) => module.extension),
   );
   const verify = Effect.forEach(loaded, (module) => module.verify).pipe(Effect.asVoid);
-  const publication = publicationOption ?? path.join(target, ".runtime2/publication");
   if (command === "catalog")
     return yield* print({
       provider,
@@ -281,7 +287,7 @@ export const main = Effect.fn("runtime2.cli")(function* (
         if (command === "plan" || command === "run" || command === "member") {
           const name = args.shift();
           if (!name) return yield* fault("cli", "missing-selection", command);
-          const members = manifest?.members ?? (yield* loadPublication(publication)).members;
+          const members = manifest?.members ?? published!.members;
           const chosen =
             command === "member"
               ? members.filter((item) => item.id === name)

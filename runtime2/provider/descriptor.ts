@@ -12,7 +12,9 @@ export const ClosureFile = Schema.Struct({
   digest: Schema.String,
   mode: Schema.Number,
 });
-export const Baseline = Schema.Array(Schema.Struct({ file: AbsolutePath, digest: Schema.String }));
+export const Baseline = Schema.Array(
+  Schema.Struct({ file: AbsolutePath, digest: Schema.String }),
+).check(Schema.isMinLength(1));
 export const RetainedProvider = Schema.Struct({
   version: Schema.Literal(2),
   provider: Provider,

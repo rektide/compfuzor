@@ -237,6 +237,22 @@ void test("changed → canonical → deployed selection checks retained baseline
     await writeFile(source, script("source", 29));
     await writeFile(canonical, script("canonical", 0));
     const selectedBinding = binding(root);
+    const malformed = await Effect.runPromise(
+      Effect.exit(
+        selectProvider(
+          {
+            changed: {
+              candidate: { id: "empty-baseline", node: process.execPath, entry: source, args: [] },
+              baseline: [],
+            },
+            requires: [],
+            modules: [],
+          },
+          selectedBinding,
+        ),
+      ),
+    );
+    assert.ok(Exit.isFailure(malformed));
     const spec = {
       changed: {
         candidate: { id: "changed", node: process.execPath, entry: source, args: [] },
