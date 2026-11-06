@@ -148,10 +148,21 @@ export function validatePathSelector(raw: unknown, label: string, depth = 0): Pa
   if (selector.suffix !== undefined) {
     if (selector.env === undefined) fail(`${label}.suffix requires env`);
     const suffix = selector.suffix;
-    if (typeof suffix !== "string" || !suffix || suffix.startsWith("/") || suffix.includes("$") || suffix.includes("~"))
+    if (
+      typeof suffix !== "string" ||
+      !suffix ||
+      suffix.startsWith("/") ||
+      suffix.includes("$") ||
+      suffix.includes("~")
+    )
       fail(`${label}.suffix must be a relative suffix without runtime expressions`);
     const normalized = normalize(suffix);
-    if (normalized === "" || normalized === "." || normalized === ".." || normalized.startsWith(`../`))
+    if (
+      normalized === "" ||
+      normalized === "." ||
+      normalized === ".." ||
+      normalized.startsWith(`../`)
+    )
       fail(`${label}.suffix must stay within the selected root`);
   }
   if (
