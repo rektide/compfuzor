@@ -44,8 +44,8 @@ was an experiment boundary, not the intended permanent architecture.
 | Completion-setting divergence | **Fixed in source** | Next Zim render/install must deliberately disable the existing consumer's npm-completion input and project `insert-tab true`. |
 | Debian package baseline | **Applied by operator, verified** | Native package status exits 0; all twelve declared packages satisfy requirements. See [the baseline](/doc/debian-baseline.md). |
 | Debian deployment-root group access | **Applied by operator, verified** | All five declared roots are staff-group writable; status exits 0. [Scope](/doc/debian-permissions.md). |
-| Git, mise-pnpm and Atuin contributor trials | **All three verified live; installer review correction pending** | Parent requested preservation of declared-but-unavailable pins before final signoff; [trial evidence](/doc/config/contributor-trials.md). |
-| Ordinary-name promotion and local cutover | **After contributor trials** | Replace old behavior under the normal names, preserve existing tool declarations and contributions, and verify fresh shells. |
+| Git, mise-pnpm and Atuin contributor trials | **Complete; parent review closed** | All three live; declared-unavailable and failed-inventory paths preserve configuration. [Trial evidence](/doc/config/contributor-trials.md). |
+| Ordinary-name promotion and local cutover | **Next stage** | Replace old behavior under the normal names, preserve existing tool declarations and contributions, and verify fresh shells. |
 | Activation transaction redesign / hash freshness | **Follow-up** | Not prerequisites for this bounded adoption. |
 | Larger Effect-native runtime | **Separate unfinished work** | Use the [runtime reading map](/design/runtime-direction/index.md); the shell cutover does not complete it. |
 
@@ -72,7 +72,7 @@ also records the explicit Zim cache rebuild needed after generic CONFIG toggles.
 
 Parent approved phase 26 for pnpm, preservation of existing selected tools, and
 a current-shell initialization heuristic for the Atuin contributor. Existing
-host-roster ownership stays in place. The next return must include live results
+host-roster ownership stays in place. The final return supplied live results
 for both contributors and fixture evidence for missing-tool/duplicate-init cases.
 The review rejected an unsupported duplicate-history claim: stock Zsh
 `add-zsh-hook` deduplicates function names. Repeated initialization effects must
@@ -89,11 +89,23 @@ real terminal bindings and fixture-history recording. The observed repeated-init
 fault was duplicated autosuggest strategy, not duplicated hook arrays. Mise and
 Zim statuses remain clean. Parent reviewed the source and accepted this evidence.
 
-One remaining review correction is commissioned: `mise which` failure must not
-be treated as proof that no declaration exists. An already pinned but unavailable
-tool must retain its selection, either via a pin-preserving repair or a clear
-failure; only genuinely undeclared tools should receive default declarations.
-This concerns the installers' missing-binary path, not the healthy live state.
+The installer review corrections are complete and deployed:
+
+- `c8b42c25` distinguishes an undeclared tool from a declared-but-unavailable
+  selection; the latter fails with a pin-preserving installation remedy, without
+  writing a new declaration. Fixture pins `npm:pnpm=12.6.0` and `atuin=18.20.0`
+  were retained byte-for-byte and not downloaded.
+- `5a520823` separately handles failed inventory observation: capture the listing,
+  stop on nonzero/empty output, retain diagnostic stderr, then match the captured
+  output without a producer pipe. Failed-listing fixtures made no use/install
+  calls and left configuration untouched. Healthy installers still skip with
+  declarations preserved; Mise and Zim statuses remain 0.
+
+Parent inspected the final source and accepts the reported fixtures/live checks;
+the three-trial gate is closed. Inventory name matching remains a bounded
+heuristic for the inspected tool-key forms, not a semantic resolver for arbitrary
+aliases. Atuin initialization detection remains the documented current-shell
+heuristic tested against 18.24.5. These limits travel with ordinary-name promotion.
 
 | Trial | Evidence needed before calling it successful |
 | --- | --- |
