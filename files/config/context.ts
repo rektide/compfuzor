@@ -10,6 +10,8 @@ export type PathSelector = {
   env?: string;
   default?: PathSelector;
   ignore?: string[];
+  /** Joins onto an env selector's resolved root (e.g. ZDOTDIR + ".zshenv"). */
+  suffix?: string;
 };
 
 export type ConfigInput = {
@@ -126,7 +128,7 @@ export function validatePathSelector(raw: unknown, label: string, depth = 0): Pa
   const selector = object(raw, label) as PathSelector;
   if (
     Object.keys(selector).some(
-      (key) => !["path", "relative", "env", "default", "ignore"].includes(key),
+      (key) => !["path", "relative", "env", "default", "ignore", "suffix"].includes(key),
     )
   )
     fail(`${label}: unknown selector field`);
@@ -142,6 +144,15 @@ export function validatePathSelector(raw: unknown, label: string, depth = 0): Pa
       (typeof selector[key] !== "string" || !selector[key]?.trim())
     )
       fail(`${label}.${key} must be a non-empty string`);
+  }
+  if (selector.suffix !== undefined) {
+    if (selector.env === undefined) fail(`${label}.suffix requires env`);
+    const suffix = selector.suffix;
+    if (typeof suffix !== "string" || !suffix || suffix.startsWith("/") || suffix.includes("$") || suffix.includes("~"))
+      fail(`${label}.suffix must be a relative suffix without runtime expressions`);
+    const normalized = normalize(suffix);
+    if (normalized === "" || normalized === "." || normalized === ".." || normalized.startsWith(`../`))
+      fail(`${label}.suffix must stay within the selected root`);
   }
   if (
     selector.ignore !== undefined &&
@@ -176,12 +187,15 @@ export function resolvePathSelector(raw: unknown, base: string | undefined, labe
   if (typeof selector.env !== "string" || !selector.env)
     fail(`${label}.env must name an environment variable`);
   const environmentValue = process.env[selector.env];
+  let resolved: string;
   if (environmentValue && !selector.ignore?.includes(environmentValue)) {
-    return expandPath(environmentValue, base, `${label}.env(${selector.env})`);
+    resolved = expandPath(environmentValue, base, `${label}.env(${selector.env})`);
+  } else if (selector.default !== undefined) {
+    resolved = resolvePathSelector(selector.default, base, `${label}.default`);
+  } else {
+    fail(`${label}: environment variable ${selector.env} is required`);
   }
-  if (selector.default !== undefined)
-    return resolvePathSelector(selector.default, base, `${label}.default`);
-  fail(`${label}: environment variable ${selector.env} is required`);
+  return selector.suffix !== undefined ? normalize(join(resolved, selector.suffix)) : resolved;
 }
 
 export function getConfigContext(spec: ConfigSpec, contextName: string): ConfigContext {

@@ -55,12 +55,22 @@ def _runtime_path(value, label, allow_relative):
     return {"relative": relative_path(value, label)}
 
 
+def _selector_suffix(value, label):
+    """Validate a suffix joined onto an env selector's resolved root."""
+    if not isinstance(value, str) or not value or value.startswith("/") or "$" in value or "~" in value:
+        _error("{}.suffix must be a relative suffix without runtime expressions".format(label))
+    normalized = posixpath.normpath(value)
+    if normalized in ("", ".", "..") or normalized.startswith("../"):
+        _error("{}.suffix must stay within the selected root".format(label))
+    return normalized
+
+
 def compile_path_selector(value, label, allow_relative=True):
     """Compile a literal or env/default selector into its durable shape."""
     if isinstance(value, str):
         return _runtime_path(value, label, allow_relative)
     item = _mapping(value, label)
-    unknown = set(item) - {"env", "default", "ignore"}
+    unknown = set(item) - {"env", "default", "ignore", "suffix"}
     if unknown:
         _error("{} has unknown settings: {}".format(label, ", ".join(sorted(unknown))))
     env = item.get("env")
@@ -74,6 +84,11 @@ def compile_path_selector(value, label, allow_relative=True):
         result["ignore"] = ignored
     if "default" in item:
         result["default"] = compile_path_selector(item["default"], "{}.default".format(label), allow_relative)
+    if "suffix" in item:
+        # Composition for selectors whose variable selects a ROOT, not the
+        # whole path (e.g. ZDOTDIR/.zshenv): the suffix joins whatever the
+        # env var or its default resolved to.
+        result["suffix"] = _selector_suffix(item["suffix"], label)
     return result
 
 

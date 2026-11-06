@@ -76,7 +76,8 @@ function validatePathSelector(raw, label, depth = 0) {
 		"relative",
 		"env",
 		"default",
-		"ignore"
+		"ignore",
+		"suffix"
 	].includes(key))) fail$21(`${label}: unknown selector field`);
 	if ([
 		selector.path !== void 0,
@@ -88,6 +89,13 @@ function validatePathSelector(raw, label, depth = 0) {
 		"relative",
 		"env"
 	]) if (selector[key] !== void 0 && (typeof selector[key] !== "string" || !selector[key]?.trim())) fail$21(`${label}.${key} must be a non-empty string`);
+	if (selector.suffix !== void 0) {
+		if (selector.env === void 0) fail$21(`${label}.suffix requires env`);
+		const suffix = selector.suffix;
+		if (typeof suffix !== "string" || !suffix || suffix.startsWith("/") || suffix.includes("$") || suffix.includes("~")) fail$21(`${label}.suffix must be a relative suffix without runtime expressions`);
+		const normalized = normalize(suffix);
+		if (normalized === "" || normalized === "." || normalized === ".." || normalized.startsWith(`../`)) fail$21(`${label}.suffix must stay within the selected root`);
+	}
 	if (selector.ignore !== void 0 && (!Array.isArray(selector.ignore) || selector.ignore.some((value) => typeof value !== "string"))) fail$21(`${label}.ignore must be a string list`);
 	if (selector.default !== void 0) validatePathSelector(selector.default, `${label}.default`, depth + 1);
 	return selector;
@@ -107,9 +115,11 @@ function resolvePathSelector(raw, base, label) {
 	}
 	if (typeof selector.env !== "string" || !selector.env) fail$21(`${label}.env must name an environment variable`);
 	const environmentValue = process.env[selector.env];
-	if (environmentValue && !selector.ignore?.includes(environmentValue)) return expandPath$1(environmentValue, base, `${label}.env(${selector.env})`);
-	if (selector.default !== void 0) return resolvePathSelector(selector.default, base, `${label}.default`);
-	fail$21(`${label}: environment variable ${selector.env} is required`);
+	let resolved;
+	if (environmentValue && !selector.ignore?.includes(environmentValue)) resolved = expandPath$1(environmentValue, base, `${label}.env(${selector.env})`);
+	else if (selector.default !== void 0) resolved = resolvePathSelector(selector.default, base, `${label}.default`);
+	else fail$21(`${label}: environment variable ${selector.env} is required`);
+	return selector.suffix !== void 0 ? normalize(join(resolved, selector.suffix)) : resolved;
 }
 function getConfigContext(spec, contextName) {
 	if (spec.version !== 2) fail$21(`unsupported config spec version: ${String(spec.version)}; rerender the deployment (expected version 2)`);
