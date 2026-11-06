@@ -1,219 +1,224 @@
 ---
 type: ImplementationHandoff
-title: Runtime2 — executable architecture checkpoint and Sol rollover
-description: Exact implementation state, verification receipts, architectural costs and next substantial work for a fresh Sol xhigh session.
+title: Runtime2 — independent native host checkpoint and fresh-session review
+description: Exact second-build architecture, owned commits, executable receipts, constraints and next substantial review boundary at the commissioned context rollover.
 resource: /runtime2/HANDOFF.md
 status: checkpoint
 generated: { by: "model:openai/gpt-6.1-sol#xhigh", at: 2026-11-06 }
 sources:
   - resource: opencode://ses_e505c1b8bffeIbcdLOrOz2Sh5Q
-    title: playful-knight — build runtime2 in four coherent code checkpoints and hand off at measured active context 242763
+    title: playful-knight — first implementation and preserved transaction/cancellation evidence, handed off at 249583 final measured context
+  - resource: opencode://ses_e5023b12dffeoQjvNuIngxnHw7
+    title: sunny-moon — independent hosts, typed services/errors, stable resources, executable entries, component images and isolated retained providers; measured 231129 before this handoff
+  - resource: /design/runtime-direction/runtime2-review0.gpt6a.md
+    title: Parent review and five-part commission pursued by this fresh session
   - resource: /design/runtime-direction/runtime2-commission0.gpt6a.md
-    title: Operator commission, ownership and explicit context rollover
+    title: Original bold experiment, ownership and rollover boundaries
   - resource: /runtime2/README.md
-    title: Maintained runnable guide
+    title: Current runnable guide and public authoring/entry contracts
   - resource: /runtime2/design/learning0.gpt61sol.md
-    title: Implementation departures, API surprises and demonstrated guarantees
+    title: First independent learning argument, preserved unchanged
+  - resource: /runtime2/design/learning1.gpt61sol.md
+    title: Second construction's changes, failed assumptions, demonstrated properties and remaining costs
 ---
 
 # Runtime2 handoff — ROLLOVER REQUESTED
 
-**Start a fresh Sol xhigh session.** Do not continue this child session or redo the
-whole source survey. Last measured active context was **242,763 tokens**, 29% of
-850k nominal capacity, with no compaction boundary. This is the active request
-measurement, not lifetime token spend. Parent: `ses_e5094afe9ffebi5LDbkqt5UVmu`.
+**Parent review, then a fresh Sol xhigh session if continuing.** Do not resume this
+session or redo the corpus survey. This session is `ses_e5023b12dffeoQjvNuIngxnHw7`
+(`sunny-moon`); parent is `ses_e5094afe9ffebi5LDbkqt5UVmu` (`cosmic-rocket`). Latest
+measured active context before this handoff: **231,129 tokens**, 27% of nominal 850k,
+no compaction boundary. This is a provider-reported active request measurement,
+not lifetime spend; the final return may contain a slightly later measurement.
 
-## Standing and scope
+The commissioned independent-host pursuit now has a coherent broad implementation
+and **50 passing tests**, not just an API proposal. No known failing check remains.
+The parent should assess the architectural costs and choose the next substantial
+pressure rather than assume the whole runtime design is finished or adopted.
 
-The broad experiment is now a usable native system, not an interface scaffold.
-There are **38 passing tests**, real compilation, native candidate transactions,
-offline consumption, fresh-shell execution, distinct receiver failure policies,
-exact publications and actual source-provider bootstrap. No live adoption is
-claimed. The parent should assess the architecture and commission the next coherent
-substantial pursuit, rather than assume every territory below is complete.
+## Scope and predecessor
 
-Owned tree: `runtime2/` only. Existing runtime, ordinary/numbered playbooks, shell
-wiring and services were not changed. The initial unrelated `.beads` changes were
-preserved. No push, squash, `jj edit`, extra agent, global install or live deployment.
-Generated examples and providers run under explicit `/tmp/opencode/` disposable
-targets. Neither ordinary nor numbered Zim/Mise style was selected.
+- Owned changes are **`runtime2/` only**. Original runtime, ordinary/numbered
+  playbooks, live services and shell wiring were not changed.
+- Existing `.beads/interactions.jsonl` and `.beads/issues.jsonl` changes remain
+  unrelated and uncommitted by this session. Parent-owned design docs were not edited.
+- No extra subagent, push, squash, `jj edit`, live manager call, boot/mount/disk action,
+  global install, automatic prune or actual dependency-directory relocation occurred.
+- The prior build's argument remains in `design/learning0.gpt61sol.md`. Its earlier
+  handoff is preserved in commit `c91aa568`; original code checkpoints were
+  `3ebb202e`, `b69c6b1e`, `419142de`, `38729623`. Parent review: `c3997558`.
 
-## Owned checkpoints
+## This session's owned checkpoints
 
-| Commit     | Coherent result                                                                                                                                                                    |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `3ebb202e` | Native managed invocation, schema boundaries, Activity adaptation, workspace and constructive CONFIG spine                                                                         |
-| `b69c6b1e` | Real build/material/receiver programs, exact publications, CLI/direct paths, source-provider bootstrap and tested cancellation correction                                          |
-| `419142de` | Managed init, native blocks/external processors, candidate recovery evidence, interrupted registration cleanup, adversarial rollback and open protocols/extensions                 |
-| `38729623` | Typed future occurrence results, producer-before-consumer admission, complete-known-frontier guards, absolute binding paths, expired session rejection and final executable checks |
+| Commit     | Coherent result                                                                                                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `5e5bed07` | Generic domain error/service channels, per-occurrence handler dispatch and reconstructed CONFIG instance tokens                                                                             |
+| `ce407efa` | Independent host/module assembly; workshop as consumer; bound member/collection executables; local execution separated from offline target                                                  |
+| `844abd09` | Config-fed discovered component workloads, typed child products and host-validated offline service image; corrected service inference                                                       |
+| `d16680fa` | Retained bundled provider/module/resource closure, pre-import verifier, real duplicate-runtime/dependency isolation tests, provider selection and exact executable publication verification |
+| `4ca8d71f` | Full publication-binding mismatch rejection before collection work; empty comparison baselines reject rather than assume unchanged                                                          |
+| `a87bc86b` | Intended service account in unit material and admission-time rejection of unsupported user-audience composition                                                                             |
+| `7e87c1d4` | Owner-private publication manifests and member request data, with mode checks on the actual executable path                                                                                 |
 
-This handoff and its README link are the next documentation-only checkpoint.
+The documentation checkpoint containing this handoff follows these code commits;
+its exact ID is supplied in the final return. No squash or publication is intended.
 
-## Architecture map
+## Architecture to load next
 
-- **`core/program.ts`**: `Program<I,A,O>` pairs an actual annotated Effect Workflow
-  with public request/admission/result codecs, native admission/body functions and
-  optional typed protocol offers. No custom workflow AST or central domain-kind
-  union. Shared `Fault` has open domain/code names, not a union of domain kinds.
-- **`core/session.ts`**: one finite memory-engine session, explicit entry binding,
-  one-use tickets, guard verification, native handler dispatch, nested occurrences,
-  safe default history projections and secondary reporting failures. Calls and
-  tickets reject use after their handler scope closes.
-- **`core/activity.ts`**: a real Activity wrapped by an occurrence Workflow that
-  provides its typed input service. No first-request handler capture, artificial
-  Activity renaming or double wrapping of `.execute`.
-- **`core/results.ts`**: data-only typed occurrence addresses. `ticket.result` can
-  be consumed by an admitted later operation; `calls.readResult(ref, ExpectedCodec)`
-  checks run/definition/completion and the consumer codec. It does not execute,
-  wait indefinitely for or retry a producer. Addresses are memory-run-scoped.
-- **`core/workspace.ts`**: retained original observations, cloned typed reads/writes,
-  revision-checked set/update and ordered observe/adjust/resolve contributions.
-  Init contributors execute as managed native occurrences. Transitions record
-  writer/revision/reason without automatically storing values.
-- **`config/resource.ts`**: direct native TS resources, independently identified
-  recipes, static/file/material/dynamic inputs and native processors/validators.
-  No Ansible-generated spec is required.
-- **`config/transaction.ts`**: prepare/inspect/commit handles, complete candidate-map
-  validation, input/output/candidate guards, target lease, ordinary-error rollback,
-  explicit handle disposal and live commit knowledge. Receipts and backups remain
-  after failed/uncertain attempts. Mutation/rollback finish as a bounded critical
-  region before pending interruption is delivered.
-- **`config/recovery.ts`**: freshly compare receipt outputs with expected produced
-  and original bytes/modes/topology. Advisory inspection only; no automatic repair,
-  prune, stale-lock deletion or resume.
-- **`config/operations.ts`**: complete public CONFIG operation and a real optional
-  `ConfigCandidates` protocol exposing bind/prepare/commit/inspect capabilities.
-- **`config/processors.ts`**: external processors use explicit bound tools and stdin
-  data. They never implicitly source ENV or interpolate content as shell code.
-- **`files/`**: byte/topology observations, guarded atomic entry delivery and a native
-  managed-block operation preserving surrounding user content. Newly introduced
-  parent symlinks invalidate prior observations; dangling links remain existing links.
-- **`execution/process.ts`**: explicit tool/cwd/env binding, scoped Effect spawner,
-  concurrent stdout/stderr/exit consumption and explicit stdin. Offline execution
-  is rejected rather than silently running host commands for a foreign tree.
-- **`builds/c.ts`**: real C compiler, produced artifacts, explicit copy/link install,
-  and `compileConfigured` consuming a future CONFIG occurrence result. The workshop
-  admits producer and consumer before either executes, then orders them natively.
-- **`materials/`**: content-addressed result artifacts with full run/occurrence
-  provenance, retained material packages and verified explicit offline installation.
-  Production, exposure and activation are separate; no manager/boot activation.
-- **`receivers/delivery.ts`**: all-known binding/guard frontier, per-slot registration
-  leases, native CONFIG commits, registration restoration on precommit failure or
-  interruption, retained post-commit uncertainty and explicit continue/fail-fast policy.
-  Independent selected receivers cannot overlap writable slots/outputs.
-- **`discovery/`**: heterogeneous typed catalog boundary, ranked stable memberships,
-  broad/narrow selection, admit-all frontier, exact retained generated `actions.d/`
-  publication, separate conflict-checked `local.d/` lane and explicit trusted module
-  extension imports. Entry bytes are observed; transitive module closure is not pinned.
-- **`provider/source.ts`**: terminating local bootstrap of copied source with explicit
-  Node, checked Effect rc.118 and shared dependency link. The copied provider is
-  actually tested running the complete demo, not only listing a descriptor.
-- **`examples/workshop.ts`**: unlike native end-to-end programs plus mutable shell
-  initialization. `examples/extra.ts` adds a separate domain/protocol without kernel
-  edits. `examples/direct.ts` and `cli/main.ts` share the same entry implementation.
+### Kernel, services and lifetimes
 
-## Commands and actual receipts
+- `core/program.ts`: public `Program<I,A,O,E,R>` still pairs a real Workflow with
+  codecs/admission/body. `E | Fault` is the error channel. Constructor inference
+  joins admission-only and body service requirements while removing managed body
+  services; don't put an uninferable `Exclude<R,…>` back into admission's signature.
+- `core/session.ts`: one engine lease per active session remains. Registration
+  installs a dispatcher, not the first resource/service instance. Each executing
+  occurrence supplies its own services/handler; parent native instance/scope keys
+  are not copied into the child. Native raw `.execute` is still lower-level.
+- `core/activity.ts`: typed domain errors/services work through actual Activities.
+  Existing forced finite cancellation and no automatic Activity mutation retry remain.
+- `config/operations.ts`: factory instances share a trusted implementation token and
+  stable schemas. Same resource ID can be reconstructed with new recipes/bytes;
+  per-occurrence dispatch prevents first-instance capture. Workshop resource IDs no
+  longer embed occurrence strings. Arbitrary equal Program IDs still conflict when
+  their implementation tokens differ. Catalog duplicates are still errors.
+- `host/session.ts`: generic empty session convenience, new scoped memory engine per
+  call. `host/assembly.ts`: selected module acquisition, init, catalog and memberships.
+  Host/catalog/session/ticket lifetime checks reject expired use. Layer lifetime is
+  still the author's responsibility for captured native callbacks.
 
-From `/home/rektide/src/compfuzor`:
+### Modules and executable entries
+
+- `host/contract.ts`: explicit ABI/capabilities, optional named file resources and
+  actual Invocation/Effect identity checks before registration. Trusted imports can
+  execute JS; this is compatibility checking, not sandboxing.
+- `discovery/modules.ts`: normal source imports plus entry-byte observation. Source
+  transitive imports are mutable. `Catalog.add(definition, services)` closes a typed
+  service context at the heterogeneous discovery boundary only.
+- **`cli/entry.ts` is executable; `cli/main.ts` is importable host logic.** Empty
+  host has no workshop imports/init. Explicit modules, workload and file targets,
+  tools, bound manifests, native `invoke`, member and collection calls share admission.
+- `examples/workshop-host.ts` owns original workshop init and demo. Tests needing
+  that personality import its convenience host, not the generic CLI session.
+- `discovery/publication.ts`: retained `actions.d` JSON plus genuine `members.d/<id>`
+  and broad/narrow `bin/<collection>` executables. Physical host/entry bytes/modes
+  are inventoried and verified; pinned old entries still execute after redeploy.
+  `host.json` is 0600; scripts 0700. Binding overrides and CLI collection retargeting
+  reject. Mutable external `local.d` is separate from pinned generated selection.
+
+### Independent unlike program and targets
+
+- `components/repository.ts`: scoped real project file handle, typed configuration,
+  late declaration/source discovery, graph closure, cycles/missing-component errors,
+  typed profile lookup and source observations.
+- `components/programs.ts`: stable planning/profile/build/compose definitions;
+  explicit imported profile-error recovery; child workload bindings; CONFIG future
+  result → real compiler; dependency product digests in settings; package/material
+  handoff → offline image consumption → real host validation.
+- `components/module.ts`: independently authored host consumer acquiring repository
+  and image services with Layers. It imports neither example nor CLI code.
+- `images/target.ts`: a domain-owned image address/service with architecture,
+  audience/account, independent of the kernel's default file target. Execution remains
+  local while tools validate an offline tree. Account becomes `User=` material,
+  not process UID/chown authority. System-audience/native architecture only; user
+  composition rejects at admission. No manager capability or activation is supplied.
+
+### Provider profiles and selection
+
+- `provider/source.ts`: copied source without a hardcoded list of domain dirs;
+  explicitly mutable shared dependency link, retained only as a development profile.
+- `provider/retained.ts`, `pack.ts`: build-time esbuild, normal resolution, observed
+  source/dependency inputs and declared asset copying. Delivers no dependency tree.
+- `provider/verifier.mjs`: standard Node bootstrap, checks ABI, root, inventory,
+  bytes/modes and closure identity before importing any host/npm code. Not a magical
+  loader. Node/tool/OS resources remain external. Relocation is not transparent.
+- `provider/descriptor.ts`: explicit source/retained profiles and SHA-512 baseline.
+- `provider/selection.ts`, `choose.ts`: optional changed → canonical → deployed
+  probes, then **one** selected launch. A selected operation's rc 29 is preserved
+  through API and executable CLI; fallback is not attempted after effects.
+- Only new dependency: scoped build-time `esbuild` in `runtime2/package.json`, lock
+  and scoped workspace build approval. The first install hit pnpm's explicit script
+  approval policy; the final frozen install succeeded with only esbuild approved.
+  Root dependencies/lock were not changed. Runtime delivery does not need esbuild.
+
+## Verification and real retained receipts
+
+Final commands from `/home/rektide/src/compfuzor`:
 
 ```sh
+pnpm --dir runtime2 install --frozen-lockfile
 pnpm --dir runtime2 check:type
 pnpm --dir runtime2 check:style
 pnpm --dir runtime2 test
-node runtime2/cli/main.ts demo
 node runtime2/examples/direct.ts
+node runtime2/examples/components.ts
+node runtime2/examples/retained.ts
 ```
 
-Final results: typecheck passed; formatter and type-aware linter passed with no
-warnings; **38/38 tests passed**. Owned package scripts were themselves exercised.
-Initially the nested package could not locate parent binaries; scripts now explicitly
-delegate tooling to the repository root. Tests are independent of invocation cwd.
+Results: frozen install passed; typecheck passed; scoped formatter/type-aware linter
+passed without warnings; **50/50 tests passed**. Node strip-only compatibility is
+now checked by `erasableSyntaxOnly`. Owned README/learning passed `rkt check --okf`;
+the handoff receives the same final explicit-file check before its commit.
 
-`node runtime2/cli/main.ts demo` retained
-`/tmp/opencode/runtime2-demo-6grmyv`. Its real binary printed
-`Hello from native runtime2`; product and offline copy had digest
-`7fbc85abeb9af70949981f597926423d9f5d17d3da45838b06a6c93b6340ff11`.
-Its fresh shell printed `Hello from collaboratively selected runtime2`; receiver
-states were `updated`, `failed`, `committed-uncertain`, `updated`. Trace: 92 events.
+Latest retained demonstrations (after `a87bc86b`; the final `7e87c1d4` privacy
+correction also passed the affected host and retained-provider tests):
 
-The direct executable independently retained
-`/tmp/opencode/runtime2-demo-JYUMhh` with the same demonstrated behavior. No actual
-HOME startup file was changed. These retained roots are evidence, not current live
-host health or permanent test fixtures.
+- **`/tmp/opencode/runtime2-demo-R9uMif`**: binary prints `Hello from native runtime2`;
+  binary and offline copy digest
+  `7fbc85abeb9af70949981f597926423d9f5d17d3da45838b06a6c93b6340ff11`.
+  Fresh shell prints `Hello from collaboratively selected runtime2`. Receiver
+  outcomes: updated, failed-before-commit, committed-uncertain, updated.
+- **`/tmp/opencode/runtime2-components-XZSDc6`**: discovered database/web/unused;
+  selected dependency closure database/web; distinct child workload IDs; real products
+  consume generated settings. Offline system units include intended `User=root`;
+  `systemd-analyze verify --root=…` accepted. `result.json` and journal retained.
+- **`/tmp/opencode/runtime2-retained-DuwLcJ`**: provider with **5 retained closure
+  files**, **341 observed input/baseline entries**, native asset/components/workshop
+  modules. `result.json` is the component image result; `workshop.json` is a complete
+  independent original workshop under another explicit target. Provider root:
+  `provider/generations/46f3736b-e1bc-440b-94ba-1f9e29ff9397`; revision starts
+  `646634b47cff9eef3f4ad6ee37b05c45` (full identity in its `provider.json`).
 
-Also exercised successfully:
+These are retained local evidence, not permanent fixtures, deployed health or live
+adoption. Tests independently build disposable copied source/package fixtures, reject
+actual duplicate SDK identity and incompatible fixture Effect versions, make both
+fixture source/dependencies plus the original asset unavailable, then run the retained
+component image, asset consumer and published member. Actual checkout dependencies
+are never renamed. Corrupt retained JS rejects before import.
 
-```sh
-node runtime2/cli/main.ts plan install --target /tmp/opencode/runtime2-demo-6grmyv
-node runtime2/cli/main.ts invoke extra/inventory/lines '{"file":"sources/hello.c"}' --module runtime2/examples/extra.ts --target /tmp/opencode/runtime2-demo-6grmyv
-```
+Other meaningful tests retain the prior CONFIG rollback/interruption, receiver slot
+restoration, shell quoting, full-known-frontier guards, future-result rejection and
+journal-secondary behavior. New tests cover repeated reconstructed resources, typed
+Workflow/Activity recovery, service acquire/release counts, concurrent separate hosts,
+late graph cycles/stale observations, image partial-validation failure, unsupported
+audience admission, executable generation retention and binding mismatch rejection.
 
-The latter reported two lines from the explicitly selected target. Provider tests
-bootstrap copied source and run its catalog and complete demo under a different
-explicit workload root. Publication tests prove exact redeploy/removal, retained
-old generations, stable membership IDs, local lane survival and rogue-entry rejection.
+## Remaining limits and next coherent pursuit
 
-Adversarial tests include failure after first real output publication, failed
-rollback retaining a real backup, hook candidate tampering, stale later destinations,
-package payload corruption, new parent symlinks, literal shell quoting, receiver
-interruption/registration restoration, CONFIG interruption during actual publication,
-foreign/not-ready/failed typed producer results, journal append failure and expired
-session/ticket lifetimes.
+1. **Finite profile, not durable replay.** Preserve the actual rc.118 finding:
+   graceful `interrupt()` did not cancel the active process; forced `interruptUnsafe`
+   with structured managed children/scoped spawner is tested. Detached workflows,
+   compensation, general descendant cancellation and general concurrency are not promised.
+2. **Provider retention is not hermetic/authenticated.** Interpreter, compiler,
+   validator, OS libraries and workload are external. The descriptor/install owner
+   is the trust anchor. Source transitive imports are mutable; retained external
+   modules must be bundled into the same SDK identity. No source-global loader.
+3. **Policy baseline is practical, incomplete lineage realization.** SHA-512 observed
+   absolute origins and selected package manifests are useful for that source location;
+   they are not a rebased relative source-set/resolver-lock manifest. Native imports
+   may have trusted import-time effects. Pinned publication and editable preference
+   are explicit different profiles.
+4. **Domain transaction extents differ.** CONFIG's bounded commit/restoration is
+   preserved. Package/image install is selected-entry publication; final validator
+   failure is partial and old/unselected files remain. No automatic prune/repair,
+   crash atomicity, all-writer isolation, source sandbox or blanket secret-safety claim.
+5. **Public source package distribution is not settled.** Native source imports and
+   same-bundle modules work. A separately packaged SDK/module ABI/dependency distribution
+   deserves a real external author/consumer test, not arbitrary duplicate bundle acceptance.
 
-The README and learning account passed explicit-file `rkt check --okf`; check this
-handoff similarly. No known failing code check remains at this checkpoint.
-
-## Consequential lessons and limits
-
-1. **rc.118 graceful `WorkflowEngine.interrupt()` does not stop active fibers.** The
-   first real process cancellation test failed. The finite profile now explicitly
-   uses `interruptUnsafe()` with structured managed child calls and scoped process
-   finalizers. The corrected tests pass. Do not infer compensation, detached-child,
-   durable suspension or general process-descendant guarantees from this choice.
-2. **One active session leases one engine.** This is an honest finite-profile
-   restriction avoiding handler-context overwrite. A proper engine-lifetime dispatch
-   registry would permit concurrent sessions; it is not implemented. Do not remove
-   the lease without replacing that lifetime responsibility.
-3. **Pairing is a deliberate proposal departure.** Typed public admission and the
-   native Workflow are paired, not expressed solely by erased annotations. Native
-   control flow is still primary. Reassess whether this is the right authoring cost.
-4. **Provider delivery is not hermetic.** Source copies are retained by generation
-   path; dependency links are mutable and only Effect version is checked. There is
-   no complete capability/module-identity handshake, tamperproof code inventory or
-   changed/canonical/deployed policy. Source root does not determine workload.
-5. **Transactions have different extents.** CONFIG restores ordinary output failures;
-   product/package installs publish individual entries; receivers preserve native
-   commits through outer cleanup failure. Receipts are not fsynced or crash-atomic.
-   `effects: none` describes restored/no committed domain payload changes, not an
-   assertion that scratch, leases, created parents or trusted validators had no effects.
-6. **Guarded paths are not a sandbox.** Trusted native JS/processors can exceed their
-   claims. Source/transitive modules and external writers can race observations.
-   History omits requests/results/env values by default, but explicit evidence and
-   error text are author-controlled and may still contain sensitive data.
-7. **Definition identity is strict.** Within a run, a native definition ID maps to
-   one Program object. Reuse that definition for repeated/bound calls. Reconstructing
-   different Program objects with the same ID is rejected, not silently deduplicated.
-
-## Suggested next substantial pursuit
-
-Parent review should choose the next architecture pressure, not repeat this build:
-
-- Strengthen provider closure/delivery and native extension ABI identity, preserving
-  explicit editable source use rather than pretending the shared dependency link
-  is immutable. Compare packaging costs with the current actually runnable bootstrap.
-- Or add a genuinely unlike owner-native role, such as package-resolution-driven
-  late child construction or offline service-unit material plus explicitly separate
-  manager authority. Existing sidepkg/systemd/btrfs source is evidence, not a mandate
-  to wrap its command language. Keep all exercises disposable; no live activation.
-- Review richer typed domain error parameters and executor/handler lifetimes. Shared
-  `Fault` is convenient but less expressive than the generic error protocol proposed
-  in the survey. A shared engine dispatcher is an architectural change, not a switch.
-- Further harden non-CONFIG single-entry helper cancellation and staged-file cleanup.
-  CONFIG's publication critical region is specifically tested; do not universalize
-  that guarantee to every filesystem helper. Receipt/source paths and cross-filesystem
-  backup assumptions deserve a focused domain review before stronger claims.
-
-Do not silently migrate/adopt ordinary playbooks, implement automatic prune/resume,
-or expand this into live shell/service/disks work. The commission is experimental
-construction and learning. Continue with explicit owned commits and a fresh Sol
-xhigh session as requested by the operator.
+The five-part parent pursuit has substantive evidence now. Recommended next gate:
+parent architectural review of `learning1`, then commission an external-author/package
+consumer or another genuinely different authority domain if useful. Do not simply
+grow more branches in the component example or silently introduce live manager/disks.
+The current boundary is coherent enough to stop and choose. Keep the new learning
+argument and prior evidence independent; no acceptance or migration was implied.
