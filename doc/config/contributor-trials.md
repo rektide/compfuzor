@@ -90,74 +90,84 @@ survives; selected tools and both catalog statuses are unchanged.
   rendered but deliberately not executed; no legacy dir was present to
   clean.
 
-## Stage 2 — mise-pnpm.etc.pb (investigated; fixes proposed, not yet applied)
+## Stage 2 — mise-pnpm.etc.pb (complete)
 
-### Observed ground (2026-11-06, live probes, no deployment changes)
+Fixes applied and deployed 2026-11-06: phase 12 → **26** with corrected
+comments in the playbook and `files/mise-pnpm/mise-pnpm.zsh`; guarded
+preserve-existing installer (no positional pass-through — generated
+composers forward shared flags to children); wrappers render the config
+default from `{{mise2_config_dir}}` and refuse both the global symlink
+name and the resolved physical wrapper path.
+
+### Observed ground (2026-11-06, live probes during investigation)
 
 - Live zimenv order: `10-mise2-config` → `20-zim-mise` (activation) →
-  `25-user-bin`. The playbook's phase 12 lands **before** activation,
-  contradicting both its comment and `files/mise-pnpm/mise-pnpm.zsh`'s
-  ("post-mise-activation").
-- Interactive activation (`mise-activate.zsh` cache) captures
-  `__MISE_ORIG_PATH` at phase 20 and re-exports PATH through
-  `_mise_hook` on every precmd/chpwd. A PTY probe appending a probe dir
-  **after** activation showed it survives both `_mise_hook` and a
-  chpwd-style recompute even though `__MISE_ORIG_PATH` never contains it
-  (mise preserves live entries it does not manage). Non-interactive shells
-  only prepend the shims dir and never rewrite PATH. Conclusion: appends
-  survive at either phase; placement is about ordering and honest comments,
-  not survival.
-- Live `[tools]`: `node = "latest"`, `"npm:pnpm" = "12.7.0"`,
-  `rust = "latest"`, `yarn = "1.22.19"`. Fixture probes:
-  `mise use -g pnpm` **fails outright** on this host (registry resolves a
-  win32 asset) and writes nothing; `mise use -g nodejs@26` **rewrites**
-  `node = "latest"` → `node = "26"`. The current `install-pnpm.sh` is
-  therefore broken here (bare `pnpm`) and would silently change the node
-  pin if it ran.
-  Deliberate backend-preserving declaration confirmed: with `"npm:pnpm"`
-  removed from a fixture, `mise use -g npm:pnpm@12.7.0` writes exactly the
-  operator's `"npm:pnpm" = "12.7.0"` form and `mise which pnpm` resolves
-  to the existing shared install (no re-download).
-- Guard signal: `mise which pnpm` exits 1 with a loud error when the tool
-  is not resolvable and 0 when resolvable (verified under `env -i` bare
-  non-login environments with `MISE_CONFIG_DIR` pointed at an empty dir);
-  the wrapper's existing fail-loud idiom is sound.
-- `/usr/local/bin/{pnpm,npm,npx}` do **not** exist yet (inventory clean);
-  `/usr/local/bin` is root:staff mode 775, so the global bin lane symlinks
-  without sudo. Wrappers will be symlinks into the deployment's bin dir.
+  `25-user-bin`. The old phase 12 landed **before** activation,
+  contradicting its own comment.
+- Interactive activation captures `__MISE_ORIG_PATH` at phase 20 and
+  re-exports PATH through `_mise_hook` on every precmd/chpwd. A PTY probe
+  appending a probe dir **after** activation showed it survives both
+  recomputes even though `__MISE_ORIG_PATH` never contains it (mise
+  preserves live entries it does not manage). Non-interactive shells only
+  prepend the shims dir and never rewrite PATH. Appends survive at either
+  phase; 26 was chosen for honest ordering and to sit after user-bin.
+- Fixture probes against the then-live installer: `mise use -g pnpm`
+  **fails** on this host class (registry resolves a win32 asset) and
+  writes nothing; `mise use -g nodejs@26` **rewrites**
+  `node = "latest"` → `node = "26"`. Deliberate backend-preserving
+  declaration: `mise use -g npm:pnpm@12.7.0` writes exactly the
+  operator's form.
+- `mise which` does **not** PATH-fall-back for undeclared tools (probed
+  with a symlinked fake on PATH: loud error, exit 1) — the historical
+  exec-loop came from `mise exec`-style fallback, not `mise which`. The
+  wrappers refuse the resolved self path anyway (future-proof belt).
+- `/usr/local/bin/{pnpm,npm,npx}` did not exist (clean inventory);
+  `/usr/local/bin` is root:staff 775, so global symlinks need no sudo.
+- `MISE_CONFIG_DIR` isolates fully: under an empty fixture dir the
+  wrappers never fell back to the operator's ordinary
+  `~/.config/mise/config.toml` (audited; it exists and was not consulted).
 
-### Proposed fixes (awaiting checkpoint go-ahead)
+### Deployed shape
 
-1. Phase 12 → **26** (after activation 20 and user-bin 25), with corrected
-   comments in `mise-pnpm.etc.pb` and `files/mise-pnpm/mise-pnpm.zsh`:
-   appended (never prepended) so pnpm global cmd-shims shadow nothing;
-   placed after activation so the comment is true and the dirs sit after
-   user-bin's `~/.local/bin` prepend; survives both shell modes via the
-   zimenv channel (sourced from `.zshenv` in interactive and
-   non-interactive shells alike).
-2. `install-pnpm.sh` becomes guarded and deliberate: no args → skip with a
-   report when `mise which pnpm` resolves (never touches an existing
-   backend or pin); install `npm:pnpm` (the operator's backend) only when
-   missing. Explicit args (`pnpm@…`, `npm:pnpm@…`, `nodejs@…`) pass
-   through to `mise use -g` verbatim for deliberate declarations. The node
-   pin is never rewritten implicitly — bare `nodejs@26` demonstrably
-   changes `node = "latest"`.
-3. Wrappers unchanged in behavior (hardcoded mise2 root with caller
-   override, `basedir: False` cwd preservation, loud 127 on missing tool,
-   recursion guard already correct); they are new files, nothing
-   overwritten.
+- `install-pnpm.sh`: probes the selected global config from a controlled
+  cwd (`cd {{DIR}}`; `mise which` is project-aware, a caller's project pin
+  must not fake health); skips with a report when pnpm already resolves;
+  when missing, bootstraps `npm:pnpm` (the operator's backend — never
+  bare `pnpm`); refuses loudly when npm is not resolvable instead of
+  silently pinning node. No opt-in pin surface was added (not needed).
+- Wrappers: rendered default config path, `basedir: False` cwd
+  preservation kept, PNPM_HOME/bin + PNPM_HOME appended (never
+  prepended), loud 127 with self/literal recursion refusals.
 
-### Planned validation (fixture-first, then deployment)
+### Verification (2026-11-06, receipts `~/.local/state/compfuzor/contributor-trials/misepnpm-stage/`)
 
-Disposable project fixture: wrapper resolves and execs the
-mise-selected binary with cwd preserved (`npm prefix` style check);
-bare non-login `env -i` execution; missing-tool fixture
-(`MISE_CONFIG_DIR` → empty dir) exits 127 loudly without recursion
-(timeout-guarded); caller `MISE_CONFIG_DIR`/`PNPM_HOME` overrides
-respected. Then deploy, import at phase 26, and verify `PNPM_HOME` and
-`PNPM_HOME/bin` presence without duplicates in fresh interactive (PTY),
-non-interactive, and nested shells; initial prompt and chpwd recompute;
-selected tools and catalog statuses unchanged before/after.
+- Render over SSH (render-only): ok=102 changed=11 failed=0; global
+  symlinks `/usr/local/bin/{pnpm,npm,npx}` → deployment bin created at
+  render time.
+- Installer live run (deliberate): preserve-skip path — reported
+  "declaration preserved", live config md5-identical.
+- Installer fixture I1 (pnpm+npm absent): exit 1, loud
+  "install/select node first", fixture config untouched.
+- Installer fixture I2 (pnpm absent, node present): declared
+  `"npm:pnpm" = "latest"` in the **fixture** config only; mise resolved
+  latest to the already-installed 12.7.0 and reused it (installs dir diff
+  empty — no download, no shared-state change); live config untouched.
+- Wrappers: disposable project (`pnpm --version` 12.7.0, `npm prefix`
+  printed the project dir — cwd preserved, `npx --version`); bare
+  non-login `env -i` execution for all three; missing-tool fixture
+  (neutral cwd, ancestor configs audited): all three exited 127 loudly
+  under `timeout` (no recursion); caller `MISE_CONFIG_DIR` and
+  `PNPM_HOME` overrides respected.
+- Import: `26-mise-pnpm.conf` into zimenv; assembled order 10 → 20 → 25 →
+  26; cache rebuilt by the import.
+- Shell modes: non-interactive, interactive PTY (initial prompt and after
+  `cd`), and nested interactive shells each show `PNPM_HOME` set and both
+  `PNPM_HOME/bin` and `PNPM_HOME` on PATH exactly once (single-index
+  probes; duplicate matches would break the arithmetic), appended after
+  `/usr/local/bin`; caller `PNPM_HOME` override survives.
+- After-state: selected tools identical (node 26.13.0, npm:pnpm 12.7.0,
+  rust 1.99.1, yarn 1.22.19); mise flow status 0; zim status 0; live
+  config still carries the operator's exact declarations.
 
 ## Stage 3 — atuin.opt.pb (investigated; fixes proposed, not yet applied)
 
@@ -178,10 +188,19 @@ selected tools and catalog statuses unchanged before/after.
   `_atuin_zshaddhistory` functions added via `add-zsh-hook`,
   `atuin-search*`/`atuin-up-search*` ZLE widgets, and `ATUIN_SESSION`/
   `ATUIN_SHLVL` exports (env only — inherited across nesting).
-- Why double init is harmful: `add-zsh-hook` would append the hooks a
-  second time (double history recording per command) and
-  `ZSH_AUTOSUGGEST_STRATEGY` would gain a second `"atuin"` entry (two
-  search subprocesses per keystroke).
+- Why double init is a real concern, with observed vs hypothesized faults
+  kept distinct: `atuin init zsh` prepends `"atuin"` to
+  `ZSH_AUTOSUGGEST_STRATEGY` without deduplication — repeated init
+  provably duplicates the strategy entry (the duplicate array itself is
+  the evidence; per-keystroke subprocess claims were **not** observed and
+  are not made). Re-initialization also re-evaluates the init script
+  (widgets, bindkeys, a background `prepare-search-index`) — mostly
+  idempotent redefinition. The earlier claim that `add-zsh-hook` would
+  duplicate hook entries (double history recording) was **wrong**: zsh's
+  `add-zsh-hook` deduplicates the function name before appending
+  (verified on nanomachine, zsh 5.9: three `add-zsh-hook precmd f` calls
+  leave exactly one entry). The fixture double-init test below enumerates
+  what actually faults on the deployed version.
 - Why `ATUIN_SESSION` is the wrong guard: it is inherited by nested fresh
   shells (which do need init) and `zim-atuin-session` sets it even when
   init never ran. Functions, hook-array membership, and widgets are
