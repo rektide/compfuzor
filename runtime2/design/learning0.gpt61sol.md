@@ -12,6 +12,8 @@ sources:
     title: Broad experimental implementation commission
   - resource: /design/runtime-direction/operation-survey0.gpt61sol.md
     title: Proposed operation model tested and revised through implementation
+  - resource: /design/runtime-direction/config-construction0.gpt6a.md
+    title: Constructive CONFIG, explicit binding and domain-owned candidate boundaries used as implementation input
   - resource: /node_modules/effect/src/workflow/WorkflowEngine.ts
     title: Installed rc.118 engine registration, interruption and memory execution behavior
   - resource: /node_modules/effect/src/workflow/Activity.ts
@@ -170,3 +172,16 @@ delayed: both files finish, the candidate status and receipt retain committed st
 and the lock is released. This improves cancellation honesty; it is not a crash or
 malicious-writer isolation guarantee. Relative target, cwd and tool bindings are
 also rejected at the schema boundary instead of following a later process cwd.
+
+## Connections
+
+- [The operation survey](/design/runtime-direction/operation-survey0.gpt61sol.md)
+  supplied the definition/membership/occurrence distinctions; the future-result and
+  cancellation tests now replace several of its illustrative claims with executable
+  evidence, while revising its annotation-only lean into a typed native pairing.
+- [CONFIG construction](/design/runtime-direction/config-construction0.gpt6a.md)
+  argued that CONFIG should shape the shared runtime. Direct resources, candidate
+  protocols and receiver-owned commit boundaries demonstrate that direction without
+  adopting the disputed promoted Zim/Mise declaration style.
+- [The handoff](/runtime2/HANDOFF.md) preserves exact checkpoint IDs, command results,
+  profile limitations and unresolved substantial work for the commissioned rollover.

@@ -180,3 +180,4 @@ compensation and durable suspension are outside this finite profile.
 
 Implementation choices and remaining costs are recorded in
 [the learning account](/runtime2/design/learning0.gpt61sol.md).
+The current checkpoint and continuation map are in [HANDOFF](/runtime2/HANDOFF.md).
