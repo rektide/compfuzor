@@ -5,7 +5,10 @@ description: Ahiru and TPM CONFIG contribution blocks, separate persistence play
 resource: /doc/tmux/README.md
 status: active
 generated: {by: 'model:openai/gpt-6-astra', at: 2026-10-12}
+updated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-11-06}
 sources:
+  - resource: opencode://ses_e50b545f2ffeyg1TXcCL6XtVnO
+    title: Declare exact manager inputs and persistence file offers without changing direct delivery or activation
   - resource: opencode://ses_ed1c3f231ffec43Dwg4C35l77Z
     title: Separate persistence, deploy shared CONFIG receivers, and add verified owner-managed Ahiru activation
   - resource: opencode://ses_ed1bfc279ffeymOQ2ei8Svllmx
@@ -45,11 +48,26 @@ updated content immediately. Loading it into tmux remains an explicit action.
 See [CONFIG definitions](/doc/config/definitions.md#remote-input-delivery) for
 selected-definition delivery, disabled inputs, and transaction semantics.
 
+## Owner-held file declarations
+
+Both managers now advertise their exact `tmux` definition / `plugins` recipe /
+`plugins` remote input / `user` context through `CONFIG_RECEIVERS`, using
+`domain: files` and `compfuzor.tmux.plugins/v1`. Resurrect and Continuum use
+`CONFIG_OFFERS` to reference their already-owned `80-resurrect.conf` and
+`99-continuum.conf` ETC files. See the concrete
+[authoring guide](/doc/config/file-contracts.md) for declarations, descriptor paths
+and passive registration commands.
+
+Generation does not register or deliver these descriptions. Passive publication
+does not choose an active manager, assemble inputs or activate tmux. The existing
+explicit-host `install-tmux.sh` workflow below is unchanged; there is no file-offer
+executor or automatic fanout to both managers.
+
 ## Optional persistence
 
 - [`tmux-resurrect.etc.pb`](/tmux-resurrect.etc.pb): save/restore engine, pane contents,
   snapshots under `~/.local/share/tmux/resurrect`, and `bin/restore-session.sh`.
-- [`tmux-continuum.etc.pb`](/tmux-continuum.etc.pb): automatic saving every 15 minutes;
+- [`tmux-continuum.etc.pb`](/tmux-continuum.etc.pb): automatic saving every 120 minutes;
   **automatic restoration is off**. Requires Resurrect to be contributed too.
   `bin/status.sh` reports live saving health against the running server.
 
@@ -175,6 +193,12 @@ The old generated Ahiru `bin/restore-session.sh` may remain on disk after a rend
 the maintained helper now belongs to the Resurrect deployment.
 
 ## Verification
+
+[`tests/integration/config_registry_files.test.py`](/tests/integration/config_registry_files.test.py)
+renders both real manager advertisements and both producer offers, checks exact
+binding despite another CONFIG default, and publishes only owner references into
+isolated registries. It asserts that render and status create no registry entries,
+and passive publication neither assembles an aggregate nor installs a tmux root.
 
 [`tests/integration/tmux_plugins.test.py`](/tests/integration/tmux_plugins.test.py)
 renders real CONFIG runtimes in isolation and exercises both receivers, reverse

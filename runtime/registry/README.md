@@ -5,9 +5,12 @@ description: Owner-held registration references, layered inspection, persistent 
 resource: /runtime/registry/README.md
 status: draft
 generated: { by: model:openai/gpt-6.1-sol#high, at: 2026-11-05 }
+updated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-11-06}
 verified: { by: model:openai/gpt-6.1-sol#high, at: 2026-11-05 }
 stale_after: 2026-12-05
 sources:
+  - resource: opencode://ses_e50b545f2ffeyg1TXcCL6XtVnO
+    title: Add passive CONFIG file collections without introducing native dispatch
   - resource: opencode://ses_e51cfb7f9ffei4Dc8FpjNBo9Gn
     title: Add MCP collections and the shared paired-policy binder after direct-fanout verification
   - resource: /runtime/registry/admin.ts
@@ -55,7 +58,8 @@ XDG config roots (each root's definitions followed by its mask layer). A higher
 config declaration overrides a lower config mask; the local mask still wins.
 Collections are safe domain-grouped relative `.d` paths, including `keybindings/providers.d`,
 `keybindings/consumers.d`, `zim/providers.d`, `configs/mcp/providers.d` and
-`configs/mcp/consumers.d`; mask siblings use `.mask.d`.
+`configs/mcp/consumers.d`, `configs/files/providers.d` and
+`configs/files/consumers.d`; mask siblings use `.mask.d`.
 Registration writes only the user XDG data-home collection. System scope ignores
 HOME/XDG and uses explicit `/compfuzor/system/<collection>` system locations,
 separate from shared user offers in XDG_DATA_DIRS; no automatic sudo is performed.
@@ -169,6 +173,13 @@ The [administration checkpoint](/design/registry-discovery/administration0.gpt61
 records the implementation choices and verification boundary.
 
 ## CLI and checks
+
+The `config-file-providers` / `config-file-consumers` collections expose
+[CONFIG file declarations](/doc/config/file-contracts.md) through the same passive
+registration and administration interface. Their decoder validates ownership and
+binding shape only: registration does not read payload files, bind a live CONFIG
+spec, infer domain compatibility or execute delivery. Tmux is the first author;
+there is no generic file `install-offer` command.
 
 ```sh
 node runtime/cli/registry.ts list --collection keybinding-consumers --scope user --json

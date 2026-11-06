@@ -5,7 +5,10 @@ description: Reading map for shared CONFIG operations, independent definitions, 
 resource: /doc/config/README.md
 status: active
 modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-06}
+updated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-11-06}
 sources:
+  - resource: opencode://ses_e50b545f2ffeyg1TXcCL6XtVnO
+    title: Connect passive CONFIG file offer and receiver authoring with real tmux adoption
   - resource: opencode://ses_e51416895ffen14P5TPyt5lkOg
     title: Promote verified gen2 behavior to the ordinary mise/zim playbooks in source
   - resource: opencode://ses_e53a9a82bffe0MuLfaxfOapIU2
@@ -61,6 +64,9 @@ configuration for a selected consumer context.
 - [Tmux plugin receivers](/doc/tmux/README.md) — Ahiru and TPM share a named
   remote CONFIG input; separate Resurrect and Continuum playbooks contribute
   persistence settings with explicit manual restoration.
+- [Declared file offers and receivers](/doc/config/file-contracts.md) — exact
+  CONFIG input and emitted-file ownership, adopted by both tmux managers and both
+  persistence producers; passive registry publication, not automatic delivery.
 - [Kanata native keymap receiver](/doc/input/kanata.md#composable-native-keymaps) —
   the main daemon owns structural assembly and parser validation; independent
   Caps/dial playbooks explicitly register mappings and extra forms without
