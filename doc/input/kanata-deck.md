@@ -5,8 +5,10 @@ description: Slim scalar profile, real-file binary, standard install-* steps and
 resource: /doc/input/kanata-deck.md
 status: active
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-20}
-modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-10-21}
+modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-06}
 sources:
+  - resource: opencode://ses_e71b7f925ffeEi3xAOeVlLgp1m
+    title: Live activation findings — SteamOS uinput is ACL-managed; install-uinput.sh self-detecting bin added
   - resource: opencode://ses_ea4fa0969ffeKV9pvmlpfIuuns
     title: Operator-requested deck deployment, strict-symlink choice, wrapper retirement, and standard-install handoff
   - resource: opencode://ses_ea49e6efcffe1fSNWI2frqm6KQ
@@ -98,11 +100,16 @@ After activation, inspect `systemctl status kanata.service` and test physical
 Caps tap Escape / hold Control. Parser checks do not establish keyboard feel.
 
 **udev caveat:** nothing in the standard flow reloads udev rules for the
-current session. On this deck `/dev/uinput` is already `root:input 0660` and
-`_kanata` gains `SupplementaryGroups=input`, so the rule is belt-and-suspenders;
-a reboot applies it regardless. If immediate application is ever needed:
-`sudo udevadm control --reload-rules && sudo udevadm trigger --action=change
-/sys/devices/virtual/misc/uinput`.
+current session. The 2026-11-05 activation surfaced the real SteamOS shape:
+`/dev/uinput` is **ACL-managed** (`root:root`, `group::---`, named users
+`deck` + `brltty`) — the input-group grant is not enough on an in-place
+node, because a surviving `group::---` ACL entry denies group members even
+after the udev rule sets `GROUP=input`. `bin/install-uinput.sh` (rendered
+with main) is the self-detecting fix: noop when access already works,
+otherwise reload+trigger the rule, then fall back to
+`setfacl -m g:input:rw-` if the ACL still denies, then restart the daemon.
+A fresh node at boot should carry clean group bits from the rule; the bin
+covers the linked-but-never-applied case and the ACL residue.
 
 # Strict symlinks: selected, not boot-certified
 

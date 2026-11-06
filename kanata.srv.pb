@@ -36,6 +36,48 @@
     # scope.)
     SYSTEMD_SERVICE: kanata
     SYSTEMD_ALIAS: false
+    BINS:
+      - name: install-uinput.sh
+        run: false
+        compose: false
+        content: |
+          # install-uinput.sh — make /dev/uinput usable by the kanata
+          # daemon user. SELF-DETECTING: noops when uinput is absent or
+          # already accessible (not this case). Deliberate verb, never
+          # auto-run or composed into install.sh.
+          #
+          # Detected on SteamOS 2026-11-05: Valve manages /dev/uinput via
+          # ACL (root:root, group::---, named users deck/brltty), so the
+          # input-group grant from our udev rule is not enough on an
+          # in-place node — a surviving group::--- ACL entry denies group
+          # members even after udev sets GROUP=input. Hence: apply the udev
+          # rule first (reload + trigger), and only if access still fails,
+          # grant the ACL the node actually speaks. A fresh node at boot
+          # should be clean; this bin is belt-and-suspenders plus the
+          # linked-but-never-applied-rule case.
+          set -eu
+          KANATA_USER="${KANATA_USER:-_kanata}"
+          U=/dev/uinput
+          [ -e "$U" ] || { echo "install-uinput: no $U here — not this case; noop"; exit 0; }
+          check() { sudo runuser -u "$KANATA_USER" -- sh -c "test -r $U && test -w $U"; }
+          if check 2>/dev/null; then
+            echo "install-uinput: $KANATA_USER already has rw on $U; noop"
+            exit 0
+          fi
+          echo "install-uinput: $KANATA_USER lacks rw on $U — applying fixes"
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --action=change /sys/devices/virtual/misc/uinput
+          if check 2>/dev/null; then
+            echo "install-uinput: fixed via udev rule application"
+          else
+            sudo setfacl -m g:input:rw- "$U"
+            check
+            echo "install-uinput: fixed via ACL grant g:input:rw-"
+          fi
+          if systemctl is-enabled --quiet kanata.service 2>/dev/null; then
+            sudo systemctl restart kanata.service
+            echo "install-uinput: kanata restarted ($(systemctl is-active kanata.service))"
+          fi
     # Single declarer of the shared _kanata identity. The Debian package
     # provisioned it as a persistent system account (useradd --system in
     # its postinst, NOT DynamicUser lifecycle) with ids allocated at
