@@ -3,9 +3,10 @@ import { stat } from "node:fs/promises";
 import { fault, io } from "../core/fault.ts";
 import { snapshot } from "../files/snapshot.ts";
 import { protocol } from "../core/program.ts";
+import { AbsolutePath } from "../core/binding.ts";
 
 export const Artifact = Schema.Struct({
-  path: Schema.String,
+  path: AbsolutePath,
   digest: Schema.String,
   size: Schema.Number,
   mode: Schema.Number,

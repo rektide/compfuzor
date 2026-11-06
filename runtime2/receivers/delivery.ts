@@ -51,6 +51,7 @@ export function receiverProgram(id: string, receivers: readonly Receiver[]) {
     admit: (request) =>
       Effect.gen(function* () {
         const selected: (typeof Selected.Type)[] = [];
+        const writes = new Set<string>();
         if (new Set(request.receivers).size !== request.receivers.length)
           return yield* fault("receiver", "duplicate-selection", id);
         for (const name of request.receivers) {
@@ -60,6 +61,11 @@ export function receiverProgram(id: string, receivers: readonly Receiver[]) {
           const slot = yield* snapshot(within(receiver.binding.target.root, receiver.slot));
           const resource = receiver.resource(file("incoming", slot.path));
           const bound = yield* bindResource(resource, receiver.binding);
+          for (const observed of [slot, ...bound.recipes.map((item) => item.output)]) {
+            if (writes.has(observed.path))
+              return yield* fault("receiver", "overlapping-independent-targets", observed.path);
+            writes.add(observed.path);
+          }
           selected.push({
             id: name,
             binding: receiver.binding,
@@ -80,6 +86,9 @@ export function receiverProgram(id: string, receivers: readonly Receiver[]) {
               state: "observed" as const,
               description: "Exact receiver binding, input slot and output inventory",
             })),
+            verify: Effect.forEach(selected, (receiver) =>
+              Effect.forEach([receiver.slot, ...receiver.outputs], verifySnapshot),
+            ).pipe(Effect.andThen(verifyArtifact(request.offer)), Effect.asVoid),
           },
         );
       }),

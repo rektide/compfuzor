@@ -30,6 +30,9 @@ node runtime2/cli/main.ts demo
 node runtime2/examples/direct.ts
 ```
 
+Equivalent owned-package scripts: `pnpm --dir runtime2 test`,
+`pnpm --dir runtime2 check:type`, and `pnpm --dir runtime2 check:style`.
+
 `demo` creates and retains a fresh `/tmp/opencode/runtime2-demo-*` root and prints
 its location. It performs a real `/usr/bin/cc` build, installs only its declared
 product, creates a retained material package and installs it into an offline tree.
@@ -60,6 +63,31 @@ Import `program`/`Invocation` from `core/program.ts`, then use typed
 `withSession` as the workshop's configured host. Domain services (`config/resource.ts`,
 `config/transaction.ts`, `materials/artifact.ts`) are independently usable Effects;
 they do not require synthetic filesystem membership.
+
+Admission tickets expose typed, data-only `ticket.result` addresses. A consumer
+can admit against that address **before** its producer executes. The producer must
+then be executed explicitly; `calls.readResult(address, ExpectedSchema)` checks
+the run, occurrence, successful completion and consumer codec. It never schedules
+or retries a producer. The build workshop exercises this exact flow:
+
+```ts
+const producer = yield * calls.admit(configProgram, { recipes: [] });
+const consumer =
+  yield *
+  calls.admit(compileConfigured, {
+    config: producer.result,
+    source: "source",
+    header: "header",
+    name: "hello",
+    flags: ["-Werror"],
+  });
+yield * producer.execute;
+const built = yield * consumer.execute;
+```
+
+These addresses belong to an active memory run, not durable futures. Material
+artifacts remain independently reusable content-addressed references. A closed
+session rejects further calls rather than using expired handler resources.
 
 ```sh
 node runtime2/cli/main.ts bootstrap /tmp/opencode/runtime2-provider

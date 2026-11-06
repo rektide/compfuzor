@@ -6,8 +6,10 @@ import { admitted, Invocation, offers, program, protocol, occurrenceKey } from "
 import { fault, io } from "../core/fault.ts";
 import { Artifact, inspectArtifact, verifyArtifact, Materials } from "../materials/artifact.ts";
 import { checkedProcess } from "../execution/process.ts";
-import { Snapshot, snapshot } from "../files/snapshot.ts";
+import { Snapshot, snapshot, verifySnapshot } from "../files/snapshot.ts";
 import { deliver } from "../files/delivery.ts";
+import { resultRefSchema } from "../core/results.ts";
+import { ConfigResult } from "../config/operations.ts";
 
 export const BuildProducts = protocol<{
   readonly format: "native-binary";
@@ -115,6 +117,69 @@ export const compile = program({
     }),
 });
 
+const ConfiguredRequest = Schema.Struct({
+  config: resultRefSchema<typeof ConfigResult.Type>(),
+  source: Schema.String,
+  header: Schema.NullOr(Schema.String),
+  name: Schema.String,
+  flags: Schema.Array(Schema.String),
+});
+
+/** Admit before CONFIG runs; resolving never implicitly executes its producer. */
+export const compileConfigured = program({
+  id: "build/c/from-config",
+  description:
+    "Consume a future CONFIG occurrence result at a declared readiness boundary, then compile its exact products",
+  request: ConfiguredRequest,
+  admission: ConfiguredRequest,
+  result: BuildResult,
+  admit: (request, context) =>
+    Effect.gen(function* () {
+      if (request.config.run !== context.run)
+        return yield* fault("c", "foreign-producer", request.config.run);
+      if (!context.binding.execution.tools.cc || context.binding.execution.kind !== "local")
+        return yield* fault("c", "unavailable-compiler", "Bind a local compiler before admission");
+      if (!/^[a-zA-Z0-9_-]+$/.test(request.name))
+        return yield* fault("c", "invalid-product-name", request.name);
+      return admitted(request, {
+        claims: [
+          "explicit-producer-result-consumption",
+          "real-compiler",
+          "no-implicit-producer-execution",
+        ],
+        conditions: [
+          {
+            id: `${request.config.run}/${request.config.occurrence}`,
+            state: "deferred",
+            description: `CONFIG result must produce ${request.source}${request.header ? ` and ${request.header}` : ""} before execution`,
+          },
+        ],
+      });
+    }),
+  body: (input) =>
+    Effect.gen(function* () {
+      const current = yield* Invocation;
+      const config = yield* current.calls.readResult(input.config, ConfigResult);
+      const source = config.artifacts.find((artifact) => artifact.name === input.source);
+      const header = input.header
+        ? config.artifacts.find((artifact) => artifact.name === input.header)
+        : null;
+      if (!source || (input.header && !header))
+        return yield* fault("c", "missing-config-product", `${input.source}/${input.header}`);
+      yield* current.evidence("producer-result-consumed", {
+        producer: input.config,
+        resource: config.resource,
+        transaction: config.transaction,
+      });
+      return yield* current.calls.invoke(compile, {
+        source,
+        header: header ?? null,
+        name: input.name,
+        flags: input.flags,
+      });
+    }),
+});
+
 const InstallRequest = Schema.Struct({
   products: Schema.Array(Artifact),
   directory: Schema.String,
@@ -139,15 +204,23 @@ export const install = program({
         if (seen.has(product.name) || path.basename(product.name) !== product.name)
           return yield* fault("install", "duplicate-or-invalid-product", product.name);
         seen.add(product.name);
-        destinations.push(
-          yield* snapshot(
-            within(context.binding.target.root, path.join(request.directory, product.name)),
-          ),
+        const destination = within(
+          context.binding.target.root,
+          path.join(request.directory, product.name),
         );
+        if (destination === product.path)
+          return yield* fault("install", "self-install", destination);
+        destinations.push(yield* snapshot(destination));
       }
       return admitted(
         { ...request, destinations },
-        { claims: ["explicit-product-exposure", "per-entry-atomic/no-batch-rollback"] },
+        {
+          claims: ["explicit-product-exposure", "per-entry-atomic/no-batch-rollback"],
+          verify: Effect.forEach(destinations, verifySnapshot).pipe(
+            Effect.andThen(Effect.forEach(request.products, verifyArtifact)),
+            Effect.asVoid,
+          ),
+        },
       );
     }),
   body: (input) =>

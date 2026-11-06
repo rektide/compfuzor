@@ -6,7 +6,7 @@ import { admitted, Invocation, program, occurrenceKey } from "../core/program.ts
 import { decode, fault, io } from "../core/fault.ts";
 import { within } from "../core/binding.ts";
 import { Artifact, inspectArtifact, verifyArtifact } from "./artifact.ts";
-import { Snapshot, snapshot } from "../files/snapshot.ts";
+import { Snapshot, snapshot, verifySnapshot } from "../files/snapshot.ts";
 import { deliver } from "../files/delivery.ts";
 
 export const PackageEntry = Schema.Struct({ artifact: Artifact, destination: Schema.String });
@@ -150,7 +150,19 @@ export const unpack = program({
       }
       return admitted(
         { manifest: request.manifest, entries },
-        { claims: ["offline-tree-publication", "no-manager-or-boot-activation"] },
+        {
+          claims: ["offline-tree-publication", "no-manager-or-boot-activation"],
+          verify: verifyArtifact(request.manifest).pipe(
+            Effect.andThen(
+              Effect.forEach(entries, (entry) =>
+                verifySnapshot(entry.destination).pipe(
+                  Effect.andThen(verifyArtifact(entry.source)),
+                ),
+              ),
+            ),
+            Effect.asVoid,
+          ),
+        },
       );
     }),
   body: (input) =>

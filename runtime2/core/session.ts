@@ -59,11 +59,21 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
   );
   const scope = yield* Effect.scope;
   const run = randomUUID();
+  let active = true;
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      active = false;
+    }),
+  );
   const workspace = options.workspace ?? new Workspace();
   const events: Event[] = [];
   const reportingFailures: string[] = [];
   const registered = new Map<string, unknown>();
   const contexts = new Map<string, Invocation["Service"]>();
+  const results = new Map<
+    string,
+    { definition: string; state: "admitted" | "started" | "completed" | "failed"; value?: unknown }
+  >();
   let counter = 0;
   let journalTail = Promise.resolve();
 
@@ -93,6 +103,24 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
     });
 
   const makeCalls = (parent?: string, inherited = binding): Calls => ({
+    readResult: (reference, expected) =>
+      Effect.suspend(() => {
+        if (!active) return Effect.fail(fault("invocation", "session-closed", run));
+        if (reference.run !== run)
+          return Effect.fail(fault("result", "foreign-run", reference.run));
+        const produced = results.get(reference.occurrence);
+        if (!produced || produced.definition !== reference.definition)
+          return Effect.fail(fault("result", "unknown-producer", reference.occurrence));
+        if (produced.state !== "completed")
+          return Effect.fail(
+            fault(
+              "result",
+              produced.state === "failed" ? "producer-failed" : "deferred-result-not-ready",
+              reference.occurrence,
+            ),
+          );
+        return decode(expected, produced.value).pipe(Effect.map((value) => structuredClone(value)));
+      }),
     invoke: <I, A, O>(definition: Program<I, A, O>, input: I, opts?: CallOptions) =>
       makeCalls(parent, inherited)
         .admit(definition, input, opts)
@@ -103,6 +131,7 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
       opts: CallOptions = {},
     ): Effect.Effect<Ticket<O>, Fault> =>
       Effect.gen(function* () {
+        if (!active) return yield* fault("invocation", "session-closed", run);
         const occurrence = `${++counter}:${opts.label ?? definition.id}`;
         const selected = yield* decode(Binding, opts.binding ?? inherited);
         const context: Invocation["Service"] = {
@@ -146,13 +175,16 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
           claims: admission.claims,
         };
         yield* record(occurrence, "admitted", description);
+        results.set(occurrence, { definition: definition.id, state: "admitted" });
         let consumed = false;
         return {
           occurrence,
+          result: { run, occurrence, definition: definition.id },
           description,
           execute: Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
               if (consumed) return yield* fault("invocation", "ticket-consumed", occurrence);
+              if (!active) return yield* fault("invocation", "session-closed", run);
               consumed = true;
               const verified = yield* Effect.exit(restore(admission.verify));
               if (Exit.isFailure(verified)) {
@@ -181,6 +213,7 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
                 registered.set(definition.id, definition);
               }
               contexts.set(occurrence, context);
+              results.set(occurrence, { definition: definition.id, state: "started" });
               yield* record(occurrence, "started", { definition: definition.id });
               const payload = { run, occurrence, input: value };
               const executionId = yield* definition.native.executionId(payload);
@@ -199,6 +232,7 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
               );
               contexts.delete(occurrence);
               if (Exit.isFailure(exit)) {
+                results.set(occurrence, { definition: definition.id, state: "failed" });
                 yield* record(
                   occurrence,
                   Cause.hasInterrupts(exit.cause) ? "interrupted" : "failed",
@@ -207,9 +241,25 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
                 return yield* Effect.failCause(exit.cause);
               }
               const output = yield* decode(definition.result, exit.value);
+              results.set(occurrence, {
+                definition: definition.id,
+                state: "completed",
+                value: structuredClone(output),
+              });
               // Do not copy results/requests to history by default; they may contain secrets.
               yield* record(occurrence, "completed", { definition: definition.id });
               return output;
+            }),
+          ).pipe(
+            Effect.onExit((exit) => {
+              const state = results.get(occurrence)?.state;
+              if (Exit.isFailure(exit) && state !== "completed" && state !== "failed") {
+                results.set(occurrence, { definition: definition.id, state: "failed" });
+                return record(occurrence, "execution-rejected", {
+                  cause: Cause.pretty(exit.cause),
+                });
+              }
+              return Effect.void;
             }),
           ),
         };

@@ -97,6 +97,7 @@ export const main = Effect.fn("runtime2.cli")(function* (argv: readonly string[]
   const publicationOption = option("--publication");
   const nodeOption = option("--node");
   const ccOption = option("--cc");
+  const dependenciesOption = option("--dependencies");
   const modules: string[] = [];
   while (args.includes("--module")) modules.push(option("--module")!);
   const command = args.shift() ?? "help";
@@ -119,12 +120,22 @@ export const main = Effect.fn("runtime2.cli")(function* (argv: readonly string[]
   if (command === "bootstrap") {
     const destination = args.shift();
     if (!destination) return yield* fault("cli", "missing-destination", "bootstrap DESTINATION");
+    const dependencies =
+      dependenciesOption ??
+      (yield* io("provider", "select-dependencies", async () => {
+        try {
+          return await realpath(path.join(source, "node_modules"));
+        } catch (cause) {
+          if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause;
+          return await realpath(path.join(source, "../node_modules"));
+        }
+      }));
     return yield* print(
       yield* bootstrapSource({
         source,
         destination: path.resolve(destination),
         node: nodeOption ?? process.execPath,
-        dependencies: path.join(source, "../node_modules"),
+        dependencies,
       }),
     );
   }

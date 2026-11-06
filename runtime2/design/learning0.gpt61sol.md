@@ -134,3 +134,39 @@ rejection, but retains it and outputs after known post-commit failure. A generic
 - Optional protocols now expose a usable CONFIG bind/prepare/commit/inspect path.
   The extra module supplies another native domain/protocol without extending a
   central union. Its trusted import and mutable transitive code are explicit costs.
+
+## Early admission with future typed results
+
+The final construction test admits both a CONFIG producer and its compiler consumer
+before either body executes. A ticket exposes a data-only address containing run,
+occurrence and definition, with a native phantom result type. The compiler consumer
+resolves that exact result through its expected CONFIG codec only after the producer
+explicitly completes. It then consumes content-addressed source/header artifacts.
+
+This is a useful alternative to pretending a not-yet-created pathname already has
+validated bytes. It is not a new scheduler or workflow AST: ordering remains normal
+native control flow. Out-of-order execution fails as not-ready, foreign-run addresses
+are rejected and failed producers are never retried by result resolution. A decoded
+address cannot trick the consumer into accepting an incompatible result shape.
+
+The address is intentionally memory-run-scoped. Material references outlive the
+run because they carry observed content identity; result addresses do not become
+durable promises merely because they are serializable. Expired sessions and tickets
+now reject calls rather than using closed engine/handler resources.
+
+## Known frontier guards must precede the first mutation
+
+Per-file guards alone were insufficient: if a later destination had become stale
+after admission, checking it only when reached would let the first product publish.
+Product installation, offline package consumption and independent receiver batches
+now verify their entire known frontier before running the first body. They still
+recheck at individual native commit boundaries. Tests change a later destination,
+package payload and receiver output, proving no earlier publication/registration.
+
+CONFIG publication is interruptible before its critical mutation. Once replacement
+starts, its bounded filesystem commit/ordinary-error restoration finishes before
+interruption is delivered. A test interrupts while the first rename is deliberately
+delayed: both files finish, the candidate status and receipt retain committed state,
+and the lock is released. This improves cancellation honesty; it is not a crash or
+malicious-writer isolation guarantee. Relative target, cwd and tool bindings are
+also rejected at the schema boundary instead of following a later process cwd.

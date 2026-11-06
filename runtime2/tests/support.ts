@@ -1,5 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { type Binding } from "../core/binding.ts";
+import { fileURLToPath } from "node:url";
+export const sourceRoot = fileURLToPath(new URL("../", import.meta.url));
 export const binding = (root: string): Binding => ({
   provider: {
     id: "runtime2-test",

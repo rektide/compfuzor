@@ -9,7 +9,7 @@ import { activityProgram } from "../core/activity.ts";
 import { openSession } from "../core/session.ts";
 import { checkedProcess } from "../execution/process.ts";
 import { bootstrapSource } from "../provider/source.ts";
-import { binding, temporary } from "./support.ts";
+import { binding, temporary, sourceRoot } from "./support.ts";
 import { io } from "../core/fault.ts";
 import { receiverProgram } from "../receivers/delivery.ts";
 import { resource, text, concat } from "../config/resource.ts";
@@ -220,10 +220,10 @@ void test(
     try {
       const provider = await Effect.runPromise(
         bootstrapSource({
-          source: path.resolve("runtime2"),
+          source: sourceRoot,
           destination: path.join(root, "provider"),
           node: process.execPath,
-          dependencies: path.resolve("node_modules"),
+          dependencies: path.join(sourceRoot, "../node_modules"),
         }),
       );
       const launcher = path.join(provider.provider.root, "runtime2");
@@ -252,6 +252,23 @@ void test(
       ) as { guarantee: string };
       assert.equal(descriptor.guarantee, "copied-source/shared-dependencies");
       await assert.rejects(access(explicitTarget)); // catalog is inert; no target needs to exist
+      const demo = await Effect.runPromise(
+        checkedProcess(executableBinding, {
+          tool: "runtime2",
+          args: ["demo", "--target", explicitTarget],
+        }),
+      );
+      const completed = JSON.parse(demo.stdout) as {
+        output: string;
+        shell: { freshShell: string };
+        receivers: { outcomes: { state: string }[] };
+      };
+      assert.equal(completed.output, "Hello from native runtime2");
+      assert.match(completed.shell.freshShell, /collaboratively selected/);
+      assert.deepEqual(
+        completed.receivers.outcomes.map((outcome) => outcome.state),
+        ["updated", "failed", "committed-uncertain", "updated"],
+      );
     } finally {
       await cleanup();
     }

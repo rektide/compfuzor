@@ -9,7 +9,7 @@ import { withSession } from "../cli/main.ts";
 import { ConfigCandidates, operations } from "../config/operations.ts";
 import { resource, text, concat } from "../config/resource.ts";
 import { LineInventory, lines } from "../examples/extra.ts";
-import { binding, temporary } from "./support.ts";
+import { binding, temporary, sourceRoot } from "./support.ts";
 
 void test("an independently loaded domain participates without a kernel kind switch", async () => {
   const { root, cleanup } = await temporary();
@@ -19,7 +19,7 @@ void test("an independently loaded domain participates without a kernel kind swi
     const selected = binding(root);
     const catalog = new Catalog();
     const extension = await Effect.runPromise(
-      loadExtension(path.resolve("runtime2/examples/extra.ts"), { catalog, binding: selected }),
+      loadExtension(path.join(sourceRoot, "examples/extra.ts"), { catalog, binding: selected }),
     );
     assert.equal(extension.members[0].operation, "extra/inventory/lines");
     assert.equal(catalog.list()[0].protocols[0], LineInventory.id);
@@ -38,7 +38,11 @@ void test("an independently loaded domain participates without a kernel kind swi
     const invalid = await Effect.runPromise(
       Effect.exit(
         catalog.admit(
-          { invoke: () => Effect.die("unused"), admit: () => Effect.die("unused") },
+          {
+            invoke: () => Effect.die("unused"),
+            admit: () => Effect.die("unused"),
+            readResult: () => Effect.die("unused"),
+          },
           "extra/inventory/lines",
           { file: 42 },
         ),

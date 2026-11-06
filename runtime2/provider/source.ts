@@ -2,14 +2,14 @@ import { Effect, Schema } from "effect";
 import { cp, mkdir, writeFile, rename, symlink, realpath, readFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { Provider } from "../core/binding.ts";
+import { Provider, AbsolutePath } from "../core/binding.ts";
 import { decode, fault, io } from "../core/fault.ts";
 
 export const SourceProvider = Schema.Struct({
   provider: Provider,
-  node: Schema.String,
-  entry: Schema.String,
-  dependencies: Schema.String,
+  node: AbsolutePath,
+  entry: AbsolutePath,
+  dependencies: AbsolutePath,
   guarantee: Schema.Literal("copied-source/shared-dependencies"),
 });
 const quote = (text: string) => `'${text.replaceAll("'", `'"'"'`)}'`;

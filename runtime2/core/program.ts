@@ -3,6 +3,7 @@ import { Workflow, WorkflowEngine } from "effect/workflow";
 import { type Binding } from "./binding.ts";
 import { Fault } from "./fault.ts";
 import { type Workspace } from "./workspace.ts";
+import { type ResultRef } from "./results.ts";
 
 export interface Condition {
   readonly id: string;
@@ -29,9 +30,14 @@ export interface Ticket<O> {
   readonly occurrence: string;
   readonly description: unknown;
   readonly execute: Effect.Effect<O, Fault>;
+  readonly result: ResultRef<O>;
 }
 
 export interface Calls {
+  readResult<O>(
+    reference: ResultRef<O>,
+    expected: Schema.Codec<NoInfer<O>>,
+  ): Effect.Effect<O, Fault>;
   invoke<I, A, O>(
     program: Program<I, A, O>,
     input: NoInfer<I>,

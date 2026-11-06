@@ -7,7 +7,7 @@ import { cell } from "../core/workspace.ts";
 import { fault } from "../core/fault.ts";
 import { operations, ConfigResult } from "../config/operations.ts";
 import { resource, text, concat, jsonObject, material, type Input } from "../config/resource.ts";
-import { compile, install, BuildResult } from "../builds/c.ts";
+import { compile, compileConfigured, install, BuildResult } from "../builds/c.ts";
 import { Artifact } from "../materials/artifact.ts";
 import { pack, unpack } from "../materials/package.ts";
 import { checkedProcess } from "../execution/process.ts";
@@ -95,19 +95,21 @@ export const buildWorkshop = program({
           ],
         }),
       );
-      const assembled = yield* current.calls.invoke(
+      const producer = yield* current.calls.admit(
         config,
         { recipes: [] },
         { label: "native-sources" },
       );
-      const source = assembled.artifacts.find((artifact) => artifact.name === "source")!;
-      const header = assembled.artifacts.find((artifact) => artifact.name === "header")!;
-      const build = yield* current.calls.invoke(compile, {
-        source,
-        header,
+      const consumer = yield* current.calls.admit(compileConfigured, {
+        config: producer.result,
+        source: "source",
+        header: "header",
         name: "hello",
         flags: ["-Wall", "-Wextra", "-Werror", "-O2"],
       });
+      const assembled = yield* producer.execute;
+      const header = assembled.artifacts.find((artifact) => artifact.name === "header")!;
+      const build = yield* consumer.execute;
       const installed = yield* current.calls.invoke(install, {
         products: build.products,
         directory: "bin",
@@ -344,6 +346,7 @@ export function workshopCatalog(binding: Binding) {
     .add(buildWorkshop)
     .add(shellHost)
     .add(compile)
+    .add(compileConfigured)
     .add(install)
     .add(pack)
     .add(unpack)

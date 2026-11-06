@@ -23,7 +23,7 @@ export const file = (id: string, pathname: string): Input => ({
   id,
   read: Effect.gen(function* () {
     const observed = yield* snapshot(pathname);
-    const content = yield* io("config", "read-input", () => readFile(pathname, "utf8"));
+    const content = yield* io("config", "read-input", () => readFile(observed.path, "utf8"));
     yield* verifySnapshot(observed);
     return { id, text: content, source: pathname, verify: verifySnapshot(observed) };
   }),
