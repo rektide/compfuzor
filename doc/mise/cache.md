@@ -1,7 +1,7 @@
 # Mise cache inventory and manual cleanup
 
-Both [`mise.opt.pb`](/mise.opt.pb) and [`mise2.opt.pb`](/mise2.opt.pb) install
-`bin/mise-cache.ts` and `bin/config-mise-cache.ts`. Run the TypeScript entry
+[`mise.opt.pb`](/mise.opt.pb) installs `bin/mise-cache.ts` and
+`bin/config-mise-cache.ts`. Run the TypeScript entry
 points directly with Node:
 
 ```sh

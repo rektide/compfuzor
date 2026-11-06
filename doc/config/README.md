@@ -4,8 +4,10 @@ title: Configuration
 description: Reading map for shared CONFIG operations, independent definitions, native consumers, and deployment evidence.
 resource: /doc/config/README.md
 status: active
-modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
+modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-06}
 sources:
+  - resource: opencode://ses_e51416895ffen14P5TPyt5lkOg
+    title: Promote verified gen2 behavior to the ordinary mise/zim playbooks in source
   - resource: opencode://ses_e53a9a82bffe0MuLfaxfOapIU2
     title: Connect the explicit live gen2 adoption and ordinary-name promotion checklist
   - resource: opencode://ses_e53aca82fffevaNEXyE5i6VBwu
@@ -201,10 +203,10 @@ inventory of attributed contributors, actions, commands, resource references,
 and build/install/status flow order. Existing generated shell compositors remain
 authoritative for execution while native composition is annealed.
 
-Experimental deployments may set `RUNTIME_FLOW_EXECUTION: true` to add
-`compfuzor-flow.sh` and make their validated catalog authoritative. Production
-Zim and Mise do not opt in; `zim2.opt.pb` and `mise2.opt.pb` are contained
-experiments.
+Deployments may set `RUNTIME_FLOW_EXECUTION: true` to add
+`compfuzor-flow.sh` and make their validated catalog authoritative. The
+ordinary `zim.opt.pb` and `mise.opt.pb` opt in after the gen2 cutover; the
+numbered contained-experiment playbooks are retired.
 
 Zim adds one complete domain command, `install-zim.sh`, because installing Zim
 also means installing two loader blocks, building two caches, and maintaining a

@@ -5,7 +5,10 @@ description: Independent ports and credential, systemd credential copies, instal
 resource: /doc/config/zimtest-native-stack.md
 status: verified-live
 generated: {by: "model:openai/gpt-6-astra", at: "2026-10-12"}
+modified: {by: "model:zai-coding-plan/glm-5.3#max", at: 2026-11-06}
 sources:
+  - resource: "opencode://ses_e51416895ffen14P5TPyt5lkOg"
+    title: Ordinary-name promotion of the fixture's playbook and deployment paths
   - resource: "opencode://ses_e9f5efdf5ffewDjKCwTEs9c2ug"
     title: Scripted fresh-account fixture in user-test.etc.pb with generalized account probe; live zimtest3 validation
   - resource: "opencode://ses_ed2784f73ffeAAzhSikmZhbXAr"
@@ -75,7 +78,7 @@ sudo -iu zimtest3   # explore; teardown stays manual (user-remove.sh)
 ```
 
 One command runs the whole validated flow: user-test factory, target-owned
-source staging, clean-environment zim2/mise2 renders as the target, generated
+source staging, clean-environment zim/mise renders as the target, generated
 installers (canonical registry donor first), unavailable-tool module disables
 plus rebuild, one mise tool installed globally as the config-root proof, and
 the account probe. CLI flags and `ZIMTEST_*` env override the rendered fixture
@@ -90,8 +93,8 @@ mise-installed tool must resolve via the account's mise roots in both shell
 modes), and an always-on user-bin PATH-ordering assertion. First live run:
 **zimtest3** (UID 61191, 2026-10-21) passed every probe check and both status
 scripts, with `just` resolving via shims noninteractively and via installs
-interactively, and `mise use -g just` landing in the isolated
-`~/.config/mise2/config` root beside the pnpm setting.
+interactively, and `mise use -g just` landing in the (then isolated
+`~/.config/mise2/config`) root beside the pnpm setting.
 
 ## Native initialization and refresh
 
@@ -209,9 +212,9 @@ As the account, after render and binary provisioning (binaries copied to
 
 ```sh
 # Zim host: first run names the one-time remedy; apply it, rerun
-~/.local/opt/zim2-main/bin/install.sh          # exits 2 with the remedy
-~/.local/opt/zim2-main/bin/config-assemble.sh --context canonical
-~/.local/opt/zim2-main/bin/install.sh
+~/.local/opt/zim-main/bin/install.sh           # exits 2 with the remedy
+~/.local/opt/zim-main/bin/config-assemble.sh --context canonical
+~/.local/opt/zim-main/bin/install.sh
 
 # Origin: user lane installs config link, credential, Zim import, and units
 ~/src/opencode-git/bin/install-user.sh
@@ -220,12 +223,12 @@ As the account, after render and binary provisioning (binaries copied to
 # checkout), units — started against the origin's published record
 ~/src/opencode-bus-proxy-git/bin/install-user.sh
 
-# Mise2: bash blocks + its Zim contribution
-~/.local/opt/mise2-main/bin/install-user.sh
+# Mise: bash blocks + its Zim contribution
+~/.local/opt/mise-main/bin/install-user.sh
 
 # Fresh-account roster: disable modules whose tools this account cannot
 # execute yet (atuin/bd/helm/jj/kubectl/timoni), then rebuild — or provision
-# the tools per-account (mise2) first and keep them enabled.
+# the tools per-account (mise) first and keep them enabled.
 ```
 
 This aggregate sequence is **live-validated on a scratch account** (zimtest2,
@@ -242,8 +245,8 @@ crashes on an unset `TARGET` and links `~/.config/opencode` correctly (refusing
 to clobber a real directory); renders no longer persist the password or
 pre-create its directory (credential.sh owns the source); password generation
 only creates its directory when something will be persisted; the contributor
-Zim importer discovers zim2-host registries (`~/.config/zsh/zim2/zimfw.conf`)
-and usermode deployment roots on its own; bins with a missing `basedir`
+Zim importer discovers the canonical host registry
+(`~/.config/zsh/zimfw.conf`) and usermode deployment roots on its own; bins with a missing `basedir`
 (e.g. rust lanes on checkout-bypassed renders) skip loudly with a
 `COMPFUZOR_BIN_BASEDIR_STRICT=1` hard-fail escape.
 

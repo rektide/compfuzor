@@ -1,5 +1,28 @@
 # Configuration deployment log
 
+## 2026-11-06
+
+### Gen2 promotion: ordinary `mise.opt.pb`/`zim.opt.pb` own the verified behavior
+
+The ordinary-name promotion landed in source. `zim.opt.pb` keeps its named
+CONFIG_DEFINITIONS `zim` integration and gains the live-verified gen2
+activation: `RUNTIME_FLOW_EXECUTION`, no-startup-rebuild loaders (repair hint
+now names the focused `bin/install-zim.sh`), projected startup under
+`${XDG_CONFIG_HOME}/zsh/startup`, canonical caches and registry, ZDOTDIR-aware
+dotfile wiring via new env-selector suffix composition, `wire_remove`
+migration for the numbered deployment's blocks, user-bin at phase 25, and the
+established npm-completion/insert-tab settings. `mise.opt.pb` gains
+`RUNTIME_FLOW_EXECUTION`, the missing-mise guard, the appended fresh-shell
+reporter, and the phase-10 `mise-config` contribution selecting one canonical
+root (`${XDG_CONFIG_HOME:-$HOME/.config}/mise`) with explicit `MISE_CONFIG_DIR`
+winning everywhere; `MISE2_*` variables and the forced-root maintenance
+clobber are gone. The numbered playbooks, the `files/zim2` symlink, and
+`files/mise2` are retired; contributors (mise-pnpm, atuin, protonge, mkosi,
+user-test) point at the ordinary playbooks and canonical roots, with the
+provisioning package set renamed `ZIM2_HOST` → `ZIM_HOST_PREREQS`. Live
+deployment rerenders and migrations remain parent-owned; see
+[the cutover record](/doc/config/gen2-cutover.md).
+
 ## 2026-11-05
 
 ### Zim substitution delegated to block-in-file — repository verification only
