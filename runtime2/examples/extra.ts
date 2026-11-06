@@ -4,6 +4,7 @@ import { admitted, Invocation, program, offers, protocol } from "../core/program
 import { io } from "../core/fault.ts";
 import { within } from "../core/binding.ts";
 import { type Extension } from "../discovery/modules.ts";
+import { runtimeIdentity } from "../host/contract.ts";
 
 export const LineInventory = protocol<{ readonly count: (text: string) => number }>(
   "example/line-inventory/v1",
@@ -34,20 +35,24 @@ export const lines = program({
     }),
 });
 export const extension: Extension = {
-  abi: "runtime2/extension-v1",
+  id: "example/line-inventory",
+  runtime: runtimeIdentity,
+  requires: ["native-program/v2"],
   register: ({ catalog }) =>
     Effect.sync(() => {
       catalog.add(lines);
-      return [
-        {
-          id: "extra.lines",
-          operation: lines.id,
-          input: { file: "sources/hello.c" },
-          collection: "inspect",
-          route: ["extra", "lines"],
-          rank: 10,
-          automatic: false,
-        },
-      ];
+      return {
+        members: [
+          {
+            id: "extra.lines",
+            operation: lines.id,
+            input: { file: "sources/hello.c" },
+            collection: "inspect",
+            route: ["extra", "lines"],
+            rank: 10,
+            automatic: false,
+          },
+        ],
+      };
     }),
 };

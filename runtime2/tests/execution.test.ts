@@ -236,7 +236,13 @@ void test(
       const run = await Effect.runPromise(
         checkedProcess(executableBinding, {
           tool: "runtime2",
-          args: ["catalog", "--target", explicitTarget],
+          args: [
+            "catalog",
+            "--target",
+            explicitTarget,
+            "--module",
+            path.join(provider.provider.root, "examples/workshop-host.ts"),
+          ],
         }),
       );
       const catalog = JSON.parse(run.stdout) as {
@@ -255,7 +261,15 @@ void test(
       const demo = await Effect.runPromise(
         checkedProcess(executableBinding, {
           tool: "runtime2",
-          args: ["demo", "--target", explicitTarget],
+          args: [
+            "invoke",
+            "workshop/demo",
+            "null",
+            "--target",
+            explicitTarget,
+            "--module",
+            path.join(provider.provider.root, "examples/workshop-host.ts"),
+          ],
         }),
       );
       const completed = JSON.parse(demo.stdout) as {

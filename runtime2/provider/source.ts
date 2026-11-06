@@ -41,6 +41,7 @@ export const bootstrapSource = Effect.fn("provider.bootstrapSource")(function* (
     await mkdir(root, { recursive: true });
     for (const directory of [
       "core",
+      "host",
       "files",
       "execution",
       "materials",

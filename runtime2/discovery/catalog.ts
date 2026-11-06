@@ -1,6 +1,6 @@
 import { Context, Effect, Exit, Schema } from "effect";
 import { type Calls, type Program, type Ticket, type Managed, Public } from "../core/program.ts";
-import { decode, fault, type Fault } from "../core/fault.ts";
+import { decode, fault } from "../core/fault.ts";
 import { type Binding } from "../core/binding.ts";
 
 export const Membership = Schema.Struct({

@@ -106,7 +106,6 @@ void test("offline package byte corruption after admission rejects the whole kno
               binding: {
                 ...selected,
                 target: { id: "offline", root: path.join(root, "offline") },
-                execution: { ...selected.execution, kind: "offline" },
               },
             },
           );

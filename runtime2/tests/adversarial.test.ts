@@ -9,7 +9,7 @@ import { prepare, assemble } from "../config/transaction.ts";
 import { inspectCandidate } from "../config/recovery.ts";
 import { shellBlock, shellHost, ShellEffective } from "../examples/workshop.ts";
 import { snapshot, verifySnapshot } from "../files/snapshot.ts";
-import { withSession } from "../cli/main.ts";
+import { withSession } from "../examples/workshop-host.ts";
 import { binding, temporary } from "./support.ts";
 import { io } from "../core/fault.ts";
 

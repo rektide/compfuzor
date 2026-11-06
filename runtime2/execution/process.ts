@@ -20,12 +20,6 @@ export interface ProcessResult {
 /** Explicit tool and environment binding; Effect's scoped spawner owns cancellation. */
 export const process = Effect.fn("execution.process")(
   function* (binding: Binding, request: ProcessRequest) {
-    if (binding.execution.kind !== "local")
-      return yield* fault(
-        "process",
-        "unsupported-execution",
-        "Offline targets cannot execute host commands implicitly",
-      );
     const executable = binding.execution.tools[request.tool];
     if (!executable) return yield* fault("process", "unbound-tool", request.tool);
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;

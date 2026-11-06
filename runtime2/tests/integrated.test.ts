@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Effect, Exit } from "effect";
-import { withSession } from "../cli/main.ts";
+import { withSession } from "../examples/workshop-host.ts";
 import {
   buildWorkshop,
   shellHost,

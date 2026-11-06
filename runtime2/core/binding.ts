@@ -18,12 +18,14 @@ export type Provider = typeof Provider.Type;
 export const Binding = Schema.Struct({
   provider: Provider,
   execution: Schema.Struct({
-    kind: Schema.Literals(["local", "offline"]),
+    kind: Schema.Literal("local"),
     cwd: AbsolutePath,
     tools: Schema.Record(Schema.String, AbsolutePath),
     env: Schema.Record(Schema.String, Schema.String),
   }),
   workload: Schema.NullOr(Schema.Struct({ id: Schema.String, root: AbsolutePath })),
+  // Default filesystem address space; richer domain targets are typed services.
+  // It describes material location, never execution or live-manager authority.
   target: Schema.Struct({ id: Schema.String, root: AbsolutePath }),
 });
 export type Binding = typeof Binding.Type;

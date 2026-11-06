@@ -6,6 +6,7 @@ import { Binding } from "../core/binding.ts";
 import { decode, fault, io } from "../core/fault.ts";
 import { digest } from "../files/snapshot.ts";
 import { Membership } from "./catalog.ts";
+import { type HostManifest, type Launcher, quote } from "../host/manifest.ts";
 
 const Manifest = Schema.Struct({
   version: Schema.Literal(1),
@@ -27,6 +28,7 @@ export const publish = Effect.fn("publication.publish")(function* (
   root: string,
   binding: Binding,
   input: readonly Membership[],
+  executable?: { readonly launcher: Launcher; readonly modules: HostManifest["modules"] },
 ) {
   const members = yield* decode(Schema.Array(Membership), input);
   const names = new Set<string>();
@@ -47,6 +49,28 @@ export const publish = Effect.fn("publication.publish")(function* (
       const content = `${JSON.stringify(item)}\n`;
       await writeFile(path.join(temporary, "actions.d", file), content);
       entries.push({ file, digest: digest(content) });
+    }
+    if (executable) {
+      const bound = path.join(physical, "host.json");
+      await writeFile(
+        path.join(temporary, "host.json"),
+        `${JSON.stringify({ version: 2, binding, modules: executable.modules, members }, null, 2)}\n`,
+      );
+      await mkdir(path.join(temporary, "members.d"));
+      await mkdir(path.join(temporary, "bin"));
+      const launch = `#!/bin/sh\nexec ${quote(executable.launcher.node)} ${quote(executable.launcher.entry)} --host ${quote(bound)}`;
+      for (const member of members)
+        await writeFile(
+          path.join(temporary, "members.d", encodeURIComponent(member.id)),
+          `${launch} member ${quote(member.id)} "$@"\n`,
+          { mode: 0o755 },
+        );
+      for (const collection of new Set(members.map((member) => member.collection)))
+        await writeFile(
+          path.join(temporary, "bin", encodeURIComponent(collection)),
+          `${launch} run ${quote(collection)} "$@"\n`,
+          { mode: 0o755 },
+        );
     }
     await writeFile(
       path.join(temporary, "manifest.json"),

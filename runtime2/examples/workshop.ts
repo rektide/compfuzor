@@ -124,7 +124,6 @@ export const buildWorkshop = program({
       });
       const offlineBinding: Binding = {
         ...current.binding,
-        execution: { ...current.binding.execution, kind: "offline" },
         workload: null,
         target: { id: "offline/hello", root: path.join(current.binding.target.root, "offline") },
       };
@@ -338,9 +337,9 @@ export function receiverWorkshop(binding: Binding) {
   return { flow, delivery };
 }
 
-export function workshopCatalog(binding: Binding) {
+export function workshopCatalog(binding: Binding, catalog = new Catalog()) {
   const receiver = receiverWorkshop(binding);
-  const catalog = new Catalog()
+  catalog
     .add(shellBlock)
     .add(status)
     .add(buildWorkshop)

@@ -19,9 +19,12 @@ void test("an independently loaded domain participates without a kernel kind swi
     const selected = binding(root);
     const catalog = new Catalog();
     const extension = await Effect.runPromise(
-      loadExtension(path.join(sourceRoot, "examples/extra.ts"), { catalog, binding: selected }),
+      loadExtension(path.join(sourceRoot, "examples/extra.ts")),
     );
-    assert.equal(extension.members[0].operation, "extra/inventory/lines");
+    const contribution = await Effect.runPromise(
+      Effect.scoped(extension.extension.register({ catalog, binding: selected })),
+    );
+    assert.equal(contribution.members[0].operation, "extra/inventory/lines");
     assert.equal(catalog.list()[0].protocols[0], LineInventory.id);
     assert.equal(lines.protocols.get(LineInventory)?.count("one\ntwo\n"), 2);
     await Effect.runPromise(
