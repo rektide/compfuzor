@@ -129,6 +129,10 @@ ROSTER_DEVICE = '"iRig BlueTurn Keyboard"'
 # the ONE shared roster also carries the dial stack's devices (added by the
 # kanata-dial deployment through the same blueturn-hosted stanza)
 ROSTER_DIAL_DEVICES = ('"Surface Dial Virtual Keyboard/Mouse"', '"kanata-surface-dial"')
+# ... and an anchored regex for the inbpfut qualification fixtures'
+# churning uhid devices (added 2026-11-06): main's watcher kept trying to
+# register the fixture Keyboard node on every churn, stalling typing
+ROSTER_DIALBPF_PATTERN = '"^dialbpf-"'
 
 # a plausible legacy authored keymap: the pre-CONFIG inline-Caps shape, and
 # also the shape of the concat-era published aggregate -- no manifest frame,
@@ -559,6 +563,8 @@ def main() -> None:
             raise AssertionError("roster stanza (exclusion + device) missing from published manifest")
         if any(device not in roster_manifest for device in ROSTER_DIAL_DEVICES):
             raise AssertionError("shared roster must list the dial stack's devices alongside the pedal")
+        if ROSTER_DIALBPF_PATTERN not in roster_manifest:
+            raise AssertionError("shared roster must exclude the dialbpf fixture family by anchored regex")
         parse_check(env, bt_output)
         if "linux-dev-names-include (" not in (bt_etc / "kanata-blueturn" / "kanata.kbd").read_text():
             raise AssertionError("blueturn's own authored config must keep its device include")

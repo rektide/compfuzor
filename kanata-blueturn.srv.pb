@@ -214,7 +214,9 @@
       # each device-owning playbook's deployment (the iRig BlueTurn pedal
       # by this instance; the Surface Dial stack's raw virtual keyboard
       # and normalized output device by the kanata-dial deployment,
-      # 2026-10-27). Add or remove excluded devices by editing it here,
+      # 2026-10-27; the inbpfut qualification fixtures' uhid devices by
+      # an anchored regex, 2026-11-06). Add or remove excluded devices by
+      # editing it here,
       # never by registering a second devcfg stanza (kanata's
       # duplicate-defcfg check fails validation and rolls the registration
       # back; that collision is the designed conflict signal). Disabling or
@@ -230,16 +232,27 @@
           ;; main's shared device roster, maintained through the
           ;; kanata-blueturn installer: every device main must exclude,
           ;; each entry added by the device-owning playbook's deployment --
-          ;; the iRig BlueTurn pedal (this instance) and the Surface Dial
+          ;; the iRig BlueTurn pedal (this instance), the Surface Dial
           ;; stack's raw virtual keyboard plus normalized output device
-          ;; (kanata-dial deployment, 2026-10-27). ONE-STANZA ROSTER: edit
-          ;; this list for every device main must exclude -- a second devcfg
-          ;; stanza setting linux-dev-names-exclude fails kanata's
-          ;; duplicate-defcfg check and rolls back.
+          ;; (kanata-dial deployment, 2026-10-27), and the inbpfut
+          ;; qualification fixtures (2026-11-06, regex below). ONE-STANZA
+          ;; ROSTER: edit this list for every device main must exclude --
+          ;; a second devcfg stanza setting linux-dev-names-exclude fails
+          ;; kanata's duplicate-defcfg check and rolls back.
+          ;; "^dialbpf-" is a regex, unlike the exact names in the list:
+          ;; the inbpfut qualification fixtures (~/src/inbpfut) create
+          ;; uhid devices named dialbpf-controller-qualification and
+          ;; dialbpf-mapper-qualification, each exposing " Keyboard" and
+          ;; " System Multi Axis" nodes, churning once per qualification
+          ;; run. Main's /dev/input watcher tried to register the fixture
+          ;; Keyboard node on every churn and stalled typing (2026-11-06);
+          ;; the anchored pattern excludes the whole family, future
+          ;; inbpfut modes included.
           linux-dev-names-exclude (
             "iRig BlueTurn Keyboard"
             "Surface Dial Virtual Keyboard/Mouse"
             "kanata-surface-dial"
+            "^dialbpf-"
           )
     BINS:
       # registers the roster stanza into a main receiver's kanata/devcfg
