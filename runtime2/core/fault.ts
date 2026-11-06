@@ -22,7 +22,11 @@ export const io = <A>(
   code: string,
   run: () => Promise<A>,
 ): Effect.Effect<A, Fault> =>
-  Effect.tryPromise({ try: run, catch: (cause) => fault(domain, code, String(cause), "possible") });
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) =>
+      cause instanceof Fault ? cause : fault(domain, code, String(cause), "possible"),
+  });
 
 export const decode = <A>(schema: Schema.Codec<A>, input: unknown): Effect.Effect<A, Fault> =>
   Schema.decodeUnknownEffect(schema)(input).pipe(

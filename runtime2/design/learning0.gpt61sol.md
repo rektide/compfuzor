@@ -1,0 +1,112 @@
+---
+type: ImplementationLearning
+title: Runtime2 — lessons from an executable native attempt
+description: Concrete architectural departures, API costs, verified breadth and remaining weaknesses of the runtime2 experiment.
+resource: /runtime2/design/learning0.gpt61sol.md
+status: experimental
+generated: { by: "model:openai/gpt-6.1-sol#xhigh", at: 2026-11-06 }
+sources:
+  - resource: opencode://ses_e505c1b8bffeIbcdLOrOz2Sh5Q
+    title: playful-knight — native implementation, real compile/receiver experiments and cancellation correction
+  - resource: /design/runtime-direction/runtime2-commission0.gpt6a.md
+    title: Broad experimental implementation commission
+  - resource: /design/runtime-direction/operation-survey0.gpt61sol.md
+    title: Proposed operation model tested and revised through implementation
+  - resource: /node_modules/effect/src/workflow/WorkflowEngine.ts
+    title: Installed rc.118 engine registration, interruption and memory execution behavior
+  - resource: /node_modules/effect/src/workflow/Activity.ts
+    title: Installed requestless Activity API and interruption retry conversion
+---
+
+# Learning from runtime2
+
+## What actually runs
+
+[The guide](/runtime2/README.md) has commands. The demo builds a real C binary
+from natively constructed CONFIG source/header resources, explicitly installs the
+product, creates a retained package and consumes it into an offline tree. A shell
+program validates paired configuration before commit, constructs a cache and
+publishes isolated startup material. A separate producer delivers JSON through
+four receiver-owned transactions: native rejection, retained successes and known
+post-commit failure are actual code paths.
+
+Tests exercise bytes, compilation, child cancellation, publication redeploy,
+admission barriers, provider bootstrap and domain partial outcomes. This is not
+live deployment, actual Zim/Mise adoption, systemd management or btrfs work.
+
+## Departures from the proposals
+
+1. **Pairing instead of annotation type gymnastics.** `Program<I,A,O>` pairs a real
+   annotated Workflow with request/admission codecs and a native handler. No custom
+   instruction interpreter fabricates execution. Annotations alone erase generic
+   relationships at discovery; the typed pairing makes adaptation straightforward.
+   Raw `.execute` remains lower-level and cannot invent managed context.
+2. **One limited executor profile.** Finite memory execution has schema boundaries,
+   real Workflow/Activity calls and append-only history, not durable replay. One
+   active session leases its engine, preventing another session from stealing its
+   registered handler context.
+3. **A real native CONFIG implementation.** Native processors, validators, complete
+   candidate-map hooks, input/output guards and commit are domain services, not an
+   adapter over a controller-generated spec pathname. Same-named recipes remain
+   independent. Receiver policy composes at the inner candidate boundary.
+4. **Copied source is useful bootstrap, not hermetic packaging.** Delivered source,
+   explicit Node and a checked shared dependency link are runnable without a global
+   runtime command. Source retention and dependency retention are different facts.
+   Changed/canonical/deployed policy integration is not implemented.
+5. **Late frontiers remain ordinary native calls.** Build consumes CONFIG results;
+   offline install consumes a package manifest. No scheduler infers these edges from
+   equal paths. A plan describes its known frontier, not arbitrary future TS calls.
+
+## API costs discovered by execution
+
+### Graceful interruption is not active cancellation
+
+The initial interruption test failed: the managed caller was interrupted, but its
+real Node child still wrote a delayed file. Installed memory-engine `interrupt()`
+marks state and asks `resume()` to proceed; an already running workflow is awaited
+rather than interrupted.
+
+The finite profile now calls `interruptUnsafe()` on the exact execution ID.
+Structured managed children each install cancellation handling; the scoped Effect
+process spawner releases the child. The corrected test observes one Activity
+attempt, retained interruption event and no delayed write. This is not a general
+safety endorsement: upstream warns about orphan children/compensation. Detached
+workflows, arbitrary native compensation and durable suspension are unsupported.
+
+### Activity input isolation is genuine work
+
+Activity has no payload schema. `core/activity.ts` creates a typed request service
+per definition, provided by the enclosing occurrence Workflow. The original
+Activity is yielded, not `.execute`-wrapped again. Repeated equal requests remain
+fresh. An empty interrupt retry schedule prevents another mutation attempt, but
+upstream can still convert an interrupted Activity body to a defect; external
+managed cancellation is retained separately.
+
+### Schemas do not serialize behavior
+
+CONFIG processors and validators remain trusted code, not JSON-disguised closures.
+Public admission snapshots contain data; candidate handles own live behavior and
+storage and cannot be resumed from a saved plan. Catalog lookup erases generic
+types only at its discovery boundary. Native calls retain request/result types.
+
+### Transaction extent stays domain-owned
+
+CONFIG sequential publication offers ordinary-failure restoration, not crash
+atomicity. Build installation publishes individual entries; package installation
+can retain earlier files. Receiver delivery restores registration after precommit
+rejection, but retains it and outputs after known post-commit failure. A generic
+`rollback()` would conceal these important differences.
+
+## Weaknesses worth pursuing next
+
+- Candidate recovery evidence and interruption during registration/commit need
+  adversarial tests. Observation guards do not eliminate multi-process races.
+- Shared dependency links are mutable. Effect version checking is not a full
+  module-identity/capability handshake.
+- CONFIG supports text resources and selected output batches. Block retirement,
+  context seeding, external processor protocols and original CONFIG compatibility
+  are not implemented or promised.
+- Shared `Fault` has open domain/code names; richer generic domain errors would
+  improve typed imported handling without a central domain-kind union.
+- No global activation authority, automatic pruning or generic resume is provided.
+  Those are absent deliberately, not hidden inside successful material production.

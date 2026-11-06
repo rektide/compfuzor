@@ -1,7 +1,7 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { readFile } from "node:fs/promises";
 import { type Binding, within } from "../core/binding.ts";
-import { type Fault, io } from "../core/fault.ts";
+import { type Fault, io, decode } from "../core/fault.ts";
 import { type Artifact, verifyArtifact } from "../materials/artifact.ts";
 import { type Snapshot, snapshot, verifySnapshot } from "../files/snapshot.ts";
 
@@ -78,12 +78,14 @@ export const resource = (value: Resource): Resource => value;
 export const concat: Processor = ({ inputs }) =>
   Effect.succeed(inputs.map((input) => input.text).join("\n"));
 export const jsonObject: Processor = ({ inputs }) =>
-  io(
-    "config",
-    "json-merge",
-    async () =>
-      `${JSON.stringify(Object.assign({}, ...inputs.map((input) => JSON.parse(input.text) as unknown)), null, 2)}\n`,
-  );
+  Effect.gen(function* () {
+    const values = yield* Effect.forEach(inputs, (input) =>
+      io("config", "json-parse", async () => JSON.parse(input.text) as unknown).pipe(
+        Effect.flatMap((raw) => decode(Schema.JsonObject, raw)),
+      ),
+    );
+    return `${JSON.stringify(Object.assign({}, ...values), null, 2)}\n`;
+  });
 
 export interface BoundRecipe {
   readonly recipe: Recipe;

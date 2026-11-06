@@ -8,7 +8,7 @@ import { prepare, assemble } from "../config/transaction.ts";
 import { fault } from "../core/fault.ts";
 import { binding, temporary } from "./support.ts";
 
-test("native CONFIG definitions with same recipe names produce independent real outputs", async () => {
+void test("native CONFIG definitions with same recipe names produce independent real outputs", async () => {
   const { root, cleanup } = await temporary();
   try {
     for (const name of ["one", "two"]) {
@@ -33,7 +33,7 @@ test("native CONFIG definitions with same recipe names produce independent real 
   }
 });
 
-test("all candidates and complete-map hook validate before any output publication", async () => {
+void test("all candidates and complete-map hook validate before any output publication", async () => {
   const { root, cleanup } = await temporary();
   try {
     await writeFile(path.join(root, "a"), "old-a");
@@ -70,7 +70,7 @@ test("all candidates and complete-map hook validate before any output publicatio
   }
 });
 
-test("input and destination changes invalidate prepared commit, not silently rebind", async () => {
+void test("input and destination changes invalidate prepared commit, not silently rebind", async () => {
   const { root, cleanup } = await temporary();
   try {
     const source = path.join(root, "source");
@@ -95,7 +95,7 @@ test("input and destination changes invalidate prepared commit, not silently reb
   }
 });
 
-test("prospective input readiness is checked at candidate production", async () => {
+void test("prospective input readiness is checked at candidate production", async () => {
   const { root, cleanup } = await temporary();
   try {
     const input = path.join(root, "generated", "input");

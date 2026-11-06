@@ -26,7 +26,65 @@ pnpm exec tsgo -p runtime2/tsconfig.json
 node --test runtime2/tests/*.test.ts
 pnpm exec vp fmt runtime2 --check
 pnpm exec vp lint runtime2
+node runtime2/cli/main.ts demo
+node runtime2/examples/direct.ts
 ```
+
+`demo` creates and retains a fresh `/tmp/opencode/runtime2-demo-*` root and prints
+its location. It performs a real `/usr/bin/cc` build, installs only its declared
+product, creates a retained material package and installs it into an offline tree.
+It also validates shell candidates with `/bin/sh -n` and exercises four receivers:
+success, native rejection, post-commit uncertainty and later independent success.
+No actual HOME dotfiles or running service are changed.
+
+For an explicit disposable root:
+
+```sh
+node runtime2/cli/main.ts demo --target /tmp/opencode/my-runtime2
+node runtime2/cli/main.ts catalog --target /tmp/opencode/my-runtime2
+node runtime2/cli/main.ts plan install --target /tmp/opencode/my-runtime2
+node runtime2/cli/main.ts run verify --target /tmp/opencode/my-runtime2
+node runtime2/cli/main.ts invoke workshop/shell-host '{"failCache":true}' --target /tmp/opencode/my-runtime2
+node runtime2/cli/main.ts history --target /tmp/opencode/my-runtime2
+```
+
+The injected cache failure deliberately occurs **after** CONFIG committed. Its
+error and trace retain that fact; no generic rollback or automatic replay occurs.
+
+## Library and provider paths
+
+Import `program`/`Invocation` from `core/program.ts`, then use typed
+`session.invoke` or `session.admit`/`ticket.execute`. `cli/main.ts` exports
+`withSession` as the workshop's configured host. Domain services (`config/resource.ts`,
+`config/transaction.ts`, `materials/artifact.ts`) are independently usable Effects;
+they do not require synthetic filesystem membership.
+
+```sh
+node runtime2/cli/main.ts bootstrap /tmp/opencode/runtime2-provider
+/tmp/opencode/runtime2-provider/current/runtime2 catalog --target /tmp/opencode/another-workload
+```
+
+This is a **copied-source/shared-dependencies** provider: its source generation is
+copied, its Node executable is explicit and its dependency link is checked for
+Effect rc.118. The dependency installation is not retained or hermetic. The
+bootstrap terminates using the working Node and installed dependencies; it never
+calls a missing global runtime. Provider location never selects workload identity.
+No Ansible deployment integration is claimed.
+
+## Collections and inspection
+
+`publish` writes exact retained generated memberships under a new generation and
+atomically switches `current`. `actions.d/` entries have stable IDs independent
+of their rank/filename. Removed generated members do not accumulate on redeploy;
+old generations remain deliberate evidence. Explicit `local.d/*.json` contributions
+are separate, schema-checked and conflict-checked. They are never auto-pruned.
+
+`plan COLLECTION [route/prefix]` admits every known selected member without running
+its body. It labels deferred conditions and native dynamic frontiers rather than
+pretending to statically trace arbitrary TS. `run` uses that same frontier with
+fail-fast collection policy. Receiver delivery has its own distinct continue/fail-fast
+policy and per-target outcomes. Automatic membership is metadata only; this CLI does
+not schedule automatic work merely because it was discovered.
 
 ## Implemented spine
 
@@ -41,6 +99,8 @@ pnpm exec vp lint runtime2
   prepare/commit handles, input/output guards and ordinary-failure rollback.
 - `materials/`: typed content-addressed result references with producing occurrence.
 - `execution/`: explicitly bound tools and environment, Effect scoped subprocesses.
+- `builds/`, `receivers/`, `discovery/`, `provider/`, `examples/`, `cli/`: integrated
+  native programs, exact publications, source-provider bootstrap and shared entry paths.
 
 Programs pair an actual annotated native Workflow with typed admission and handler
 functions. No custom workflow AST is interpreted. Helpers remain ordinary Effects.
@@ -62,6 +122,12 @@ Sequential output publication offers ordinary-error restoration, not multi-file
 crash atomicity or concurrent-reader isolation. Failed commits retain candidate
 evidence. Reporting failures are secondary and never trigger effect replay.
 
-This is an evolving implementation checkpoint, not adoption or a claim that the
-whole commission is complete. Integrated role programs and delivery surfaces are
-being built on this spine.
+One active session leases one memory engine. This prevents handler registration
+from capturing another session's context; callers need independent engines for
+independent active sessions. Forced cancellation uses rc.118 `interruptUnsafe`
+because graceful `interrupt` does not stop active fibers. Structured managed
+children and process finalizers are tested; arbitrary detached native workflows,
+compensation and durable suspension are outside this finite profile.
+
+Implementation choices and remaining costs are recorded in
+[the learning account](/runtime2/design/learning0.gpt61sol.md).

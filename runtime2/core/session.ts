@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Schema, type Scope } from "effect";
+import { Cause, Effect, Exit, type Scope } from "effect";
 import { WorkflowEngine } from "effect/workflow";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile } from "node:fs/promises";
@@ -23,6 +23,8 @@ export interface Session extends Calls {
   readonly reportingFailures: string[];
 }
 
+const leasedEngines = new WeakSet<object>();
+
 /** Each session must live inside its engine's Scope. Never advertises crash resume. */
 export const openSession = Effect.fn("runtime2.openSession")(function* (options: {
   readonly binding: BindingType;
@@ -32,6 +34,21 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
 }): Effect.fn.Return<Session, Fault, WorkflowEngine.WorkflowEngine | Scope.Scope> {
   const binding = yield* decode(Binding, options.binding);
   const engine = yield* WorkflowEngine.WorkflowEngine;
+  if (leasedEngines.has(engine))
+    return yield* fault(
+      "invocation",
+      "engine-already-leased",
+      "The finite profile requires one active session per memory engine",
+    );
+  yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      leasedEngines.add(engine);
+    }),
+    () =>
+      Effect.sync(() => {
+        leasedEngines.delete(engine);
+      }),
+  );
   const scope = yield* Effect.scope;
   const run = randomUUID();
   const workspace = options.workspace ?? new Workspace();
@@ -92,7 +109,17 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
           definition: definition.id,
           parent,
           membership: opts.membership,
-          binding: selected,
+          binding: {
+            provider: selected.provider,
+            workload: selected.workload,
+            target: selected.target,
+            execution: {
+              kind: selected.execution.kind,
+              cwd: selected.execution.cwd,
+              tools: selected.execution.tools,
+              envKeys: Object.keys(selected.execution.env),
+            },
+          },
         });
         const request = yield* decode(definition.request, input);
         const admissionExit = yield* Effect.exit(definition.admit(request, context));
@@ -115,52 +142,68 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
         return {
           occurrence,
           description,
-          execute: Effect.gen(function* () {
-            if (consumed) return yield* fault("invocation", "ticket-consumed", occurrence);
-            consumed = true;
-            yield* admission.verify;
-            const known = registered.get(definition.id);
-            if (known && known !== definition)
-              return yield* fault("invocation", "definition-conflict", definition.id);
-            if (!known) {
-              // Handlers read occurrence payloads; no request is captured at registration.
-              yield* engine
-                .register(definition.native, ({ occurrence: id, input: admittedInput }) =>
-                  Effect.suspend(() => {
-                    const current = contexts.get(id);
-                    if (!current) return Effect.fail(fault("invocation", "missing-occurrence", id));
-                    return definition
-                      .body(admittedInput)
-                      .pipe(Effect.provideService(Invocation, current));
-                  }),
-                )
-                .pipe(Effect.provideService(ScopeTag, scope));
-              registered.set(definition.id, definition);
-            }
-            contexts.set(occurrence, context);
-            yield* record(occurrence, "started", { definition: definition.id });
-            const payload = { run, occurrence, input: value };
-            const executionId = yield* definition.native.executionId(payload);
-            const exit = yield* Effect.exit(
-              definition.native.execute(payload).pipe(
-                Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
-                Effect.onInterrupt(() => engine.interrupt(definition.native, executionId)),
-              ),
-            );
-            contexts.delete(occurrence);
-            if (Exit.isFailure(exit)) {
-              yield* record(
-                occurrence,
-                Cause.hasInterrupts(exit.cause) ? "interrupted" : "failed",
-                { cause: Cause.pretty(exit.cause) },
+          execute: Effect.uninterruptibleMask((restore) =>
+            Effect.gen(function* () {
+              if (consumed) return yield* fault("invocation", "ticket-consumed", occurrence);
+              consumed = true;
+              const verified = yield* Effect.exit(restore(admission.verify));
+              if (Exit.isFailure(verified)) {
+                yield* record(occurrence, "guard-rejected", {
+                  cause: Cause.pretty(verified.cause),
+                });
+                return yield* Effect.failCause(verified.cause);
+              }
+              const known = registered.get(definition.id);
+              if (known && known !== definition)
+                return yield* fault("invocation", "definition-conflict", definition.id);
+              if (!known) {
+                // Handlers read occurrence payloads; no request is captured at registration.
+                yield* engine
+                  .register(definition.native, ({ occurrence: id, input: admittedInput }) =>
+                    Effect.suspend(() => {
+                      const current = contexts.get(id);
+                      if (!current)
+                        return Effect.fail(fault("invocation", "missing-occurrence", id));
+                      return definition
+                        .body(admittedInput)
+                        .pipe(Effect.provideService(Invocation, current));
+                    }),
+                  )
+                  .pipe(Effect.provideService(ScopeTag, scope));
+                registered.set(definition.id, definition);
+              }
+              contexts.set(occurrence, context);
+              yield* record(occurrence, "started", { definition: definition.id });
+              const payload = { run, occurrence, input: value };
+              const executionId = yield* definition.native.executionId(payload);
+              const exit = yield* Effect.exit(
+                restore(
+                  definition.native.execute(payload).pipe(
+                    Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+                    // rc.118 interrupt() marks a running workflow for later interruption;
+                    // it does not cancel its fiber. This finite profile uses forced fiber
+                    // interruption and structured child calls, never compensation/replay.
+                    Effect.onInterrupt(() =>
+                      engine.interruptUnsafe(definition.native, executionId),
+                    ),
+                  ),
+                ),
               );
-              return yield* Effect.failCause(exit.cause);
-            }
-            const output = yield* decode(definition.result, exit.value);
-            // Do not copy results/requests to history by default; they may contain secrets.
-            yield* record(occurrence, "completed", { definition: definition.id });
-            return output;
-          }),
+              contexts.delete(occurrence);
+              if (Exit.isFailure(exit)) {
+                yield* record(
+                  occurrence,
+                  Cause.hasInterrupts(exit.cause) ? "interrupted" : "failed",
+                  { cause: Cause.pretty(exit.cause) },
+                );
+                return yield* Effect.failCause(exit.cause);
+              }
+              const output = yield* decode(definition.result, exit.value);
+              // Do not copy results/requests to history by default; they may contain secrets.
+              yield* record(occurrence, "completed", { definition: definition.id });
+              return output;
+            }),
+          ),
         };
       }),
   });

@@ -34,12 +34,12 @@ export interface Ticket<O> {
 export interface Calls {
   invoke<I, A, O>(
     program: Program<I, A, O>,
-    input: I,
+    input: NoInfer<I>,
     options?: CallOptions,
   ): Effect.Effect<O, Fault>;
   admit<I, A, O>(
     program: Program<I, A, O>,
-    input: I,
+    input: NoInfer<I>,
     options?: CallOptions,
   ): Effect.Effect<Ticket<O>, Fault>;
 }

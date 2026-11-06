@@ -1,5 +1,5 @@
 import { Effect, Exit, Cause } from "effect";
-import { mkdtemp, mkdir, writeFile, rename, copyFile, chmod, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rename, copyFile, chmod, rm, readFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fault, io, type Fault } from "../core/fault.ts";
@@ -74,6 +74,7 @@ export const prepare = Effect.fn("config.prepare")(function* (
     return yield* Effect.failCause(produced.cause);
   }
   const view = produced.value;
+  let outputsCommitted = false;
   let state: "prepared" | "committing" | "committed" | "failed" | "disposed" = "prepared";
   const dispose = io("config", "dispose", async () => {
     await rm(directory, { recursive: true, force: true });
@@ -100,7 +101,7 @@ export const prepare = Effect.fn("config.prepare")(function* (
               // Revalidate actual candidate bytes; a caller may inspect but not silently replace them.
               for (const [name, entry] of files) {
                 const bytes = yield* io("config", "candidate-read", async () =>
-                  (await import("node:fs/promises")).readFile(entry.path, "utf8"),
+                  readFile(entry.path, "utf8"),
                 );
                 if (bytes !== entry.text) return yield* fault("config", "candidate-tampered", name);
               }
@@ -132,6 +133,7 @@ export const prepare = Effect.fn("config.prepare")(function* (
                   applied.push({ destination: item.destination, backup });
                   yield* io("config", "publish", () => rename(staged, item.destination));
                 }
+                outputsCommitted = true;
               });
               // Once publication starts, finish or ordinary-failure rollback before delivering interruption.
               const mutation = yield* Effect.exit(Effect.uninterruptible(mutate));
@@ -171,6 +173,14 @@ export const prepare = Effect.fn("config.prepare")(function* (
       );
       if (Exit.isFailure(committed)) {
         state = "failed";
+        if (outputsCommitted)
+          return yield* fault(
+            "config",
+            "post-commit-failed",
+            Cause.pretty(committed.cause),
+            "committed",
+            `Outputs committed. Inspect evidence at ${directory}; do not replay blindly.`,
+          );
         return yield* Effect.failCause(committed.cause);
       }
       return committed.value;
@@ -188,6 +198,16 @@ export const assemble = Effect.fn("config.assemble")(function* (
   const result = yield* Effect.exit(candidate.commit(hooks));
   // Failed/uncertain transactions retain evidence for inspection, not automatic replay.
   if (Exit.isFailure(result)) return yield* Effect.failCause(result.cause);
-  yield* candidate.dispose;
+  yield* candidate.dispose.pipe(
+    Effect.mapError((error) =>
+      fault(
+        "config",
+        "post-commit-cleanup",
+        error.message,
+        "committed",
+        "Outputs remain committed; clean candidate storage deliberately.",
+      ),
+    ),
+  );
   return result.value;
 });

@@ -1,0 +1,175 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { access, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { Effect, Exit, Fiber, Schema } from "effect";
+import { WorkflowEngine } from "effect/workflow";
+import { admitted, program, Invocation } from "../core/program.ts";
+import { activityProgram } from "../core/activity.ts";
+import { openSession } from "../core/session.ts";
+import { checkedProcess } from "../execution/process.ts";
+import { bootstrapSource } from "../provider/source.ts";
+import { binding, temporary } from "./support.ts";
+import { io } from "../core/fault.ts";
+
+void test("journal failure is secondary and never replays a committed effect or stores env values", async () => {
+  const { root, cleanup } = await temporary();
+  let mutations = 0;
+  const definition = program({
+    id: "test/commit",
+    description: "commit once",
+    request: Schema.String,
+    admission: Schema.String,
+    result: Schema.Number,
+    admit: (request) => Effect.succeed(admitted(request)),
+    body: () => Effect.sync(() => ++mutations),
+  });
+  try {
+    const blocker = path.join(root, "not-a-directory");
+    await writeFile(blocker, "block");
+    const selected = binding(root);
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const session = yield* openSession({
+            binding: {
+              ...selected,
+              execution: {
+                ...selected.execution,
+                env: { SECRET_TEST_VALUE: "must-not-be-in-journal" },
+              },
+            },
+            journal: path.join(blocker, "history.jsonl"),
+          });
+          assert.equal(yield* session.invoke(definition, "secret-request"), 1);
+          assert.equal(mutations, 1);
+          assert.ok(session.reportingFailures.length > 0);
+          assert.doesNotMatch(
+            JSON.stringify(session.events),
+            /must-not-be-in-journal|secret-request/,
+          );
+        }),
+      ).pipe(Effect.provide(WorkflowEngine.layerMemory)),
+    );
+  } finally {
+    await cleanup();
+  }
+});
+
+void test("memory-engine session lifetimes cannot accidentally overwrite another session's handlers", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* openSession({ binding: binding("/tmp/opencode/one") });
+        const second = yield* Effect.exit(openSession({ binding: binding("/tmp/opencode/two") }));
+        assert.ok(Exit.isFailure(second));
+      }),
+    ).pipe(Effect.provide(WorkflowEngine.layerMemory)),
+  );
+});
+
+void test(
+  "interruption terminates a real scoped child, does not retry Activity and preserves trace",
+  { timeout: 15000 },
+  async () => {
+    const { root, cleanup } = await temporary();
+    const marker = path.join(root, "started");
+    const leaked = path.join(root, "should-not-exist");
+    let attempts = 0;
+    const sleeper = activityProgram({
+      id: "test/sleeping-activity",
+      description: "actual cancellable process",
+      request: Schema.Null,
+      admission: Schema.Null,
+      result: Schema.String,
+      admit: (request) => Effect.succeed(admitted(request)),
+      body: () =>
+        Effect.gen(function* () {
+          attempts++;
+          const context = yield* Invocation;
+          return (yield* checkedProcess(context.binding, {
+            tool: "node",
+            args: [
+              "-e",
+              `require('fs').writeFileSync(${JSON.stringify(marker)},'ready');setTimeout(()=>{require('fs').writeFileSync(${JSON.stringify(leaked)},'leaked')},1500)`,
+            ],
+          })).stdout;
+        }),
+    });
+    try {
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* openSession({ binding: binding(root) });
+            const fiber = yield* Effect.forkChild(session.invoke(sleeper, null));
+            yield* io("test", "wait-child", async () => {
+              const deadline = Date.now() + 5000;
+              for (;;) {
+                try {
+                  await access(marker);
+                  break;
+                } catch {
+                  if (Date.now() > deadline) throw new Error("child never became ready");
+                  await new Promise((resolve) => setTimeout(resolve, 10));
+                }
+              }
+            });
+            yield* Fiber.interrupt(fiber);
+            yield* Effect.sleep("1800 millis");
+            assert.equal(attempts, 1);
+            assert.ok(session.events.some((event) => event.event === "interrupted"));
+          }),
+        ).pipe(Effect.provide(WorkflowEngine.layerMemory)),
+      );
+      await assert.rejects(access(leaked));
+    } finally {
+      await cleanup();
+    }
+  },
+);
+
+void test(
+  "copied source provider bootstraps without global runtime command and never infers workload",
+  { timeout: 15000 },
+  async () => {
+    const { root, cleanup } = await temporary();
+    try {
+      const provider = await Effect.runPromise(
+        bootstrapSource({
+          source: path.resolve("runtime2"),
+          destination: path.join(root, "provider"),
+          node: process.execPath,
+          dependencies: path.resolve("node_modules"),
+        }),
+      );
+      const launcher = path.join(provider.provider.root, "runtime2");
+      const selected = binding(root);
+      const executableBinding = {
+        ...selected,
+        execution: { ...selected.execution, tools: { runtime2: launcher } },
+      };
+      const explicitTarget = path.join(root, "workload");
+      const run = await Effect.runPromise(
+        checkedProcess(executableBinding, {
+          tool: "runtime2",
+          args: ["catalog", "--target", explicitTarget],
+        }),
+      );
+      const catalog = JSON.parse(run.stdout) as {
+        provider: { root: string };
+        target: { root: string };
+        definitions: unknown[];
+      };
+      assert.equal(catalog.provider.root, provider.provider.root);
+      assert.equal(catalog.target.root, explicitTarget);
+      assert.ok(catalog.definitions.length >= 9);
+      const descriptor = JSON.parse(
+        await readFile(path.join(provider.provider.root, "provider.json"), "utf8"),
+      ) as { guarantee: string };
+      assert.equal(descriptor.guarantee, "copied-source/shared-dependencies");
+      await assert.rejects(access(explicitTarget)); // catalog is inert; no target needs to exist
+    } finally {
+      await cleanup();
+    }
+  },
+);

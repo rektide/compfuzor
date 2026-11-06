@@ -8,7 +8,7 @@ import { activityProgram } from "../core/activity.ts";
 import { cell, initialize, Workspace } from "../core/workspace.ts";
 import { binding, temporary } from "./support.ts";
 
-test("native Activity requests and repeated occurrences are isolated", async () => {
+void test("native Activity requests and repeated occurrences are isolated", async () => {
   let observations = 0;
   const inspect = activityProgram({
     id: "test.inspect",
@@ -44,7 +44,7 @@ test("native Activity requests and repeated occurrences are isolated", async () 
   );
 });
 
-test("all-known admission barrier and mutable settings cannot redirect a ticket", async () => {
+void test("all-known admission barrier and mutable settings cannot redirect a ticket", async () => {
   const { root, cleanup } = await temporary();
   const destination = cell("deployment/a/config/default/output", Schema.String);
   const workspace = new Workspace();
@@ -100,7 +100,7 @@ test("all-known admission barrier and mutable settings cannot redirect a ticket"
   }
 });
 
-test("native nested calls carry parent identity, independent target and provider", async () => {
+void test("native nested calls carry parent identity, independent target and provider", async () => {
   const child = program({
     id: "test.child",
     description: "child",
@@ -143,7 +143,7 @@ test("native nested calls carry parent identity, independent target and provider
   );
 });
 
-test("workspace compare-and-set rejects lost updates", async () => {
+void test("workspace compare-and-set rejects lost updates", async () => {
   const ws = new Workspace();
   const key = cell("example/counter", Schema.Number);
   await Effect.runPromise(initialize(ws, []));
