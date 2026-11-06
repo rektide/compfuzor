@@ -20,9 +20,9 @@ separate sidepkg/package lanes):
   (font_family + symbol_map onto the symbols catalog family; hook installer
   has no silent-no-op --names spelling), rio's config.toml [fonts] family;
 - delivery Pattern A in scratch: ghostty archives a pre-existing live config
-  as config.pre-compfuzor before linking, kitty's globinclude hook is
-  idempotent across reruns, and the flatpak installers skip loudly (message
-  + exit 0, no receiver directory) when flatpak is absent.
+  as config.pre-compfuzor before linking, kitty's explicit font include repairs
+  the old wildcard hook and is idempotent across reruns, and flatpak installers
+  skip loudly (message + exit 0, no receiver directory) when flatpak is absent.
 
 Renders execute with a stripped environment (scratch HOME/XDG, no user
 shims on PATH) and PREFIX_DIR redirected into scratch, so no live material
@@ -35,6 +35,7 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -196,7 +197,11 @@ def test_renders_carry_selected_family(tmp: Path, env: dict[str, str]) -> None:
     assert dropin.count("Symbols Nerd Font Mono") == 1
     assert SYMBOL_RANGES_PREFIX in dropin, "symbol_map ranges lost"
     installer = (prefix / "kitty" / "bin" / "install-user.sh").read_text()
-    assert "globinclude *.conf" in installer
+    assert "include 50-fonts.conf" in installer
+    assert "globinclude *.conf" not in installer
+    flatpak_installer = (prefix / "kitty" / "bin" / "install-flatpak.sh").read_text()
+    assert "include 50-fonts.conf" in flatpak_installer
+    assert "globinclude *.conf" not in flatpak_installer
     assert "block-in-file -n" in installer, "hook lost its block namespace"
     assert "--names" not in installer, "silent-no-op --names spelling survived the conversion"
 
@@ -222,18 +227,39 @@ def test_delivery_pattern_a(tmp: Path, env: dict[str, str]) -> None:
     config = receiver / "config"
     assert config.is_symlink() and os.readlink(config).endswith("ghostty/etc/ghostty.conf")
 
-    # kitty: additive hook, idempotent across reruns
+    # kitty: repair the installed wildcard hook without changing user settings.
+    # Include an explicit rc.conf and an unrelated file to catch duplicate and
+    # accidental includes with Kitty's real parser, not just text assertions.
     prefix = render(env, tmp, "kitty.etc.pb")
     receiver = Path(env["XDG_CONFIG_HOME"]) / "kitty"
     receiver.mkdir(parents=True)
+    user_config = (
+        '# BEGIN_KITTY_FONTS\nfont_family      family="FantasqueSansM Nerd Font"\n# END_KITTY_FONTS\n'
+        'include rc.conf\n'
+    )
+    (receiver / "rc.conf").write_text("font_size 17\n")
+    unrelated_config = "font_size 91\nnot_a_kitty_option yes\n"
+    (receiver / "test-listen.conf").write_text(unrelated_config)
     (receiver / "kitty.conf").write_text(
-        '# BEGIN_KITTY_FONTS\nfont_family      family="FantasqueSansM Nerd Font"\n# END_KITTY_FONTS\n')
+        user_config + '# kitty start\n# source: <STDIN>\nglobinclude *.conf\n# kitty end\n')
     for _ in range(2):
         run(str(prefix / "kitty" / "bin" / "install-user.sh"), env=env)
     kitty_conf = (receiver / "kitty.conf").read_text()
-    assert kitty_conf.count("globinclude *.conf") == 1, "hook is not idempotent"
-    assert 'family="FantasqueSansM Nerd Font"' in kitty_conf, "existing kitty text was rewritten"
+    assert "globinclude" not in kitty_conf, "unsafe wildcard hook survived"
+    assert kitty_conf.count("include 50-fonts.conf") == 1, "hook is not idempotent"
+    assert kitty_conf.startswith(user_config), "existing kitty text was rewritten"
     assert (receiver / "50-fonts.conf").is_symlink()
+    assert (receiver / "test-listen.conf").read_text() == unrelated_config
+    if shutil.which("kitty", path=env["PATH"]):
+        run("kitty", "+runpy", (
+            "from kitty.config import load_config; bad = []; "
+            f"opts = load_config({str(receiver / 'kitty.conf')!r}, accumulate_bad_lines=bad); "
+            "assert not bad, bad; "
+            "assert opts.font_size == 17, opts.font_size; "
+            "assert str(opts.font_family) == 'IosevkaTerm Nerd Font Mono', opts.font_family"
+        ), env=env)
+    else:
+        print("fonts-config: kitty absent; skipping real-parser check")
 
     # flatpak installers skip loudly when flatpak is absent (workhorse)
     for playbook, app_dir in (("ghostty", "ghostty"), ("kitty", "kitty"), ("rio", "rio")):

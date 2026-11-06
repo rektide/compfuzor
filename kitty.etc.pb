@@ -12,7 +12,7 @@
 # Terminal-CONFIG lane of the fonts effort: font FAMILIES BY NAME only, from
 # FONTS_CATALOG (vars/fonts.yaml). The drop-in carries font_family from
 # FONT_ALIAS (last-wins over kitty's own BEGIN_KITTY_FONTS managed block --
-# globinclude'd *.conf applies after everything in kitty.conf) plus the
+# the appended include applies after earlier settings in kitty.conf) plus the
 # symbol_map pointing at the catalog's symbols family (Symbols Nerd Font
 # Mono). FONTS adds the symbols alias so the package lanes install what the
 # symbol_map references.
@@ -22,13 +22,13 @@
 # block is namespaced through block-in-file -n "${NAME:-kitty-user}" (the
 # old --names= spelling was a silent no-op; markers came out un-namespaced).
 #
-# NOTE (workhorse): the globinclude *.conf hook also picks up rc.conf
-# (already include'd -- harmless duplicate) and the stale test-listen.conf
-# (a second listen socket with the same password as rc.conf). Delete
-# test-listen.conf if that socket is unwanted.
+# Include only the managed font drop-in. A root-level globinclude *.conf
+# includes kitty.conf itself, repeats explicit includes (e.g. rc.conf), and
+# activates unrelated files (e.g. test-listen.conf). Kitty reports these
+# duplicate includes as configuration errors, not harmless duplicates.
 #
 # Delivery (Pattern A): install-user.sh links the drop-in into
-# ~/.config/kitty/ and manages the globinclude hook in kitty.conf via
+# ~/.config/kitty/ and manages the explicit include in kitty.conf via
 # block-in-file (additive; no archiving needed -- no existing text is
 # replaced). install-flatpak.sh does the same into a flatpaked kitty's
 # config dir, skipping loudly when flatpak/app absent (no official kitty
@@ -61,14 +61,14 @@
       - name: install-user.sh
         deployment_rooted: True
         content: |
-          # Native receiver: link the drop-in (a *.conf so kitty's
-          # globinclude *.conf hook picks it up), then manage the hook line
-          # in kitty.conf with block-in-file (idempotent, additive).
+          # Native receiver: link the font drop-in, then include only that file.
+          # A root-level *.conf glob would include kitty.conf itself and unrelated
+          # user config. Manage the hook with block-in-file (idempotent, additive).
           KITTY_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/kitty"
           KITTY_CONF="$KITTY_DIR/kitty.conf"
           mkdir -p "$KITTY_DIR"
           ln -sfnv "$DIR/etc/conf.d/50-fonts.conf" "$KITTY_DIR/50-fonts.conf"
-          printf 'globinclude *.conf\n' | block-in-file -n "${NAME:-kitty-user}" -C true -i - -o "$KITTY_CONF"
+          printf 'include 50-fonts.conf\n' | block-in-file -n "${NAME:-kitty-user}" -C true -i - -o "$KITTY_CONF"
       - name: install-flatpak.sh
         deployment_rooted: True
         content: |
@@ -87,14 +87,14 @@
           KITTY_CONF="$KITTY_DIR/kitty.conf"
           mkdir -p "$KITTY_DIR"
           ln -sfnv "$DIR/etc/conf.d/50-fonts.conf" "$KITTY_DIR/50-fonts.conf"
-          printf 'globinclude *.conf\n' | block-in-file -n "${NAME:-kitty-user}" -C true -i - -o "$KITTY_CONF"
+          printf 'include 50-fonts.conf\n' | block-in-file -n "${NAME:-kitty-user}" -C true -i - -o "$KITTY_CONF"
     README: |
       # {{NAME}} — Kitty terminal configuration
 
       Terminal-config deployment: font FAMILIES by name only (FONTS_CATALOG,
       vars/fonts.yaml). `etc/conf.d/50-fonts.conf` carries font_family from
       FONT_ALIAS (last-wins over kitty's BEGIN_KITTY_FONTS block once
-      globinclude'd) and the symbol_map onto the symbols catalog family.
+      included) and the symbol_map onto the symbols catalog family.
 
       ## Install
 
@@ -102,9 +102,10 @@
           bin/install-flatpak.sh       # flatpak receiver (skips loudly if absent)
 
       install-user.sh links the drop-in as ~/.config/kitty/50-fonts.conf and
-      appends a block-in-file-managed `globinclude *.conf` hook to kitty.conf
-      (additive; nothing existing is replaced or archived). The hook also
-      picks up any other *.conf in kitty's config dir.
+      appends a block-in-file-managed `include 50-fonts.conf` hook to kitty.conf
+      (only the managed block is replaced on reruns; user settings are preserved).
+      The explicit include avoids loading kitty.conf recursively or activating
+      unrelated *.conf files in kitty's config dir.
 
       Render knobs: `-e FONT_ALIAS=proggy` (family + package selection);
       `FONTS` gains the symbols alias automatically for the symbol_map.
