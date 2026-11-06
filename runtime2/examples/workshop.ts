@@ -73,7 +73,7 @@ export const buildWorkshop = program({
       // Resources are constructed in native TS, not read from Ansible spec paths.
       const config = operations(
         resource({
-          id: `workshop/${current.occurrence}/sources`,
+          id: "workshop/sources",
           recipes: [
             {
               id: "source",
@@ -187,7 +187,7 @@ export const shellHost = program({
         );
       const hostConfig = operations(
         resource({
-          id: `shell/${current.occurrence}/config`,
+          id: "shell/config",
           recipes: [
             {
               id: "environment",
@@ -221,7 +221,7 @@ export const shellHost = program({
       if (input.cache) {
         const cacheConfig = operations(
           resource({
-            id: `shell/${current.occurrence}/cache`,
+            id: "shell/cache",
             recipes: [
               {
                 id: "cache",
@@ -313,7 +313,7 @@ export function receiverWorkshop(binding: Binding) {
         const current = yield* Invocation;
         const offerConfig = operations(
           resource({
-            id: `producer/${current.occurrence}`,
+            id: "producer/offer",
             recipes: [
               {
                 id: "offer",

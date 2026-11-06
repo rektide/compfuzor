@@ -10,12 +10,12 @@ export interface Condition {
   readonly state: "observed" | "deferred";
   readonly description: string;
 }
-export interface Admission<A, E = Fault, R = never> {
+export type Admission<A, E = Fault, R = never> = {
   readonly value: A;
   readonly conditions: readonly Condition[];
   readonly claims: readonly string[];
-  readonly verify: Effect.Effect<void, E | Fault, R>;
-}
+  readonly verify: Effect.Effect<void, E, R>;
+};
 export const admitted = <A, E = never, R = never>(
   value: A,
   options: Partial<Omit<Admission<A, E, R>, "value">> = {},
@@ -42,12 +42,12 @@ export interface Calls {
     program: Program<I, A, O, E, R>,
     input: NoInfer<I>,
     options?: CallOptions,
-  ): Effect.Effect<O, E | Fault, Exclude<R, Managed>>;
+  ): Effect.Effect<O, E | Fault, R>;
   admit<I, A, O, E, R>(
     program: Program<I, A, O, E, R>,
     input: NoInfer<I>,
     options?: CallOptions,
-  ): Effect.Effect<Ticket<O, E, Exclude<R, Managed>>, E | Fault, Exclude<R, Managed>>;
+  ): Effect.Effect<Ticket<O, E, R>, E | Fault, R>;
 }
 export class Invocation extends Context.Service<
   Invocation,
@@ -111,15 +111,19 @@ export interface Program<I, A, O, E = Fault, R = never> {
   readonly admit: (
     request: I,
     context: Invocation["Service"],
-  ) => Effect.Effect<Admission<A, E, Exclude<R, Managed>>, E | Fault, Exclude<R, Managed>>;
+  ) => Effect.Effect<Admission<A, E | Fault, R>, E | Fault, R>;
   readonly body: (input: A) => Effect.Effect<O, E | Fault, R | Managed>;
 }
 
 /** A typed pairing with a REAL native Workflow, not a custom instruction AST. */
-export type ProgramOptions<I, A, O, E = Fault, R = never> = Omit<
+export type ProgramOptions<I, A, O, E = Fault, R = never, AR = never> = Omit<
   Program<I, A, O, E, R>,
-  "native" | "protocols" | "implementation" | "error"
+  "native" | "protocols" | "implementation" | "error" | "admit"
 > & {
+  readonly admit: (
+    request: I,
+    context: Invocation["Service"],
+  ) => Effect.Effect<Admission<A, E | Fault, AR>, E | Fault, AR>;
   readonly description: string;
   readonly tags?: readonly string[];
   readonly protocols?: Offers;
@@ -127,9 +131,9 @@ export type ProgramOptions<I, A, O, E = Fault, R = never> = Omit<
   readonly implementation?: symbol;
 };
 
-export function program<I, A, O, E = Fault, R = never>(
-  options: ProgramOptions<I, A, O, E, R>,
-): Program<I, A, O, E, R> {
+export function program<I, A, O, E = Fault, R = never, AR = never>(
+  options: ProgramOptions<I, A, O, E, R, AR>,
+): Program<I, A, O, E, AR | Exclude<R, Managed>> {
   const error = (options.error ? Schema.Union([Fault, options.error]) : Fault) as Schema.Codec<
     E | Fault
   >;
@@ -149,5 +153,5 @@ export function program<I, A, O, E = Fault, R = never>(
     implementation: options.implementation ?? Symbol(options.id),
     native,
     protocols: options.protocols ?? offers(),
-  };
+  } as Program<I, A, O, E, AR | Exclude<R, Managed>>;
 }

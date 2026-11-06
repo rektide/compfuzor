@@ -40,11 +40,21 @@ export const main = Effect.fn("runtime2.cli")(function* (
   const hostPath = option("--host");
   const providerPath = option("--provider");
   const targetOption = option("--target");
+  const workloadOption = option("--workload");
+  const workloadId = option("--workload-id");
   const publicationOption = option("--publication");
   const nodeOption = option("--node");
   const ccOption = option("--cc");
   const dependenciesOption = option("--dependencies");
   const modules: string[] = [];
+  const tools: Record<string, string> = {};
+  while (args.includes("--tool")) {
+    const value = option("--tool")!;
+    const at = value.indexOf("=");
+    if (at <= 0 || !path.isAbsolute(value.slice(at + 1)))
+      return yield* fault("cli", "invalid-tool", value);
+    tools[value.slice(0, at)] = value.slice(at + 1);
+  }
   while (args.includes("--module")) modules.push(option("--module")!);
   const command = args.shift() ?? "help";
   if (command === "help")
@@ -85,7 +95,17 @@ export const main = Effect.fn("runtime2.cli")(function* (
         async () => JSON.parse(await readFile(hostPath, "utf8")) as unknown,
       ).pipe(Effect.flatMap((raw) => decode(HostManifest, raw)))
     : undefined;
-  if (manifest && (targetOption || modules.length || ccOption || nodeOption || providerPath))
+  if (
+    manifest &&
+    (targetOption ||
+      workloadOption ||
+      workloadId ||
+      Object.keys(tools).length ||
+      modules.length ||
+      ccOption ||
+      nodeOption ||
+      providerPath)
+  )
     return yield* fault("cli", "bound-host-override", hostPath!);
   const target =
     manifest?.binding.target.root ?? (targetOption ? path.resolve(targetOption) : undefined);
@@ -108,12 +128,19 @@ export const main = Effect.fn("runtime2.cli")(function* (
         });
   const binding: Binding = manifest?.binding ?? {
     provider,
-    workload: null,
+    workload: workloadOption
+      ? { id: workloadId ?? path.resolve(workloadOption), root: path.resolve(workloadOption) }
+      : null,
     target: { id: `explicit:${target}`, root: target },
     execution: {
       kind: "local",
       cwd: target,
-      tools: { node: nodeOption ?? process.execPath, cc: ccOption ?? "/usr/bin/cc", sh: "/bin/sh" },
+      tools: {
+        node: nodeOption ?? process.execPath,
+        cc: ccOption ?? "/usr/bin/cc",
+        sh: "/bin/sh",
+        ...tools,
+      },
       env: { PATH: "/usr/bin:/bin", HOME: target, LANG: "C.UTF-8" },
     },
   };
@@ -215,5 +242,9 @@ export const main = Effect.fn("runtime2.cli")(function* (
 if (process.argv[1])
   void realpath(process.argv[1]).then((entry) => {
     if (pathToFileURL(entry).href === import.meta.url)
-      NodeRuntime.runMain(Effect.scoped(main(process.argv.slice(2))));
+      NodeRuntime.runMain(
+        Effect.scoped(main(process.argv.slice(2))).pipe(
+          Effect.tapError((error) => Effect.sync(() => console.error(error))),
+        ),
+      );
   });

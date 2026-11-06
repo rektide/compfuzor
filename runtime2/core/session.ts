@@ -134,7 +134,7 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
       definition: Program<I, A, O, E, R>,
       input: I,
       opts: CallOptions = {},
-    ): Effect.Effect<Ticket<O, E, Exclude<R, Managed>>, E | Fault, Exclude<R, Managed>> =>
+    ): Effect.Effect<Ticket<O, E, R>, E | Fault, R> =>
       Effect.gen(function* () {
         if (!active) return yield* fault("invocation", "session-closed", run);
         const occurrence = `${++counter}:${opts.label ?? definition.id}`;
@@ -217,7 +217,7 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
               }
               // Capture the EXECUTING call's domain services, not the first registration
               // or admission environment. Never carry the parent's native instance/scope.
-              const services = (yield* Effect.context<Exclude<R, Managed>>()).pipe(
+              const services = (yield* Effect.context<R>()).pipe(
                 Context.omit(
                   Invocation,
                   WorkflowEngine.WorkflowEngine,

@@ -1,5 +1,5 @@
 import { Context, Effect, Exit, Schema } from "effect";
-import { type Calls, type Program, type Ticket, type Managed, Public } from "../core/program.ts";
+import { type Calls, type Program, type Ticket, Public } from "../core/program.ts";
 import { decode, fault } from "../core/fault.ts";
 import { type Binding } from "../core/binding.ts";
 
@@ -32,7 +32,7 @@ export class Catalog {
   readonly definitions = new Map<string, CatalogEntry>();
   add<I, A, O, E, R>(
     definition: Program<I, A, O, E, R>,
-    ...provided: [Exclude<R, Managed>] extends [never] ? [] : [Context.Context<Exclude<R, Managed>>]
+    ...provided: [R] extends [never] ? [] : [Context.Context<R>]
   ): this {
     if (this.definitions.has(definition.id))
       throw fault("catalog", "duplicate-definition", definition.id);
@@ -44,15 +44,11 @@ export class Catalog {
       admit: (calls, input, binding, membership) =>
         decode(definition.request, input).pipe(
           Effect.flatMap((request) => calls.admit(definition, request, { binding, membership })),
-          Effect.provideContext(
-            (provided[0] ?? Context.empty()) as Context.Context<Exclude<R, Managed>>,
-          ),
+          Effect.provideContext((provided[0] ?? Context.empty()) as Context.Context<R>),
           Effect.map((ticket) => ({
             ...ticket,
             execute: ticket.execute.pipe(
-              Effect.provideContext(
-                (provided[0] ?? Context.empty()) as Context.Context<Exclude<R, Managed>>,
-              ),
+              Effect.provideContext((provided[0] ?? Context.empty()) as Context.Context<R>),
             ),
           })),
         ),
