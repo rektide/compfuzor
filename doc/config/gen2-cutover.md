@@ -44,7 +44,7 @@ was an experiment boundary, not the intended permanent architecture.
 | Completion-setting divergence | **Fixed in source** | Next Zim render/install must deliberately disable the existing consumer's npm-completion input and project `insert-tab true`. |
 | Debian package baseline | **Applied by operator, verified** | Native package status exits 0; all twelve declared packages satisfy requirements. See [the baseline](/doc/debian-baseline.md). |
 | Debian deployment-root group access | **Applied by operator, verified** | All five declared roots are staff-group writable; status exits 0. [Scope](/doc/debian-permissions.md). |
-| Git, mise-pnpm and Atuin contributor trials | **Git verified; pnpm/Atuin implementation in progress** | Phase-26 pnpm and current-shell Atuin guard approved at parent checkpoint; [trial evidence](/doc/config/contributor-trials.md). |
+| Git, mise-pnpm and Atuin contributor trials | **All three verified live; installer review correction pending** | Parent requested preservation of declared-but-unavailable pins before final signoff; [trial evidence](/doc/config/contributor-trials.md). |
 | Ordinary-name promotion and local cutover | **After contributor trials** | Replace old behavior under the normal names, preserve existing tool declarations and contributions, and verify fresh shells. |
 | Activation transaction redesign / hash freshness | **Follow-up** | Not prerequisites for this bounded adoption. |
 | Larger Effect-native runtime | **Separate unfinished work** | Use the [runtime reading map](/design/runtime-direction/index.md); the shell cutover does not complete it. |
@@ -78,6 +78,22 @@ The review rejected an unsupported duplicate-history claim: stock Zsh
 `add-zsh-hook` deduplicates function names. Repeated initialization effects must
 be measured against the actual Atuin implementation, not inferred from repeated
 hook registration calls.
+
+G's completed trial return reports phase-26 pnpm deployed with both bin paths
+present exactly once across shell modes, initial prompt, directory changes and
+nested shells. Wrappers preserve project cwd and explicit config overrides;
+missing-tool fixtures fail loudly. Existing Node/pnpm/Rust/Yarn selections are
+unchanged. Atuin **18.24.5** is the only added tool, selected by `atuin = "latest"`.
+Its host-first/contributor-alone/repeated/nested cases were checked, along with
+real terminal bindings and fixture-history recording. The observed repeated-init
+fault was duplicated autosuggest strategy, not duplicated hook arrays. Mise and
+Zim statuses remain clean. Parent reviewed the source and accepted this evidence.
+
+One remaining review correction is commissioned: `mise which` failure must not
+be treated as proof that no declaration exists. An already pinned but unavailable
+tool must retain its selection, either via a pin-preserving repair or a clear
+failure; only genuinely undeclared tools should receive default declarations.
+This concerns the installers' missing-binary path, not the healthy live state.
 
 | Trial | Evidence needed before calling it successful |
 | --- | --- |
