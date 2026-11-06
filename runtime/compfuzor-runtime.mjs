@@ -32907,7 +32907,7 @@ function contract(value) {
 	return value;
 }
 function metadata(raw) {
-	if (raw.version !== 1 || !["user", "system"].includes(String(raw.audience)) || raw.enabled !== void 0 && typeof raw.enabled !== "boolean") throw new Error("invalid file descriptor version/audience/participation");
+	if (raw.version !== 1 || raw.audience !== "user" && raw.audience !== "system" || raw.enabled !== void 0 && typeof raw.enabled !== "boolean") throw new Error("invalid file descriptor version/audience/participation");
 	return {
 		version: 1,
 		id: identity(raw.id),

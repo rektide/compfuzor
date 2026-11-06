@@ -45,7 +45,12 @@ describe("passive CONFIG file contracts", () => {
       ).toThrow();
     for (const contract of ["tmux", "compfuzor.tmux.plugins/v0", "name/v1\n", null])
       expect(() => fileProviders.decode({ ...offer, contract })).toThrow();
-    for (const change of [{ audience: "other" }, { enabled: "false" }, { version: 2 }])
+    for (const change of [
+      { audience: "other" },
+      { audience: ["user"] },
+      { enabled: "false" },
+      { version: 2 },
+    ])
       expect(() => fileProviders.decode({ ...offer, ...change })).toThrow();
     expect(() =>
       fileConsumers.decode({

@@ -53,7 +53,7 @@ function contract(value: unknown): string {
 function metadata(raw: Record<string, unknown>) {
   if (
     raw.version !== 1 ||
-    !["user", "system"].includes(String(raw.audience)) ||
+    (raw.audience !== "user" && raw.audience !== "system") ||
     (raw.enabled !== undefined && typeof raw.enabled !== "boolean")
   )
     throw new Error("invalid file descriptor version/audience/participation");
