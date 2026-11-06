@@ -8,7 +8,7 @@ generated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-10-12}
 modified: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-06}
 sources:
   - resource: opencode://ses_e5094afe9ffebi5LDbkqt5UVmu
-    title: cosmic-rocket — join the broad operation and CONFIG construction inquiries, restore numbered Mise/Zim references, and keep the disputed promoted style unselected
+    title: cosmic-rocket — join broad construction inquiries, restore numbered references, preserve open design choices, and commission the Sol xhigh runtime2 experiment
   - resource: opencode://ses_e51ec450dffebrDA6ZWuzchJ3E
     title: kind-forest — connect the standalone post-usage runtime proposal, facet layout, recent task evolution and current operational evidence
   - resource: opencode://ses_ed178679dffeCgFbocaRLfqrm2
@@ -21,6 +21,13 @@ sources:
 
 ## Latest direction and constraints
 
+- **[Runtime2 implementation experiment](/design/runtime-direction/runtime2-commission0.gpt6a.md)**
+  (November 6): the operator commissions Sol xhigh to build a bold, broadly capable
+  `runtime2/` for executable architectural learning. Native CONFIG construction,
+  composition, initialization, binding, material handoffs and unlike-domain examples
+  are in scope. Context rollover is requested around 230k–330k. This commissions an
+  experiment; it does not select the preceding proposals wholesale or adopt it into
+  existing deployments.
 - **Current inquiry (November 6): broad runtime construction remains open.**
   The operator wants an extensive enhancement serving many roles. Recent Zim
   promotion changes are **not requirements or a selected destination**; the
