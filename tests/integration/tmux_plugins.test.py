@@ -15,13 +15,14 @@ helpers = runpy.run_path(str(ROOT / "tests/integration/config_definitions.test.p
 generate, run = helpers["generate"], helpers["run"]
 
 
-def render(parent, playbook):
+def render(parent, playbook, extra=None):
     parent.mkdir()
     play = yaml.safe_load((ROOT / playbook).read_text())[0]
     variables = {}
     for source in play.get("vars_files", []):
         variables.update(yaml.safe_load((ROOT / source).read_text()))
     variables.update(play["vars"])
+    variables.update(extra or {})
     variables["NAME"] = playbook.split(".")[0]
     # The partial renderer establishes deployment facts in its first task;
     # bind these two host references before that task evaluates nested values.
@@ -67,7 +68,7 @@ def test_receivers():
             assembled = installed.read_text()
             assert assembled.index("tmux-resurrect") < assembled.index("tmux-continuum")
             assert "set -g @continuum-restore 'off'" in assembled
-            assert "set -g @continuum-save-interval '15'" in assembled
+            assert "set -g @continuum-save-interval '120'" in assembled
             assert "set -g @resurrect-save ' '" in assembled
             assert "set -g @resurrect-restore ' '" in assembled
             assert "set -g @tpm-parallel 'false'" in assembled

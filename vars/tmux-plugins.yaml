@@ -1,6 +1,14 @@
 ---
 # Shared receiver contract for TPM-compatible managers. Other CONFIG definitions
 # can coexist; producers address this one explicitly as tmux/plugins.
+CONFIG_RECEIVERS:
+  "{{NAME}}.plugins.user":
+    domain: files
+    definition: tmux
+    recipe: plugins
+    input: plugins
+    context: user
+    accepts: {contract: compfuzor.tmux.plugins/v1}
 CONFIG_DEFINITIONS:
   tmux:
     install_owner: tmux

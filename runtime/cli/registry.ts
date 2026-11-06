@@ -27,6 +27,7 @@ import type { Domain, Scope } from "../registry/model.ts";
 import { shellQuote } from "../../files/config/keybindings/render.ts";
 import { bindRegistryPolicies } from "../keybindings/policy.ts";
 import { mcpConsumers, mcpProviders } from "../configs/mcp/registry.ts";
+import { fileConsumers, fileProviders } from "../configs/files/registry.ts";
 
 const definitions = [
   { name: "keybinding-providers", domain: keybindingProviders },
@@ -34,6 +35,8 @@ const definitions = [
   { name: "zim-providers", domain: zimProviders },
   { name: "config-mcp-providers", domain: mcpProviders },
   { name: "config-mcp-consumers", domain: mcpConsumers },
+  { name: "config-file-providers", domain: fileProviders },
+  { name: "config-file-consumers", domain: fileConsumers },
 ] as const satisfies readonly { name: string; domain: Domain<unknown> }[];
 const text = Schema.toStandardSchemaV1(Schema.String);
 const strings = Schema.toStandardSchemaV1(Schema.UndefinedOr(Schema.Array(Schema.String)));
@@ -76,9 +79,9 @@ const registryRoute = route(
   ),
 );
 
-export const REGISTRY_USAGE = `Registry inspection, owner registration and persistent administration (no native installation)
+export const REGISTRY_USAGE: string = `Registry inspection, owner registration and persistent administration (no native installation)
 node runtime/cli/registry.ts <list|explain ID|register|status|enable ID|disable ID|mask ID|unmask ID|complete> \\
-  --collection <keybinding-providers|keybinding-consumers|zim-providers|config-mcp-providers|config-mcp-consumers> --scope <user|system>
+  --collection <${definitions.map((entry) => entry.name).join("|")}> --scope <user|system>
   [--root /absolute/low --root /absolute/high --write-root /absolute/low] [--json]
 register/status require --source /absolute/owner/descriptor.json
 Explicit roots replace XDG lookup; write-root must be one of those roots.
@@ -161,7 +164,9 @@ export async function main(
         undefined,
         model.collection.startsWith("config-mcp-")
           ? { providers: mcpProviders.collection, consumers: mcpConsumers.collection }
-          : undefined,
+          : model.collection.startsWith("config-file-")
+            ? { providers: fileProviders.collection, consumers: fileConsumers.collection }
+            : undefined,
       )
     : undefined;
   if (pair && model.collection === "zim-providers")
@@ -244,7 +249,7 @@ export async function main(
       });
       entry.option("root", "Explicit registry root");
       entry.option("write-root", "Owner publication root");
-      entry.option("registry-policy", "Owned keybinding policy pair");
+      entry.option("registry-policy", "Owned paired registry policy");
       entry.option("json", "Structured result");
       if (verb === "explain" || adminVerbs.some((action) => action === verb))
         entry.argument("id", (complete) => {

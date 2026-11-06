@@ -1,6 +1,12 @@
 ---
 - hosts: all
   vars:
+    CONFIG_OFFERS:
+      "{{NAME}}.plugins":
+        domain: files
+        contract: compfuzor.tmux.plugins/v1
+        scope: user
+        files: [{etc_file: 80-resurrect.conf}]
     ETC_FILES:
       - name: 80-resurrect.conf
         content: |

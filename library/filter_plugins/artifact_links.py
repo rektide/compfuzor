@@ -109,6 +109,12 @@ def _artifact_entry(item, family, kind, root, index):
     }
 
 
+def compile_family_entries(value, family, kind, root):
+    """Resolve exact authored file identities/destinations using the writer grammar."""
+    return [_artifact_entry(item, family, kind, root, index)
+            for index, item in enumerate(_normalize_family_items(value, family))]
+
+
 @accept_args_markers
 def compile_artifacts(context):
     """Compile FILES and DIRSET-derived *_FILES from an Ansible vars mapping."""
@@ -143,11 +149,7 @@ def compile_artifacts(context):
     fs_bypassed = _truthy(context.get("FS_BYPASS")) or _truthy(context.get("DIR_BYPASS"))
     for family, kind, materialized, exposure in specs:
         family_bypassed = fs_bypassed or (kind is not None and _truthy(context.get(kind.upper() + "_BYPASS")))
-        items = [] if family_bypassed else _normalize_family_items(context.get(family), family)
-        entries = [
-            _artifact_entry(item, family, kind, materialized, index)
-            for index, item in enumerate(items)
-        ]
+        entries = [] if family_bypassed else compile_family_entries(context.get(family), family, kind, materialized)
         families[family] = {
             "kind": kind,
             "materialized_root": materialized,

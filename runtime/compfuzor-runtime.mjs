@@ -35,7 +35,7 @@ var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
 function fail$21(message) {
 	throw new Error(message);
 }
-function object$7(value, label) {
+function object$8(value, label) {
 	if (!value || typeof value !== "object" || Array.isArray(value)) fail$21(`${label} must be an object`);
 	return value;
 }
@@ -70,7 +70,7 @@ function expandPath$1(value, base, label) {
 /** Validate inert selector shape without binding HOME/XDG/env or opening its target. */
 function validatePathSelector(raw, label, depth = 0) {
 	if (depth > 32) fail$21(`${label}: selector fallback nesting is too deep`);
-	const selector = object$7(raw, label);
+	const selector = object$8(raw, label);
 	if (Object.keys(selector).some((key) => ![
 		"path",
 		"relative",
@@ -123,9 +123,9 @@ function resolvePathSelector(raw, base, label) {
 }
 function getConfigContext(spec, contextName) {
 	if (spec.version !== 2) fail$21(`unsupported config spec version: ${String(spec.version)}; rerender the deployment (expected version 2)`);
-	const context = object$7(object$7(spec.contexts, "config spec contexts")[contextName], `unknown config context ${contextName}`);
+	const context = object$8(object$8(spec.contexts, "config spec contexts")[contextName], `unknown config context ${contextName}`);
 	if (context.scope !== "user" && context.scope !== "system") fail$21(`context ${contextName}: invalid scope`);
-	object$7(context.configs, `context ${contextName}.configs`);
+	object$8(context.configs, `context ${contextName}.configs`);
 	return context;
 }
 function contextConfigNames(spec, contextName, applyOnly = false) {
@@ -133,7 +133,7 @@ function contextConfigNames(spec, contextName, applyOnly = false) {
 	const names = Object.keys(context.configs);
 	if (!applyOnly) return names;
 	return names.filter((name) => {
-		return object$7(spec.configs[name], `context ${contextName}: missing source config ${name}`).apply !== false;
+		return object$8(spec.configs[name], `context ${contextName}: missing source config ${name}`).apply !== false;
 	});
 }
 function selectRecipeNames(spec, contextName, requested, applyOnly = true) {
@@ -152,26 +152,26 @@ function bindContextConfigs(spec, contextName, names) {
 	for (const name of names) if (!(name in context.configs)) fail$21(`unknown config in context ${contextName}: ${name}`);
 	const root = resolvePathSelector(context.root, void 0, `context ${contextName}.root`);
 	const base = context.subpath ? resolve(root, context.subpath) : root;
-	const contextConfigs = object$7(context.configs, `context ${contextName}.configs`);
+	const contextConfigs = object$8(context.configs, `context ${contextName}.configs`);
 	const resolvedConfigs = {};
 	const outputs = /* @__PURE__ */ new Map();
 	for (const name of names) {
-		const source = object$7(spec.configs[name], `context ${contextName}: missing source config ${name}`);
-		const binding = object$7(contextConfigs[name], `context ${contextName}.configs.${name}`);
+		const source = object$8(spec.configs[name], `context ${contextName}: missing source config ${name}`);
+		const binding = object$8(contextConfigs[name], `context ${contextName}.configs.${name}`);
 		if (!Array.isArray(source.inputs) || !Array.isArray(binding.inputs) || source.inputs.length !== binding.inputs.length) fail$21(`context ${contextName}.configs.${name}: input bindings do not match the source recipe`);
 		const output = resolvePathSelector(binding.output, base, `context ${contextName}.configs.${name}.output`);
 		const prior = outputs.get(output);
 		if (prior) fail$21(`context ${contextName}: configs ${prior} and ${name} resolve to the same output ${output}`);
 		outputs.set(output, name);
 		const inputs = source.inputs.map((rawInput, index) => {
-			const input = { ...object$7(rawInput, `config ${name}.inputs[${index}]`) };
+			const input = { ...object$8(rawInput, `config ${name}.inputs[${index}]`) };
 			const path = resolvePathSelector(binding.inputs[index], base, `context ${contextName}.configs.${name}.inputs[${index}]`);
 			if (input.file !== void 0) input.file = path;
 			else {
 				input.directory = path;
 				input.glob = join(path, String(input.pattern));
 				if (input.fuzings && !context.canonical) {
-					const fuzings = object$7(input.fuzings, `config ${name}.inputs[${index}].fuzings`);
+					const fuzings = object$8(input.fuzings, `config ${name}.inputs[${index}].fuzings`);
 					input.fuzings = {
 						...fuzings,
 						roots: resolve(base, String(fuzings.relative))
@@ -872,7 +872,7 @@ init_delivery();
 function fail$19(message) {
 	throw new Error(message);
 }
-function object$6(value, label) {
+function object$7(value, label) {
 	if (!value || typeof value !== "object" || Array.isArray(value)) fail$19(`${label} must be an object`);
 	return value;
 }
@@ -902,8 +902,8 @@ async function inputCatalog(spec, contextName, names) {
 	const directories = [];
 	const rows = [];
 	for (const configName of names) {
-		const donorConfig = object$6(spec.configs[configName], `config ${configName}`);
-		const localConfig = object$6(resolved.configs[configName], `resolved config ${configName}`);
+		const donorConfig = object$7(spec.configs[configName], `config ${configName}`);
+		const localConfig = object$7(resolved.configs[configName], `resolved config ${configName}`);
 		for (let index = 0; index < donorConfig.inputs.length; index++) {
 			const donor = donorConfig.inputs[index];
 			const local = localConfig.inputs[index];
@@ -2434,7 +2434,7 @@ Inspect the compiled read-only runtime catalog. Commands:
 function fail$15(message) {
 	throw new Error(message);
 }
-function object$5(value, label) {
+function object$6(value, label) {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) fail$15(`${label} must be an object`);
 	return value;
 }
@@ -2450,23 +2450,23 @@ function lexical(left, right) {
 	return left < right ? -1 : left > right ? 1 : 0;
 }
 function parseCatalog(value) {
-	const record = object$5(value, "runtime catalog");
+	const record = object$6(value, "runtime catalog");
 	if (record.version !== 1) fail$15(`unsupported runtime catalog version: ${String(record.version)}`);
-	const flows = object$5(record.flows, "runtime catalog flows");
+	const flows = object$6(record.flows, "runtime catalog flows");
 	return {
 		version: 1,
-		deployment: object$5(record.deployment, "runtime catalog deployment"),
-		contributors: Array.isArray(record.contributors) ? record.contributors.map((item, index) => object$5(item, `contributor ${index}`)) : fail$15("runtime catalog contributors must be an array"),
-		resources: Array.isArray(record.resources) ? record.resources.map((item, index) => object$5(item, `resource ${index}`)) : fail$15("runtime catalog resources must be an array"),
-		commands: Array.isArray(record.commands) ? record.commands.map((item, index) => object$5(item, `command ${index}`)) : fail$15("runtime catalog commands must be an array"),
-		actions: Array.isArray(record.actions) ? record.actions.map((item, index) => object$5(item, `action ${index}`)) : fail$15("runtime catalog actions must be an array"),
+		deployment: object$6(record.deployment, "runtime catalog deployment"),
+		contributors: Array.isArray(record.contributors) ? record.contributors.map((item, index) => object$6(item, `contributor ${index}`)) : fail$15("runtime catalog contributors must be an array"),
+		resources: Array.isArray(record.resources) ? record.resources.map((item, index) => object$6(item, `resource ${index}`)) : fail$15("runtime catalog resources must be an array"),
+		commands: Array.isArray(record.commands) ? record.commands.map((item, index) => object$6(item, `command ${index}`)) : fail$15("runtime catalog commands must be an array"),
+		actions: Array.isArray(record.actions) ? record.actions.map((item, index) => object$6(item, `action ${index}`)) : fail$15("runtime catalog actions must be an array"),
 		flows: Object.fromEntries(Object.entries(flows).map(([name, item]) => {
 			return [name, {
 				name,
-				entries: strings$2(object$5(item, `flow ${name}`).entries, `flow ${name} entries`)
+				entries: strings$2(object$6(item, `flow ${name}`).entries, `flow ${name} entries`)
 			}];
 		})),
-		execution: object$5(record.execution, "runtime catalog execution")
+		execution: object$6(record.execution, "runtime catalog execution")
 	};
 }
 async function loadCatalog(path) {
@@ -2539,7 +2539,7 @@ async function readLayer(directory, layer) {
 		const path = join(directory, name);
 		return {
 			path,
-			record: object$5(JSON.parse(await readFile(path, "utf8")), `flow descriptor ${path}`),
+			record: object$6(JSON.parse(await readFile(path, "utf8")), `flow descriptor ${path}`),
 			layer
 		};
 	}));
@@ -2565,7 +2565,7 @@ async function loadFlow(catalogPath, flow, suppliedCatalog) {
 		if (!declared.has(id)) continue;
 		if (item.record.version !== 1) fail$15(`flow descriptor ${item.path} has unsupported version ${String(item.record.version)}`);
 		if (item.record.flow !== flow) fail$15(`flow descriptor ${item.path} is indexed under ${flow} but declares ${String(item.record.flow)}`);
-		object$5(item.record.invoke, `flow descriptor ${item.path} invocation`);
+		object$6(item.record.invoke, `flow descriptor ${item.path} invocation`);
 		strings$2(item.record.contributors, `flow descriptor ${item.path} contributors`);
 		if (selected.has(id)) fail$15(`duplicate compiled flow contribution id ${id}`);
 		const effective = placement(item.path, flow);
@@ -2598,7 +2598,7 @@ async function loadFlow(catalogPath, flow, suppliedCatalog) {
 		}
 		if (item.record.version !== 1) fail$15(`site flow descriptor ${item.path} has unsupported version ${String(item.record.version)}`);
 		if (item.record.flow !== flow) fail$15(`site flow descriptor ${item.path} is indexed under ${flow} but declares ${String(item.record.flow)}`);
-		object$5(item.record.invoke, `site flow descriptor ${item.path} invocation`);
+		object$6(item.record.invoke, `site flow descriptor ${item.path} invocation`);
 		strings$2(item.record.contributors, `site flow descriptor ${item.path} contributors`);
 		const effective = placement(item.path, flow);
 		if (previous && semanticDescriptor(previous) !== semanticDescriptor(item.record)) fail$15(`site flow contribution ${id} may change placement only; use a new id for changed behavior`);
@@ -2650,7 +2650,7 @@ async function runCatalog(options) {
 			String(entry.effectiveIndex).padStart(2, "0"),
 			entry.effectivePhase,
 			entry.id,
-			cell(object$5(entry.invoke, `flow invocation ${entry.id}`).action),
+			cell(object$6(entry.invoke, `flow invocation ${entry.id}`).action),
 			entry.selectedLayer,
 			strings$2(entry.contributors, `flow invocation ${entry.id} contributors`).join(",")
 		]));
@@ -2690,7 +2690,7 @@ Execute one catalog-authorized build, install, or status flow in lexical order.`
 function fail$14(message) {
 	throw new Error(message);
 }
-function object$4(value, label) {
+function object$5(value, label) {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) fail$14(`${label} must be an object`);
 	return value;
 }
@@ -2780,8 +2780,8 @@ async function runExecutable$1(path, args, deploymentDir) {
 	});
 }
 async function runInvocation(entry, deploymentDir, dryRun) {
-	const invoke = object$4(entry.invoke, `flow invocation ${entry.id}`);
-	const handler = object$4(invoke.handler, `flow invocation ${entry.id} handler`);
+	const invoke = object$5(entry.invoke, `flow invocation ${entry.id}`);
+	const handler = object$5(invoke.handler, `flow invocation ${entry.id} handler`);
 	if (handler.kind !== "exec") fail$14(`flow invocation ${entry.id} has unsupported handler kind ${String(handler.kind)}`);
 	const path = await executablePath$1(deploymentDir, handler.path, entry.id);
 	const args = stringArray(invoke.args, `flow invocation ${entry.id} args`);
@@ -2796,7 +2796,7 @@ async function executeFlow(options) {
 	for (const entry of entries) {
 		const code = await runInvocation(entry, options.deploymentDir, options.dryRun);
 		if (options.dryRun || code === 0) continue;
-		const handler = object$4(object$4(entry.invoke, `flow invocation ${entry.id}`).handler, `flow invocation ${entry.id} handler`);
+		const handler = object$5(object$5(entry.invoke, `flow invocation ${entry.id}`).handler, `flow invocation ${entry.id} handler`);
 		if (options.flow === "status" && handler.protocol === "legacy-status-v1") {
 			if (code === 2 && handler.exit2 !== "error") continue;
 			attention = true;
@@ -2940,7 +2940,7 @@ function parseLinksArgs(argv, defaultManifest) {
 function fail$12(message) {
 	throw new Error(message);
 }
-function object$3(value, description) {
+function object$4(value, description) {
 	if (!value || typeof value !== "object" || Array.isArray(value)) fail$12(`${description} must be an object`);
 	return value;
 }
@@ -2953,7 +2953,7 @@ function strategiesField(value, description) {
 		available: ["link"],
 		default: "link"
 	};
-	const strategies = object$3(value, description);
+	const strategies = object$4(value, description);
 	const unknown = Object.keys(strategies).filter((key) => key !== "available" && key !== "default");
 	if (unknown.length > 0) fail$12(`${description} has unknown fields: ${unknown.sort().join(", ")}`);
 	if (!Array.isArray(strategies.available) || strategies.available.length === 0) fail$12(`${description}.available must be a non-empty array`);
@@ -2981,13 +2981,13 @@ async function loadManifest(inputPath) {
 	} catch (error) {
 		fail$12(`cannot read manifest ${path}: ${error instanceof Error ? error.message : String(error)}`);
 	}
-	const value = object$3(raw, `manifest ${path}`);
+	const value = object$4(raw, `manifest ${path}`);
 	if (value.version !== 1 && value.version !== 2) fail$12(`manifest ${path}: unsupported version ${String(value.version)}`);
 	const version = value.version;
 	if (!Array.isArray(value.links)) fail$12(`manifest ${path}: links must be an array`);
 	const seen = /* @__PURE__ */ new Set();
 	const links = value.links.map((entry, index) => {
-		const record = object$3(entry, `${path}: links[${index}]`);
+		const record = object$4(entry, `${path}: links[${index}]`);
 		const id = stringField(record.id, `${path}: links[${index}].id`);
 		if (seen.has(id)) fail$12(`${path}: duplicate link id ${id}`);
 		seen.add(id);
@@ -3014,7 +3014,7 @@ async function loadManifest(inputPath) {
 	});
 	let deployment;
 	if (value.deployment !== void 0) {
-		const entry = object$3(value.deployment, `${path}: deployment`);
+		const entry = object$4(value.deployment, `${path}: deployment`);
 		if (entry.dir !== void 0) stringField(entry.dir, `${path}: deployment.dir`);
 		deployment = { dir: entry.dir };
 	}
@@ -10030,7 +10030,7 @@ function memoizeIdempotent(f) {
 		return result;
 	};
 }
-var dual, identity, constant, constTrue, constUndefined, constVoid;
+var dual, identity$1, constant, constTrue, constUndefined, constVoid;
 var init_Function = __esmMin((() => {
 	dual = function(arity, body) {
 		if (typeof arity === "function") return function() {
@@ -10060,7 +10060,7 @@ var init_Function = __esmMin((() => {
 			};
 		}
 	};
-	identity = (a) => a;
+	identity$1 = (a) => a;
 	constant = (value) => () => value;
 	constTrue = /*#__PURE__*/ constant(true);
 	constUndefined = /*#__PURE__*/ constant(void 0);
@@ -10968,9 +10968,9 @@ var init_core = __esmMin((() => {
 	EffectTypeId = `~effect/Effect`;
 	ExitTypeId = `~effect/Exit`;
 	effectVariance = {
-		_A: identity,
-		_E: identity,
-		_R: identity
+		_A: identity$1,
+		_E: identity$1,
+		_R: identity$1
 	};
 	identifier = `${EffectTypeId}/identifier`;
 	args = `${EffectTypeId}/args`;
@@ -12185,8 +12185,8 @@ var init_Duration = __esmMin((() => {
 	};
 	FiberTypeId = "~effect/Fiber";
 	fiberVariance = {
-		_A: identity,
-		_E: identity
+		_A: identity$1,
+		_E: identity$1
 	};
 	fiberIdStore = { id: 0 };
 	getCurrentFiber = () => globalThis[currentFiberTypeId];
@@ -14986,8 +14986,8 @@ var init_SchemaAST = __esmMin((() => {
 		while (true) {
 			if (isSuspend(ast)) return unknown$1;
 			const encoding = ast.encoding;
-			if (!encoding) return ast.recur?.(toCandidate, identity) ?? ast;
-			if (encoding.some((link) => link.transformation._tag === "Middleware" && link.transformation.decode !== identity)) return unknown$1;
+			if (!encoding) return ast.recur?.(toCandidate, identity$1) ?? ast;
+			if (encoding.some((link) => link.transformation._tag === "Middleware" && link.transformation.decode !== identity$1)) return unknown$1;
 			ast = encoding[encoding.length - 1].to;
 		}
 	});
@@ -16200,7 +16200,7 @@ async function resolveConsumerProfile(selector, descriptor, label) {
 	return resolvePathSelector(selector, dirname(await realpath(descriptor)), label);
 }
 var ProducerSchema, keybindingProviders, ConsumerSchema, keybindingConsumers;
-var init_registry$3 = __esmMin((() => {
+var init_registry$4 = __esmMin((() => {
 	init_dist$2();
 	init_context$1();
 	ProducerSchema = Struct({
@@ -23075,7 +23075,7 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 //#endregion
 //#region files/config/keybindings/decode.ts
-function object$2(value, label) {
+function object$3(value, label) {
 	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label}: expected mapping`);
 	return value;
 }
@@ -23106,7 +23106,7 @@ function scalar$1(value, label) {
 	throw new Error(`${label}: expected string, boolean or finite number`);
 }
 function properties(value, label) {
-	return Object.fromEntries(Object.entries(object$2(value, label)).map(([key, entry]) => {
+	return Object.fromEntries(Object.entries(object$3(value, label)).map(([key, entry]) => {
 		if (!NAME$1.test(key)) throw new Error(`${label}: invalid property name ${key}`);
 		return [key, scalar$1(entry, `${label}.${key}`)];
 	}));
@@ -23128,7 +23128,7 @@ function implementation(value, label, target) {
 		};
 	}
 	if (kinds[0] === "script") {
-		const script = object$2(value.script, `${label}.script`);
+		const script = object$3(value.script, `${label}.script`);
 		known(script, ["shell", "body"], `${label}.script`);
 		return {
 			kind: "script",
@@ -23141,7 +23141,7 @@ function implementation(value, label, target) {
 		kind: "umbriel-native",
 		value: text$2(value.native, `${label}.native`)
 	};
-	const native = object$2(value.native, `${label}.native`);
+	const native = object$3(value.native, `${label}.native`);
 	known(native, [
 		"name",
 		"args",
@@ -23206,7 +23206,7 @@ function bindingFields(raw, label) {
 * invalid field types, unsafe scalar spelling or ambiguous implementation selection.
 */
 function decodeContribution(value, source) {
-	const { version, kind, id: rawId, patch, niri, umbriel, ...fields } = object$2(value, source);
+	const { version, kind, id: rawId, patch, niri, umbriel, ...fields } = object$3(value, source);
 	if (version !== 1) throw new Error(`${source}: expected version: 1`);
 	const common = {
 		id: id(rawId, `${source}.id`),
@@ -23218,8 +23218,8 @@ function decodeContribution(value, source) {
 		kind,
 		fields: actionFields(fields, source),
 		targets: {
-			...niri === void 0 ? {} : { niri: actionFields(object$2(niri, `${source}.niri`), `${source}.niri`, "niri") },
-			...umbriel === void 0 ? {} : { umbriel: actionFields(object$2(umbriel, `${source}.umbriel`), `${source}.umbriel`, "umbriel") }
+			...niri === void 0 ? {} : { niri: actionFields(object$3(niri, `${source}.niri`), `${source}.niri`, "niri") },
+			...umbriel === void 0 ? {} : { umbriel: actionFields(object$3(umbriel, `${source}.umbriel`), `${source}.umbriel`, "umbriel") }
 		}
 	};
 	if (kind !== "keybinding") throw new Error(`${source}: kind must be action or keybinding`);
@@ -23228,8 +23228,8 @@ function decodeContribution(value, source) {
 		kind,
 		fields: bindingFields(fields, source),
 		targets: {
-			...niri === void 0 ? {} : { niri: bindingFields(object$2(niri, `${source}.niri`), `${source}.niri`) },
-			...umbriel === void 0 ? {} : { umbriel: bindingFields(object$2(umbriel, `${source}.umbriel`), `${source}.umbriel`) }
+			...niri === void 0 ? {} : { niri: bindingFields(object$3(niri, `${source}.niri`), `${source}.niri`) },
+			...umbriel === void 0 ? {} : { umbriel: bindingFields(object$3(umbriel, `${source}.umbriel`), `${source}.umbriel`) }
 		}
 	};
 }
@@ -29608,7 +29608,7 @@ async function completeKeybindings(argv) {
 var init_completion = __esmMin((() => {
 	init_dist();
 	init_render();
-	init_registry$3();
+	init_registry$4();
 	init_policy$1();
 	init_read$1();
 }));
@@ -29899,7 +29899,7 @@ var init_invocation$1 = __esmMin((() => {
 	init_context$1();
 	init_runtime();
 	init_delivery();
-	init_registry$3();
+	init_registry$4();
 	init_read$1();
 	init_guard();
 	init_decode$1();
@@ -30198,7 +30198,7 @@ var init_runtime = __esmMin((() => {
 	init_capture$1();
 	init_read$1();
 	init_guard();
-	init_registry$3();
+	init_registry$4();
 	init_register();
 	init_policy();
 	init_processor();
@@ -30216,7 +30216,7 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 function fail$1(message) {
 	throw new Error(`action audiences: ${message}`);
 }
-function object$1(value, label) {
+function object$2(value, label) {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) fail$1(`${label} must be an object`);
 	return value;
 }
@@ -30233,7 +30233,7 @@ function binPath(value) {
 	return value;
 }
 function domainStep(value) {
-	const raw = object$1(value, "domain step");
+	const raw = object$2(value, "domain step");
 	knownKeys(raw, [
 		"kind",
 		"id",
@@ -30299,7 +30299,7 @@ function domainStep(value) {
 	]) if (raw[key] !== void 0 && (typeof raw[key] !== "string" || !raw[key])) fail$1(`invalid domain ${key}`);
 	if (raw.mode !== void 0 && (raw.mode !== "assemble" || raw.operation !== "host")) fail$1("only host assembly can assert mode assemble");
 	if (raw.profile !== void 0 && raw.profileSelector !== void 0) fail$1("choose profile or profile selector");
-	if (raw.profileSelector !== void 0) object$1(raw.profileSelector, "profile selector");
+	if (raw.profileSelector !== void 0) object$2(raw.profileSelector, "profile selector");
 	return {
 		...raw,
 		kind: "domain",
@@ -30311,7 +30311,7 @@ function domainStep(value) {
 function steps(value, label) {
 	if (!Array.isArray(value)) fail$1(`${label} must be an array`);
 	return value.map((raw) => {
-		const step = object$1(raw, label);
+		const step = object$2(raw, label);
 		if (step.kind === "domain") return domainStep(step);
 		if (step.kind === "action") return {
 			kind: "action",
@@ -30326,15 +30326,15 @@ function steps(value, label) {
 	});
 }
 function parseActionSpec(value) {
-	const spec = object$1(value, "spec");
+	const spec = object$2(value, "spec");
 	if (spec.version !== 1) fail$1(`unsupported spec version: ${String(spec.version)}`);
 	const actions = Object.create(null);
-	for (const [name, value] of Object.entries(object$1(spec.actions, "actions"))) {
+	for (const [name, value] of Object.entries(object$2(spec.actions, "actions"))) {
 		named(name, "action name");
-		const raw = object$1(value, `action ${name}`);
+		const raw = object$2(value, `action ${name}`);
 		if (raw.name !== name) fail$1(`action identity mismatch: ${name}`);
 		const action = named(raw.action, "action vocabulary");
-		const rawPlans = object$1(raw.plans, `${name} plans`);
+		const rawPlans = object$2(raw.plans, `${name} plans`);
 		if (Object.keys(rawPlans).some((audience) => !AUDIENCES.includes(audience))) fail$1(`unknown audience in ${name}`);
 		const available = AUDIENCES.filter((audience) => rawPlans[audience] !== void 0);
 		if (!available.length) fail$1(`action ${name} has no audience plans`);
@@ -30347,8 +30347,8 @@ function parseActionSpec(value) {
 		const declared = raw.aliases;
 		if (!Array.isArray(declared) || declared.length !== aliases.length || aliases.some((alias, index) => declared[index] !== alias)) fail$1(`aliases do not match available audiences/default for ${name}`);
 		const setup = {};
-		if (raw.setup !== void 0) for (const [audience, value] of Object.entries(object$1(raw.setup, `${name} setup`))) {
-			const entry = object$1(value, `${name} setup ${audience}`);
+		if (raw.setup !== void 0) for (const [audience, value] of Object.entries(object$2(raw.setup, `${name} setup`))) {
+			const entry = object$2(value, `${name} setup ${audience}`);
 			if (!available.includes(audience) || typeof entry.env !== "boolean" || typeof entry.basedir !== "string" && typeof entry.basedir !== "boolean") fail$1(`invalid setup for ${name}`);
 			setup[audience] = entry;
 		}
@@ -30673,7 +30673,7 @@ function domainsIn(loaded, selection) {
 }
 async function readSession(path, deploymentDir, loaded) {
 	if (basename(path) !== "session.json") fail$1("unknown action session path");
-	const raw = object$1(await readPrivate(path), "action session");
+	const raw = object$2(await readPrivate(path), "action session");
 	knownKeys(raw, [
 		"version",
 		"kind",
@@ -30695,18 +30695,18 @@ async function readSession(path, deploymentDir, loaded) {
 		deploymentDir
 	});
 	if (JSON.stringify(raw.actions) !== JSON.stringify(selected.actions)) fail$1("session action graph mismatch");
-	const values = object$1(raw.operations, "session operations");
+	const values = object$2(raw.operations, "session operations");
 	if (Object.keys(values).length !== selected.operations.length) fail$1("session operation set mismatch");
 	const operations = Object.create(null);
 	for (const declared of selected.operations) {
-		const entry = object$1(values[declared.step.id], "prepared operation");
+		const entry = object$2(values[declared.step.id], "prepared operation");
 		knownKeys(entry, [
 			"family",
 			"step",
 			"prepared"
 		], "session operation");
 		if (entry.family !== declared.family || JSON.stringify(entry.step) !== JSON.stringify(declared.step)) fail$1("session operation declaration mismatch");
-		const prepared = object$1(entry.prepared, "prepared state");
+		const prepared = object$2(entry.prepared, "prepared state");
 		verifyPreparedOperation(prepared, declared.step, raw.audience);
 		operations[declared.step.id] = {
 			...declared,
@@ -30758,13 +30758,13 @@ async function captureSetup(selection, output, env, sourceEnv, cwd, useBody = tr
 		output
 	], selection.deploymentDir, setupEnv);
 	if (outcome.code || outcome.signal) return { outcome };
-	const raw = object$1(await readPrivate(output), "environment capture");
+	const raw = object$2(await readPrivate(output), "environment capture");
 	knownKeys(raw, [
 		"version",
 		"env",
 		"cwd"
 	], "environment capture");
-	const values = object$1(raw.env, "captured environment");
+	const values = object$2(raw.env, "captured environment");
 	if (raw.version !== 1 || typeof raw.cwd !== "string" || Object.values(values).some((value) => typeof value !== "string")) fail$1("invalid environment capture");
 	return {
 		outcome,
@@ -30840,7 +30840,7 @@ async function createSession(selection, loaded, argv, runtimePath, interrupted =
 				DIR: selection.deploymentDir
 			});
 			if (outcome.code || outcome.signal) return { outcome };
-			const prepared = object$1(await readPrivate(request + ".prepared"), "prepared domain");
+			const prepared = object$2(await readPrivate(request + ".prepared"), "prepared domain");
 			verifyPreparedOperation(prepared, entry.step, selection.audience);
 			if (prepared.domain === "help") {
 				console.log(prepared.message);
@@ -30880,7 +30880,7 @@ async function createSession(selection, loaded, argv, runtimePath, interrupted =
 }
 async function admitRequest(path, deploymentDir, runtimePath) {
 	if (!/^request-[0-9]+\.json$/.test(basename(path))) fail$1("invalid operation request path");
-	const raw = object$1(await readPrivate(path), "operation request");
+	const raw = object$2(await readPrivate(path), "operation request");
 	knownKeys(raw, [
 		"version",
 		"kind",
@@ -32409,7 +32409,7 @@ var init_esm = __esmMin((() => {
 //#region runtime/zim/registry.ts
 /** Exact channel offers; this registry does not choose hosts or activate Zim. */
 var OfferSchema, zimProviders;
-var init_registry$2 = __esmMin((() => {
+var init_registry$3 = __esmMin((() => {
 	init_dist$2();
 	OfferSchema = Struct({
 		version: Literal(1),
@@ -32710,7 +32710,7 @@ var init_admin = __esmMin((() => {
 }));
 //#endregion
 //#region runtime/configs/mcp/contract.ts
-function object(value, label) {
+function object$1(value, label) {
 	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object`);
 	return value;
 }
@@ -32719,7 +32719,7 @@ function text$1(value, label) {
 	return value;
 }
 function capabilities(value) {
-	const raw = object(value, "MCP accepts");
+	const raw = object$1(value, "MCP accepts");
 	if (raw.contract !== "compfuzor.mcp.server/v1" || !Array.isArray(raw.transports) || !raw.transports.length || raw.transports.some((v) => !["local", "remote"].includes(v)) || !Array.isArray(raw.optionalFields) || raw.optionalFields.some((v) => ![
 		"environment",
 		"headers",
@@ -32732,7 +32732,7 @@ function capabilities(value) {
 	return raw;
 }
 function portableRecord(value) {
-	const raw = object(value, "MCP record");
+	const raw = object$1(value, "MCP record");
 	const allowed = raw.type === "local" ? [
 		"type",
 		"command",
@@ -32749,7 +32749,7 @@ function portableRecord(value) {
 		if (raw.cwd !== void 0) text$1(raw.cwd, "MCP cwd");
 	} else text$1(raw.url, "MCP url");
 	for (const key of ["headers", "environment"]) if (raw[key] !== void 0) {
-		if (Object.values(object(raw[key], key)).some((v) => typeof v !== "string")) throw new Error(`MCP ${key} requires string values`);
+		if (Object.values(object$1(raw[key], key)).some((v) => typeof v !== "string")) throw new Error(`MCP ${key} requires string values`);
 	}
 	for (const value of strings$1(raw)) if (value.replace(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, "").includes("${")) throw new Error("unsupported MCP reference form");
 	return raw;
@@ -32775,7 +32775,7 @@ var init_contract = __esmMin((() => {
 //#endregion
 //#region runtime/configs/mcp/registry.ts
 /** Two small registry domains; selectors bind only after receiver selection. */
-function metadata(raw) {
+function metadata$1(raw) {
 	if (raw.version !== 1 || raw.enabled !== void 0 && typeof raw.enabled !== "boolean") throw new Error("invalid MCP descriptor version/participation");
 	const id = text$1(raw.id, "MCP identity");
 	assertId(id);
@@ -32807,9 +32807,9 @@ function bindReceiver(receiver, spec) {
 	const inputs = config.inputs.filter((i) => i.name === input);
 	const remote = spec.remotes?.[input];
 	if (inputs.length !== 1 || !remote || remote.config !== recipe || inputs[0].directory !== remote.directory || inputs[0].pattern !== remote.pattern || inputs[0].disabled_suffix !== remote.disabled_suffix) throw new Error("receiver remote binding mismatch");
-	const selected = inputs[0], place = object(selected.place, "MCP placement");
+	const selected = inputs[0], place = object$1(selected.place, "MCP placement");
 	if (config.processor !== "json-deep-merge" || place.as !== "object" || !place.at || selected.fuzings) throw new Error("MCP receiver requires object placement/json-deep-merge without fuzings");
-	const subst = selected.envsubst === void 0 ? void 0 : object(selected.envsubst, "MCP envsubst");
+	const subst = selected.envsubst === void 0 ? void 0 : object$1(selected.envsubst, "MCP envsubst");
 	if (subst?.file || (receiver.accepts.references === "rewrite-env" ? subst?.reference !== "{env:%s}" : subst !== void 0)) throw new Error("MCP receiver reference capability disagrees with envsubst");
 	if (config.inputs.some((i) => i.fuzings)) throw new Error("MCP pilot does not admit fuzings inventory");
 	return {
@@ -32831,7 +32831,7 @@ function bindReceiver(receiver, spec) {
 	};
 }
 var mcpProviders, mcpConsumers;
-var init_registry$1 = __esmMin((() => {
+var init_registry$2 = __esmMin((() => {
 	init_model$2();
 	init_context$1();
 	init_contract();
@@ -32841,10 +32841,10 @@ var init_registry$1 = __esmMin((() => {
 		enabled: (v) => v.enabled !== false,
 		scope: () => void 0,
 		decode(value) {
-			const raw = object(value, "MCP offer"), id = metadata(raw);
+			const raw = object$1(value, "MCP offer"), id = metadata$1(raw);
 			if (raw.contract !== "compfuzor.mcp.server/v1" || !Array.isArray(raw.records) || !raw.records.length) throw new Error("MCP offer requires contract and records");
 			const records = raw.records.map((value) => {
-				const r = object(value, "MCP offer record"), id = text$1(r.id, "record ID");
+				const r = object$1(value, "MCP offer record"), id = text$1(r.id, "record ID");
 				assertId(id);
 				return {
 					id,
@@ -32868,7 +32868,7 @@ var init_registry$1 = __esmMin((() => {
 		enabled: (v) => v.enabled !== false,
 		scope: (v) => v.audience,
 		decode(value) {
-			const raw = object(value, "MCP receiver"), id = metadata(raw), c = object(raw.config, "CONFIG binding");
+			const raw = object$1(value, "MCP receiver"), id = metadata$1(raw), c = object$1(raw.config, "CONFIG binding");
 			if (!["user", "system"].includes(String(raw.audience)) || raw.registration !== "link") throw new Error("invalid MCP receiver audience/registration");
 			return {
 				version: 1,
@@ -32884,6 +32884,109 @@ var init_registry$1 = __esmMin((() => {
 					recipe: text$1(c.recipe, "recipe"),
 					input: text$1(c.input, "input"),
 					context: text$1(c.context, "context")
+				}
+			};
+		}
+	};
+}));
+//#endregion
+//#region runtime/configs/files/registry.ts
+function object(value, keys, label) {
+	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object`);
+	const raw = value;
+	if (Object.keys(raw).some((key) => !keys.includes(key))) throw new Error(`${label} has unknown settings`);
+	return raw;
+}
+function identity(value) {
+	if (typeof value !== "string" || /[\0\r\n\t]/.test(value)) throw new Error("file descriptor identity must be a single-line string");
+	assertId(value);
+	return value;
+}
+function contract(value) {
+	if (typeof value !== "string" || value.trim() !== value || !/^[A-Za-z0-9][A-Za-z0-9._-]*\/v[1-9][0-9]*$/.test(value)) throw new Error("file contract requires a namespaced versioned identity");
+	return value;
+}
+function metadata(raw) {
+	if (raw.version !== 1 || !["user", "system"].includes(String(raw.audience)) || raw.enabled !== void 0 && typeof raw.enabled !== "boolean") throw new Error("invalid file descriptor version/audience/participation");
+	return {
+		version: 1,
+		id: identity(raw.id),
+		audience: raw.audience,
+		enabled: raw.enabled
+	};
+}
+var fileProviders, fileConsumers;
+var init_registry$1 = __esmMin((() => {
+	init_model$2();
+	init_context$1();
+	fileProviders = {
+		collection: "configs/files/providers.d",
+		identity: (value) => value.id,
+		enabled: (value) => value.enabled !== false,
+		scope: (value) => value.audience,
+		decode(value) {
+			const raw = object(value, [
+				"version",
+				"id",
+				"audience",
+				"enabled",
+				"contract",
+				"files"
+			], "file offer");
+			if (!Array.isArray(raw.files) || !raw.files.length) throw new Error("file offer requires exact files");
+			const files = raw.files.map((value) => {
+				const file = object(value, ["name", "source"], "offered file");
+				return {
+					name: identity(file.name),
+					source: validatePathSelector(file.source, "offered file source")
+				};
+			});
+			if (new Set(files.map((file) => file.name)).size !== files.length) throw new Error("duplicate offered filename");
+			return {
+				...metadata(raw),
+				contract: contract(raw.contract),
+				files
+			};
+		}
+	};
+	fileConsumers = {
+		collection: "configs/files/consumers.d",
+		identity: (value) => value.id,
+		enabled: (value) => value.enabled !== false,
+		scope: (value) => value.audience,
+		decode(value) {
+			const raw = object(value, [
+				"version",
+				"id",
+				"audience",
+				"enabled",
+				"accepts",
+				"config",
+				"registration"
+			], "file receiver");
+			const accepts = object(raw.accepts, ["contract"], "file accepts");
+			const config = object(raw.config, [
+				"spec",
+				"definition",
+				"recipe",
+				"input",
+				"context",
+				"runner"
+			], "CONFIG binding");
+			if (raw.registration !== "link") throw new Error("file receiver requires link registration");
+			const context = identity(config.context);
+			if (context === "canonical") throw new Error("file receiver requires a noncanonical context");
+			return {
+				...metadata(raw),
+				accepts: { contract: contract(accepts.contract) },
+				registration: "link",
+				config: {
+					spec: validatePathSelector(config.spec, "CONFIG spec"),
+					runner: validatePathSelector(config.runner, "CONFIG runner"),
+					definition: identity(config.definition),
+					recipe: identity(config.recipe),
+					input: identity(config.input),
+					context
 				}
 			};
 		}
@@ -32954,6 +33057,9 @@ async function main$2(argv, env = { ...process.env }) {
 	const pair = model["registry-policy"] ? await bindRegistryPolicies(audience, model["registry-policy"], void 0, model.collection.startsWith("config-mcp-") ? {
 		providers: mcpProviders.collection,
 		consumers: mcpConsumers.collection
+	} : model.collection.startsWith("config-file-") ? {
+		providers: fileProviders.collection,
+		consumers: fileConsumers.collection
 	} : void 0) : void 0;
 	if (pair && model.collection === "zim-providers") throw new Error("paired policies do not select Zim roots");
 	const policy = pair ? model.collection.endsWith("-providers") ? pair.providers : pair.consumers : model.root?.length ? explicitPolicy(audience, model.root, model["write-root"] ?? model.root[0]) : registryPolicy(domain.collection, audience, env);
@@ -33005,7 +33111,7 @@ async function main$2(argv, env = { ...process.env }) {
 			});
 			entry.option("root", "Explicit registry root");
 			entry.option("write-root", "Owner publication root");
-			entry.option("registry-policy", "Owned keybinding policy pair");
+			entry.option("registry-policy", "Owned paired registry policy");
 			entry.option("json", "Structured result");
 			if (verb === "explain" || adminVerbs.some((action) => action === verb)) entry.argument("id", (complete) => {
 				for (const record of snapshot.records) complete(record.id, record.state);
@@ -33037,14 +33143,15 @@ var init_registry = __esmMin((() => {
 	init_esm();
 	init_dist();
 	init_dist$2();
+	init_registry$4();
 	init_registry$3();
-	init_registry$2();
 	init_policy$1();
 	init_read$1();
 	init_register();
 	init_admin();
 	init_render();
 	init_policy();
+	init_registry$2();
 	init_registry$1();
 	definitions = [
 		{
@@ -33066,6 +33173,14 @@ var init_registry = __esmMin((() => {
 		{
 			name: "config-mcp-consumers",
 			domain: mcpConsumers
+		},
+		{
+			name: "config-file-providers",
+			domain: fileProviders
+		},
+		{
+			name: "config-file-consumers",
+			domain: fileConsumers
 		}
 	];
 	text = toStandardSchemaV1(String$1);
@@ -33099,7 +33214,7 @@ var init_registry = __esmMin((() => {
 	registryRoute = route(name("registry"), routes(command(name("list"), ...common()), command(name("explain"), argument(name("id"), schema(text)), ...common()), command(name("register"), option(name("source"), schema(text)), ...common()), command(name("status"), option(name("source"), schema(text)), ...common()), administration("enable"), administration("disable"), administration("mask"), administration("unmask"), command(name("complete"), option(name("word"), multiple(), schema(strings)), ...common())));
 	REGISTRY_USAGE = `Registry inspection, owner registration and persistent administration (no native installation)
 node runtime/cli/registry.ts <list|explain ID|register|status|enable ID|disable ID|mask ID|unmask ID|complete> \\
-  --collection <keybinding-providers|keybinding-consumers|zim-providers|config-mcp-providers|config-mcp-consumers> --scope <user|system>
+  --collection <${definitions.map((entry) => entry.name).join("|")}> --scope <user|system>
   [--root /absolute/low --root /absolute/high --write-root /absolute/low] [--json]
 register/status require --source /absolute/owner/descriptor.json
 Explicit roots replace XDG lookup; write-root must be one of those roots.
@@ -33500,7 +33615,7 @@ var init_invocation = __esmMin((() => {
 	init_read$1();
 	init_guard();
 	init_register();
-	init_registry$1();
+	init_registry$2();
 	init_contract();
 	init_guards();
 }));

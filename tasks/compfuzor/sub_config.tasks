@@ -15,6 +15,10 @@
       {{ CONFIG_DEFINITIONS | default({}) | resolve |
          config_definitions_compile(ETC, BINS_DIR, CONFIGS | default(None) | resolve,
               _config_defaults | resolve, CONFIG_DEFAULT | default(None)) |
-         config_receivers_compile(lookup('template_value', CONFIG_RECEIVERS | default({})), ETC, BINS_DIR,
-              lookup('template_value', MCP_REGISTRY_POLICY | default(None))) }}
-  when: CONFIGS is defined or CONFIG_DEFINITIONS is defined or CONFIG_RECEIVERS is defined
+          config_receivers_compile(lookup('template_value', CONFIG_RECEIVERS | default({})), ETC, BINS_DIR,
+               lookup('template_value', MCP_REGISTRY_POLICY | default(None)),
+               lookup('template_value', CONFIG_REGISTRY_POLICY | default(None))) |
+          config_offers_compile(lookup('template_value', CONFIG_OFFERS | default({})), ETC,
+               (lookup('template_value', ETC_FILES | default([])) if CONFIG_OFFERS is defined else []),
+               lookup('template_value', CONFIG_REGISTRY_POLICY | default(None))) }}
+  when: CONFIGS is defined or CONFIG_DEFINITIONS is defined or CONFIG_RECEIVERS is defined or CONFIG_OFFERS is defined

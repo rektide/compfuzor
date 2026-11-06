@@ -1,6 +1,12 @@
 ---
 - hosts: all
   vars:
+    CONFIG_OFFERS:
+      "{{NAME}}.plugins":
+        domain: files
+        contract: compfuzor.tmux.plugins/v1
+        scope: user
+        files: [{etc_file: 99-continuum.conf}]
     ETC_FILES:
       - name: 99-continuum.conf
         content: |
