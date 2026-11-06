@@ -6,6 +6,10 @@ resource: /doc/mcp/README.md
 status: active
 generated: {by: 'model:openai/gpt-6-astra', at: 2026-10-31}
 sources:
+  - resource: opencode://ses_e51cfb7f9ffei4Dc8FpjNBo9Gn
+    title: Connect portable guidance to the implemented opt-in registry workflow
+  - resource: /doc/mcp/registry.md
+    title: Exact advertised CONFIG receivers and guarded direct MCP fanout
   - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
     title: Commission producer modernization, review portable argument/reference behavior, and integrate the Context7 two-client pilot
   - resource: /tasks/compfuzor/gen_mcp.tasks
@@ -38,6 +42,11 @@ sources:
 OpenCode or another client. A consumer explicitly registers a record with its
 CONFIG input, chooses a name, assembles its native representation, and applies
 the output. These use the existing CONFIG runtime, not a separate MCP installer.
+
+For opt-in cross-deployment discovery and direct fanout, see the
+[advertised MCP receiver guide](./registry.md). It reuses these portable records
+and receiver-owned CONFIG translations. Ordinary generated install cutover is
+not part of that first usable build.
 
 ## One service
 

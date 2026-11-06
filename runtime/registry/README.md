@@ -8,6 +8,8 @@ generated: { by: model:openai/gpt-6.1-sol#high, at: 2026-11-05 }
 verified: { by: model:openai/gpt-6.1-sol#high, at: 2026-11-05 }
 stale_after: 2026-12-05
 sources:
+  - resource: opencode://ses_e51cfb7f9ffei4Dc8FpjNBo9Gn
+    title: Add MCP collections and the shared paired-policy binder after direct-fanout verification
   - resource: /runtime/registry/admin.ts
     title: Guarded layer-local administration and before/after projection
   - resource: /runtime/registry/register.ts
@@ -52,7 +54,8 @@ User precedence is low-to-high: reversed XDG data roots, then root-major reverse
 XDG config roots (each root's definitions followed by its mask layer). A higher
 config declaration overrides a lower config mask; the local mask still wins.
 Collections are safe domain-grouped relative `.d` paths, including `keybindings/providers.d`,
-`keybindings/consumers.d`, and `zim/providers.d`; mask siblings use `.mask.d`.
+`keybindings/consumers.d`, `zim/providers.d`, `configs/mcp/providers.d` and
+`configs/mcp/consumers.d`; mask siblings use `.mask.d`.
 Registration writes only the user XDG data-home collection. System scope ignores
 HOME/XDG and uses explicit `/compfuzor/system/<collection>` system locations,
 separate from shared user offers in XDG_DATA_DIRS; no automatic sudo is performed.
@@ -277,8 +280,12 @@ Roots reuse PathSelector, bind at invocation, and resolve relative to the policy
 document's physical directory. The selected audience requires **both** sides; a
 missing side/audience never falls back to live defaults. No supplied document means
 the normal XDG/system policy. The bound pair and document guards survive typed
-transport/body environment changes. See [policy binder](/runtime/keybindings/policy.ts)
+transport/body environment changes. See [policy binder](/runtime/registry/pair.ts)
 and [SYSTEM/combined proof](/tests/integration/registry_combined_generated.test.py).
+
+MCP uses the same publication/administration library with explicit CONFIG bindings;
+see the [MCP receiver guide](/doc/mcp/registry.md) for its direct install-offer surface.
+Its generated ordinary/combined action integration is not yet implemented.
 
 Not supplied yet: Zim registered-offer consumption, consumer-driven provider
 collection, or alternate runtime-source
