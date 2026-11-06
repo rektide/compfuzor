@@ -107,6 +107,10 @@
         source: emergency.zsh
         phase: 99
         comment: Reversible low-I/O shell mode; `_emergency` dispatches `_emergency_<name>_on/_off` pairs, globally or per subsystem (`_emergency atuin off`).
+      - name: history
+        source: history.zsh
+        phase: 95
+        comment: Native chronological Up/Down and shell-local autosuggestions; Atuin remains on Ctrl-R and records history.
 
       - source: https://github.com/rektide/zim-mise
         channel: zimenv
