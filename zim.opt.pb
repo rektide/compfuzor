@@ -3,6 +3,7 @@
   vars:
     TYPE: zim
     INSTANCE: main
+    RUNTIME_FLOW_EXECUTION: true
     ZIM_HOST: true
     zim_home: "$HOME/.cache/zim"
     zim_env_home: "$HOME/.cache/zim-env"
@@ -63,6 +64,28 @@
     ZIM_CONTEXTS:
       user:
         config: user
+        # Projected startup loaders live under the account's Zsh config tree,
+        # not ZDOTDIR itself: dotfiles adopt them through explicit source
+        # lines below. Canonical caches and registry stay at their ordinary
+        # Zim locations.
+        loader_root: "${XDG_CONFIG_HOME}/zsh/startup"
+        zimrc_home: "${HOME}/.cache/zim"
+        zimenv_home: "${HOME}/.cache/zim-env"
+        registry: "${XDG_CONFIG_HOME}/zsh/zimfw.conf"
+        # install-zim.sh wires source lines into these dotfiles; new users
+        # need no manual ZDOTDIR or dotfile editing. The selectors honor a
+        # caller's actual ZDOTDIR (suffix composes onto the selected root)
+        # instead of forcing HOME over it.
+        zshenv: {env: ZDOTDIR, default: "${HOME}", suffix: ".zshenv"}
+        zshrc: {env: ZDOTDIR, default: "${HOME}", suffix: ".zshrc"}
+        # Reinstalling a same-named block (the zim-main-zimenv marker blocks
+        # older revisions wired inline) replaces it with the source line
+        # natively, so no removal pattern may match the desired new names.
+        # wire_remove migrates hosts off the numbered zim2 deployment's
+        # loader-source blocks only.
+        wire_remove:
+          - '^zim2-main-zimenv$'
+          - '^zim2-main-zimrc$'
     GET_URLS:
       - https://github.com/zimfw/zimfw/releases/latest/download/zimfw.zsh
     PKGS:
@@ -75,6 +98,11 @@
     # explicit donor-admin or consumer-local import. `phase` is a name (core/prompt/tools/
     # completion/late) or a number 00-99 for fine placement between bands.
     ZIM_MODULES:
+      - name: user-bin
+        source: user-bin.zsh
+        channel: zimenv
+        phase: 25
+        comment: After mise activation (including its cached PATH), prefer the account's user-mode binaries in both shell modes.
       - name: emergency
         source: emergency.zsh
         phase: 99
@@ -268,11 +296,10 @@
       - source: zsh-users/zsh-autosuggestions
         phase: late
         comment: Fish-like autosuggestions. Set ZSH_AUTOSUGGEST_MANUAL_REBIND=1 for performance.
-      # Disabled: generic npm completion falls back to spawning `npm completion`
-      # on most TAB presses. Re-enable deliberately if its npm run suggestions
-      # are worth the per-completion process startup.
-      # - source: https://github.com/lukechilds/zsh-better-npm-completion
-      #   phase: late
+      - source: https://github.com/lukechilds/zsh-better-npm-completion
+        phase: late
+        enabled: false
+        comment: Disabled deliberately; generic TAB completion otherwise spawns npm. Matches the ordinary Zim roster.
       - source: zsh-users/zsh-history-substring-search
         phase: late
         enabled: false
@@ -282,46 +309,61 @@
         content: |
           # Context loader template projected by block-in-file (single-pass).
           # Keep template placeholders unbraced so inserted $expressions stay literal.
+          # Startup never rebuilds and never sources the deployment: rebuilds
+          # are deliberate install-time actions. Missing or stale init.zsh
+          # warns with the deployment's focused Zim installer and degrades
+          # gracefully.
           [[ ${COMPFUZOR_EMERGENCY:-0} == 1 ]] && return
           () {
             local default_zim_home=$COMPFUZOR_ZIM_TEMPLATE_CACHE_HOME
             local default_zim_config_file=$COMPFUZOR_ZIM_TEMPLATE_CONFIG_OUTPUT
             local controller=$COMPFUZOR_ZIM_TEMPLATE_CONTROLLER
+            local rebuild="${controller:h:h}/bin/install-zim.sh"
             local ZIM_HOME="${ZIM_ENV_HOME:-$default_zim_home}"
             local config="${ZIM_ENV_CONFIG:-}"
             case "$config" in $COMPFUZOR_ZIM_TEMPLATE_LEGACY_PATTERN) config="" ;; esac
             local ZIM_CONFIG_FILE="${config:-$default_zim_config_file}"
-            if [[ ! "$ZIM_HOME/init.zsh" -nt "$ZIM_CONFIG_FILE" ]] && ! source "$controller" init; then
-              unfunction zimfw 2>/dev/null || true
-              print -u2 "zimenv: failed to rebuild $ZIM_HOME/init.zsh from $ZIM_CONFIG_FILE"
+            if [[ ! -e "$ZIM_HOME/init.zsh" ]]; then
+              print -u2 "zimenv: $ZIM_HOME/init.zsh is missing; run $rebuild to build it"
               return
             fi
+            if [[ ! "$ZIM_HOME/init.zsh" -nt "$ZIM_CONFIG_FILE" ]]; then
+              print -u2 "zimenv: $ZIM_CONFIG_FILE changed since init.zsh was built; run $rebuild to rebuild (continuing with stale init.zsh)"
+            fi
             source "$ZIM_HOME/init.zsh"
-            unfunction zimfw 2>/dev/null || true
           }
       - name: zimrc.zsh
         content: |
           # Context loader template projected by block-in-file (single-pass).
           # Keep template placeholders unbraced so inserted $expressions stay literal.
+          # Startup never rebuilds and never sources the deployment: rebuilds
+          # are deliberate install-time actions. Missing or stale init.zsh
+          # warns with the deployment's focused Zim installer and degrades
+          # gracefully.
           if [[ ${COMPFUZOR_EMERGENCY:-0} == 1 ]]; then
             typeset -g _COMPFUZOR_EMERGENCY_COLD=1
             source $COMPFUZOR_ZIM_TEMPLATE_EMERGENCY_MODULE
             return
           fi
-          if [[ -z ${ZIM_HOME:-} ]]; then
-            ZIM_HOME=$COMPFUZOR_ZIM_TEMPLATE_CACHE_HOME
-          fi
-          case "${ZIM_CONFIG_FILE:-}" in $COMPFUZOR_ZIM_TEMPLATE_LEGACY_PATTERN) unset ZIM_CONFIG_FILE ;; esac
-          if [[ -z ${ZIM_CONFIG_FILE:-} ]]; then
-            ZIM_CONFIG_FILE=$COMPFUZOR_ZIM_TEMPLATE_CONFIG_OUTPUT
-          fi
-          # Install missing modules and update ${ZIM_HOME}/init.zsh if missing or outdated.
-          if [[ ! "${ZIM_HOME}/init.zsh" -nt "${ZIM_CONFIG_FILE}" ]]; then
-            source $COMPFUZOR_ZIM_TEMPLATE_CONTROLLER init
-          fi
-          source "${ZIM_HOME}/init.zsh"
+          () {
+            local default_zim_home=$COMPFUZOR_ZIM_TEMPLATE_CACHE_HOME
+            local default_zim_config_file=$COMPFUZOR_ZIM_TEMPLATE_CONFIG_OUTPUT
+            local controller=$COMPFUZOR_ZIM_TEMPLATE_CONTROLLER
+            local rebuild="${controller:h:h}/bin/install-zim.sh"
+            typeset -g ZIM_HOME="${ZIM_HOME:-$default_zim_home}"
+            case "${ZIM_CONFIG_FILE:-}" in $COMPFUZOR_ZIM_TEMPLATE_LEGACY_PATTERN) unset ZIM_CONFIG_FILE ;; esac
+            : "${ZIM_CONFIG_FILE:=$default_zim_config_file}"
+            if [[ ! -e "${ZIM_HOME}/init.zsh" ]]; then
+              print -u2 "zim: ${ZIM_HOME}/init.zsh is missing; run ${rebuild} to build it"
+              return
+            fi
+            if [[ ! "${ZIM_HOME}/init.zsh" -nt "${ZIM_CONFIG_FILE}" ]]; then
+              print -u2 "zim: ${ZIM_CONFIG_FILE} changed since init.zsh was built; run ${rebuild} to rebuild (sourcing stale init.zsh)"
+            fi
+            source "${ZIM_HOME}/init.zsh"
+          }
           export ZSH_AUTOSUGGEST_MANUAL_REBIND=1
-          # Override Zim completion module's insert-tab false for an empty prompt.
+          # Match the ordinary host's empty-prompt TAB behavior.
           zstyle ':completion:*' insert-tab true
     ARCH_PKGS:
       - bat

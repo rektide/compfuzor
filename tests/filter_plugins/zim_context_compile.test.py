@@ -107,23 +107,27 @@ def test_compile_zim_contexts_dotfile_wiring():
         {
             "user": {
                 "config": "user",
-                "zshenv": "${HOME}/.zshenv",
-                "zshrc": "${HOME}/.zshrc",
-                "wire_remove": ["^zim-main-zimenv$", "^zim-main-zimrc$"],
+                "zshenv": {"env": "ZDOTDIR", "default": "${HOME}", "suffix": ".zshenv"},
+                "zshrc": {"env": "ZDOTDIR", "default": "${HOME}", "suffix": ".zshrc"},
+                "wire_remove": ["^zim2-main-zimenv$", "^zim2-main-zimrc$"],
             },
         },
         plan["spec"],
         "user",
-        "/opt/zim2/etc",
-        "/opt/zim2",
-        "/opt/zim2/bin",
-        "zim2-main",
+        "/opt/zim/etc",
+        "/opt/zim",
+        "/opt/zim/bin",
+        "zim-main",
         plan["bins"],
     )
     context = compiled["spec"]["contexts"]["user"]
-    assert context["zshenv"] == {"path": "${HOME}/.zshenv"}
-    assert context["zshrc"] == {"path": "${HOME}/.zshrc"}
-    assert context["wire_remove"] == ["^zim-main-zimenv$", "^zim-main-zimrc$"]
+    assert context["zshenv"] == {
+        "env": "ZDOTDIR", "default": {"path": "${HOME}"}, "suffix": ".zshenv",
+    }
+    assert context["zshrc"] == {
+        "env": "ZDOTDIR", "default": {"path": "${HOME}"}, "suffix": ".zshrc",
+    }
+    assert context["wire_remove"] == ["^zim2-main-zimenv$", "^zim2-main-zimrc$"]
 
 
 def test_compile_zim_contexts_wiring_validation():

@@ -16,6 +16,7 @@ import { parse } from "yaml";
 import {
   activationHealthy,
   installActivation,
+  resolveActivation,
   runCommand,
   zshQuote,
   type Activation,
@@ -148,7 +149,7 @@ async function source(file: string, env: NodeJS.ProcessEnv = {}): Promise<string
   return result.stdout.toString().trimEnd().split("\n");
 }
 
-test.each(["zim.opt.pb", "zim2.opt.pb"])(
+test.each(["zim.opt.pb"])(
   "%s: upstream projection preserves runtime expressions, literal paths, overrides, and health bytes",
   async (playbook) => {
     const { activation, canonical, root } = await fixture(playbook);
@@ -232,6 +233,141 @@ test.each(["", "\n", "\n\n", "\r\n\r\n"])(
     expect(await readdir(join(root, "tmp with spaces"))).toEqual([]);
   },
 );
+
+test("dotfile wiring honors the caller's ZDOTDIR through suffix selectors", async () => {
+  vi.stubEnv("HOME", "/home/suffix-test");
+  vi.stubEnv("XDG_CONFIG_HOME", "/home/suffix-test/.config");
+  vi.stubEnv("ZDOTDIR", "/alternate zdot");
+  const selectorSpec = {
+    version: 2,
+    defaultContext: "user",
+    configs: {
+      zimrc: { output: "/canonical/zimrc", inputs: [] },
+      zimenv: { output: "/canonical/zimenv", inputs: [] },
+    },
+    contexts: {
+      user: {
+        scope: "user",
+        root: { path: "${XDG_CONFIG_HOME}" },
+        subpath: "zsh",
+        configs: {
+          zimrc: {
+            output: { env: "ZIM_CONFIG_FILE", default: { relative: "zimrc" } },
+            inputs: [],
+          },
+          zimenv: {
+            output: { env: "ZIM_ENV_CONFIG", default: { relative: "zimenv" } },
+            inputs: [],
+          },
+        },
+      },
+    },
+  };
+  const zimSpec = {
+    version: 2,
+    defaultContext: "user",
+    contexts: {
+      user: {
+        config: "user",
+        scope: "user",
+        loader_root: { path: "${XDG_CONFIG_HOME}/zsh/startup" },
+        zimrc_home: { path: "${HOME}/.cache/zim" },
+        zimenv_home: { path: "${HOME}/.cache/zim-env" },
+        registry: { path: "${XDG_CONFIG_HOME}/zsh/zimfw.conf" },
+        zshenv: { env: "ZDOTDIR", default: { path: "${HOME}" }, suffix: ".zshenv" },
+        zshrc: { env: "ZDOTDIR", default: { path: "${HOME}" }, suffix: ".zshrc" },
+        wire_remove: ["^zim2-main-zimenv$", "^zim2-main-zimrc$"],
+      },
+    },
+    canonical: {
+      zimrc: "/canonical/zimrc",
+      zimenv: "/canonical/zimenv",
+      zimrcLegacy: [],
+      zimenvLegacy: [],
+      zimrcLoaderTemplate: "/canonical/zimrc.zsh",
+      zimenvLoaderTemplate: "/canonical/zimenv.zsh",
+      controller: "/canonical/controller.zsh",
+      emergencyModule: "/canonical/emergency.zsh",
+      registry: "/canonical/zimrc",
+      blockPrefix: "zim-main",
+    },
+  } as const;
+  const bound = resolveActivation("user", zimSpec, selectorSpec);
+  expect(bound.zshenv).toBe("/alternate zdot/.zshenv");
+  expect(bound.zshrc).toBe("/alternate zdot/.zshrc");
+  expect(bound.loaderRoot).toBe("/home/suffix-test/.config/zsh/startup");
+  expect(bound.registry).toBe("/home/suffix-test/.config/zsh/zimfw.conf");
+  vi.stubEnv("ZDOTDIR", "");
+  const homeBound = resolveActivation("user", zimSpec, selectorSpec);
+  expect(homeBound.zshenv).toBe("/home/suffix-test/.zshenv");
+  expect(homeBound.zshrc).toBe("/home/suffix-test/.zshrc");
+});
+
+test("wiring migrates same-named and numbered blocks without touching neighbors", async () => {
+  const { activation, canonical } = await fixture();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const zdotdir = join(activation.loaderRoot, "..", "zdot");
+  await mkdir(zdotdir, { recursive: true });
+  const zshenvFile = join(zdotdir, ".zshenv");
+  const zshrcFile = join(zdotdir, ".zshrc");
+  // Old revision shape: a same-named marker block wiring the whole inline
+  // loader (the pre-promotion blocks carry the deployment's own block
+  // names), beside an unrelated deployment's block that must survive.
+  await writeFile(
+    zshenvFile,
+    [
+      "# test-zim-zimenv start",
+      "# source: <STDIN>",
+      "# Context loader template projected by bin/zim/install.mjs.",
+      "[[ ${COMPFUZOR_EMERGENCY:-0} == 1 ]] && return",
+      "# test-zim-zimenv end",
+      "# ssh-agent-main start",
+      "export SSH_AUTH_SOCK=keep",
+      "# ssh-agent-main end",
+    ].join("\n") + "\n",
+  );
+  // Numbered zim2 deployment shape: source-line blocks under its own names.
+  await writeFile(
+    zshrcFile,
+    [
+      "# zim2-main-zimrc start",
+      `source '/home/example/.config/zsh/zim2/startup/.zshrc'`,
+      "# zim2-main-zimrc end",
+      "export UNRELATED=1",
+    ].join("\n") + "\n",
+  );
+  const wired: Activation = {
+    ...activation,
+    zshenv: zshenvFile,
+    zshrc: zshrcFile,
+    wireRemove: ["^zim2-main-zimenv$", "^zim2-main-zimrc$"],
+  };
+  await installActivation(wired, canonical);
+  const expectedEnv = `source ${zshQuote(join(wired.loaderRoot, ".zshenv"))}`;
+  const expectedRc = `source ${zshQuote(join(wired.loaderRoot, ".zshrc"))}`;
+  const envBlock = await readBlock(zshenvFile, "zimenv");
+  const rcBlock = await readBlock(zshrcFile, "zimrc");
+  expect(envBlock.toString().replace(/\r?\n$/, "")).toBe(expectedEnv);
+  expect(rcBlock.toString().replace(/\r?\n$/, "")).toBe(expectedRc);
+  const envText = await readFile(zshenvFile, "utf8");
+  const rcText = await readFile(zshrcFile, "utf8");
+  // The numbered zim2 wiring is gone; the neighbor block survives.
+  expect(envText).not.toContain("zim2-main");
+  expect(rcText).not.toContain("zim2-main");
+  expect(envText).toContain("export SSH_AUTH_SOCK=keep");
+  expect(envText).not.toContain("projected by bin/zim/install.mjs");
+  expect(rcText).toContain("export UNRELATED=1");
+  expect(envText.match(/# test-zim-zimenv start/g)).toHaveLength(1);
+  expect(rcText.match(/# test-zim-zimrc start/g)).toHaveLength(1);
+  // Reinstall is idempotent: same-named blocks are replaced in place.
+  const before = await readFile(zshenvFile);
+  await installActivation(wired, canonical);
+  expect(await readFile(zshenvFile)).toEqual(before);
+  expect((await readFile(zshenvFile, "utf8")).match(/# test-zim-zimenv start/g)).toHaveLength(1);
+  expect(
+    (await runCommand("zsh", ["-n", zshenvFile], true)).code,
+  ).toBe(0);
+});
 
 test.each(["missing", "malformed"])(
   "%s template fails before either loader changes; status reports drift",

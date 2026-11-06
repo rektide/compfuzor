@@ -187,18 +187,16 @@
           shift
         done
 
-        # Host discovery: ZIM_HOST_DIR wins; otherwise resolve through a
+        # Host discovery: ZIM_HOST_DIR wins; otherwise resolve through the
         # canonical registry link (<host>/etc/zimrc), which every zim host
-        # install creates -- the link IS the registry. Production hosts own
-        # ~/.config/zsh/zimfw.conf; zim2 hosts own ~/.config/zsh/zim2/zimfw.conf
-        # (checked second so a dual-host account keeps its production host).
-        # Final fallback /opt/zim-main (OPTS_DIR default location).
+        # install creates -- the link IS the registry, and the ordinary
+        # zim.opt.pb host owns ~/.config/zsh/zimfw.conf. Final fallback
+        # /opt/zim-main (OPTS_DIR default location).
         host="${ZIM_HOST_DIR:-}"
         if [ -z "$host" ]; then
           for _conf in \
             ${ZIM_CONFIG_LINK:+"$ZIM_CONFIG_LINK"} \
-            "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/zimfw.conf" \
-            "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/zim2/zimfw.conf"; do
+            "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/zimfw.conf"; do
             [ -n "$_conf" ] || continue
             _real=$(readlink -f "$_conf" 2>/dev/null || true)
             [ -n "$_real" ] || continue
