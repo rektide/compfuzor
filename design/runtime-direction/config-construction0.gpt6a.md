@@ -65,6 +65,12 @@ sources:
     title: Passive file offers and exact receiving inputs, separate from operative delivery
   - resource: /design/runtime-config-lane/assessment0.gpt61sol.md
     title: Earlier distinction between authored config actions and CONFIG subsystem operations
+  - resource: /design/compfuzor-runtime/environment1.gpt61sol.md
+    title: Selected defaults, effective views and caller-owned live-shell application receipts
+  - resource: /doc/misebin.md
+    title: Target-local real executable selection and capability checks across sudo
+  - resource: /doc/mkosi/toolkit.md
+    title: Guest-local runtime closure and explicit offline material targets
 verification:
   scope: Current source and selected revision inspection; no live deployment or runtime tests
   result: Proposed interfaces are design sketches; Markdown and provenance checks are recorded separately
@@ -360,6 +366,14 @@ provider compatibility includes the SDK/Effect identity used by native modules.
 This is also where tool capability checks belong: the latest Zim implementation
 requires block-in-file render-input support, beyond merely finding an executable.
 
+[Misebin](/doc/misebin.md) and the [image toolkit](/doc/mkosi/toolkit.md) supply
+two concrete target-local precedents: a real executable selected as the intended
+account, and a private interpreter actually probed inside the guest. The runtime
+provider needed to start CFR is a bootstrap prerequisite. A tool installed by an
+earlier operation can instead be a produced capability consumed later; its
+selection must be linked to that operation rather than silently rediscovered from
+an altered ambient PATH.
+
 ## 5. Lean on implementation question 3: capture at the right boundary
 
 **Freeze identity and decisions early; observe mutable content at the operation
@@ -414,6 +428,26 @@ not accepted merely because a re-read sees new bytes.
 The same rule makes status-before and status-after genuinely fresh observations,
 and makes build/install and confext production composable without pretending the
 whole host was snapshotted.
+
+### Configuration of the run and configuration produced by the run
+
+Shared initialization also needs to keep these distinct. A selected ENV view can
+retain authored defaults and provenance while collaborators adjust effective
+settings. Those settings can become a child-process environment, a CONFIG input,
+or a proposed live-shell update through different projections. None implies the
+others were applied.
+
+The [selected-environment probe](/design/compfuzor-runtime/environment1.gpt61sol.md)
+is useful evidence for this boundary: a shell owns its unexported variables and
+last-applied receipt; a child process cannot observe or acknowledge them on its
+behalf. Its previous bounded implementation recommendation does not limit the
+present broader commission. The reusable lesson is explicit owner observation,
+pure resolution, and application/acknowledgment by the actual destination owner.
+
+Likewise, setting Mise's native config root, selecting the CFR implementation
+provider, and supplying an application's environment are three independently
+meaningful selections. A larger runtime should expose their relationships without
+collapsing them into one global configuration object.
 
 ### Current evidence and limits
 
