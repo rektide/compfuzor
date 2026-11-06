@@ -169,77 +169,114 @@ name and the resolved physical wrapper path.
   rust 1.99.1, yarn 1.22.19); mise flow status 0; zim status 0; live
   config still carries the operator's exact declarations.
 
-## Stage 3 — atuin.opt.pb (investigated; fixes proposed, not yet applied)
+## Stage 3 — atuin.opt.pb (complete)
+
+Fixes applied and deployed 2026-11-06: self-protecting contributor module
+(coherent shell-local guard) and a conservative preserve-existing
+installer. The host roster is unchanged: `shihanng/zim-atuin` (55) remains
+the init owner wherever it is enabled; the phase-90 contributor is a
+deliberate no-op in those shells.
 
 ### Observed ground (2026-11-06)
 
 - Host roster already enables `shihanng/zim-atuin` and
-  `rektide/zim-atuin-session` at phase 55 (zimrc). No `atuin` binary on
-  PATH yet, so both are currently no-ops (`command -v atuin` guards).
-- `zim-atuin` caches `atuin init zsh` into `atuin--zsh.zsh` (zcompiled,
-  stale-checked against the `atuin` command) and sources it; it also
-  regenerates completions. `zim-atuin-session` exports `ATUIN_SESSION`
-  (tmux-aware, else `atuin uuid`) and config helpers — note it runs a
-  second `atuin uuid` per interactive shell after init already set a
-  session (pre-existing host behavior, surfaced for the checkpoint).
-- Full `atuin init zsh` output inspected (local atuin 18.23.0; mise
-  registry would provide 18.24.x, same generation). Shell-local markers a
-  successful init leaves: `_atuin_preexec`/`_atuin_precmd`/
-  `_atuin_zshaddhistory` functions added via `add-zsh-hook`,
-  `atuin-search*`/`atuin-up-search*` ZLE widgets, and `ATUIN_SESSION`/
-  `ATUIN_SHLVL` exports (env only — inherited across nesting).
-- Why double init is a real concern, with observed vs hypothesized faults
-  kept distinct: `atuin init zsh` prepends `"atuin"` to
-  `ZSH_AUTOSUGGEST_STRATEGY` without deduplication — repeated init
-  provably duplicates the strategy entry (the duplicate array itself is
-  the evidence; per-keystroke subprocess claims were **not** observed and
-  are not made). Re-initialization also re-evaluates the init script
-  (widgets, bindkeys, a background `prepare-search-index`) — mostly
-  idempotent redefinition. The earlier claim that `add-zsh-hook` would
-  duplicate hook entries (double history recording) was **wrong**: zsh's
-  `add-zsh-hook` deduplicates the function name before appending
-  (verified on nanomachine, zsh 5.9: three `add-zsh-hook precmd f` calls
-  leave exactly one entry). The fixture double-init test below enumerates
-  what actually faults on the deployed version.
-- Why `ATUIN_SESSION` is the wrong guard: it is inherited by nested fresh
-  shells (which do need init) and `zim-atuin-session` sets it even when
-  init never ran. Functions, hook-array membership, and widgets are
-  shell-local and none of them inherit — the correct marker class.
+  `rektide/zim-atuin-session` at phase 55 (zimrc); no `atuin` binary was
+  on PATH, so both were no-ops.
+- `zim-atuin` caches `atuin init zsh` (zcompiled, stale-checked against
+  the command) and sources it, plus completion regeneration.
+  `zim-atuin-session` exports `ATUIN_SESSION` (tmux-aware, else
+  `atuin uuid`) and config helpers. It runs a second `atuin uuid` per
+  interactive shell after init already set a session — pre-existing host
+  behavior, recorded here, not modified (not blocking).
+- Double-init faults, enumerated by actually sourcing the deployed
+  atuin 18.24.5's `atuin init zsh` twice in one fixture shell
+  (receipt `atuin-fx-test.zsh`): the **only** observed fault is
+  `ZSH_AUTOSUGGEST_STRATEGY` duplicating (`atuin atuin`; the init
+  prepends without dedup). Hook arrays stay deduplicated — zsh's
+  `add-zsh-hook` refuses duplicate function names (verified on nanomachine
+  zsh 5.9: three appends leave one entry; an earlier draft of this doc
+  wrongly claimed double history recording). `ATUIN_SESSION` is stable
+  across re-init in the same shell (init's own `ATUIN_SHLVL` guard).
+- `ATUIN_SESSION` is the wrong guard input regardless: it inherits into
+  nested fresh shells (which need init) and other modules set it without
+  initializing.
 
-### Proposed fix (awaiting checkpoint go-ahead)
+### Deployed shape
 
-`files/atuin/atuin.zsh` gains a self-protection guard recognizing
-initialization **in this shell** — skip when any of the `_atuin_preexec`
-function, the `_atuin_precmd` precmd hook, or the `atuin-search` widget
-already exists; otherwise `eval "$(atuin init zsh)"` as today
-(`command -v atuin` outer guard retained). With the host module active at
-55, the phase-90 contributor module becomes a deliberate no-op; where the
-host module is absent or disabled, it initializes after
-syntax-highlighting/autosuggestions (85) so atuin's widgets wrap theirs.
-`install-atuin.sh` gets the same guarded shape as the pnpm installer:
-skip when `mise which atuin` already resolves; explicit `TOOL@VERSION`
-args pass through for deliberate pins.
+- `files/atuin/atuin.zsh`: skip only on **coherent** shell-local evidence
+  that init ran to completion in THIS shell — the hook function defined
+  AND its precmd hook registered (`_atuin_preexec` +
+  `precmd_functions` membership; the function is defined early in init,
+  the hook appended near its end). Widgets are deliberately not
+  corroboration: they are registered before hooks and can survive an
+  interrupted init — a synthetic function+widget-without-hook state
+  (receipt `atuin-module-test.zsh`) showed that variant would skip on a
+  broken shell. A `:-0` default keeps the arithmetic legal when
+  `precmd_functions` is unset — without it the guard's math errored in
+  bare shells and failed CLOSED (init skipped); the shipped form fails
+  OPEN (any error or a future marker rename degrades to today's plain
+  re-init, never a silent skip). Heuristic pinned to atuin 18.x marker
+  names; limitation documented in the module header.
+- `install-atuin.sh`: probes the selected global config from the
+  deployment dir (controlled cwd; `mise which` is project-aware), skips
+  when atuin already resolves, else `mise use -g atuin`. No positional
+  passthrough (composers forward shared flags to children).
 
-### Checkpoint decision to surface
+### Verification (2026-11-06, receipts `~/.local/state/compfuzor/contributor-trials/atuin-stage/`)
 
-Hook order: keeping the host `zim-atuin` at 55 means init runs **before**
-syntax-highlighting/autosuggestions (85), so zsh-syntax-highlighting wraps
-atuin's widgets (the ordering our phase 90 was designed to avoid). The
-guard makes coexistence safe; if the wrapped order is ever undesirable the
-alternatives are moving the host module later in `zim2.opt.pb` or
-disabling it where the contributor module exists — both host-roster
-changes outside this trial's scope.
+- Deployed version: atuin **18.24.5** (installer ran the genuine install;
+  config diff added only `atuin = "latest"`; all other declarations
+  intact). Marker names verified on 18.24.5 (same as the locally
+  inspected 18.23.0).
+- Disposable-history mechanism: `ATUIN_HOME` (native atuin override,
+  present in the binary's env surface) redirects db/config/key wholesale.
+  An earlier plan to override `XDG_DATA_HOME` was abandoned with cause:
+  under it the **mise shim** path hangs (mise reports every tool
+  "(missing)" and enters recovery; `MISE_DATA_DIR` pinning does not
+  repair it), while the real atuin binary is fine. Shims stay usable with
+  `ATUIN_HOME`, so no PATH surgery was needed.
+- Module matrix (receipt `atuin-module-test.zsh`, bare `zsh -df`):
+  contributor alone initializes (function+widget+strategy present);
+  repeat contribution is a no-op (strategy stays single); a lone stub
+  `_atuin_preexec` without the registered hook does not satisfy the guard
+  (init retries and completes).
+- Live PTY (fresh interactive shells): host module initialized (coherent
+  markers); the contributor's own guard condition explicitly evaluated
+  true (`guard_would_skip=1` probe — the no-op is by evidence, not by
+  evaluation error); `ZSH_AUTOSUGGEST_STRATEGY` count exactly 1; `^R` →
+  `atuin-search-viins` and up-arrow → `atuin-up-search-viins`; exactly
+  one `_atuin_precmd`/`_atuin_preexec` hook entry each. Nested
+  interactive shell (inherited `ATUIN_SESSION`): fresh init ran, session
+  rotated (init's SHLVL guard), still single entries.
+- History integration: a prompt-driven command in the PTY shell was
+  recorded through the real preexec/precmd hooks into the fixture db
+  (`atuin search` found it; `atuin stats` showed exactly the 2 driven
+  commands). The operator's real `~/.local/share/atuin` and
+  `~/.config/atuin` did not exist before and were never created by the
+  tests; no history was cleared, migrated, registered, or uploaded.
+  (Genuine operator shells now record history into their real dirs —
+  that is the commissioned trial, not a test artifact.)
+- Installer idempotence: rerun reported "declaration preserved" and
+  changed nothing.
+- After-state: tools gained exactly `atuin 18.24.5` (node 26.13.0,
+  npm:pnpm 12.7.0, rust 1.99.1, yarn 1.22.19 unchanged); mise flow
+  status 0; zim status 0.
 
-### Planned validation (after go-ahead)
+### Surfaced decisions and follow-ups
 
-Install atuin into the selected mise config (guarded, other tools
-preserved, tools/catalog compared before/after). Interactive PTY: Ctrl-R
-and up-arrow bind to atuin widgets; exactly one `_atuin_precmd` in
-`precmd_functions` and one `"atuin"` in `ZSH_AUTOSUGGEST_STRATEGY`;
-nested fresh shell (inherited `ATUIN_SESSION` present, markers absent)
-initializes exactly once; contributor module provably skips when the host
-module already initialized. Disposable history/config: run the test shell
-with `XDG_DATA_HOME` pointed at a scratch dir (atuin keeps its db under
-the XDG data dir) while pinning `MISE_DATA_DIR` back so mise resolution is
-unaffected — the user's real history, login, and sync settings are never
-read, cleared, or migrated in the process.
+- Hook order: with the host module at 55, init runs before
+  syntax-highlighting/autosuggestions (85), so zsh-syntax-highlighting
+  wraps atuin's widgets. The guard makes this coexistence safe and the
+  live probes show working bindings; if the wrapped order is ever
+  undesirable, moving the host module later in `zim2.opt.pb` or disabling
+  it where the contributor exists are host-roster decisions kept outside
+  this trial (roster ownership unchanged, per checkpoint).
+- Domain rebuild gap (from Stage 1, now with the explicit procedure):
+  native `config-inputs.sh disable|enable` rebuilds the config assembly
+  only; the zimfw cache rebuild is a separate deliberate step —
+  `zsh -dfc 'ZIM_HOME=$1; ZIM_CONFIG_FILE=$2; controller=$3; shift 3;
+  source "$controller" "$@"' zimrc-zimrc ~/.cache/zim2
+  ~/.config/zsh/zim2/zimrc /opt/zim2-main/src/zimfw.zsh install` (the
+  loader's stale-cache warning keeps shells loud meanwhile). Wiring
+  config-input mutations to a domain-aware rebuild is a follow-up; no
+  generic CONFIG→Zim toggle callback was built, per checkpoint.
