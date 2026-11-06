@@ -21,6 +21,7 @@ export { actionEntry } from "../actions/entry.ts";
 
 export type RuntimeDomain =
   | "registry"
+  | "mcp"
   | "catalog"
   | "config"
   | "config-remote"
@@ -33,7 +34,7 @@ export type RuntimeDomain =
 
 const RUNTIME_NAME = "compfuzor-runtime.mjs";
 const RUNTIME_SOURCE_NAME = "compfuzor-runtime.ts";
-const USAGE = `Usage: compfuzor-runtime.mjs <registry|catalog|config|config-remote|flow|links|zim|keybindings|actions> ...
+const USAGE = `Usage: compfuzor-runtime.mjs <registry|mcp|catalog|config|config-remote|flow|links|zim|keybindings|actions> ...
 
 Ordinary deployments invoke this multicall runtime through stable domain
 aliases such as config/command.mjs, config-remote.mjs, links.mjs, and
@@ -93,6 +94,7 @@ async function selectedDomain(
   if (
     domain !== "catalog" &&
     domain !== "registry" &&
+    domain !== "mcp" &&
     domain !== "config" &&
     domain !== "config-remote" &&
     domain !== "config-fuzings" &&
@@ -125,6 +127,10 @@ async function runDomain(
     if (domain === "registry") {
       const { main: runRegistry } = await import("../../runtime/cli/registry.ts");
       return await runRegistry(argv);
+    }
+    if (domain === "mcp") {
+      const { main: runMcp } = await import("../../runtime/configs/mcp/cli.ts");
+      return await runMcp(argv, [process.execPath, fileURLToPath(import.meta.url), "mcp"]);
     }
     if (domain === "catalog") return await runCatalog(argv, deploymentDir);
     if (domain === "flow") return await runFlow(argv, deploymentDir);

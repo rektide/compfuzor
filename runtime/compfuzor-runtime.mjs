@@ -5,7 +5,7 @@ import { basename, dirname, extname, isAbsolute, join, matchesGlob, normalize, r
 import { fileURLToPath } from "node:url";
 import { execFile, spawn } from "node:child_process";
 import { constants as constants$1, homedir, tmpdir } from "node:os";
-import { parseArgs, promisify } from "node:util";
+import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
 import { createHash } from "node:crypto";
 import i from "node:assert";
 //#region \0rolldown/runtime.js
@@ -35,7 +35,7 @@ var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
 function fail$21(message) {
 	throw new Error(message);
 }
-function object$6(value, label) {
+function object$7(value, label) {
 	if (!value || typeof value !== "object" || Array.isArray(value)) fail$21(`${label} must be an object`);
 	return value;
 }
@@ -70,7 +70,7 @@ function expandPath$1(value, base, label) {
 /** Validate inert selector shape without binding HOME/XDG/env or opening its target. */
 function validatePathSelector(raw, label, depth = 0) {
 	if (depth > 32) fail$21(`${label}: selector fallback nesting is too deep`);
-	const selector = object$6(raw, label);
+	const selector = object$7(raw, label);
 	if (Object.keys(selector).some((key) => ![
 		"path",
 		"relative",
@@ -113,9 +113,9 @@ function resolvePathSelector(raw, base, label) {
 }
 function getConfigContext(spec, contextName) {
 	if (spec.version !== 2) fail$21(`unsupported config spec version: ${String(spec.version)}; rerender the deployment (expected version 2)`);
-	const context = object$6(object$6(spec.contexts, "config spec contexts")[contextName], `unknown config context ${contextName}`);
+	const context = object$7(object$7(spec.contexts, "config spec contexts")[contextName], `unknown config context ${contextName}`);
 	if (context.scope !== "user" && context.scope !== "system") fail$21(`context ${contextName}: invalid scope`);
-	object$6(context.configs, `context ${contextName}.configs`);
+	object$7(context.configs, `context ${contextName}.configs`);
 	return context;
 }
 function contextConfigNames(spec, contextName, applyOnly = false) {
@@ -123,7 +123,7 @@ function contextConfigNames(spec, contextName, applyOnly = false) {
 	const names = Object.keys(context.configs);
 	if (!applyOnly) return names;
 	return names.filter((name) => {
-		return object$6(spec.configs[name], `context ${contextName}: missing source config ${name}`).apply !== false;
+		return object$7(spec.configs[name], `context ${contextName}: missing source config ${name}`).apply !== false;
 	});
 }
 function selectRecipeNames(spec, contextName, requested, applyOnly = true) {
@@ -142,26 +142,26 @@ function bindContextConfigs(spec, contextName, names) {
 	for (const name of names) if (!(name in context.configs)) fail$21(`unknown config in context ${contextName}: ${name}`);
 	const root = resolvePathSelector(context.root, void 0, `context ${contextName}.root`);
 	const base = context.subpath ? resolve(root, context.subpath) : root;
-	const contextConfigs = object$6(context.configs, `context ${contextName}.configs`);
+	const contextConfigs = object$7(context.configs, `context ${contextName}.configs`);
 	const resolvedConfigs = {};
 	const outputs = /* @__PURE__ */ new Map();
 	for (const name of names) {
-		const source = object$6(spec.configs[name], `context ${contextName}: missing source config ${name}`);
-		const binding = object$6(contextConfigs[name], `context ${contextName}.configs.${name}`);
+		const source = object$7(spec.configs[name], `context ${contextName}: missing source config ${name}`);
+		const binding = object$7(contextConfigs[name], `context ${contextName}.configs.${name}`);
 		if (!Array.isArray(source.inputs) || !Array.isArray(binding.inputs) || source.inputs.length !== binding.inputs.length) fail$21(`context ${contextName}.configs.${name}: input bindings do not match the source recipe`);
 		const output = resolvePathSelector(binding.output, base, `context ${contextName}.configs.${name}.output`);
 		const prior = outputs.get(output);
 		if (prior) fail$21(`context ${contextName}: configs ${prior} and ${name} resolve to the same output ${output}`);
 		outputs.set(output, name);
 		const inputs = source.inputs.map((rawInput, index) => {
-			const input = { ...object$6(rawInput, `config ${name}.inputs[${index}]`) };
+			const input = { ...object$7(rawInput, `config ${name}.inputs[${index}]`) };
 			const path = resolvePathSelector(binding.inputs[index], base, `context ${contextName}.configs.${name}.inputs[${index}]`);
 			if (input.file !== void 0) input.file = path;
 			else {
 				input.directory = path;
 				input.glob = join(path, String(input.pattern));
 				if (input.fuzings && !context.canonical) {
-					const fuzings = object$6(input.fuzings, `config ${name}.inputs[${index}].fuzings`);
+					const fuzings = object$7(input.fuzings, `config ${name}.inputs[${index}].fuzings`);
 					input.fuzings = {
 						...fuzings,
 						roots: resolve(base, String(fuzings.relative))
@@ -794,7 +794,7 @@ async function mutateFuzing(input, action, member, source) {
 	} else throw new Error("fuze action must be put, enable, or disable");
 }
 /** Raw candidate worker uses exactly the same relation/selection resolver. */
-async function main$10(argv) {
+async function main$11(argv) {
 	const [action, path, name, index] = argv;
 	if (action !== "manifest" || !path || !name || index === void 0) throw new Error("config-fuzings manifest SPEC RECIPE INDEX");
 	const input = JSON.parse(await readFile(path, "utf8")).configs[name].inputs[Number(index)];
@@ -862,7 +862,7 @@ init_delivery();
 function fail$19(message) {
 	throw new Error(message);
 }
-function object$5(value, label) {
+function object$6(value, label) {
 	if (!value || typeof value !== "object" || Array.isArray(value)) fail$19(`${label} must be an object`);
 	return value;
 }
@@ -892,8 +892,8 @@ async function inputCatalog(spec, contextName, names) {
 	const directories = [];
 	const rows = [];
 	for (const configName of names) {
-		const donorConfig = object$5(spec.configs[configName], `config ${configName}`);
-		const localConfig = object$5(resolved.configs[configName], `resolved config ${configName}`);
+		const donorConfig = object$6(spec.configs[configName], `config ${configName}`);
+		const localConfig = object$6(resolved.configs[configName], `resolved config ${configName}`);
 		for (let index = 0; index < donorConfig.inputs.length; index++) {
 			const donor = donorConfig.inputs[index];
 			const local = localConfig.inputs[index];
@@ -2091,7 +2091,7 @@ async function runAdmittedConfigCommand(admitted) {
 async function runConfigCommand(options) {
 	return runAdmittedConfigCommand(await admitConfigCommand(options));
 }
-async function main$9(argv, deploymentDir, invokedAs) {
+async function main$10(argv, deploymentDir, invokedAs) {
 	const options = parseConfigCommandArgs(argv, deploymentDir, invokedAs);
 	if (!CONFIG_ACTIONS.some((action) => invokedAs === `config-${action}.sh`) && invokedAs.startsWith("config-") && invokedAs.endsWith(".sh")) {
 		let index;
@@ -2112,9 +2112,8 @@ async function main$9(argv, deploymentDir, invokedAs) {
 	return runConfigCommand(options);
 }
 //#endregion
-//#region files/config-remote/runtime.ts
-/** Manage external symlinks declared by config.spec.json remote targets. */
-init_assembly();
+//#region files/config-remote/operations.ts
+/** Importable link-only remote admission, shared with the direct CONFIG CLI. */
 async function linkState(path) {
 	try {
 		if (!(await lstat(path)).isSymbolicLink()) throw new Error(`managed destination is not a symlink: ${path}`);
@@ -2136,19 +2135,28 @@ function validateName(remote, target, name) {
 	if (remote.disabled_suffix && name.endsWith(remote.disabled_suffix)) throw new Error(`remote filename must not include disabled suffix ${remote.disabled_suffix}: ${name}`);
 	if (!matches(remote.pattern, name)) throw new Error(`${name} does not match ${target} pattern ${remote.pattern}`);
 }
-/**
-* Suffix for a new registration's initial placement, or undefined for the
-* enabled default. Compiled remote specs own admission; this only guards the
-* states this runtime can honor. The recipe default governs the remote
-* put/put-matching paths; config-inputs.sh put keeps its explicit --disabled
-* flag and is not driven by the recipe default.
-*/
 function initialSuffix(remote) {
 	if (!remote.initial) return void 0;
 	if (remote.initial !== "disabled") throw new Error(`unsupported remote initial state: ${remote.initial}`);
 	if (!remote.disabled_suffix) throw new Error("remote initial disabled requires a disabled suffix");
 	return remote.disabled_suffix;
 }
+async function inspect(remote, target, name) {
+	validateName(remote, target, name);
+	const activePath = join(remote.directory, name);
+	const [active, disabled] = await Promise.all([linkState(activePath), remote.disabled_suffix ? linkState(activePath + remote.disabled_suffix) : void 0]);
+	if (active && disabled) throw new Error(`both active and disabled remote links exist: ${target}/${name}`);
+	return {
+		active,
+		disabled
+	};
+}
+var init_operations = __esmMin((() => {}));
+//#endregion
+//#region files/config-remote/runtime.ts
+/** Manage external symlinks declared by config.spec.json remote targets. */
+init_assembly();
+init_operations();
 async function atomicLink(source, destination) {
 	const temporary = join(dirname(destination), `.${basename(destination)}.tmp-${process.pid}-${Date.now()}`);
 	await symlink(source, temporary);
@@ -2165,17 +2173,6 @@ async function rebuild(config, spec, runner) {
 		names: [config]
 	});
 	if (code !== 0) throw new Error(`config rebuild failed (exit ${code})`);
-}
-async function inspect(remote, target, name) {
-	validateName(remote, target, name);
-	const activePath = join(remote.directory, name);
-	const disabledPath = remote.disabled_suffix ? `${activePath}${remote.disabled_suffix}` : void 0;
-	const [active, disabled] = await Promise.all([linkState(activePath), disabledPath ? linkState(disabledPath) : Promise.resolve(void 0)]);
-	if (active && disabled) throw new Error(`both active and disabled remote links exist: ${target}/${name}`);
-	return {
-		active,
-		disabled
-	};
 }
 async function putRemote(remote, target, name, source, spec, runner, pair) {
 	const { active, disabled } = pair;
@@ -2230,7 +2227,7 @@ async function targets(deploymentDir, specs, definitions) {
 	}
 	return result;
 }
-async function main$8(argv, deploymentDir) {
+async function main$9(argv, deploymentDir) {
 	const parsed = parseArgs({
 		args: argv,
 		allowPositionals: true,
@@ -2427,11 +2424,11 @@ Inspect the compiled read-only runtime catalog. Commands:
 function fail$15(message) {
 	throw new Error(message);
 }
-function object$4(value, label) {
+function object$5(value, label) {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) fail$15(`${label} must be an object`);
 	return value;
 }
-function strings$1(value, label = "value") {
+function strings$2(value, label = "value") {
 	if (value === void 0) return [];
 	if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) fail$15(`${label} must be an array of strings`);
 	return value;
@@ -2443,23 +2440,23 @@ function lexical(left, right) {
 	return left < right ? -1 : left > right ? 1 : 0;
 }
 function parseCatalog(value) {
-	const record = object$4(value, "runtime catalog");
+	const record = object$5(value, "runtime catalog");
 	if (record.version !== 1) fail$15(`unsupported runtime catalog version: ${String(record.version)}`);
-	const flows = object$4(record.flows, "runtime catalog flows");
+	const flows = object$5(record.flows, "runtime catalog flows");
 	return {
 		version: 1,
-		deployment: object$4(record.deployment, "runtime catalog deployment"),
-		contributors: Array.isArray(record.contributors) ? record.contributors.map((item, index) => object$4(item, `contributor ${index}`)) : fail$15("runtime catalog contributors must be an array"),
-		resources: Array.isArray(record.resources) ? record.resources.map((item, index) => object$4(item, `resource ${index}`)) : fail$15("runtime catalog resources must be an array"),
-		commands: Array.isArray(record.commands) ? record.commands.map((item, index) => object$4(item, `command ${index}`)) : fail$15("runtime catalog commands must be an array"),
-		actions: Array.isArray(record.actions) ? record.actions.map((item, index) => object$4(item, `action ${index}`)) : fail$15("runtime catalog actions must be an array"),
+		deployment: object$5(record.deployment, "runtime catalog deployment"),
+		contributors: Array.isArray(record.contributors) ? record.contributors.map((item, index) => object$5(item, `contributor ${index}`)) : fail$15("runtime catalog contributors must be an array"),
+		resources: Array.isArray(record.resources) ? record.resources.map((item, index) => object$5(item, `resource ${index}`)) : fail$15("runtime catalog resources must be an array"),
+		commands: Array.isArray(record.commands) ? record.commands.map((item, index) => object$5(item, `command ${index}`)) : fail$15("runtime catalog commands must be an array"),
+		actions: Array.isArray(record.actions) ? record.actions.map((item, index) => object$5(item, `action ${index}`)) : fail$15("runtime catalog actions must be an array"),
 		flows: Object.fromEntries(Object.entries(flows).map(([name, item]) => {
 			return [name, {
 				name,
-				entries: strings$1(object$4(item, `flow ${name}`).entries, `flow ${name} entries`)
+				entries: strings$2(object$5(item, `flow ${name}`).entries, `flow ${name} entries`)
 			}];
 		})),
-		execution: object$4(record.execution, "runtime catalog execution")
+		execution: object$5(record.execution, "runtime catalog execution")
 	};
 }
 async function loadCatalog(path) {
@@ -2532,7 +2529,7 @@ async function readLayer(directory, layer) {
 		const path = join(directory, name);
 		return {
 			path,
-			record: object$4(JSON.parse(await readFile(path, "utf8")), `flow descriptor ${path}`),
+			record: object$5(JSON.parse(await readFile(path, "utf8")), `flow descriptor ${path}`),
 			layer
 		};
 	}));
@@ -2558,8 +2555,8 @@ async function loadFlow(catalogPath, flow, suppliedCatalog) {
 		if (!declared.has(id)) continue;
 		if (item.record.version !== 1) fail$15(`flow descriptor ${item.path} has unsupported version ${String(item.record.version)}`);
 		if (item.record.flow !== flow) fail$15(`flow descriptor ${item.path} is indexed under ${flow} but declares ${String(item.record.flow)}`);
-		object$4(item.record.invoke, `flow descriptor ${item.path} invocation`);
-		strings$1(item.record.contributors, `flow descriptor ${item.path} contributors`);
+		object$5(item.record.invoke, `flow descriptor ${item.path} invocation`);
+		strings$2(item.record.contributors, `flow descriptor ${item.path} contributors`);
 		if (selected.has(id)) fail$15(`duplicate compiled flow contribution id ${id}`);
 		const effective = placement(item.path, flow);
 		selected.set(id, {
@@ -2591,8 +2588,8 @@ async function loadFlow(catalogPath, flow, suppliedCatalog) {
 		}
 		if (item.record.version !== 1) fail$15(`site flow descriptor ${item.path} has unsupported version ${String(item.record.version)}`);
 		if (item.record.flow !== flow) fail$15(`site flow descriptor ${item.path} is indexed under ${flow} but declares ${String(item.record.flow)}`);
-		object$4(item.record.invoke, `site flow descriptor ${item.path} invocation`);
-		strings$1(item.record.contributors, `site flow descriptor ${item.path} contributors`);
+		object$5(item.record.invoke, `site flow descriptor ${item.path} invocation`);
+		strings$2(item.record.contributors, `site flow descriptor ${item.path} contributors`);
 		const effective = placement(item.path, flow);
 		if (previous && semanticDescriptor(previous) !== semanticDescriptor(item.record)) fail$15(`site flow contribution ${id} may change placement only; use a new id for changed behavior`);
 		selected.set(id, {
@@ -2643,9 +2640,9 @@ async function runCatalog(options) {
 			String(entry.effectiveIndex).padStart(2, "0"),
 			entry.effectivePhase,
 			entry.id,
-			cell(object$4(entry.invoke, `flow invocation ${entry.id}`).action),
+			cell(object$5(entry.invoke, `flow invocation ${entry.id}`).action),
 			entry.selectedLayer,
-			strings$1(entry.contributors, `flow invocation ${entry.id} contributors`).join(",")
+			strings$2(entry.contributors, `flow invocation ${entry.id} contributors`).join(",")
 		]));
 		return 0;
 	}
@@ -2667,11 +2664,11 @@ async function runCatalog(options) {
 	else printRows(values.map((value) => [
 		cell(value.id ?? value.name),
 		cell(value.action ?? value.contract ?? value.kind),
-		strings$1(value.contributors, "catalog contributors").join(",")
+		strings$2(value.contributors, "catalog contributors").join(",")
 	]));
 	return 0;
 }
-async function main$7(argv, deploymentDir) {
+async function main$8(argv, deploymentDir) {
 	return runCatalog(parseOptions$1(argv, deploymentDir));
 }
 //#endregion
@@ -2683,7 +2680,7 @@ Execute one catalog-authorized build, install, or status flow in lexical order.`
 function fail$14(message) {
 	throw new Error(message);
 }
-function object$3(value, label) {
+function object$4(value, label) {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) fail$14(`${label} must be an object`);
 	return value;
 }
@@ -2773,8 +2770,8 @@ async function runExecutable$1(path, args, deploymentDir) {
 	});
 }
 async function runInvocation(entry, deploymentDir, dryRun) {
-	const invoke = object$3(entry.invoke, `flow invocation ${entry.id}`);
-	const handler = object$3(invoke.handler, `flow invocation ${entry.id} handler`);
+	const invoke = object$4(entry.invoke, `flow invocation ${entry.id}`);
+	const handler = object$4(invoke.handler, `flow invocation ${entry.id} handler`);
 	if (handler.kind !== "exec") fail$14(`flow invocation ${entry.id} has unsupported handler kind ${String(handler.kind)}`);
 	const path = await executablePath$1(deploymentDir, handler.path, entry.id);
 	const args = stringArray(invoke.args, `flow invocation ${entry.id} args`);
@@ -2789,7 +2786,7 @@ async function executeFlow(options) {
 	for (const entry of entries) {
 		const code = await runInvocation(entry, options.deploymentDir, options.dryRun);
 		if (options.dryRun || code === 0) continue;
-		const handler = object$3(object$3(entry.invoke, `flow invocation ${entry.id}`).handler, `flow invocation ${entry.id} handler`);
+		const handler = object$4(object$4(entry.invoke, `flow invocation ${entry.id}`).handler, `flow invocation ${entry.id} handler`);
 		if (options.flow === "status" && handler.protocol === "legacy-status-v1") {
 			if (code === 2 && handler.exit2 !== "error") continue;
 			attention = true;
@@ -2799,7 +2796,7 @@ async function executeFlow(options) {
 	}
 	return attention ? 1 : 0;
 }
-async function main$6(argv, deploymentDir) {
+async function main$7(argv, deploymentDir) {
 	return executeFlow(parseOptions(argv, deploymentDir));
 }
 //#endregion
@@ -2933,7 +2930,7 @@ function parseLinksArgs(argv, defaultManifest) {
 function fail$12(message) {
 	throw new Error(message);
 }
-function object$2(value, description) {
+function object$3(value, description) {
 	if (!value || typeof value !== "object" || Array.isArray(value)) fail$12(`${description} must be an object`);
 	return value;
 }
@@ -2946,7 +2943,7 @@ function strategiesField(value, description) {
 		available: ["link"],
 		default: "link"
 	};
-	const strategies = object$2(value, description);
+	const strategies = object$3(value, description);
 	const unknown = Object.keys(strategies).filter((key) => key !== "available" && key !== "default");
 	if (unknown.length > 0) fail$12(`${description} has unknown fields: ${unknown.sort().join(", ")}`);
 	if (!Array.isArray(strategies.available) || strategies.available.length === 0) fail$12(`${description}.available must be a non-empty array`);
@@ -2974,13 +2971,13 @@ async function loadManifest(inputPath) {
 	} catch (error) {
 		fail$12(`cannot read manifest ${path}: ${error instanceof Error ? error.message : String(error)}`);
 	}
-	const value = object$2(raw, `manifest ${path}`);
+	const value = object$3(raw, `manifest ${path}`);
 	if (value.version !== 1 && value.version !== 2) fail$12(`manifest ${path}: unsupported version ${String(value.version)}`);
 	const version = value.version;
 	if (!Array.isArray(value.links)) fail$12(`manifest ${path}: links must be an array`);
 	const seen = /* @__PURE__ */ new Set();
 	const links = value.links.map((entry, index) => {
-		const record = object$2(entry, `${path}: links[${index}]`);
+		const record = object$3(entry, `${path}: links[${index}]`);
 		const id = stringField(record.id, `${path}: links[${index}].id`);
 		if (seen.has(id)) fail$12(`${path}: duplicate link id ${id}`);
 		seen.add(id);
@@ -3007,7 +3004,7 @@ async function loadManifest(inputPath) {
 	});
 	let deployment;
 	if (value.deployment !== void 0) {
-		const entry = object$2(value.deployment, `${path}: deployment`);
+		const entry = object$3(value.deployment, `${path}: deployment`);
 		if (entry.dir !== void 0) stringField(entry.dir, `${path}: deployment.dir`);
 		deployment = { dir: entry.dir };
 	}
@@ -3529,7 +3526,7 @@ function output(rows, options) {
 		}
 	}
 }
-async function main$5(argv, deploymentDir) {
+async function main$6(argv, deploymentDir) {
 	const options = parseLinksArgs(argv, join(process.env.DIR ?? deploymentDir, "links.json"));
 	const sudoMode = resolveSudoMode(options.sudo);
 	if ([
@@ -4199,7 +4196,7 @@ async function runZim(options, deploymentDir) {
 	if (options.action === "import") return importProducer(options, settings, activation, zimSpec);
 	return statusZim(activation, zimSpec, deploymentDir, options.configRunner, options.activationOnly);
 }
-async function main$4(argv, deploymentDir) {
+async function main$5(argv, deploymentDir) {
 	return runZim(parseZimArgs(argv, deploymentDir), deploymentDir);
 }
 //#endregion
@@ -9774,7 +9771,7 @@ async function observe(roots) {
 	});
 }
 /** Read exactly the observed winner, including retained disabled payloads. Never rescan. */
-async function load(entry) {
+async function load$1(entry) {
 	const source = captureDropIns([entry]);
 	return Figment.new().derive(dropIns({ source })).build();
 }
@@ -9836,7 +9833,7 @@ async function inspectRegistry(domain, policy) {
 	return projectRegistry(domain, bound, await observe(bound.roots));
 }
 /** Project captured topology without rediscovering membership (also used by admin plans). */
-async function projectRegistry(domain, bound, view, loadSource = load) {
+async function projectRegistry(domain, bound, view, loadSource = load$1) {
 	const records = await Promise.all(view.entries.map(async (source) => {
 		const record = {
 			id: source.identity,
@@ -16193,7 +16190,7 @@ async function resolveConsumerProfile(selector, descriptor, label) {
 	return resolvePathSelector(selector, dirname(await realpath(descriptor)), label);
 }
 var ProducerSchema, keybindingProviders, ConsumerSchema, keybindingConsumers;
-var init_registry$2 = __esmMin((() => {
+var init_registry$3 = __esmMin((() => {
 	init_dist$2();
 	init_context$1();
 	ProducerSchema = Struct({
@@ -16361,9 +16358,12 @@ var init_register = __esmMin((() => {
 	init_model$2();
 }));
 //#endregion
-//#region runtime/keybindings/policy.ts
+//#region runtime/registry/pair.ts
 /** One public versioned policy document binds BOTH registries for the selected audience. */
-async function bindRegistryPolicies(audience, locator, supplied) {
+async function bindRegistryPolicies(audience, locator, supplied, collections = {
+	providers: "keybindings/providers.d",
+	consumers: "keybindings/consumers.d"
+}) {
 	if (locator && supplied) throw new Error("choose registry policy document or concrete pair");
 	if (supplied) {
 		if (!supplied.providers || !supplied.consumers) throw new Error("registry policy pair requires both providers and consumers");
@@ -16375,8 +16375,8 @@ async function bindRegistryPolicies(audience, locator, supplied) {
 		};
 	}
 	if (!locator) return {
-		providers: registryPolicy("keybindings/providers.d", audience),
-		consumers: registryPolicy("keybindings/consumers.d", audience),
+		providers: registryPolicy(collections.providers, audience),
+		consumers: registryPolicy(collections.consumers, audience),
 		guards: []
 	};
 	const path = resolve(locator), file = await captureFile(path), text = fileText(file);
@@ -16398,10 +16398,15 @@ async function bindRegistryPolicies(audience, locator, supplied) {
 		locator: path
 	};
 }
-var init_policy = __esmMin((() => {
+var init_pair = __esmMin((() => {
 	init_capture$1();
 	init_context$1();
 	init_policy$1();
+}));
+//#endregion
+//#region runtime/keybindings/policy.ts
+var init_policy = __esmMin((() => {
+	init_pair();
 }));
 //#endregion
 //#region node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/nodes/identity.js
@@ -23060,7 +23065,7 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 //#endregion
 //#region files/config/keybindings/decode.ts
-function object$1(value, label) {
+function object$2(value, label) {
 	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label}: expected mapping`);
 	return value;
 }
@@ -23068,12 +23073,12 @@ function known(value, fields, label) {
 	const unknown = Object.keys(value).filter((key) => !fields.includes(key));
 	if (unknown.length) throw new Error(`${label}: unknown fields ${unknown.join(", ")}`);
 }
-function text$1(value, label, empty = false) {
+function text$2(value, label, empty = false) {
 	if (typeof value !== "string" || !empty && !value || value.includes("\0")) throw new Error(`${label}: expected ${empty ? "" : "non-empty "}string without NUL`);
 	return value;
 }
 function id(value, label) {
-	const result = text$1(value, label);
+	const result = text$2(value, label);
 	if (!ID$1.test(result)) throw new Error(`${label}: invalid identifier ${result}`);
 	return result;
 }
@@ -23086,12 +23091,12 @@ function sequence(value, label) {
 	return value;
 }
 function scalar$1(value, label) {
-	if (typeof value === "string") return text$1(value, label, true);
+	if (typeof value === "string") return text$2(value, label, true);
 	if (typeof value === "boolean" || typeof value === "number" && Number.isFinite(value)) return value;
 	throw new Error(`${label}: expected string, boolean or finite number`);
 }
 function properties(value, label) {
-	return Object.fromEntries(Object.entries(object$1(value, label)).map(([key, entry]) => {
+	return Object.fromEntries(Object.entries(object$2(value, label)).map(([key, entry]) => {
 		if (!NAME$1.test(key)) throw new Error(`${label}: invalid property name ${key}`);
 		return [key, scalar$1(entry, `${label}.${key}`)];
 	}));
@@ -23105,7 +23110,7 @@ function implementation(value, label, target) {
 	if (kinds.length > 1) throw new Error(`${label}: exec, script and native replace one another; specify only one`);
 	if (!kinds.length) return void 0;
 	if (kinds[0] === "exec") {
-		const argv = sequence(value.exec, `${label}.exec`).map((entry, index) => text$1(entry, `${label}.exec[${index}]`, index > 0));
+		const argv = sequence(value.exec, `${label}.exec`).map((entry, index) => text$2(entry, `${label}.exec[${index}]`, index > 0));
 		if (!argv.length) throw new Error(`${label}.exec: command argv must not be empty`);
 		return {
 			kind: "exec",
@@ -23113,26 +23118,26 @@ function implementation(value, label, target) {
 		};
 	}
 	if (kinds[0] === "script") {
-		const script = object$1(value.script, `${label}.script`);
+		const script = object$2(value.script, `${label}.script`);
 		known(script, ["shell", "body"], `${label}.script`);
 		return {
 			kind: "script",
-			shell: text$1(script.shell, `${label}.script.shell`),
-			body: text$1(script.body, `${label}.script.body`)
+			shell: text$2(script.shell, `${label}.script.shell`),
+			body: text$2(script.body, `${label}.script.body`)
 		};
 	}
 	if (!target) throw new Error(`${label}: native requires a target specifier`);
 	if (target === "umbriel") return {
 		kind: "umbriel-native",
-		value: text$1(value.native, `${label}.native`)
+		value: text$2(value.native, `${label}.native`)
 	};
-	const native = object$1(value.native, `${label}.native`);
+	const native = object$2(value.native, `${label}.native`);
 	known(native, [
 		"name",
 		"args",
 		"properties"
 	], `${label}.native`);
-	const name = text$1(native.name, `${label}.native.name`);
+	const name = text$2(native.name, `${label}.native.name`);
 	if (!NAME$1.test(name)) throw new Error(`${label}.native.name: invalid node name`);
 	return {
 		kind: "niri-native",
@@ -23170,12 +23175,12 @@ function bindingFields(raw, label) {
 	for (const [field, property] of [["keys", "keys"], ["add-keys", "addKeys"]]) {
 		if (raw[field] === void 0) continue;
 		result[property] = sequence(raw[field], `${label}.${field}`).map((entry) => {
-			const chord = text$1(entry, `${label}.${field}`);
+			const chord = text$2(entry, `${label}.${field}`);
 			if (!/^[A-Za-z0-9_]+(?:\+[A-Za-z0-9_]+)*$/.test(chord)) throw new Error(`${label}.${field}: unsupported chord syntax ${chord}`);
 			return chord;
 		});
 	}
-	if (raw.title !== void 0) result.title = text$1(raw.title, `${label}.title`, true);
+	if (raw.title !== void 0) result.title = text$2(raw.title, `${label}.title`, true);
 	if (raw.options !== void 0) result.options = properties(raw.options, `${label}.options`);
 	if (raw.enabled !== void 0) result.enabled = bool$1(raw.enabled, `${label}.enabled`);
 	return result;
@@ -23191,7 +23196,7 @@ function bindingFields(raw, label) {
 * invalid field types, unsafe scalar spelling or ambiguous implementation selection.
 */
 function decodeContribution(value, source) {
-	const { version, kind, id: rawId, patch, niri, umbriel, ...fields } = object$1(value, source);
+	const { version, kind, id: rawId, patch, niri, umbriel, ...fields } = object$2(value, source);
 	if (version !== 1) throw new Error(`${source}: expected version: 1`);
 	const common = {
 		id: id(rawId, `${source}.id`),
@@ -23203,8 +23208,8 @@ function decodeContribution(value, source) {
 		kind,
 		fields: actionFields(fields, source),
 		targets: {
-			...niri === void 0 ? {} : { niri: actionFields(object$1(niri, `${source}.niri`), `${source}.niri`, "niri") },
-			...umbriel === void 0 ? {} : { umbriel: actionFields(object$1(umbriel, `${source}.umbriel`), `${source}.umbriel`, "umbriel") }
+			...niri === void 0 ? {} : { niri: actionFields(object$2(niri, `${source}.niri`), `${source}.niri`, "niri") },
+			...umbriel === void 0 ? {} : { umbriel: actionFields(object$2(umbriel, `${source}.umbriel`), `${source}.umbriel`, "umbriel") }
 		}
 	};
 	if (kind !== "keybinding") throw new Error(`${source}: kind must be action or keybinding`);
@@ -23213,8 +23218,8 @@ function decodeContribution(value, source) {
 		kind,
 		fields: bindingFields(fields, source),
 		targets: {
-			...niri === void 0 ? {} : { niri: bindingFields(object$1(niri, `${source}.niri`), `${source}.niri`) },
-			...umbriel === void 0 ? {} : { umbriel: bindingFields(object$1(umbriel, `${source}.umbriel`), `${source}.umbriel`) }
+			...niri === void 0 ? {} : { niri: bindingFields(object$2(niri, `${source}.niri`), `${source}.niri`) },
+			...umbriel === void 0 ? {} : { umbriel: bindingFields(object$2(umbriel, `${source}.umbriel`), `${source}.umbriel`) }
 		}
 	};
 }
@@ -27595,7 +27600,7 @@ async function validateClosure(planPath, environment) {
 			await mkdir(dirname(copy), { recursive: true });
 			await writeFile(copy, rewriteNativeIncludes(text, plan.target, refs));
 		}
-		await exec$1(plan.validator ?? plan.target, plan.target === "niri" ? [
+		await exec$2(plan.validator ?? plan.target, plan.target === "niri" ? [
 			"validate",
 			"--config",
 			mirrored(root)
@@ -27617,14 +27622,14 @@ async function validateClosure(planPath, environment) {
 	await assertFileGuards(plan.guards);
 	await assertRegistryGuards(plan.registryGuards ?? []);
 }
-var exec$1;
+var exec$2;
 var init_closure = __esmMin((() => {
 	init_capture$1();
 	init_delivery();
 	init_native();
 	init_materials();
 	init_guard();
-	exec$1 = promisify(execFile);
+	exec$2 = promisify(execFile);
 }));
 //#endregion
 //#region files/config/blocks.ts
@@ -27711,7 +27716,7 @@ async function assembleBlocks(text, blocks, options) {
 		"-o",
 		output
 	];
-	await exec(command, [
+	await exec$1(command, [
 		...common,
 		"--remove-match",
 		`^${regexEscape(options.namespace)}/`
@@ -27719,7 +27724,7 @@ async function assembleBlocks(text, blocks, options) {
 	for (const [index, block] of blocks.entries()) {
 		const input = join(options.workspace, `block-${index}`);
 		await writeFile(input, block.content);
-		await exec(command, [
+		await exec$1(command, [
 			...common,
 			"-n",
 			`${options.namespace}/${block.id}`,
@@ -27733,9 +27738,9 @@ async function assembleBlocks(text, blocks, options) {
 	areaOffsets(updated, options.area);
 	return text.slice(0, span.start) + updated + text.slice(span.end);
 }
-var exec;
+var exec$1;
 var init_blocks = __esmMin((() => {
-	exec = promisify(execFile);
+	exec$1 = promisify(execFile);
 }));
 //#endregion
 //#region files/config/keybindings/consumer.ts
@@ -28096,26 +28101,8 @@ var init_consumer = __esmMin((() => {
 * concurrent-reader/writer isolation; the callback owns its CONFIG commit outcome.
 * @see /doc/config/keybinding-producers.md
 */
-/**
-* Refresh a closed registration batch, invoke one operation and accept only its
-* explicit success result. Preflight checks both active/disabled slot claims and
-* each destination against EVERY donor's symlink chain/physical-parent aliases;
-* an earlier registration must not overwrite a later donor. Copying donor bytes
-* alone would not make requested link topology safe.
-*
-* Normal non-success or thrown operation errors restore old entries/new-slot
-* absence. No crash-atomicity or concurrent-writer isolation is supplied. The
-* callback must not treat a completed CONFIG commit as preparation; a thrown
-* post-commit failure cannot make the artifact mutation un-happen. Cleanup errors
-* may surface after accepted publication and must not be advertised as safe retry.
-* @param records Explicit absolute source/slot declarations; no filesystem scan adds records.
-* @param operation Runs once only after all registrations are present, with chosen slot states.
-* @param options Caller success predicate and private backup parent.
-* @returns The operation result after acceptance or ordinary restoration; non-success
-* remains a non-success result rather than silently becoming a successful install.
-* @throws On source/slot/alias preflight, delivery, callback, restoration or cleanup failure.
-*/
-async function withInputBatch(records, operation, options) {
+/** Read-only complete slot/donor admission; callers may preflight all receivers before effects. */
+async function preflightInputBatch(records) {
 	const selected = [];
 	for (const record of records) {
 		if (!isAbsolute(record.source) || !isAbsolute(record.destination) || /[\0\r\n\t]/.test(record.source + record.destination)) throw new Error("registration paths must be absolute concrete paths");
@@ -28154,6 +28141,29 @@ async function withInputBatch(records, operation, options) {
 			}
 		}
 	}
+	return selected;
+}
+/**
+* Refresh a closed registration batch, invoke one operation and accept only its
+* explicit success result. Preflight checks both active/disabled slot claims and
+* each destination against EVERY donor's symlink chain/physical-parent aliases;
+* an earlier registration must not overwrite a later donor. Copying donor bytes
+* alone would not make requested link topology safe.
+*
+* Normal non-success or thrown operation errors restore old entries/new-slot
+* absence. No crash-atomicity or concurrent-writer isolation is supplied. The
+* callback must not treat a completed CONFIG commit as preparation; a thrown
+* post-commit failure cannot make the artifact mutation un-happen. Cleanup errors
+* may surface after accepted publication and must not be advertised as safe retry.
+* @param records Explicit absolute source/slot declarations; no filesystem scan adds records.
+* @param operation Runs once only after all registrations are present, with chosen slot states.
+* @param options Caller success predicate and private backup parent.
+* @returns The operation result after acceptance or ordinary restoration; non-success
+* remains a non-success result rather than silently becoming a successful install.
+* @throws On source/slot/alias preflight, delivery, callback, restoration or cleanup failure.
+*/
+async function withInputBatch(records, operation, options) {
+	const selected = await preflightInputBatch(records);
 	const workspace = await mkdtemp(join(options.workspaceRoot ?? tmpdir(), "config-input-batch-"));
 	let mutated = 0;
 	let accepted = false;
@@ -29588,7 +29598,7 @@ async function completeKeybindings(argv) {
 var init_completion = __esmMin((() => {
 	init_dist();
 	init_render();
-	init_registry$2();
+	init_registry$3();
 	init_policy$1();
 	init_read$1();
 }));
@@ -29874,12 +29884,12 @@ async function runAdmittedKeybindingBatch(batch) {
 	}
 	return 0;
 }
-var init_invocation = __esmMin((() => {
+var init_invocation$1 = __esmMin((() => {
 	init_capture$1();
 	init_context$1();
 	init_runtime();
 	init_delivery();
-	init_registry$2();
+	init_registry$3();
 	init_read$1();
 	init_guard();
 	init_decode$1();
@@ -30098,7 +30108,7 @@ async function runAdmittedKeybindingCommand(admitted) {
 * @throws On strict argument/protocol errors, scope/profile mismatch, invalid files
 * or delegated registration/preparation failures; the outer entry owns error reporting.
 */
-async function main$3(argv, defaults) {
+async function main$4(argv, defaults) {
 	const [command, ...args] = argv;
 	if (command === "complete") {
 		const { completeKeybindings } = await Promise.resolve().then(() => (init_completion(), completion_exports));
@@ -30109,7 +30119,7 @@ async function main$3(argv, defaults) {
 			console.log("install-offer --manifest PATH [--selection POLICY] [--registry-policy PATH] [--target RECEIVER ...] [--scope user|system] [--force-enable]\n--registry-policy binds both provider/consumer collections for the selected audience; no missing-side fallback.\n--force-enable skips only registration disabled directives for this invocation; masks remain vetoes.");
 			return 0;
 		}
-		const { admitKeybindingBatch, runAdmittedKeybindingBatch } = await Promise.resolve().then(() => (init_invocation(), invocation_exports));
+		const { admitKeybindingBatch, runAdmittedKeybindingBatch } = await Promise.resolve().then(() => (init_invocation$1(), invocation_exports));
 		return runAdmittedKeybindingBatch(await admitKeybindingBatch({
 			args,
 			defaults
@@ -30178,7 +30188,7 @@ var init_runtime = __esmMin((() => {
 	init_capture$1();
 	init_read$1();
 	init_guard();
-	init_registry$2();
+	init_registry$3();
 	init_register();
 	init_policy();
 	init_processor();
@@ -30196,7 +30206,7 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 function fail$1(message) {
 	throw new Error(`action audiences: ${message}`);
 }
-function object(value, label) {
+function object$1(value, label) {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) fail$1(`${label} must be an object`);
 	return value;
 }
@@ -30213,7 +30223,7 @@ function binPath(value) {
 	return value;
 }
 function domainStep(value) {
-	const raw = object(value, "domain step");
+	const raw = object$1(value, "domain step");
 	knownKeys(raw, [
 		"kind",
 		"id",
@@ -30279,7 +30289,7 @@ function domainStep(value) {
 	]) if (raw[key] !== void 0 && (typeof raw[key] !== "string" || !raw[key])) fail$1(`invalid domain ${key}`);
 	if (raw.mode !== void 0 && (raw.mode !== "assemble" || raw.operation !== "host")) fail$1("only host assembly can assert mode assemble");
 	if (raw.profile !== void 0 && raw.profileSelector !== void 0) fail$1("choose profile or profile selector");
-	if (raw.profileSelector !== void 0) object(raw.profileSelector, "profile selector");
+	if (raw.profileSelector !== void 0) object$1(raw.profileSelector, "profile selector");
 	return {
 		...raw,
 		kind: "domain",
@@ -30291,7 +30301,7 @@ function domainStep(value) {
 function steps(value, label) {
 	if (!Array.isArray(value)) fail$1(`${label} must be an array`);
 	return value.map((raw) => {
-		const step = object(raw, label);
+		const step = object$1(raw, label);
 		if (step.kind === "domain") return domainStep(step);
 		if (step.kind === "action") return {
 			kind: "action",
@@ -30306,15 +30316,15 @@ function steps(value, label) {
 	});
 }
 function parseActionSpec(value) {
-	const spec = object(value, "spec");
+	const spec = object$1(value, "spec");
 	if (spec.version !== 1) fail$1(`unsupported spec version: ${String(spec.version)}`);
 	const actions = Object.create(null);
-	for (const [name, value] of Object.entries(object(spec.actions, "actions"))) {
+	for (const [name, value] of Object.entries(object$1(spec.actions, "actions"))) {
 		named(name, "action name");
-		const raw = object(value, `action ${name}`);
+		const raw = object$1(value, `action ${name}`);
 		if (raw.name !== name) fail$1(`action identity mismatch: ${name}`);
 		const action = named(raw.action, "action vocabulary");
-		const rawPlans = object(raw.plans, `${name} plans`);
+		const rawPlans = object$1(raw.plans, `${name} plans`);
 		if (Object.keys(rawPlans).some((audience) => !AUDIENCES.includes(audience))) fail$1(`unknown audience in ${name}`);
 		const available = AUDIENCES.filter((audience) => rawPlans[audience] !== void 0);
 		if (!available.length) fail$1(`action ${name} has no audience plans`);
@@ -30327,8 +30337,8 @@ function parseActionSpec(value) {
 		const declared = raw.aliases;
 		if (!Array.isArray(declared) || declared.length !== aliases.length || aliases.some((alias, index) => declared[index] !== alias)) fail$1(`aliases do not match available audiences/default for ${name}`);
 		const setup = {};
-		if (raw.setup !== void 0) for (const [audience, value] of Object.entries(object(raw.setup, `${name} setup`))) {
-			const entry = object(value, `${name} setup ${audience}`);
+		if (raw.setup !== void 0) for (const [audience, value] of Object.entries(object$1(raw.setup, `${name} setup`))) {
+			const entry = object$1(value, `${name} setup ${audience}`);
 			if (!available.includes(audience) || typeof entry.env !== "boolean" || typeof entry.basedir !== "string" && typeof entry.basedir !== "boolean") fail$1(`invalid setup for ${name}`);
 			setup[audience] = entry;
 		}
@@ -30460,7 +30470,7 @@ async function runExecutable(path, argv, cwd, env) {
 /** Domain-local admission/execution is reused; this module only binds a plan invocation. */
 init_context$1();
 init_runtime();
-init_invocation();
+init_invocation$1();
 async function prepareOperation(step, audience, argv, deploymentDir, runtimePath, receiverSubset = false) {
 	if (step.operation === "install-offer") {
 		if (argv.includes("--help") || argv.includes("-h")) return {
@@ -30653,7 +30663,7 @@ function domainsIn(loaded, selection) {
 }
 async function readSession(path, deploymentDir, loaded) {
 	if (basename(path) !== "session.json") fail$1("unknown action session path");
-	const raw = object(await readPrivate(path), "action session");
+	const raw = object$1(await readPrivate(path), "action session");
 	knownKeys(raw, [
 		"version",
 		"kind",
@@ -30675,18 +30685,18 @@ async function readSession(path, deploymentDir, loaded) {
 		deploymentDir
 	});
 	if (JSON.stringify(raw.actions) !== JSON.stringify(selected.actions)) fail$1("session action graph mismatch");
-	const values = object(raw.operations, "session operations");
+	const values = object$1(raw.operations, "session operations");
 	if (Object.keys(values).length !== selected.operations.length) fail$1("session operation set mismatch");
 	const operations = Object.create(null);
 	for (const declared of selected.operations) {
-		const entry = object(values[declared.step.id], "prepared operation");
+		const entry = object$1(values[declared.step.id], "prepared operation");
 		knownKeys(entry, [
 			"family",
 			"step",
 			"prepared"
 		], "session operation");
 		if (entry.family !== declared.family || JSON.stringify(entry.step) !== JSON.stringify(declared.step)) fail$1("session operation declaration mismatch");
-		const prepared = object(entry.prepared, "prepared state");
+		const prepared = object$1(entry.prepared, "prepared state");
 		verifyPreparedOperation(prepared, declared.step, raw.audience);
 		operations[declared.step.id] = {
 			...declared,
@@ -30738,13 +30748,13 @@ async function captureSetup(selection, output, env, sourceEnv, cwd, useBody = tr
 		output
 	], selection.deploymentDir, setupEnv);
 	if (outcome.code || outcome.signal) return { outcome };
-	const raw = object(await readPrivate(output), "environment capture");
+	const raw = object$1(await readPrivate(output), "environment capture");
 	knownKeys(raw, [
 		"version",
 		"env",
 		"cwd"
 	], "environment capture");
-	const values = object(raw.env, "captured environment");
+	const values = object$1(raw.env, "captured environment");
 	if (raw.version !== 1 || typeof raw.cwd !== "string" || Object.values(values).some((value) => typeof value !== "string")) fail$1("invalid environment capture");
 	return {
 		outcome,
@@ -30820,7 +30830,7 @@ async function createSession(selection, loaded, argv, runtimePath, interrupted =
 				DIR: selection.deploymentDir
 			});
 			if (outcome.code || outcome.signal) return { outcome };
-			const prepared = object(await readPrivate(request + ".prepared"), "prepared domain");
+			const prepared = object$1(await readPrivate(request + ".prepared"), "prepared domain");
 			verifyPreparedOperation(prepared, entry.step, selection.audience);
 			if (prepared.domain === "help") {
 				console.log(prepared.message);
@@ -30860,7 +30870,7 @@ async function createSession(selection, loaded, argv, runtimePath, interrupted =
 }
 async function admitRequest(path, deploymentDir, runtimePath) {
 	if (!/^request-[0-9]+\.json$/.test(basename(path))) fail$1("invalid operation request path");
-	const raw = object(await readPrivate(path), "operation request");
+	const raw = object$1(await readPrivate(path), "operation request");
 	knownKeys(raw, [
 		"version",
 		"kind",
@@ -31033,7 +31043,7 @@ async function runAction(argv, invokedPath, entryUrl) {
 	}
 }
 /** Private bridge admission and single child runner; no public operation/context wrappers. */
-async function main$2(argv, deploymentDir, runtimePath) {
+async function main$3(argv, deploymentDir, runtimePath) {
 	const [command, ...args] = argv;
 	if (command === "capture-env" && args.length === 1) return { code: await captureEnvironment(args[0]) };
 	if (command === "admit" && args.length === 1) return { code: await admitRequest(args[0], deploymentDir, runtimePath) };
@@ -32389,7 +32399,7 @@ var init_esm = __esmMin((() => {
 //#region runtime/zim/registry.ts
 /** Exact channel offers; this registry does not choose hosts or activate Zim. */
 var OfferSchema, zimProviders;
-var init_registry$1 = __esmMin((() => {
+var init_registry$2 = __esmMin((() => {
 	init_dist$2();
 	OfferSchema = Struct({
 		version: Literal(1),
@@ -32578,8 +32588,8 @@ async function planAdministration(request) {
 	const afterView = resolveObservations(view.roots, projected);
 	const afterEntry = afterView.entries[0];
 	const projectedLoad = (source) => {
-		if ((effect.kind === "link" || effect.kind === "rename") && source.winner.path === effect.destination) return load(selected);
-		return load(source);
+		if ((effect.kind === "link" || effect.kind === "rename") && source.winner.path === effect.destination) return load$1(selected);
+		return load$1(source);
 	};
 	const after = state((await projectRegistry(request.domain, policy, afterView, projectedLoad)).records[0], request.domain);
 	if (policy.roots.indexOf(afterEntry?.winner.root ?? "") > index) reason += `; higher layer remains authoritative: ${afterEntry.winner.path}`;
@@ -32689,13 +32699,194 @@ var init_admin = __esmMin((() => {
 	topology = (entry) => JSON.stringify(entry, (_key, value) => value !== null && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value) ?? "missing";
 }));
 //#endregion
+//#region runtime/configs/mcp/contract.ts
+function object(value, label) {
+	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object`);
+	return value;
+}
+function text$1(value, label) {
+	if (typeof value !== "string" || !value.trim() || /[\0\r\n\t]/.test(value)) throw new Error(`invalid ${label}`);
+	return value;
+}
+function capabilities(value) {
+	const raw = object(value, "MCP accepts");
+	if (raw.contract !== "compfuzor.mcp.server/v1" || !Array.isArray(raw.transports) || !raw.transports.length || raw.transports.some((v) => !["local", "remote"].includes(v)) || !Array.isArray(raw.optionalFields) || raw.optionalFields.some((v) => ![
+		"environment",
+		"headers",
+		"cwd"
+	].includes(v)) || ![
+		"none",
+		"native-dollar-env",
+		"rewrite-env"
+	].includes(String(raw.references))) throw new Error("invalid MCP capabilities");
+	return raw;
+}
+function portableRecord(value) {
+	const raw = object(value, "MCP record");
+	const allowed = raw.type === "local" ? [
+		"type",
+		"command",
+		"environment",
+		"cwd"
+	] : raw.type === "remote" ? [
+		"type",
+		"url",
+		"headers"
+	] : [];
+	if (!allowed.length || Object.keys(raw).some((key) => !allowed.includes(key))) throw new Error("invalid portable MCP fields/transport (activation is receiver-owned)");
+	if (raw.type === "local") {
+		if (!Array.isArray(raw.command) || !raw.command.length || raw.command.some((v) => typeof v !== "string") || !raw.command[0]) throw new Error("MCP local command requires nonempty argv");
+		if (raw.cwd !== void 0) text$1(raw.cwd, "MCP cwd");
+	} else text$1(raw.url, "MCP url");
+	for (const key of ["headers", "environment"]) if (raw[key] !== void 0) {
+		if (Object.values(object(raw[key], key)).some((v) => typeof v !== "string")) throw new Error(`MCP ${key} requires string values`);
+	}
+	for (const value of strings$1(raw)) if (value.replace(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, "").includes("${")) throw new Error("unsupported MCP reference form");
+	return raw;
+}
+function strings$1(value) {
+	if (typeof value === "string") return [value];
+	if (value && typeof value === "object") return Object.values(value).flatMap(strings$1);
+	return [];
+}
+function incompatibility(record, accepts) {
+	if (!accepts.transports.includes(record.type)) return `unsupported transport ${record.type}`;
+	for (const field of [
+		"environment",
+		"headers",
+		"cwd"
+	]) if (record[field] !== void 0 && !accepts.optionalFields.includes(field)) return `unsupported field ${field}`;
+	if (accepts.references === "none" && strings$1(record).some((v) => /\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(v))) return "receiver does not support environment references";
+}
+var CONTRACT;
+var init_contract = __esmMin((() => {
+	CONTRACT = "compfuzor.mcp.server/v1";
+}));
+//#endregion
+//#region runtime/configs/mcp/registry.ts
+/** Two small registry domains; selectors bind only after receiver selection. */
+function metadata(raw) {
+	if (raw.version !== 1 || raw.enabled !== void 0 && typeof raw.enabled !== "boolean") throw new Error("invalid MCP descriptor version/participation");
+	const id = text$1(raw.id, "MCP identity");
+	assertId(id);
+	return id;
+}
+function ids(raw) {
+	if (!Array.isArray(raw)) throw new Error("MCP receivers must be null or a list");
+	const result = raw.map((v) => {
+		const id = text$1(v, "receiver ID");
+		assertId(id);
+		return id;
+	});
+	if (new Set(result).size !== result.length) throw new Error("duplicate MCP receiver ID");
+	return result;
+}
+async function selectorPath(selector, descriptor) {
+	return resolvePathSelector(selector, dirname(await realpath(descriptor)), "MCP owner selector");
+}
+/** Validate operative claims against the captured exact independent spec, never CONFIG_DEFAULT. */
+function bindReceiver(receiver, spec) {
+	const { definition, recipe, input, context } = receiver.config;
+	if (spec.identity !== definition) throw new Error("receiver CONFIG definition identity mismatch");
+	const consumer = getConfigContext(spec, context);
+	if (consumer.canonical || consumer.scope !== receiver.audience) throw new Error("receiver requires a noncanonical context of its audience");
+	const canonical = bindContextConfigs(spec, "canonical", [recipe]);
+	const destination = bindContextConfigs(spec, context, [recipe]);
+	const config = canonical.configs[recipe];
+	if (JSON.stringify(config.inputs) !== JSON.stringify(destination.configs[recipe].inputs)) throw new Error("receiver has split input inventories");
+	const inputs = config.inputs.filter((i) => i.name === input);
+	const remote = spec.remotes?.[input];
+	if (inputs.length !== 1 || !remote || remote.config !== recipe || inputs[0].directory !== remote.directory || inputs[0].pattern !== remote.pattern || inputs[0].disabled_suffix !== remote.disabled_suffix) throw new Error("receiver remote binding mismatch");
+	const selected = inputs[0], place = object(selected.place, "MCP placement");
+	if (config.processor !== "json-deep-merge" || place.as !== "object" || !place.at || selected.fuzings) throw new Error("MCP receiver requires object placement/json-deep-merge without fuzings");
+	const subst = selected.envsubst === void 0 ? void 0 : object(selected.envsubst, "MCP envsubst");
+	if (subst?.file || (receiver.accepts.references === "rewrite-env" ? subst?.reference !== "{env:%s}" : subst !== void 0)) throw new Error("MCP receiver reference capability disagrees with envsubst");
+	if (config.inputs.some((i) => i.fuzings)) throw new Error("MCP pilot does not admit fuzings inventory");
+	return {
+		spec: {
+			...canonical,
+			contexts: { canonical: {
+				scope: "system",
+				canonical: true,
+				root: { path: "/" },
+				configs: { [recipe]: {
+					output: { path: config.output },
+					inputs: config.inputs.map((i) => ({ path: String(i.file ?? i.directory) }))
+				} }
+			} }
+		},
+		remote,
+		output: config.output,
+		clientOutput: destination.configs[recipe].output
+	};
+}
+var mcpProviders, mcpConsumers;
+var init_registry$1 = __esmMin((() => {
+	init_model$2();
+	init_context$1();
+	init_contract();
+	mcpProviders = {
+		collection: "configs/mcp/providers.d",
+		identity: (v) => v.id,
+		enabled: (v) => v.enabled !== false,
+		scope: () => void 0,
+		decode(value) {
+			const raw = object(value, "MCP offer"), id = metadata(raw);
+			if (raw.contract !== "compfuzor.mcp.server/v1" || !Array.isArray(raw.records) || !raw.records.length) throw new Error("MCP offer requires contract and records");
+			const records = raw.records.map((value) => {
+				const r = object(value, "MCP offer record"), id = text$1(r.id, "record ID");
+				assertId(id);
+				return {
+					id,
+					source: validatePathSelector(r.source, "MCP source")
+				};
+			});
+			if (new Set(records.map((r) => r.id)).size !== records.length) throw new Error("duplicate MCP record ID");
+			return {
+				version: 1,
+				id,
+				enabled: raw.enabled,
+				contract: CONTRACT,
+				records,
+				receivers: raw.receivers == null ? null : ids(raw.receivers)
+			};
+		}
+	};
+	mcpConsumers = {
+		collection: "configs/mcp/consumers.d",
+		identity: (v) => v.id,
+		enabled: (v) => v.enabled !== false,
+		scope: (v) => v.audience,
+		decode(value) {
+			const raw = object(value, "MCP receiver"), id = metadata(raw), c = object(raw.config, "CONFIG binding");
+			if (!["user", "system"].includes(String(raw.audience)) || raw.registration !== "link") throw new Error("invalid MCP receiver audience/registration");
+			return {
+				version: 1,
+				id,
+				audience: raw.audience,
+				enabled: raw.enabled,
+				accepts: capabilities(raw.accepts),
+				registration: "link",
+				config: {
+					spec: validatePathSelector(c.spec, "CONFIG spec"),
+					runner: validatePathSelector(c.runner, "CONFIG runner"),
+					definition: text$1(c.definition, "definition"),
+					recipe: text$1(c.recipe, "recipe"),
+					input: text$1(c.input, "input"),
+					context: text$1(c.context, "context")
+				}
+			};
+		}
+	};
+}));
+//#endregion
 //#region runtime/cli/registry.ts
 /** Runnable Router inspection/owner-registration frontend. Domain execution remains downstream. */
 var registry_exports = /* @__PURE__ */ __exportAll({
 	REGISTRY_USAGE: () => REGISTRY_USAGE,
-	main: () => main$1
+	main: () => main$2
 });
-async function main$1(argv, env = { ...process.env }) {
+async function main$2(argv, env = { ...process.env }) {
 	if (argv[0] === "complete" && argv[1] === "--") {
 		const words = argv.slice(2);
 		const options = /* @__PURE__ */ new Map([["--collection", "keybinding-consumers"], ["--scope", "user"]]);
@@ -32720,7 +32911,7 @@ async function main$1(argv, env = { ...process.env }) {
 			}
 		}
 		if (!roots.length) options.delete("--write-root");
-		return main$1([
+		return main$2([
 			"complete",
 			...[...options].flatMap(([key, value]) => [key, value]),
 			...roots.flatMap((root) => ["--root", root]),
@@ -32750,9 +32941,12 @@ async function main$1(argv, env = { ...process.env }) {
 	const audience = model.scope;
 	if (!model.root?.length && model["write-root"] !== void 0) throw new Error("--write-root requires explicit --root values");
 	if (model["registry-policy"] && model.root?.length) throw new Error("choose explicit roots or registry policy pair");
-	const pair = model["registry-policy"] ? await bindRegistryPolicies(audience, model["registry-policy"]) : void 0;
-	if (pair && model.collection === "zim-providers") throw new Error("keybinding policy pairs do not select Zim roots");
-	const policy = pair ? model.collection === "keybinding-providers" ? pair.providers : pair.consumers : model.root?.length ? explicitPolicy(audience, model.root, model["write-root"] ?? model.root[0]) : registryPolicy(domain.collection, audience, env);
+	const pair = model["registry-policy"] ? await bindRegistryPolicies(audience, model["registry-policy"], void 0, model.collection.startsWith("config-mcp-") ? {
+		providers: mcpProviders.collection,
+		consumers: mcpConsumers.collection
+	} : void 0) : void 0;
+	if (pair && model.collection === "zim-providers") throw new Error("paired policies do not select Zim roots");
+	const policy = pair ? model.collection.endsWith("-providers") ? pair.providers : pair.consumers : model.root?.length ? explicitPolicy(audience, model.root, model["write-root"] ?? model.root[0]) : registryPolicy(domain.collection, audience, env);
 	if (parsed.route === "/enable" || parsed.route === "/disable" || parsed.route === "/mask" || parsed.route === "/unmask") {
 		const adminAction = adminVerbs.find((verb) => parsed.route === `/${verb}`);
 		const request = {
@@ -32833,14 +33027,15 @@ var init_registry = __esmMin((() => {
 	init_esm();
 	init_dist();
 	init_dist$2();
+	init_registry$3();
 	init_registry$2();
-	init_registry$1();
 	init_policy$1();
 	init_read$1();
 	init_register();
 	init_admin();
 	init_render();
 	init_policy();
+	init_registry$1();
 	definitions = [
 		{
 			name: "keybinding-providers",
@@ -32853,6 +33048,14 @@ var init_registry = __esmMin((() => {
 		{
 			name: "zim-providers",
 			domain: zimProviders
+		},
+		{
+			name: "config-mcp-providers",
+			domain: mcpProviders
+		},
+		{
+			name: "config-mcp-consumers",
+			domain: mcpConsumers
 		}
 	];
 	text = toStandardSchemaV1(String$1);
@@ -32886,7 +33089,7 @@ var init_registry = __esmMin((() => {
 	registryRoute = route(name("registry"), routes(command(name("list"), ...common()), command(name("explain"), argument(name("id"), schema(text)), ...common()), command(name("register"), option(name("source"), schema(text)), ...common()), command(name("status"), option(name("source"), schema(text)), ...common()), administration("enable"), administration("disable"), administration("mask"), administration("unmask"), command(name("complete"), option(name("word"), multiple(), schema(strings)), ...common())));
 	REGISTRY_USAGE = `Registry inspection, owner registration and persistent administration (no native installation)
 node runtime/cli/registry.ts <list|explain ID|register|status|enable ID|disable ID|mask ID|unmask ID|complete> \\
-  --collection <keybinding-providers|keybinding-consumers|zim-providers> --scope <user|system>
+  --collection <keybinding-providers|keybinding-consumers|zim-providers|config-mcp-providers|config-mcp-consumers> --scope <user|system>
   [--root /absolute/low --root /absolute/high --write-root /absolute/low] [--json]
 register/status require --source /absolute/owner/descriptor.json
 Explicit roots replace XDG lookup; write-root must be one of those roots.
@@ -32898,10 +33101,489 @@ complete <bash|zsh|fish|powershell> prints shell setup; complete -- WORDS handle
 Repeated --word values remain available for isolated completion probes.`;
 	argvPath$1 = process.argv[1];
 	if (argvPath$1) Promise.all([realpath(argvPath$1), realpath(fileURLToPath(import.meta.url))]).then(([invoked, module]) => {
-		if (invoked === module) return main$1(process.argv.slice(2)).then((code) => {
+		if (invoked === module) return main$2(process.argv.slice(2)).then((code) => {
 			process.exitCode = code;
 		});
 	});
+}));
+//#endregion
+//#region runtime/configs/mcp/guards.ts
+/** Read-only fixed CONFIG inventory guards, also executed at the native commit boundary. */
+async function inventory(input) {
+	if (input.file) return {
+		input,
+		files: [(await captureFile(input.file)).guard]
+	};
+	const directory = String(input.directory), pattern = String(input.pattern);
+	const parent = await physicalParent(join(directory, ".inventory"));
+	if ((await inspectDeliveryEntry(directory)).kind === "missing") return {
+		input,
+		files: [],
+		parent
+	};
+	const { stdout } = await exec("find", [
+		"-L",
+		directory,
+		"-maxdepth",
+		"1",
+		"(",
+		"-type",
+		"f",
+		"-o",
+		"-type",
+		"l",
+		")",
+		"-name",
+		pattern,
+		"-print0"
+	], { maxBuffer: 16777216 });
+	const suffix = input.disabled_suffix;
+	if (suffix !== void 0 && suffix !== null && typeof suffix !== "string") throw new Error("invalid CONFIG disabled suffix");
+	const paths = stdout.split("\0").filter(Boolean).filter((path) => !suffix || !path.endsWith(suffix)).sort();
+	return {
+		input,
+		parent,
+		files: await Promise.all(paths.map(async (path) => (await captureFile(path)).guard))
+	};
+}
+async function assertInventories(inventories) {
+	for (const expected of inventories) {
+		const current = await inventory(expected.input);
+		if (!isDeepStrictEqual(current, expected)) throw new Error(`CONFIG input inventory changed: ${expected.input.file ?? expected.input.directory}`);
+	}
+}
+async function assertPlan(plan) {
+	await assertFileGuards(plan.files);
+	await assertRegistryGuards(plan.registries);
+	await assertInventories(plan.inventories);
+}
+async function validatePlan(path) {
+	if (!process.env.CONFIG_CANDIDATES_FILE || !process.env.CONFIG_TRANSACTION) throw new Error("MCP guard requires native CONFIG candidate map");
+	const plan = JSON.parse(await readFile(path, "utf8"));
+	if (plan.version !== 1) throw new Error("unsupported MCP guard plan");
+	await assertPlan(plan);
+	if (plan.originalHook) {
+		if (typeof plan.originalHook === "string") await exec("bash", ["-c", plan.originalHook]);
+		else if (Array.isArray(plan.originalHook) && plan.originalHook.every((v) => typeof v === "string") && plan.originalHook.length) await exec(plan.originalHook[0], plan.originalHook.slice(1));
+		else throw new Error("invalid original CONFIG transaction hook");
+	}
+	await assertPlan(plan);
+}
+var exec;
+var init_guards = __esmMin((() => {
+	init_capture$1();
+	init_guard();
+	init_delivery();
+	exec = promisify(execFile);
+}));
+//#endregion
+//#region runtime/configs/mcp/invocation.ts
+/** Fixed pre-effects MCP selection. One existing input batch + native transaction per receiver. */
+async function load(path) {
+	const file = await captureFile(path), text = fileText(file);
+	if (text === void 0) throw new Error(`missing MCP resource: ${path}`);
+	return {
+		file,
+		value: JSON.parse(text)
+	};
+}
+async function boundOffer(offer, descriptor) {
+	return {
+		id: offer.id,
+		contract: offer.contract,
+		receivers: offer.receivers,
+		records: await Promise.all(offer.records.map(async (record) => ({
+			id: record.id,
+			path: await selectorPath(record.source, descriptor)
+		})))
+	};
+}
+function unique(values, label) {
+	if (values && new Set(values).size !== values.length) throw new Error(`duplicate ${label} selection`);
+}
+async function admitMcpOffer(request) {
+	unique(request.targets, "receiver");
+	unique(request.records, "record");
+	const offerPath = resolve(request.offer), loaded = await load(offerPath), offer = mcpProviders.decode(loaded.value);
+	const bound = await boundOffer(offer, offerPath);
+	const pair = await bindRegistryPolicies(request.audience, request.registryPolicy, request.registries, {
+		providers: mcpProviders.collection,
+		consumers: mcpConsumers.collection
+	});
+	const publicationPlan = await planRegistration({
+		domain: mcpProviders,
+		policy: pair.providers,
+		source: offerPath
+	});
+	if (publicationPlan.disposition === "blocked") throw new Error(`provider publication blocked: ${publicationPlan.reason}`);
+	if ([
+		"masked",
+		"invalid",
+		"conflict"
+	].includes(publicationPlan.effective.state)) throw new Error(`provider is ${publicationPlan.effective.state}`);
+	const providers = await inspectRegistry(mcpProviders, pair.providers);
+	if (!providers.complete) throw new Error("incomplete provider registry");
+	const effective = providers.records.find((r) => r.id === offer.id);
+	const files = [loaded.file.guard, ...pair.guards];
+	if (effective) {
+		if (!effective.payload) throw new Error(`provider is ${effective.state}`);
+		if (JSON.stringify(await boundOffer(effective.payload, effective.source.winner.path)) !== JSON.stringify(bound)) throw new Error("effective provider redirects owned operative offer");
+		files.push((await captureFile(effective.source.winner.path)).guard);
+	}
+	if ((offer.enabled === false || effective?.state === "disabled") && !request.forceEnable) throw new Error("provider disabled; use --force-enable");
+	const requestedRecords = request.records ?? bound.records.map((r) => r.id);
+	if (!requestedRecords.length || requestedRecords.some((id) => !bound.records.some((r) => r.id === id))) throw new Error("unknown/empty selected MCP record set");
+	const records = [];
+	for (const id of requestedRecords) {
+		const selected = bound.records.find((r) => r.id === id), loaded = await load(selected.path);
+		files.push(loaded.file.guard);
+		records.push({
+			id,
+			source: await realpath(selected.path),
+			value: portableRecord(loaded.value),
+			hash: loaded.file.guard.hash
+		});
+	}
+	if (request.targets && offer.receivers && request.targets.some((id) => !offer.receivers.includes(id))) throw new Error("target outside authored receiver subset");
+	const explicit = request.targets ?? offer.receivers;
+	const snapshot = await inspectRegistry(mcpConsumers, pair.consumers);
+	if (!snapshot.complete) throw new Error("incomplete consumer registry");
+	for (const r of snapshot.records) if (["invalid", "conflict"].includes(r.state)) throw new Error(`receiver ${r.id} is ${r.state}: ${r.error ?? "invalid declaration"}`);
+	const candidates = explicit ? explicit.map((id) => lookup$1(snapshot, id)) : [...snapshot.records].sort((a, b) => a.id.localeCompare(b.id));
+	const members = [], skipped = [];
+	const registries = [publicationPlan.expectation];
+	for (const record of candidates) {
+		if (record.state === "masked" || record.state === "disabled" && !request.forceEnable) {
+			if (explicit) throw new Error(`receiver ${record.id} is ${record.state}`);
+			skipped.push({
+				id: record.id,
+				reason: record.state
+			});
+			continue;
+		}
+		if (!record.payload) throw new Error(`unusable receiver ${record.id}`);
+		const receiver = record.payload;
+		if (receiver.audience !== request.audience) throw new Error("receiver audience mismatch");
+		const descriptor = await load(record.source.winner.path);
+		if (JSON.stringify(mcpConsumers.decode(descriptor.value)) !== JSON.stringify(receiver)) throw new Error("receiver changed during admission");
+		const specFile = await load(await selectorPath(receiver.config.spec, record.source.winner.path));
+		const binding = bindReceiver(receiver, specFile.value);
+		const reason = records.map((r) => {
+			const unsupported = incompatibility(r.value, receiver.accepts);
+			if (unsupported) return unsupported;
+			try {
+				validateName(binding.remote, record.id, r.id + ".json");
+			} catch (error) {
+				return error instanceof Error ? error.message : String(error);
+			}
+		}).find(Boolean);
+		if (reason) {
+			if (explicit) throw new Error(`receiver ${record.id}: ${reason}`);
+			skipped.push({
+				id: record.id,
+				reason
+			});
+			continue;
+		}
+		const runner = await selectorPath(receiver.config.runner, record.source.winner.path);
+		const recipe = receiver.config.recipe;
+		const leaf = text$1(binding.spec.configs[recipe].leaf ?? join(dirname(runner), "../internal/config", recipe), "CONFIG leaf");
+		const ownFiles = [
+			descriptor.file.guard,
+			specFile.file.guard,
+			(await captureFile(runner)).guard,
+			(await captureFile(leaf)).guard
+		];
+		if (!ownFiles[2].hash || !ownFiles[3].hash) throw new Error(`receiver ${record.id} missing runner/leaf`);
+		const registrations = [], slotGuards = [], replacements = /* @__PURE__ */ new Map();
+		for (const r of records) {
+			const name = r.id + ".json";
+			validateName(binding.remote, record.id, name);
+			const slots = await inspect(binding.remote, record.id, name), previous = slots.active ?? slots.disabled;
+			if (previous && await realpath(previous.path) !== r.source) throw new Error(`foreign MCP source collision: ${record.id}/${name}: ${previous.target} versus ${r.source}`);
+			const destination = join(binding.remote.directory, name), suffix = binding.remote.disabled_suffix ?? void 0;
+			const chosen = !!slots.disabled || !previous && !!initialSuffix(binding.remote) ? destination + suffix : destination;
+			registrations.push({
+				source: r.source,
+				destination,
+				strategy: "link",
+				disabledSuffix: suffix,
+				initiallyDisabled: !!initialSuffix(binding.remote)
+			});
+			for (const path of [destination, ...suffix ? [destination + suffix] : []]) {
+				const guard = (await captureFile(path)).guard;
+				slotGuards.push(guard);
+				replacements.set(path, path === chosen ? {
+					path,
+					parent: guard.parent,
+					kind: "symlink",
+					target: r.source,
+					hash: r.hash
+				} : guard);
+			}
+		}
+		const inventories = await Promise.all(binding.spec.configs[recipe].inputs.map(inventory));
+		const afterInventories = inventories.map((inv) => {
+			const updated = inv.files.filter((f) => !replacements.has(f.path));
+			if (inv.input.directory === binding.remote.directory) for (const r of registrations) {
+				const f = replacements.get(r.destination);
+				if (f.kind !== "missing") updated.push(f);
+			}
+			return {
+				...inv,
+				files: updated.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+			};
+		});
+		const guard = registryGuard(pair.consumers, record.source);
+		registries.push(guard);
+		const client = await inspectDeliveryEntry(binding.clientOutput);
+		members.push({
+			id: record.id,
+			originalState: record.state,
+			forced: record.state === "disabled",
+			spec: binding.spec,
+			recipe,
+			runner,
+			output: binding.output,
+			clientOutput: binding.clientOutput,
+			clientRepresentation: client.kind === "symlink" ? "symlink (may observe canonical updates)" : client.kind,
+			registrations,
+			before: {
+				version: 1,
+				files: [...ownFiles, ...slotGuards],
+				registries: [guard],
+				inventories
+			},
+			after: {
+				version: 1,
+				files: [...ownFiles, ...replacements.values()],
+				registries: [guard],
+				inventories: afterInventories,
+				originalHook: binding.spec.transaction_validate
+			}
+		});
+	}
+	if (members.length > 128) throw new Error("MCP receiver batch exceeds bound");
+	for (let i = 0; i < members.length; i++) {
+		const member = members[i];
+		await preflightInputBatch(member.registrations);
+		for (const reg of member.registrations) for (const r of records) if (await pathsSharePhysicalEntry(reg.destination, r.source)) throw new Error("MCP input aliases donor");
+		for (let j = 0; j < i; j++) {
+			const other = members[j];
+			if (await pathsSharePhysicalDirectory(dirname(member.registrations[0].destination), dirname(other.registrations[0].destination)) || await pathsSharePhysicalEntry(member.output, other.output)) throw new Error("MCP receivers alias canonical input/output ownership");
+		}
+		for (const other of members) for (const inv of other.before.inventories) {
+			if (inv.input.directory && await pathsSharePhysicalDirectory(dirname(member.output), inv.input.directory)) throw new Error("MCP canonical output overlaps a selected input directory");
+			for (const file of inv.files) if (await pathsSharePhysicalEntry(member.output, file.path)) throw new Error("MCP canonical output aliases selected CONFIG input");
+		}
+		for (const other of members) for (const reg of other.registrations) for (const path of [
+			reg.destination,
+			...reg.disabledSuffix ? [reg.destination + reg.disabledSuffix] : [],
+			reg.source
+		]) if (await pathsSharePhysicalEntry(member.output, path)) throw new Error("MCP canonical output aliases input/source");
+	}
+	const batch = {
+		version: 1,
+		kind: "mcp-batch",
+		audience: request.audience,
+		offer: offer.id,
+		records: requestedRecords,
+		members,
+		skipped,
+		files,
+		registries,
+		publication: {
+			source: offerPath,
+			policy: pair.providers,
+			plan: publicationPlan
+		}
+	};
+	await assertFileGuards(files);
+	await assertRegistryGuards(registries);
+	for (const m of members) await assertPlan(m.before);
+	return batch;
+}
+async function runMcpOffer(batch, validatorCommand) {
+	await assertFileGuards(batch.files);
+	await assertRegistryGuards(batch.registries);
+	for (const m of batch.members) await assertPlan(m.before);
+	await applyRegistration({
+		domain: mcpProviders,
+		source: batch.publication.source,
+		policy: batch.publication.policy
+	}, batch.publication.plan);
+	const results = [];
+	for (const member of batch.members) {
+		let workspace;
+		let committed = false;
+		try {
+			await assertFileGuards(batch.files);
+			await assertRegistryGuards(batch.registries);
+			await assertPlan(member.before);
+			workspace = await mkdtemp(join(tmpdir(), "mcp-guard-"));
+			const outcome = await withInputBatch(member.registrations, async () => {
+				const plan = {
+					...member.after,
+					files: [...member.after.files, ...batch.files],
+					registries: batch.registries
+				};
+				await assertPlan(plan);
+				const path = join(workspace, "plan.json");
+				await writeFile(path, JSON.stringify(plan), { mode: 384 });
+				const outcome = await runAssemblyResult({
+					spec: {
+						...member.spec,
+						transaction_validate: [
+							...validatorCommand,
+							"validate",
+							"--plan",
+							path
+						].map(shellQuote).join(" ")
+					},
+					contextName: "canonical",
+					names: [member.recipe],
+					runner: member.runner,
+					stdio: "pipe"
+				});
+				committed = outcome.code === 0;
+				return outcome;
+			}, { success: (result) => result.code === 0 });
+			if (outcome.code) throw new Error(`CONFIG transaction failed (${outcome.code}): ${outcome.stderr.toString().trim()}`);
+			results.push({
+				id: member.id,
+				status: "updated",
+				clientRepresentation: member.clientRepresentation
+			});
+		} catch (error) {
+			results.push({
+				id: member.id,
+				status: committed ? "uncertain" : "failed",
+				clientRepresentation: member.clientRepresentation,
+				error: error instanceof Error ? error.message : String(error)
+			});
+		} finally {
+			if (workspace) try {
+				await rm(workspace, {
+					recursive: true,
+					force: true
+				});
+			} catch (error) {
+				const result = results[results.length - 1];
+				result.status = committed ? "uncertain" : "failed";
+				result.error = `${result.error ?? ""} guard workspace cleanup failed: ${String(error)}; inspect before retry`;
+			}
+		}
+	}
+	return {
+		code: results.some((r) => r.status !== "updated") ? 1 : 0,
+		results
+	};
+}
+var init_invocation = __esmMin((() => {
+	init_capture$1();
+	init_registration();
+	init_assembly();
+	init_operations();
+	init_delivery();
+	init_render();
+	init_pair();
+	init_read$1();
+	init_guard();
+	init_register();
+	init_registry$1();
+	init_contract();
+	init_guards();
+}));
+//#endregion
+//#region runtime/configs/mcp/cli.ts
+/** Public direct pilot; generated ordinary action admission is a later slice. */
+var cli_exports = /* @__PURE__ */ __exportAll({ main: () => main$1 });
+async function main$1(argv, validatorCommand) {
+	const [command, ...args] = argv;
+	if (command === "validate") {
+		const { values } = parseArgs({
+			args,
+			options: { plan: { type: "string" } }
+		});
+		if (!values.plan) throw new Error("MCP validation requires --plan");
+		await validatePlan(values.plan);
+		return 0;
+	}
+	if (!command || command === "--help") {
+		console.log("mcp install-offer --offer PATH --scope user|system [--target ID ...] [--record ID ...] [--force-enable] [--registry-policy PATH] [--dry-run] [--json]");
+		return 0;
+	}
+	if (command !== "install-offer") throw new Error("unknown MCP command");
+	const { values } = parseArgs({
+		args,
+		options: {
+			offer: { type: "string" },
+			scope: {
+				type: "string",
+				default: "user"
+			},
+			target: {
+				type: "string",
+				multiple: true
+			},
+			record: {
+				type: "string",
+				multiple: true
+			},
+			"registry-policy": { type: "string" },
+			"force-enable": { type: "boolean" },
+			"dry-run": { type: "boolean" },
+			json: { type: "boolean" }
+		}
+	});
+	if (!values.offer || !["user", "system"].includes(values.scope)) throw new Error("MCP requires offer and valid scope");
+	const batch = await admitMcpOffer({
+		offer: values.offer,
+		audience: values.scope,
+		targets: values.target,
+		records: values.record,
+		forceEnable: values["force-enable"],
+		registryPolicy: values["registry-policy"]
+	});
+	const plan = {
+		version: 1,
+		offer: batch.offer,
+		audience: batch.audience,
+		records: batch.records,
+		skipped: batch.skipped,
+		receivers: batch.members.map((m) => ({
+			id: m.id,
+			forced: m.forced,
+			definition: m.spec.identity,
+			recipe: m.recipe,
+			inputs: m.registrations.map((r) => r.destination),
+			output: m.output,
+			clientOutput: m.clientOutput,
+			clientRepresentation: m.clientRepresentation
+		}))
+	};
+	if (values["dry-run"]) {
+		console.log(JSON.stringify({
+			...plan,
+			dryRun: true,
+			nativeValidation: "not run"
+		}, null, 2));
+		return 0;
+	}
+	const result = await runMcpOffer(batch, validatorCommand);
+	console.log(values.json ? JSON.stringify({
+		...plan,
+		...result
+	}, null, 2) : [
+		...result.results.map((r) => `${r.id}\t${r.status}\t${r.clientRepresentation}${r.error ? `\t${r.error}` : ""}`),
+		...batch.skipped.map((s) => `${s.id}\tskipped\t${s.reason}`),
+		`deliveries: ${result.results.length}`
+	].join("\n"));
+	return result.code;
+}
+var init_cli = __esmMin((() => {
+	init_invocation();
+	init_guards();
 }));
 //#endregion
 //#region files/runtime/compfuzor-runtime.ts
@@ -32909,7 +33591,7 @@ Repeated --word values remain available for isolated completion probes.`;
 init_runtime();
 const RUNTIME_NAME = "compfuzor-runtime.mjs";
 const RUNTIME_SOURCE_NAME = "compfuzor-runtime.ts";
-const USAGE = `Usage: compfuzor-runtime.mjs <registry|catalog|config|config-remote|flow|links|zim|keybindings|actions> ...
+const USAGE = `Usage: compfuzor-runtime.mjs <registry|mcp|catalog|config|config-remote|flow|links|zim|keybindings|actions> ...
 
 Ordinary deployments invoke this multicall runtime through stable domain
 aliases such as config/command.mjs, config-remote.mjs, links.mjs, and
@@ -32960,7 +33642,7 @@ async function selectedDomain(argvPath, argv) {
 	}
 	if (basename(argvPath) !== RUNTIME_NAME && basename(argvPath) !== RUNTIME_SOURCE_NAME) fail(`unknown Compfuzor runtime alias: ${basename(argvPath)}\n${USAGE}`);
 	const [domain, ...domainArgv] = argv;
-	if (domain !== "catalog" && domain !== "registry" && domain !== "config" && domain !== "config-remote" && domain !== "config-fuzings" && domain !== "flow" && domain !== "links" && domain !== "zim" && domain !== "keybindings" && domain !== "actions") fail(USAGE);
+	if (domain !== "catalog" && domain !== "registry" && domain !== "mcp" && domain !== "config" && domain !== "config-remote" && domain !== "config-fuzings" && domain !== "flow" && domain !== "links" && domain !== "zim" && domain !== "keybindings" && domain !== "actions") fail(USAGE);
 	return {
 		domain,
 		argv: domainArgv,
@@ -32980,18 +33662,26 @@ async function runDomain(domain, argv, invokedAs, deploymentDir) {
 			const { main: runRegistry } = await Promise.resolve().then(() => (init_registry(), registry_exports));
 			return await runRegistry(argv);
 		}
-		if (domain === "catalog") return await main$7(argv, deploymentDir);
-		if (domain === "flow") return await main$6(argv, deploymentDir);
+		if (domain === "mcp") {
+			const { main: runMcp } = await Promise.resolve().then(() => (init_cli(), cli_exports));
+			return await runMcp(argv, [
+				process.execPath,
+				fileURLToPath(import.meta.url),
+				"mcp"
+			]);
+		}
+		if (domain === "catalog") return await main$8(argv, deploymentDir);
+		if (domain === "flow") return await main$7(argv, deploymentDir);
 		if (domain === "actions") {
-			const outcome = await main$2(argv, deploymentDir, fileURLToPath(import.meta.url));
+			const outcome = await main$3(argv, deploymentDir, fileURLToPath(import.meta.url));
 			if (outcome.signal) process.kill(process.pid, outcome.signal);
 			return outcome.code;
 		}
-		if (domain === "config") return await main$9(argv, deploymentDir, invokedAs);
-		if (domain === "config-fuzings") return await main$10(argv);
-		if (domain === "links") return await main$5(argv, deploymentDir);
-		if (domain === "zim") return await main$4(argv, deploymentDir);
-		if (domain === "keybindings") return await main$3(argv, {
+		if (domain === "config") return await main$10(argv, deploymentDir, invokedAs);
+		if (domain === "config-fuzings") return await main$11(argv);
+		if (domain === "links") return await main$6(argv, deploymentDir);
+		if (domain === "zim") return await main$5(argv, deploymentDir);
+		if (domain === "keybindings") return await main$4(argv, {
 			runner: resolve(deploymentDir, "bin/config/run.sh"),
 			validatorCommand: [
 				process.execPath,
@@ -33000,7 +33690,7 @@ async function runDomain(domain, argv, invokedAs, deploymentDir) {
 				"validate"
 			]
 		});
-		await main$8(argv, deploymentDir);
+		await main$9(argv, deploymentDir);
 		return 0;
 	} catch (error) {
 		if (domain === "config-remote") {

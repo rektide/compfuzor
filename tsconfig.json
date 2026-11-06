@@ -16,6 +16,7 @@
   "include": [
     "runtime/**/*.ts",
     "tests/registry-discovery/**/*.ts",
+    "tests/config-registry/**/*.ts",
     "files/actions/**/*.ts",
     "files/catalog/**/*.ts",
     "files/flow/**/*.ts",

@@ -17,4 +17,4 @@
               _config_defaults | resolve, CONFIG_DEFAULT | default(None)) |
          config_receivers_compile(lookup('template_value', CONFIG_RECEIVERS | default({})), ETC, BINS_DIR,
               lookup('template_value', MCP_REGISTRY_POLICY | default(None))) }}
-  when: CONFIGS is defined or CONFIG_DEFINITIONS is defined
+  when: CONFIGS is defined or CONFIG_DEFINITIONS is defined or CONFIG_RECEIVERS is defined
