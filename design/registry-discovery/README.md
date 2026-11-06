@@ -57,6 +57,12 @@
 
 ## CONFIG receiver extension
 
+- [Declared CONFIG file offers and receivers](/doc/config/file-contracts.md)
+  — shared generation for exact owned files and receiving inputs, adopted by both
+  tmux managers and Resurrect/Continuum; passive registration through the existing CLI.
+- [Tmux declaration checkpoint](/design/config-registry/tmux-declarations0.gpt61sol.md)
+  — verified declaration-only implementation and MCP compiler reuse; file delivery
+  still uses the existing explicit host operation.
 - [First usable MCP registry build](/design/config-registry/implementation0.gpt61sol.md)
   — implemented opt-in packaging, passive registration and guarded multi-client
   delivery through CONFIG transactions; generated install integration remains later work.
