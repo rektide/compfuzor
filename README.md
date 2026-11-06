@@ -4,7 +4,7 @@ title: Compfuzor Toolkit
 description: Toolkit entry point and reading map for host-configuration playbooks and subsystems.
 resource: /README.md
 status: active
-modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-06}
 sources:
   - resource: opencode://ses_ea4f8ada0ffewNWIOJfvKurc66
     title: tidy-tiger — publish term-preserver and settle its /opt rust deployment
@@ -14,6 +14,8 @@ sources:
     title: Add the btrfs image-delivery and root-slot toolkit reading map
   - resource: opencode://ses_e5258aa44fferj6FGQtHxF4dpc
     title: quick-eagle — add the proposed shared-backup subsystem assessment to the storage reading map
+  - resource: opencode://ses_e50822272ffe0ONdBETFZqUM3F
+    title: sunny-garden — add the offline photo backup map toolkit to the storage reading map
 ---
 
 # Compfuzor Toolkit
@@ -47,6 +49,9 @@ filesystems, services, packages, and kernel state.
 - [Shared backup jobs proposal](/design/backup/draft0.gpt61sol.md): assessment of
   the k3s/OpenCode helpers and a proposed capture/verify/deliver subsystem;
   application recovery stays native. Design only, not an installed capability.
+- [Offline photo backup maps and fclones](/doc/fclones/README.md): SHA-256
+  destination maps, offline comparisons across drives, and scoped refreshes;
+  historical content membership, not current recoverability verification.
 
 ## Terminal tools and Rust delivery
 

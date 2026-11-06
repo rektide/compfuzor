@@ -31,6 +31,8 @@
     "files/sidepkg/**/*.ts",
     "files/grub/**/*.ts",
     "tests/grub/**/*.ts",
+    "files/fclones/**/*.ts",
+    "tests/fclones/**/*.ts",
     "tests/sidepkg/**/*.ts",
     "files/opencode/backup.ts",
     "files/config-remote/**/*.ts",
