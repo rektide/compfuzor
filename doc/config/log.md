@@ -13,6 +13,25 @@ Installation still reads the original template with the same exact envsubst
 allow-list/environment; status compares render output to `--read`. Literal paths,
 runtime dollar expressions, channel policies and paired failure behavior remain.
 
+Verification: upstream's 82 new render CLI cases pass; its full suite passes
+532 tests with four workers and a 30-second per-test allowance (the unrestricted
+run hit five-second process-load timeouts). Upstream check/build and both built
+entrypoint byte/error/side-effect probes pass. Compfuzor's 10 Zim tests, runtime
+build, Zim context compiler, 96 fragment assertions, owned-file formatting/lint,
+typecheck, registry lint and remaining check scripts pass; `zim.opt.pb` passes
+syntax-check. Full `pnpm check` stops on formatting in unchanged
+`runtime/registry/README.md`, left outside this change.
+
+The full isolated `zim_consumer.test.py` lifecycle reaches its existing
+`source_loader` assertion (lines 226/553), then fails: it deletes `init.zsh` and
+expects startup to rebuild it. The promoted template already forbids startup
+rebuilds. A focused replay using **pre-change `49880141` templates** confirms
+old managed-block projection and render-only output are identical for both
+channels, and both warn about the missing cache without creating it or sourcing
+the controller. This is a stale fixture expectation, not a new rendering
+difference; no startup policy was reverted and no unrelated fixture migration
+was included. Replays and logs are under `.test-agent/zim-substitution/`.
+
 Adoption requires the upstream implementation (prepared package/CLI version
 **1.3.0**) before the rebuilt Compfuzor runtime is deployed. No package was
 published, repository pushed, live playbook rerendered, deployment changed, or
