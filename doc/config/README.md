@@ -7,6 +7,8 @@ status: active
 modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-06}
 updated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-11-06}
 sources:
+  - resource: opencode://ses_e509da877ffeYq3fM5EX3ClEXo
+    title: Connect completed upstream render-input adoption and removal of temporary Zim projection blocks
   - resource: opencode://ses_e50b545f2ffeyg1TXcCL6XtVnO
     title: Connect passive CONFIG file offer and receiver authoring with real tmux adoption
   - resource: opencode://ses_e51416895ffen14P5TPyt5lkOg
@@ -83,7 +85,9 @@ configuration for a selected consumer context.
   and the distinction between assembled deployment config and live user config.
 - [Simplification plan](/doc/config/simplification.md) — candid account of the
   remaining accidental complexity and the deletion-oriented route out; direct
-  CONFIG emission and Zim's custom substitution engine deletion are implemented.
+  CONFIG emission, Zim's custom renderer deletion, and target-free upstream
+  projection are implemented. The latter requires block-in-file's render-input
+  implementation (prepared as 1.3.0) before runtime deployment.
 - [Named actions and keybindings](/doc/config/keybindings.md) — first TypeScript
   processor slice, per-binding native/include material, and boundaries before
   compositor installation; no live cutover yet.

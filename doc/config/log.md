@@ -2,6 +2,26 @@
 
 ## 2026-11-06
 
+### Zim render-only projection — repository verification only
+
+Upstream block-in-file now provides `--render-input` through the same preparation
+function as ordinary installation, with exact stdout and no target effects.
+Compfuzor captures it directly, syntax-checks the bytes through `zsh -n` stdin,
+and joins both channel preflights before either loader can change. The projection
+temporary directory, managed-block install/readback, and cleanup are gone.
+Installation still reads the original template with the same exact envsubst
+allow-list/environment; status compares render output to `--read`. Literal paths,
+runtime dollar expressions, channel policies and paired failure behavior remain.
+
+Adoption requires the upstream implementation (prepared package/CLI version
+**1.3.0**) before the rebuilt Compfuzor runtime is deployed. No package was
+published, repository pushed, live playbook rerendered, deployment changed, or
+live startup file/cache touched. Tests use disposable repository scratch roots.
+See the [simplification account](/doc/config/simplification.md#1-delete-the-custom-zim-substitution-engine)
+and [upstream contract](file:///home/rektide/src/block-in-file/doc/render-input.md).
+Ticket: upstream `bif-render-input`.
+Session: [cosmic-rocket](opencode://ses_e509da877ffeYq3fM5EX3ClEXo).
+
 ### Gen2 promotion: ordinary `mise.opt.pb`/`zim.opt.pb` own the verified behavior
 
 The ordinary-name promotion landed in source. `zim.opt.pb` keeps its named

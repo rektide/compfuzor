@@ -6,10 +6,12 @@ resource: /doc/config/simplification.md
 tags: [compfuzor, config, zim, block-in-file, vite-plus, simplification]
 status: draft
 generated: { by: model:unknown, at: 2026-09-13 }
-modified: { by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05 }
+modified: { by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-11-06 }
 verified: { by: unverified }
 stale_after: 2026-10-13
 sources:
+  - resource: opencode://ses_e509da877ffeYq3fM5EX3ClEXo
+    title: Implement upstream render-input and remove Zim temporary projection blocks while preserving paired preflight and direct-template installation
   - resource: opencode://ses_e53aca82fffevaNEXyE5i6VBwu
     title: Replace Zim token substitution with upstream block-in-file projection and verify both loader variants
   - resource: /tests/zim/activation.test.ts
@@ -52,13 +54,14 @@ Everything else is open to deletion.
 
 ## 1. Delete the custom Zim substitution engine
 
-**Completed in the repository on 2026-11-05; no live deployment in this pass.**
+**Custom renderer deleted on 2026-11-05; temporary projection eliminated on
+2026-11-06. Repository verification only; no live deployment in either pass.**
 [`activation.ts`](/files/zim/activation.ts) no longer implements the custom
 `@@ZIM_*@@` language: token scanning, cardinality checks, replacement loops,
 unknown-token checks, and template-newline normalization are deleted.
 
-Both [`zim.opt.pb`](/zim.opt.pb) and [`zim2.opt.pb`](/zim2.opt.pb) now use ordinary
-unbraced `$COMPFUZOR_ZIM_TEMPLATE_*` placeholders. Compfuzor supplies five
+The promoted [`zim.opt.pb`](/zim.opt.pb) loader templates use ordinary unbraced
+`$COMPFUZOR_ZIM_TEMPLATE_*` placeholders. Compfuzor supplies five
 Zsh-quoted values (cache home, config output, legacy pattern, controller, and
 emergency module) through the child environment. `block-in-file
 --envsubst=non-recursive` expands only those exact supplied names, using its
@@ -68,23 +71,29 @@ the upstream implementation's braced-then-unbraced replacement stages revisiting
 literal dollar expressions inserted inside quoted paths.
 
 Install and status share the same upstream arguments and environment. Projection
-uses an isolated temporary block, `zsh -n`, then `block-in-file --read`; both
-channels finish projection and cleanup before installation can touch either
-loader. Actual installation reads the template directly through `block-in-file`,
-not a rendered payload over stdin: upstream stdin line reading otherwise
-normalizes line endings. Status compares upstream-extracted bytes and never
-rewrites the live loader. Temporary projection files are removed on success and
-failure. The two playbooks' distinct startup/cache policies remain unchanged.
+now captures `block-in-file --render-input` stdout and passes those exact bytes
+to `zsh -n` stdin. Both channels finish render/syntax preflight before installation
+can touch either loader. The temporary directory, managed-block staging, readback
+subprocess, and cleanup are deleted. Actual installation still reads the template
+file directly with the same arguments/environment, not a rendered payload over
+stdin: upstream stdin line reading normalizes line endings and drops the final
+separator. Status compares projected bytes with `--read` and never rewrites the
+live loader. Startup/cache behavior is unchanged.
 
-The cost is extra subprocesses and temporary files during install/status, not
-shell startup. A future upstream render-only operation could remove that cost;
-Compfuzor should not reintroduce its own renderer to do so.
+This requires the upstream render-input implementation, prepared as block-in-file
+**1.3.0**, before deploying the rebuilt runtime. The operation shares install's
+preparation function; Compfuzor has not acquired another renderer. The
+[upstream contract](file:///home/rektide/src/block-in-file/doc/render-input.md)
+documents target-free behavior, option restrictions and native stdin semantics.
+Upstream ticket: `bif-render-input`.
 
 [`tests/zim/activation.test.ts`](/tests/zim/activation.test.ts) covers both actual
-playbook templates, quote/space/backslash/dollar-bearing paths, hostile inherited
+channel templates, quote/space/backslash/dollar-bearing paths, hostile inherited
 variables, channel overrides, anonymous zimenv cleanup, emergency and legacy
 paths, install/status byte agreement, newline boundaries, and missing/malformed
-templates leaving both loaders unchanged. The real-Ansible
+templates leaving both loaders unchanged. It also verifies the two render-only
+invocations precede installation and proves install/status need no writable
+projection temporary directory. The real-Ansible
 [consumer lifecycle fixture](/tests/integration/zim_consumer.test.py) exercises
 user and explicit system contexts and the packaged runtime.
 
