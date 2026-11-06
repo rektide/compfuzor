@@ -29,6 +29,7 @@ export interface Extension {
   readonly id: string;
   readonly runtime: typeof runtimeIdentity;
   readonly requires: readonly string[];
+  readonly resources?: readonly string[];
   readonly register: (
     context: ExtensionContext,
   ) => Effect.Effect<Contribution, unknown, import("effect").Scope.Scope>;
@@ -41,6 +42,7 @@ const Contract = Schema.Struct({
     effect: Schema.Unknown,
   }),
   requires: Schema.Array(Schema.String),
+  resources: Schema.optional(Schema.Array(Schema.String)),
   register: Schema.declare((value): value is Extension["register"] => Predicate.isFunction(value)),
 });
 

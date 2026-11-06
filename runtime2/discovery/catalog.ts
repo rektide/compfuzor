@@ -29,6 +29,10 @@ export interface CatalogEntry {
 
 /** Heterogeneous erasure occurs only at the discovery boundary. Native calls stay typed. */
 export class Catalog {
+  readonly alive: () => boolean;
+  constructor(alive: () => boolean = () => true) {
+    this.alive = alive;
+  }
   readonly definitions = new Map<string, CatalogEntry>();
   add<I, A, O, E, R>(
     definition: Program<I, A, O, E, R>,
@@ -42,14 +46,20 @@ export class Catalog {
       ...annotation,
       protocols: [...definition.protocols.values.keys()],
       admit: (calls, input, binding, membership) =>
-        decode(definition.request, input).pipe(
+        Effect.suspend(() =>
+          this.alive()
+            ? decode(definition.request, input)
+            : Effect.fail(fault("catalog", "host-closed", definition.id)),
+        ).pipe(
           Effect.flatMap((request) => calls.admit(definition, request, { binding, membership })),
           Effect.provideContext((provided[0] ?? Context.empty()) as Context.Context<R>),
           Effect.map((ticket) => ({
             ...ticket,
-            execute: ticket.execute.pipe(
-              Effect.provideContext((provided[0] ?? Context.empty()) as Context.Context<R>),
-            ),
+            execute: Effect.suspend(() =>
+              this.alive()
+                ? ticket.execute
+                : Effect.fail(fault("catalog", "host-closed", definition.id)),
+            ).pipe(Effect.provideContext((provided[0] ?? Context.empty()) as Context.Context<R>)),
           })),
         ),
     });

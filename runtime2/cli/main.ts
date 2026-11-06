@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 import { Effect } from "effect";
-import { NodeRuntime } from "@effect/platform-node";
 import { realpath, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { type Binding } from "../core/binding.ts";
+import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+import { type Binding, type Provider } from "../core/binding.ts";
 import { fault, io, decode } from "../core/fault.ts";
 import { readHistory } from "../core/session.ts";
-import { bootstrapSource, loadSourceProvider } from "../provider/source.ts";
+import { bootstrapSource } from "../provider/source.ts";
+import { loadProvider } from "../provider/descriptor.ts";
 import { publish, loadPublication } from "../discovery/publication.ts";
 import { select, admitCollection, executeCollection } from "../discovery/catalog.ts";
 import { loadExtension } from "../discovery/modules.ts";
 import { inspectCandidate, listCandidates } from "../config/recovery.ts";
 import { assembleHost } from "../host/assembly.ts";
-import { type Extension } from "../host/contract.ts";
+import { type Extension, capabilities, runtimeIdentity, checkExtension } from "../host/contract.ts";
 import { HostManifest } from "../host/manifest.ts";
 export { withSession } from "../host/session.ts";
 
@@ -27,6 +28,7 @@ export interface BuiltinModule {
 export const main = Effect.fn("runtime2.cli")(function* (
   argv: readonly string[],
   builtins: Readonly<Record<string, BuiltinModule>> = {},
+  suppliedProvider?: Provider,
 ) {
   const args = [...argv];
   const option = (name: string): string | undefined => {
@@ -57,6 +59,21 @@ export const main = Effect.fn("runtime2.cli")(function* (
   }
   while (args.includes("--module")) modules.push(option("--module")!);
   const command = args.shift() ?? "help";
+  if (command === "handshake") {
+    for (const file of modules) {
+      const module = builtins[file];
+      if (module) yield* checkExtension(module.extension);
+      else if (!suppliedProvider) yield* loadExtension(file);
+      else return yield* fault("module", "outside-retained-closure", file);
+    }
+    return yield* print({
+      abi: runtimeIdentity.abi,
+      capabilities,
+      effect: "4.0.0-rc.118",
+      modules: [...new Set([...Object.keys(builtins), ...modules])],
+      provider: suppliedProvider ?? null,
+    });
+  }
   if (command === "help")
     return yield* print({
       commands: [
@@ -74,11 +91,25 @@ export const main = Effect.fn("runtime2.cli")(function* (
         "Empty native host. Explicit modules and bindings; no default workshop, live activation or crash replay.",
     });
   if (command === "bootstrap") {
+    if (suppliedProvider?.resources.profile === "retained")
+      return yield* fault(
+        "provider",
+        "source-bootstrap-only",
+        "Build retained providers from a source host with provider/pack.ts",
+      );
     const destination = args.shift();
     if (!destination) return yield* fault("cli", "missing-destination", "bootstrap DESTINATION");
     const dependencies =
       dependenciesOption ??
-      (yield* io("provider", "dependencies", () => realpath(path.join(source, "../node_modules"))));
+      (yield* io("provider", "dependencies", async () => {
+        try {
+          await realpath(path.join(source, "node_modules/effect/package.json"));
+          return await realpath(path.join(source, "node_modules"));
+        } catch (cause) {
+          if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause;
+          return await realpath(path.join(source, "../node_modules"));
+        }
+      }));
     return yield* print(
       yield* bootstrapSource({
         source,
@@ -95,6 +126,18 @@ export const main = Effect.fn("runtime2.cli")(function* (
         async () => JSON.parse(await readFile(hostPath, "utf8")) as unknown,
       ).pipe(Effect.flatMap((raw) => decode(HostManifest, raw)))
     : undefined;
+  if (manifest?.publication) {
+    const published = yield* loadPublication(manifest.publication.root, {
+      generation: manifest.publication.generation,
+      local: false,
+    });
+    if (
+      path.resolve(hostPath!) !== path.join(published.physical, "host.json") ||
+      !isDeepStrictEqual(published.binding, manifest.binding) ||
+      !isDeepStrictEqual(published.generated, manifest.members)
+    )
+      return yield* fault("host", "publication-mismatch", hostPath!);
+  }
   if (
     manifest &&
     (targetOption ||
@@ -115,17 +158,30 @@ export const main = Effect.fn("runtime2.cli")(function* (
       "explicit-target-required",
       "Supply --target ROOT or --host FILE; implementation paths never choose workloads",
     );
+  const descriptor = providerPath ? yield* loadProvider(providerPath) : undefined;
+  if (
+    descriptor &&
+    (descriptor.guarantee !== "copied-source/shared-dependencies" ||
+      path.resolve(descriptor.provider.root) !== path.resolve(source))
+  )
+    return yield* fault("provider", "not-current-host", providerPath!);
   const provider =
     manifest?.binding.provider ??
-    (providerPath
-      ? (yield* loadSourceProvider(providerPath)).provider
-      : {
+    (descriptor
+      ? descriptor.provider
+      : (suppliedProvider ?? {
           id: "runtime2/editable-source",
           revision: "editable/unretained",
           root: source,
-          protocol: "runtime2/source-v1" as const,
+          protocol: "runtime2/native-v2" as const,
           resources: { node: process.execPath },
-        });
+        }));
+  if (
+    manifest &&
+    suppliedProvider &&
+    !isDeepStrictEqual(manifest.binding.provider, suppliedProvider)
+  )
+    return yield* fault("host", "provider-mismatch", manifest.binding.provider.id);
   const binding: Binding = manifest?.binding ?? {
     provider,
     workload: workloadOption
@@ -157,6 +213,8 @@ export const main = Effect.fn("runtime2.cli")(function* (
           verify: Effect.void,
         };
       }
+      if (suppliedProvider?.resources.profile === "retained")
+        return yield* fault("module", "outside-retained-closure", reference.file);
       const module = yield* loadExtension(reference.file);
       if (reference.digest && module.observation.digest !== reference.digest)
         return yield* fault("module", "changed-entry", reference.file);
@@ -184,7 +242,12 @@ export const main = Effect.fn("runtime2.cli")(function* (
   if (command === "publish")
     return yield* print(
       yield* publish(publication, binding, host.members, {
-        launcher: { node: process.execPath, entry: fileURLToPath(import.meta.url) },
+        launcher: {
+          node: process.execPath,
+          entry:
+            suppliedProvider?.resources.entry ??
+            fileURLToPath(new URL("./entry.ts", import.meta.url)),
+        },
         modules: loaded.map((module) => module.reference),
       }),
     );
@@ -238,13 +301,3 @@ export const main = Effect.fn("runtime2.cli")(function* (
     path.join(target, ".runtime2/history.jsonl"),
   );
 });
-
-if (process.argv[1])
-  void realpath(process.argv[1]).then((entry) => {
-    if (pathToFileURL(entry).href === import.meta.url)
-      NodeRuntime.runMain(
-        Effect.scoped(main(process.argv.slice(2))).pipe(
-          Effect.tapError((error) => Effect.sync(() => console.error(error))),
-        ),
-      );
-  });

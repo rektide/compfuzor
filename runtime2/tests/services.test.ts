@@ -5,6 +5,7 @@ import { WorkflowEngine } from "effect/workflow";
 import { openSession } from "../core/session.ts";
 import { admitted, Invocation, program } from "../core/program.ts";
 import { operations } from "../config/operations.ts";
+import { activityProgram } from "../core/activity.ts";
 import { concat, resource, text } from "../config/resource.ts";
 import { binding, temporary } from "./support.ts";
 
@@ -31,6 +32,38 @@ const lookup = program({
       if (name === "missing") return yield* new MissingComponent({ name });
       return `${repository.prefix}/${name}/${(yield* Invocation).binding.target.id}`;
     }),
+});
+
+void test("typed Activity errors retain the domain tag and do not retry a failing service call", async () => {
+  let attempts = 0;
+  const activity = activityProgram({
+    id: "test/domain-activity",
+    description: "Domain error through a real Activity",
+    request: Schema.Null,
+    admission: Schema.Null,
+    result: Schema.String,
+    error: MissingComponent,
+    admit: (request) => Effect.succeed(admitted(request)),
+    body: () =>
+      Effect.gen(function* () {
+        yield* Repository;
+        attempts++;
+        return yield* new MissingComponent({ name: "activity" });
+      }),
+  });
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const session = yield* openSession({ binding: binding("/tmp/opencode/typed-activity") });
+        const value = yield* session.invoke(activity, null).pipe(
+          Effect.catchTag("MissingComponent", (error) => Effect.succeed(error.name)),
+          Effect.provideService(Repository, { prefix: "typed", alive: () => true }),
+        );
+        assert.equal(value, "activity");
+      }),
+    ).pipe(Effect.provide(WorkflowEngine.layerMemory)),
+  );
+  assert.equal(attempts, 1);
 });
 
 void test("domain services are occurrence-local; typed imported errors survive native encoding", async () => {

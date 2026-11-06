@@ -1,8 +1,18 @@
 import { Effect, Schema } from "effect";
-import { mkdir, writeFile, rename, symlink, realpath, readdir, readFile } from "node:fs/promises";
+import {
+  mkdir,
+  writeFile,
+  rename,
+  symlink,
+  realpath,
+  readdir,
+  readFile,
+  lstat,
+  chmod,
+} from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { Binding } from "../core/binding.ts";
+import { Binding, within } from "../core/binding.ts";
 import { decode, fault, io } from "../core/fault.ts";
 import { digest } from "../files/snapshot.ts";
 import { Membership } from "./catalog.ts";
@@ -13,6 +23,11 @@ const Manifest = Schema.Struct({
   generation: Schema.String,
   binding: Binding,
   members: Schema.Array(Schema.Struct({ file: Schema.String, digest: Schema.String })),
+  executables: Schema.optional(
+    Schema.Array(
+      Schema.Struct({ file: Schema.String, digest: Schema.String, mode: Schema.Number }),
+    ),
+  ),
 });
 export interface Publication {
   readonly generation: string;
@@ -30,7 +45,9 @@ export const publish = Effect.fn("publication.publish")(function* (
   input: readonly Membership[],
   executable?: { readonly launcher: Launcher; readonly modules: HostManifest["modules"] },
 ) {
-  const members = yield* decode(Schema.Array(Membership), input);
+  const members = (yield* decode(Schema.Array(Membership), input)).toSorted(
+    (a, b) => a.rank - b.rank || a.id.localeCompare(b.id),
+  );
   const names = new Set<string>();
   for (const item of members) {
     if (names.has(item.id)) return yield* fault("publication", "duplicate-member", item.id);
@@ -41,6 +58,7 @@ export const publish = Effect.fn("publication.publish")(function* (
   const temporary = path.join(base, `.staging-${generation}`);
   const physical = path.join(base, generation);
   const entries: { file: string; digest: string }[] = [];
+  const executables: { file: string; digest: string; mode: number }[] = [];
   yield* io("publication", "stage", async () => {
     await mkdir(path.join(temporary, "actions.d"), { recursive: true });
     await mkdir(path.join(root, "local.d"), { recursive: true });
@@ -51,30 +69,36 @@ export const publish = Effect.fn("publication.publish")(function* (
       entries.push({ file, digest: digest(content) });
     }
     if (executable) {
+      const retain = async (file: string, content: string, mode: number) => {
+        await writeFile(path.join(temporary, file), content, { mode });
+        await chmod(path.join(temporary, file), mode);
+        executables.push({ file, digest: digest(content), mode });
+      };
       const bound = path.join(physical, "host.json");
-      await writeFile(
-        path.join(temporary, "host.json"),
-        `${JSON.stringify({ version: 2, binding, modules: executable.modules, members }, null, 2)}\n`,
+      await retain(
+        "host.json",
+        `${JSON.stringify({ version: 2, publication: { root: path.resolve(root), generation }, binding, modules: executable.modules, members }, null, 2)}\n`,
+        0o600,
       );
       await mkdir(path.join(temporary, "members.d"));
       await mkdir(path.join(temporary, "bin"));
       const launch = `#!/bin/sh\nexec ${quote(executable.launcher.node)} ${quote(executable.launcher.entry)} --host ${quote(bound)}`;
       for (const member of members)
-        await writeFile(
-          path.join(temporary, "members.d", encodeURIComponent(member.id)),
+        await retain(
+          path.join("members.d", encodeURIComponent(member.id)),
           `${launch} member ${quote(member.id)} "$@"\n`,
-          { mode: 0o755 },
+          0o700,
         );
       for (const collection of new Set(members.map((member) => member.collection)))
-        await writeFile(
-          path.join(temporary, "bin", encodeURIComponent(collection)),
+        await retain(
+          path.join("bin", encodeURIComponent(collection)),
           `${launch} run ${quote(collection)} "$@"\n`,
-          { mode: 0o755 },
+          0o700,
         );
     }
     await writeFile(
       path.join(temporary, "manifest.json"),
-      `${JSON.stringify({ version: 1, generation, binding, members: entries }, null, 2)}\n`,
+      `${JSON.stringify({ version: 1, generation, binding, members: entries, executables }, null, 2)}\n`,
     );
     await rename(temporary, physical);
     const pointer = path.join(root, `.current-${generation}`);
@@ -84,8 +108,19 @@ export const publish = Effect.fn("publication.publish")(function* (
   return { generation, physical };
 });
 
-export const loadPublication = Effect.fn("publication.load")(function* (root: string) {
-  const physical = yield* io("publication", "resolve", () => realpath(path.join(root, "current")));
+export const loadPublication = Effect.fn("publication.load")(function* (
+  root: string,
+  options: { readonly generation?: string; readonly local?: boolean } = {},
+) {
+  if (options.generation && path.basename(options.generation) !== options.generation)
+    return yield* fault("publication", "invalid-generation", options.generation);
+  const physical = yield* io("publication", "resolve", () =>
+    realpath(
+      options.generation
+        ? path.join(root, "generations", options.generation)
+        : path.join(root, "current"),
+    ),
+  );
   const content = yield* io("publication", "manifest", () =>
     readFile(path.join(physical, "manifest.json"), "utf8"),
   );
@@ -94,6 +129,33 @@ export const loadPublication = Effect.fn("publication.load")(function* (root: st
     "parse",
     async () => JSON.parse(content) as unknown,
   ).pipe(Effect.flatMap((value) => decode(Manifest, value)));
+  if (options.generation && manifest.generation !== options.generation)
+    return yield* fault("publication", "generation-mismatch", physical);
+  for (const entry of manifest.executables ?? []) {
+    const file = within(physical, entry.file);
+    const observed = yield* io("publication", "read-generated-entry", async () => ({
+      info: await lstat(file),
+      bytes: await readFile(file),
+    }));
+    if (
+      !observed.info.isFile() ||
+      (observed.info.mode & 0o777) !== entry.mode ||
+      digest(observed.bytes) !== entry.digest
+    )
+      return yield* fault("publication", "changed-generated-entry", entry.file);
+  }
+  if (manifest.executables?.length) {
+    const actual = ["host.json"];
+    for (const directory of ["bin", "members.d"])
+      actual.push(
+        ...(yield* io("publication", "entry-inventory", () =>
+          readdir(path.join(physical, directory)),
+        )).map((file) => path.join(directory, file)),
+      );
+    const expected = new Set(manifest.executables.map((entry) => entry.file));
+    if (actual.length !== expected.size || actual.some((file) => !expected.has(file)))
+      return yield* fault("publication", "unexpected-executable-entry", physical);
+  }
   const generated: Membership[] = [];
   const seenFiles = new Set<string>();
   for (const entry of manifest.members) {
@@ -117,7 +179,10 @@ export const loadPublication = Effect.fn("publication.load")(function* (root: st
   if (actual.length !== seenFiles.size || actual.some((file) => !seenFiles.has(file)))
     return yield* fault("publication", "unexpected-generated-member", physical);
   const local: Membership[] = [];
-  const localFiles = yield* io("publication", "local", () => readdir(path.join(root, "local.d")));
+  const localFiles =
+    options.local === false
+      ? []
+      : yield* io("publication", "local", () => readdir(path.join(root, "local.d")));
   for (const file of localFiles.sort()) {
     if (!file.endsWith(".json")) continue;
     const bytes = yield* io("publication", "local-member", () =>

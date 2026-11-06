@@ -7,7 +7,7 @@ export const binding = (root: string): Binding => ({
     id: "runtime2-test",
     root: "/provider/is/not/the/workload",
     revision: "source",
-    protocol: "runtime2/source-v1",
+    protocol: "runtime2/native-v2",
     resources: {},
   },
   workload: null,

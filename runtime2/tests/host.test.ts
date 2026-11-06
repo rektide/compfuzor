@@ -69,7 +69,7 @@ void test("published member and broad/narrow executables share explicit binding,
     const directory = path.join(root, "publication");
     const first = await Effect.runPromise(
       publish(directory, selected, members, {
-        launcher: { node: process.execPath, entry: path.join(sourceRoot, "cli/main.ts") },
+        launcher: { node: process.execPath, entry: path.join(sourceRoot, "cli/entry.ts") },
         modules: [{ file: moduleFile, digest: observed.digest }],
       }),
     );
@@ -88,7 +88,7 @@ void test("published member and broad/narrow executables share explicit binding,
     assert.equal(broad.length, 1);
     await Effect.runPromise(
       publish(directory, selected, [], {
-        launcher: { node: process.execPath, entry: path.join(sourceRoot, "cli/main.ts") },
+        launcher: { node: process.execPath, entry: path.join(sourceRoot, "cli/entry.ts") },
         modules: [],
       }),
     );
@@ -119,7 +119,7 @@ void test("published member and broad/narrow executables share explicit binding,
       ),
     );
     assert.notEqual(rejected.code, 0);
-    assert.match(rejected.stdout + rejected.stderr, /changed-entry/);
+    assert.match(rejected.stdout + rejected.stderr, /changed-generated-entry/);
   } finally {
     await cleanup();
   }

@@ -214,8 +214,14 @@ export const composeImage = program({
   admission: Schema.Struct({ selected: Schema.Array(Schema.String), image: ImageAddress }),
   result: ImageResult,
   error: Schema.Union([ProjectIssue, UnknownProfile]),
-  admit: (selected) =>
+  admit: (selected, context) =>
     Effect.gen(function* () {
+      if (!context.binding.execution.tools.cc || !context.binding.execution.tools["unit-validator"])
+        return yield* fault(
+          "components",
+          "missing-tools",
+          "Bind cc and unit-validator before admitting image composition",
+        );
       const image = yield* ImageTarget;
       return admitted(
         { selected, image },

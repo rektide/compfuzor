@@ -48,7 +48,7 @@ export const fixture = async (root: string, profile = "release") => {
       id: "editable-components",
       revision: "unretained",
       root: path.resolve("runtime2"),
-      protocol: "runtime2/source-v1",
+      protocol: "runtime2/native-v2",
       resources: {},
     },
     workload: { id: "independent-project", root: workload },

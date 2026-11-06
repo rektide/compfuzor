@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Option } from "effect";
 import { fixture } from "../examples/components.ts";
 import { extension } from "../components/module.ts";
 import { composeImage, ImageResult, planComponents } from "../components/programs.ts";
@@ -10,6 +10,7 @@ import { repositoryLayer } from "../components/repository.ts";
 import { assembleHost } from "../host/assembly.ts";
 import { withSession } from "../host/session.ts";
 import { decode } from "../core/fault.ts";
+import { Fault } from "../core/fault.ts";
 import { checkedProcess } from "../execution/process.ts";
 import { temporary } from "./support.ts";
 
@@ -79,6 +80,52 @@ void test("config-fed discovered child workloads build real products and validat
       ),
     );
     await assert.rejects(access(path.join(binding.target.root, "offline-image/usr/bin/unused")));
+  } finally {
+    await cleanup();
+  }
+});
+
+void test("image validator failure retains published offline material with partial effects, not fictional rollback or activation", async () => {
+  const { root, cleanup } = await temporary();
+  try {
+    const selected = await fixture(root);
+    const binding = {
+      ...selected,
+      execution: {
+        ...selected.execution,
+        tools: { ...selected.execution.tools, "unit-validator": "/bin/false" },
+      },
+    };
+    const failure = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* assembleHost(binding, [extension]);
+          return yield* host.withSession((session) =>
+            Effect.exit(
+              host.catalog
+                .admit(session, composeImage.id, ["database"])
+                .pipe(Effect.flatMap((ticket) => ticket.execute)),
+            ),
+          );
+        }),
+      ),
+    );
+    assert.ok(Exit.isFailure(failure));
+    if (Exit.isFailure(failure)) {
+      const error = Option.getOrUndefined(Cause.findErrorOption(failure.cause));
+      assert.ok(error instanceof Fault);
+      assert.equal(error.effects, "partial");
+      assert.equal(error.code, "validation-after-publication");
+    }
+    await access(path.join(binding.target.root, "offline-image/usr/bin/database"));
+    await access(
+      path.join(binding.target.root, "offline-image/usr/lib/systemd/system/database.service"),
+    );
+    await assert.rejects(
+      access(
+        path.join(binding.target.root, "offline-image/etc/systemd/system/multi-user.target.wants"),
+      ),
+    );
   } finally {
     await cleanup();
   }

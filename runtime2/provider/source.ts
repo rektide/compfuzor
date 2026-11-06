@@ -22,6 +22,9 @@ export const bootstrapSource = Effect.fn("provider.bootstrapSource")(function* (
   readonly node: string;
   readonly dependencies: string;
 }) {
+  const tail = path.relative(path.resolve(options.source), path.resolve(options.destination));
+  if (!tail || (!tail.startsWith(`..${path.sep}`) && tail !== ".." && !path.isAbsolute(tail)))
+    return yield* fault("provider", "recursive-destination", options.destination);
   const revision = randomUUID();
   const root = path.join(options.destination, "generations", revision);
   const dependencyRoot = yield* io("provider", "dependencies", () =>
@@ -39,25 +42,15 @@ export const bootstrapSource = Effect.fn("provider.bootstrapSource")(function* (
     return yield* fault("provider", "effect-abi", effectPackage.version);
   yield* io("provider", "copy-source", async () => {
     await mkdir(root, { recursive: true });
-    for (const directory of [
-      "core",
-      "host",
-      "files",
-      "execution",
-      "materials",
-      "config",
-      "builds",
-      "receivers",
-      "discovery",
-      "provider",
-      "examples",
-      "cli",
-    ]) {
-      await cp(path.join(options.source, directory), path.join(root, directory), {
-        recursive: true,
-        errorOnExist: true,
-      });
-    }
+    await cp(options.source, root, {
+      recursive: true,
+      errorOnExist: true,
+      filter: (file) =>
+        !path
+          .relative(options.source, file)
+          .split(path.sep)
+          .some((part) => ["node_modules", "tests", "design", ".git", ".jj"].includes(part)),
+    });
     await writeFile(path.join(root, "package.json"), '{"type":"module","private":true}\n');
     await symlink(dependencyRoot, path.join(root, "node_modules"));
   });
@@ -66,11 +59,11 @@ export const bootstrapSource = Effect.fn("provider.bootstrapSource")(function* (
       id: "runtime2/source",
       revision,
       root,
-      protocol: "runtime2/source-v1" as const,
+      protocol: "runtime2/native-v2" as const,
       resources: { effect: path.join(dependencyRoot, "effect"), node: options.node },
     },
     node: options.node,
-    entry: path.join(root, "cli/main.ts"),
+    entry: path.join(root, "cli/entry.ts"),
     dependencies: dependencyRoot,
     guarantee: "copied-source/shared-dependencies" as const,
   };

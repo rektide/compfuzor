@@ -6,6 +6,8 @@ import { decode, fault } from "../core/fault.ts";
 import { Catalog, Membership } from "../discovery/catalog.ts";
 import { type Extension, checkExtension } from "./contract.ts";
 import { withSession } from "./session.ts";
+import { AbsolutePath } from "../core/binding.ts";
+import { snapshot } from "../files/snapshot.ts";
 
 export const assembleHost = Effect.fn("host.assemble")(function* (
   binding: Binding,
@@ -17,7 +19,7 @@ export const assembleHost = Effect.fn("host.assemble")(function* (
       active = false;
     }),
   );
-  const catalog = new Catalog();
+  const catalog = new Catalog(() => active);
   const members: Membership[] = [];
   const init: Initializer[] = [];
   const seen = new Set<string>();
@@ -26,6 +28,14 @@ export const assembleHost = Effect.fn("host.assemble")(function* (
   for (const module of checked) {
     if (seen.has(module.id)) return yield* fault("host", "duplicate-module", module.id);
     seen.add(module.id);
+    for (const key of module.resources ?? []) {
+      const file = yield* decode(AbsolutePath, binding.provider.resources[key]);
+      const observed = yield* snapshot(file);
+      if (!observed.exists)
+        return yield* fault("module", "missing-resource", `${module.id}: ${key}`);
+    }
+  }
+  for (const module of checked) {
     const contribution = yield* module.register({ catalog, binding });
     members.push(...(yield* decode(Schema.Array(Membership), contribution.members)));
     init.push(...(contribution.init ?? []));

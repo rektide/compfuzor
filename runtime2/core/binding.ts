@@ -10,7 +10,7 @@ export const Provider = Schema.Struct({
   id: Schema.String,
   revision: Schema.String,
   root: AbsolutePath,
-  protocol: Schema.Literal("runtime2/source-v1"),
+  protocol: Schema.Literal("runtime2/native-v2"),
   resources: Schema.Record(Schema.String, Schema.String),
 });
 export type Provider = typeof Provider.Type;
