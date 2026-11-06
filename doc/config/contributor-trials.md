@@ -267,7 +267,7 @@ deliberate no-op in those shells.
 
 ### Surfaced decisions and follow-ups
 
-- **Declared-unavailable gate (2026-11-06 correction, commit recorded
+- **Declared-unavailable gate (2026-11-06 correction, commits recorded
   below).** Review found the conservative installers' skip condition too
   narrow: `mise which` fails identically for an UNDECLARED tool and a
   DECLARED-but-not-installed one (inspected on the current CLI:
@@ -279,18 +279,32 @@ deliberate no-op in those shells.
   declared-but-unavailable → exit 1 with the actionable remedy
   (`mise install <declared name>` installs the existing selection
   without rewriting config); only a truly undeclared tool reaches the
-  bootstrap default. The grep matches the tool under any backend alias
-  because in this JSON only tool keys are followed by `:`. Fail-loud was
-  chosen over auto-`mise install` per checkpoint preference.
+  bootstrap default. Fail-loud was chosen over auto-`mise install` per
+  checkpoint preference. A second review pass closed an observation
+  hole in the gate itself: the inventory is captured in a variable with
+  an explicit error path (a failed or empty `mise ls` exits nonzero as a
+  FAILED OBSERVATION — distinct from a missing declaration — with mise
+  stderr retained), and the match runs against the captured output via
+  a here-string so no producer pipe exists (under the bin template's
+  `pipefail`, a `grep -q` early exit could SIGPIPE `mise ls` and reject
+  a legitimate match on large inventories). The key match is a
+  name-shape heuristic qualified to the inspected inventory — it covers
+  the commissioned key forms (`pnpm`, `npm:pnpm`, bare `atuin`) and
+  `backend:tool` keys of the same inspected shape, and is not a
+  semantic alias resolver; bare-name filtered queries are known-lossy
+  (`mise ls --current pnpm --json` returns `[]` despite a configured
+  `npm:pnpm`) and are not used.
   Fixtures (receipts `~/.local/state/compfuzor/contributor-trials/
   declgate/`, recorded-mock `mise` with genuine `ls` passthrough):
   pnpm `npm:pnpm=12.6.0` unavailable and atuin `atuin=18.20.0`
   unavailable both exited 1 with config bytes UNCHANGED and mise call
   logs of exactly `which` + `ls --current --json` — no `use`, no
   `install`, no download; undeclared fixtures still selected
-  `use -g npm:pnpm` / `use -g atuin` (recorded, not executed); live
-  healthy paths preserve-skip; statuses and shared installs unchanged
-  (no fixture version was ever installed).
+  `use -g npm:pnpm` / `use -g atuin` (recorded, not executed); the
+  simulated-inventory-failure fixtures exited 1 with the failure's
+  stderr visible, "refusing to guess", config bytes UNCHANGED, and no
+  `use`/`install` calls; live healthy paths preserve-skip; statuses and
+  shared installs unchanged (no fixture version was ever installed).
 - Hook order: with the host module at 55, init runs before
   syntax-highlighting/autosuggestions (85), so zsh-syntax-highlighting
   wraps atuin's widgets. The guard makes this coexistence safe and the

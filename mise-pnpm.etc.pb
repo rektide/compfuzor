@@ -75,10 +75,27 @@
           # the read-only listing before touching anything: an existing
           # selection whose binary is missing must never fall through to
           # `mise use`, which would reset the operator's pin/backend
-          # (e.g. npm:pnpm 12.7.0 -> latest). The grep matches the tool
-          # under any backend alias (pnpm, npm:pnpm, aqua:pnpm, ...): in
-          # this JSON only tool keys are followed by ':'.
-          if mise ls --current --json 2>/dev/null | grep -Eq '"([^"]*:)?pnpm" *:'; then
+          # (e.g. npm:pnpm 12.7.0 -> latest). A missing declaration is
+          # distinct from a FAILED observation: the inventory is captured
+          # (no producer pipe -- under pipefail a grep -q early exit can
+          # SIGPIPE mise ls and reject a legitimate match), mise ls
+          # failure or empty output exits nonzero instead of reading as
+          # "undeclared", and mise ls stderr passes through unswallowed.
+          if ! inventory="$(mise ls --current --json)"; then
+            echo "mise-pnpm: failed to inspect the selected config under MISE_CONFIG_DIR=$MISE_CONFIG_DIR (mise ls exited nonzero); refusing to guess whether pnpm is declared -- no declaration was changed" >&2
+            exit 1
+          fi
+          if [ -z "$inventory" ]; then
+            echo "mise-pnpm: mise ls returned no inventory under MISE_CONFIG_DIR=$MISE_CONFIG_DIR; refusing to guess whether pnpm is declared -- no declaration was changed" >&2
+            exit 1
+          fi
+          # Name-shape heuristic qualified to the inspected inventory:
+          # matches the tool key exactly as observed for this
+          # deployment's commissioned paths (`pnpm`, `npm:pnpm`) and
+          # backend-qualified keys of the same inspected `backend:tool`
+          # shape; it is not a semantic alias resolver. Only tool keys
+          # are followed by ':' in this JSON.
+          if grep -Eq '"([^"]*:)?pnpm" *:' <<<"$inventory"; then
             echo "mise-pnpm: pnpm is declared under MISE_CONFIG_DIR=$MISE_CONFIG_DIR but its binary is not installed; refusing to rewrite the declaration. Remedy: mise install <declared pnpm name> (e.g. mise install npm:pnpm) installs the existing selection without changing config" >&2
             exit 1
           fi
