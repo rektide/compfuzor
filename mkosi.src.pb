@@ -122,6 +122,7 @@
       - mkosi.images/disk
       - mkosi.images/disk/mkosi.repart
       - mkosi.images/disk/mkosi.extra/usr/local/bin
+      - mkosi.profiles/btrfs
       - mkosi.toolkit/mkosi.extra/usr/local/bin
       - mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/bin
       - mkosi.toolkit/mkosi.extra/opt/repart-main/bin
@@ -133,6 +134,12 @@
     ETC_FILES:
       - name: pkgs.txt
         content: "{{ lookup('template', '../../files/_pkgs') }}"
+      # Main-level profiles can carry universal build settings while remaining
+      # independently selectable/composable with other profiles.
+      - name: mkosi.profiles/btrfs/mkosi.conf
+        content: |
+          [Build]
+          UseSubvolumes=yes
       # --- config-driven multi-build (mkosi.conf + mkosi.images/) ---
       # Main config: universal settings (Distribution/Release/Repositories and
       # Output*/Cache* are main-image-only). Format=none = no main artifact;
@@ -337,10 +344,9 @@
           Output=mkosi-oci
       # console: headless mid tier -- same pkgset machinery, Format=directory
       # (no repart/GPT; builds unprivileged) feeding the btrfs-native
-      # machined path. image.sh requests UseSubvolumes=yes for this variant;
-      # that universal option belongs on the main invocation, not here.
-      # mise has no Debian package;
-      # its static release binary lands via mkosi.postinst.
+      # machined path. image.sh selects the btrfs profile for this variant;
+      # its universal UseSubvolumes setting belongs at main level, not here.
+      # mise has no Debian package; its binary lands via mkosi.postinst.
       - name: mkosi.images/console/mkosi.conf
         content: |
           [Output]
@@ -537,8 +543,8 @@
           CopyFiles=/:/
           MountPoint=/:compress=zstd,noatime,lazytime
       # Tree-model output: the same desktop (pkgsets, postinst) as a
-      # directory-shaped BTRFS SUBVOLUME -- image.sh requests native mkosi
-      # UseSubvolumes=yes. No dated deployment slot is required to build.
+      # directory-shaped BTRFS SUBVOLUME -- image.sh selects the native
+      # btrfs profile (UseSubvolumes=yes). No deployment slot is required.
       # Boots nothing by itself: consumers replicate/install/personalize
       # it separately. Deliberate parity
       # with the raw variant above -- same DESKTOP_PKGSETS loop.
@@ -674,10 +680,9 @@
           variant=""; [ "$#" -gt 0 ] && { variant="$1"; shift; }
           [ "$variant" = disk ] || set -- --repart-offline=yes "$@"
           # A build subvolume is independent of a deployment root slot.
-          # UseSubvolumes is UNIVERSAL: set it on this mkosi invocation,
-          # never in a subimage config. Explicit yes fails rather than
-          # silently falling back when workspace/output cannot use btrfs.
-          case "$variant" in console|desktop-tree) set -- --use-subvolumes=yes "$@" ;; esac
+          # The main-level btrfs profile carries universal UseSubvolumes=yes;
+          # additional caller profiles compose through mkosi's native parser.
+          case "$variant" in console|desktop-tree) set -- --profile=btrfs "$@" ;; esac
           # console/desktop postinsts fetch the mise release from github.com:
           # the sandbox has no DNS by default (apt only works through the
           # apt-cacher, which resolves hostnames for its clients).
@@ -742,13 +747,15 @@
 
       ## config-driven multi-build (`etc/mkosi.conf` + `etc/mkosi.images/`)
 
-      `image.sh console` and `image.sh desktop-tree` request mkosi's native
-      `--use-subvolumes=yes`: their roots/outputs are btrfs subvolumes, not
-      dated deployment slots. Workspace and output locations must support btrfs
-      subvolumes; failure is an error rather than a plain-directory fallback.
-      Direct mkosi invocations must supply that universal flag themselves.
+      `image.sh console` and `image.sh desktop-tree` select the native `btrfs`
+      profile (`mkosi.profiles/btrfs/mkosi.conf`, `UseSubvolumes=yes`): their
+      roots/outputs are btrfs subvolumes, not dated deployment slots. Workspace
+      and output locations must support btrfs subvolumes; failure is an error
+      rather than a plain-directory fallback. Select it directly with
+      `mkosi --profile=btrfs`, or compose it with other profiles. It carries a
+      universal build setting, so it applies across the selected build graph.
       These builds inherit the backing filesystem's compression policy; this
-      flag neither selects a compression level nor remounts the host.
+      profile neither selects a compression level nor remounts the host.
 
       `image.sh` drives the mkosi config tree in `etc/`:
 

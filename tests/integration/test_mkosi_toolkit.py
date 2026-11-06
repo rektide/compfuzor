@@ -109,8 +109,17 @@ print(json.dumps([dict(Image=c.image, Packages=c.packages,
         assert "systemd-repart" in config["Packages"]
 
 
-def test_native_directory_build_flag_and_no_plain_directory_fallback(rendered, tmp_path):
+@pytest.mark.parametrize("profiles", [
+    ["--profile=btrfs"],
+    ["--profile=btrfs,extra"],
+    ["--profile=btrfs", "--profile=extra"],
+])
+def test_native_btrfs_profile_and_no_plain_directory_fallback(rendered, tmp_path, profiles):
     _, _, etc = rendered
+    extra = etc / "mkosi.profiles/extra/mkosi.conf"
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    extra.write_text("[Build]\nIncremental=no\n")
+    assert (etc / "mkosi.profiles/btrfs/mkosi.conf").read_text().strip() == "[Build]\nUseSubvolumes=yes"
     script = """
 import json, sys
 from pathlib import Path
@@ -120,7 +129,7 @@ _, _, images = parse_config(sys.argv[1:], resources=Path(mkosi.__file__).parent 
 print(json.dumps({c.image: c.use_subvolumes.name for c in images}))
 """
     result = run("python3", "-c", script, "-C", str(etc),
-                 "--use-subvolumes=yes", "--dependency", "console",
+                 *profiles, "--dependency", "console",
                  "--dependency", "desktop-tree", "summary")
     assert result.returncode == 0, result.stderr
     configs = json.loads(result.stdout)
@@ -174,7 +183,8 @@ exit 9
     assert "20261105" in (capture / "mkosi.images/disk/mkosi.repart/50-root.conf").read_text()
     assert "--with-network=yes" in Path(str(capture) + ".args").read_text()
     args = Path(str(capture) + ".args").read_text().splitlines()
-    assert ("--use-subvolumes=yes" in args) == (variant in ("console", "desktop-tree"))
+    assert ("--profile=btrfs" in args) == (variant in ("console", "desktop-tree"))
+    assert "--use-subvolumes=yes" not in args
 
 
 def test_image_wrapper_refuses_stale_overlays_without_deleting_them(rendered):

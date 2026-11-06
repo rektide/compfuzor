@@ -7,7 +7,7 @@ status: draft
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-06}
 sources:
   - resource: opencode://ses_e5f71206effeDzieTUO8ZOUuzg
-    title: Build slot/image tools with independent reviews, then distinguish simple native build subvolumes from richer deployment workflows
+    title: Build slot/image tools with independent reviews, then adopt a native btrfs build profile separate from richer deployment workflows
   - resource: /mkosi.src.pb
     title: Portable desktop-tree build and disk-image configuration
   - resource: /files/mkosi/machine-install.ts
@@ -20,6 +20,8 @@ sources:
     title: Implemented slot preparation, installation methods, and completion-record safeguards
   - resource: /doc/mkosi/toolkit.md
     title: Shared image include, private TypeScript runtime, generic compression processors, and isolated packaging checks
+  - resource: /tests/integration/test_mkosi_toolkit.py
+    title: Native profile composition, directory-build profile selection, and fail-closed subvolume behavior
   - resource: opencode://ses_e5377d8a3ffeXcHbgs6h58nZDi
     title: Independent midway and final scope reviews, plus confirmation that the empty-slot activation blocker was resolved
 ---
@@ -60,16 +62,18 @@ filesystem's slot rack.
 ## Build an OS subvolume first
 
 `bin/image.sh console` and `bin/image.sh desktop-tree` request mkosi's native
-`--use-subvolumes=yes`. Mkosi creates build roots as btrfs subvolumes and uses
-snapshots for tree copies where possible; the directory-format output is a
+`btrfs` profile, which sets `UseSubvolumes=yes`. Mkosi creates build roots as
+btrfs subvolumes and uses snapshots for tree copies where possible; the output is a
 subvolume. There is no slot preparation, deployment date, or root-mount change
 in this operation. Workspace and output locations need btrfs support; explicit
 `yes` rejects failure rather than silently producing an ordinary directory.
 
-This option is universal in mkosi, so the wrapper passes it on the main
-invocation rather than putting it in a subimage's config. For direct mkosi
-usage, supply `--use-subvolumes=yes` yourself. Other wrapper variants keep their
-existing behavior. A later explicit CLI override can still change the setting.
+The profile lives at `mkosi.profiles/btrfs/mkosi.conf` and is independently
+selectable with `mkosi --profile=btrfs`, including alongside other profiles.
+`UseSubvolumes` is universal in mkosi: a main-level profile works and applies
+across the selected build graph; an individual subimage cannot own that setting.
+Other wrapper variants do not automatically select the profile. An explicit
+CLI override can still change its setting.
 
 The subvolume inherits the backing filesystem's effective compression policy
 for new writes. The image's fstab does not control host-side build writes.
@@ -225,3 +229,11 @@ cross-filesystem deployment, successful toolkit downloads/guest installation,
 or boot readiness. No real image build, btrfs/boot exercise, or toolkit runtime
 download was performed in this run. Those are the next operational evidence
 steps before relying on this toolkit for a machine cutover.
+
+The subsequent build-subvolume correction uses native mkosi profiles rather
+than embedding build policy in the shell wrapper. **13 packaging/profile tests
+passed**, including actual mkosi parsing of `btrfs` alone and composed with a
+second profile through comma-separated and repeated flags, wrapper selection
+for both directory variants, and native
+mkosi's refusal to fall back on a simulated non-btrfs filesystem. This still
+does not substitute for a real image build.
