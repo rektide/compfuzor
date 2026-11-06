@@ -44,7 +44,7 @@ was an experiment boundary, not the intended permanent architecture.
 | Completion-setting divergence | **Fixed in source** | Next Zim render/install must deliberately disable the existing consumer's npm-completion input and project `insert-tab true`. |
 | Debian package baseline | **Applied by operator, verified** | Native package status exits 0; all twelve declared packages satisfy requirements. See [the baseline](/doc/debian-baseline.md). |
 | Debian deployment-root group access | **Applied by operator, verified** | All five declared roots are staff-group writable; status exits 0. [Scope](/doc/debian-permissions.md). |
-| Git, mise-pnpm and Atuin contributor trials | **Commissioned, in progress** | Sequential live validation with G; review pnpm ordering/tool selection and Atuin initialization ownership before adoption. |
+| Git, mise-pnpm and Atuin contributor trials | **Git verified; pnpm/Atuin implementation in progress** | Phase-26 pnpm and current-shell Atuin guard approved at parent checkpoint; [trial evidence](/doc/config/contributor-trials.md). |
 | Ordinary-name promotion and local cutover | **After contributor trials** | Replace old behavior under the normal names, preserve existing tool declarations and contributions, and verify fresh shells. |
 | Activation transaction redesign / hash freshness | **Follow-up** | Not prerequisites for this bounded adoption. |
 | Larger Effect-native runtime | **Separate unfinished work** | Use the [runtime reading map](/design/runtime-direction/index.md); the shell cutover does not complete it. |
@@ -65,7 +65,19 @@ holds `mise-status-post-baseline.txt` and `zim-status-post-baseline.txt`.
 
 G session `ses_e51d24e5bffenVvk1zgVn1WrTD` owns sequential implementation and
 live verification; this parent owns integration and the promotion decision.
-The first checkpoint is Git results plus proposed pnpm/Atuin corrections.
+The first checkpoint completed: Git import/defaults/overrides/repeat installation
+and disable/re-enable were verified, with existing tools/contributions retained
+and both domain statuses clean. [Detailed evidence](/doc/config/contributor-trials.md)
+also records the explicit Zim cache rebuild needed after generic CONFIG toggles.
+
+Parent approved phase 26 for pnpm, preservation of existing selected tools, and
+a current-shell initialization heuristic for the Atuin contributor. Existing
+host-roster ownership stays in place. The next return must include live results
+for both contributors and fixture evidence for missing-tool/duplicate-init cases.
+The review rejected an unsupported duplicate-history claim: stock Zsh
+`add-zsh-hook` deduplicates function names. Repeated initialization effects must
+be measured against the actual Atuin implementation, not inferred from repeated
+hook registration calls.
 
 | Trial | Evidence needed before calling it successful |
 | --- | --- |
