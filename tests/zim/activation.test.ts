@@ -47,15 +47,16 @@ async function fixture(playbook = "zim.opt.pb"): Promise<{
   temporary.push(root);
   // Match the playbook's dependency-free deployment, not a global pnpm
   // wrapper that might invoke tsx (and its Unix-socket path-length limit).
-  if (!process.env.CONFIG_BLOCK_IN_FILE) {
-    const executable = join(root, "block-in-file");
-    await writeFile(
-      executable,
-      `#!/bin/sh\nexec ${zshQuote(process.execPath)} ${zshQuote(join(homedir(), "src/block-in-file/dist/block-in-file.standalone.mjs"))} "$@"\n`,
-    );
-    await chmod(executable, 0o755);
-    vi.stubEnv("CONFIG_BLOCK_IN_FILE", executable);
-  }
+  const command = process.env.CONFIG_BLOCK_IN_FILE
+    ? zshQuote(process.env.CONFIG_BLOCK_IN_FILE)
+    : `${zshQuote(process.execPath)} ${zshQuote(join(homedir(), "src/block-in-file/dist/block-in-file.standalone.mjs"))}`;
+  const executable = join(root, "block-in-file");
+  await writeFile(
+    executable,
+    `#!/bin/sh\nprintf '%s\\n' "$1" >> ${zshQuote(join(root, "block-operations.log"))}\nexec ${command} "$@"\n`,
+  );
+  await chmod(executable, 0o755);
+  vi.stubEnv("CONFIG_BLOCK_IN_FILE", executable);
   const privateTmp = join(root, "tmp with spaces");
   await mkdir(privateTmp);
   vi.stubEnv("TMPDIR", privateTmp);
@@ -155,6 +156,9 @@ test.each(["zim.opt.pb"])(
     const { activation, canonical, root } = await fixture(playbook);
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     await installActivation(activation, canonical);
+    expect((await readFile(join(root, "block-operations.log"), "utf8")).trim().split("\n")).toEqual(
+      ["--render-input", "--render-input", "-n", "-n"],
+    );
     for (const channel of ["zimenv", "zimrc"] as const) {
       const startup = join(activation.loaderRoot, channel === "zimrc" ? ".zshrc" : ".zshenv");
       const body = await readBlock(startup, channel);
@@ -216,7 +220,7 @@ source ${zshQuote(envStartup)} > /dev/null
 );
 
 test.each(["", "\n", "\n\n", "\r\n\r\n"])(
-  "upstream install/read agrees on template boundary bytes (%j)",
+  "render-only projection and install/read agree on template boundary bytes (%j)",
   async (ending) => {
     const { activation, canonical, root } = await fixture();
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -233,6 +237,18 @@ test.each(["", "\n", "\n\n", "\r\n\r\n"])(
     expect(await readdir(join(root, "tmp with spaces"))).toEqual([]);
   },
 );
+
+test("render-only preflight and health do not require a projection temporary directory", async () => {
+  const { activation, canonical, root } = await fixture();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const notDirectory = join(root, "not-a-temporary-directory");
+  await writeFile(notDirectory, "must remain unchanged\n");
+  vi.stubEnv("TMPDIR", notDirectory);
+  await installActivation(activation, canonical);
+  expect(await activationHealthy(activation, canonical)).toBe(true);
+  expect(await readFile(notDirectory, "utf8")).toBe("must remain unchanged\n");
+  expect(await readdir(join(root, "tmp with spaces"))).toEqual([]);
+});
 
 test("dotfile wiring honors the caller's ZDOTDIR through suffix selectors", async () => {
   vi.stubEnv("HOME", "/home/suffix-test");
@@ -364,9 +380,7 @@ test("wiring migrates same-named and numbered blocks without touching neighbors"
   await installActivation(wired, canonical);
   expect(await readFile(zshenvFile)).toEqual(before);
   expect((await readFile(zshenvFile, "utf8")).match(/# test-zim-zimenv start/g)).toHaveLength(1);
-  expect(
-    (await runCommand("zsh", ["-n", zshenvFile], true)).code,
-  ).toBe(0);
+  expect((await runCommand("zsh", ["-n", zshenvFile], true)).code).toBe(0);
 });
 
 test.each(["missing", "malformed"])(

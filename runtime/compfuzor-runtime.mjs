@@ -3642,7 +3642,6 @@ async function projectLoader(channel, activation, canonical) {
 		COMPFUZOR_ZIM_TEMPLATE_EMERGENCY_MODULE: zshQuote(canonical.emergencyModule)
 	};
 	const executable = process.env.CONFIG_BLOCK_IN_FILE || "block-in-file";
-	const block = `${canonical.blockPrefix}-${channel}`;
 	const args = [
 		"--envsubst=non-recursive",
 		`--envsubst-exclude=^(?!(?:${Object.keys(values).join("|")})$).*$`,
@@ -3653,40 +3652,16 @@ async function projectLoader(channel, activation, canonical) {
 		...process.env,
 		...values
 	};
-	const temporary = await mkdtemp(join(tmpdir(), "compfuzor-zim-loader-"));
-	try {
-		const destination = join(temporary, "loader.zsh");
-		const projected = await runCommand(executable, [
-			"-n",
-			block,
-			"-C",
-			"true",
-			...args,
-			"-o",
-			destination
-		], true, void 0, env);
-		if (projected.code !== 0) fail$10(`failed to project Zim loader template ${template}: ${projected.stderr.toString()}`);
-		const validated = await runCommand("zsh", ["-n", destination], true);
-		if (validated.code !== 0) fail$10(`invalid Zim loader template ${template}: ${validated.stderr.toString()}`);
-		const extracted = await runCommand(executable, [
-			"--read",
-			"-n",
-			block,
-			destination
-		], true);
-		if (extracted.code !== 0) fail$10(`failed to read projected Zim loader template ${template}: ${extracted.stderr.toString()}`);
-		return {
-			content: extracted.stdout,
-			template,
-			args,
-			env
-		};
-	} finally {
-		await rm(temporary, {
-			recursive: true,
-			force: true
-		});
-	}
+	const projected = await runCommand(executable, ["--render-input", ...args], true, void 0, env);
+	if (projected.code !== 0) fail$10(`failed to project Zim loader template ${template}: ${projected.stderr.toString()}`);
+	const validated = await runCommand("zsh", ["-n"], true, projected.stdout);
+	if (validated.code !== 0) fail$10(`invalid Zim loader template ${template}: ${validated.stderr.toString()}`);
+	return {
+		content: projected.stdout,
+		template,
+		args,
+		env
+	};
 }
 async function installLoader(block, projection, destination, legacyBlock) {
 	const executable = process.env.CONFIG_BLOCK_IN_FILE || "block-in-file";

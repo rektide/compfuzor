@@ -1,8 +1,7 @@
 /** Zim context binding, loader projection, cache builds, and health checks. */
 
 import { spawn } from "node:child_process";
-import { lstat, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { lstat, mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import {
@@ -160,7 +159,6 @@ async function projectLoader(
     COMPFUZOR_ZIM_TEMPLATE_EMERGENCY_MODULE: zshQuote(canonical.emergencyModule),
   };
   const executable = process.env.CONFIG_BLOCK_IN_FILE || "block-in-file";
-  const block = `${canonical.blockPrefix}-${channel}`;
   const args = [
     "--envsubst=non-recursive",
     `--envsubst-exclude=^(?!(?:${Object.keys(values).join("|")})$).*$`,
@@ -168,32 +166,15 @@ async function projectLoader(
     template,
   ];
   const env = { ...process.env, ...values };
-  const temporary = await mkdtemp(join(tmpdir(), "compfuzor-zim-loader-"));
-  try {
-    const destination = join(temporary, "loader.zsh");
-    // Let the block owner define substitution and boundary-newline semantics.
-    // Only these supplied names may expand; shell runtime variables survive.
-    const projected = await runCommand(
-      executable,
-      ["-n", block, "-C", "true", ...args, "-o", destination],
-      true,
-      undefined,
-      env,
-    );
-    if (projected.code !== 0)
-      fail(`failed to project Zim loader template ${template}: ${projected.stderr.toString()}`);
-    const validated = await runCommand("zsh", ["-n", destination], true);
-    if (validated.code !== 0)
-      fail(`invalid Zim loader template ${template}: ${validated.stderr.toString()}`);
-    const extracted = await runCommand(executable, ["--read", "-n", block, destination], true);
-    if (extracted.code !== 0)
-      fail(
-        `failed to read projected Zim loader template ${template}: ${extracted.stderr.toString()}`,
-      );
-    return { content: extracted.stdout, template, args, env };
-  } finally {
-    await rm(temporary, { recursive: true, force: true });
-  }
+  // Let the block owner prepare input, without staging a managed target.
+  // Only these supplied names may expand; shell runtime variables survive.
+  const projected = await runCommand(executable, ["--render-input", ...args], true, undefined, env);
+  if (projected.code !== 0)
+    fail(`failed to project Zim loader template ${template}: ${projected.stderr.toString()}`);
+  const validated = await runCommand("zsh", ["-n"], true, projected.stdout);
+  if (validated.code !== 0)
+    fail(`invalid Zim loader template ${template}: ${validated.stderr.toString()}`);
+  return { content: projected.stdout, template, args, env };
 }
 
 async function installLoader(
@@ -253,7 +234,7 @@ export async function installActivation(
     projectLoader("zimenv", activation, canonical),
     projectLoader("zimrc", activation, canonical),
   ]);
-  // Join both projections (including temporary cleanup) before failing.
+  // Join both render/syntax preflights before failing or installing either loader.
   const [zimenvLoader, zimrcLoader] = projections.map((result) => {
     if (result.status === "rejected") throw result.reason;
     return result.value;
