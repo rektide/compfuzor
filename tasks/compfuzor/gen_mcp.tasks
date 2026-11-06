@@ -244,3 +244,15 @@
       {%- endfor -%}
       {{ files }}
   when: MCP_SERVERS is defined and _mcp_servers is defined and _mcp_servers is mapping
+
+- name: 'Package opt-in exact MCP offer and passive endpoints'
+  set_fact:
+    ETC_FILES: "{{ ETC_FILES | merge_list(_mcp_offer.files, preset='append') }}"
+    BINS: "{{ BINS | merge_list(_mcp_offer.bins, preset='bins_generated') }}"
+  vars:
+    _mcp_offer: >-
+      {{ lookup('template_value', MCP_REGISTRY) | mcp_offer_compile(ETC,
+           MCP_COMMAND is defined or MCP_URL is defined,
+           lookup('template_value', MCP_SERVERS | default({})),
+           lookup('template_value', MCP_REGISTRY_POLICY | default(None))) }}
+  when: MCP_REGISTRY is defined

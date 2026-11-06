@@ -26,11 +26,14 @@ import { planAdministration, applyAdministration } from "../registry/admin.ts";
 import type { Domain, Scope } from "../registry/model.ts";
 import { shellQuote } from "../../files/config/keybindings/render.ts";
 import { bindRegistryPolicies } from "../keybindings/policy.ts";
+import { mcpConsumers, mcpProviders } from "../configs/mcp/registry.ts";
 
 const definitions = [
   { name: "keybinding-providers", domain: keybindingProviders },
   { name: "keybinding-consumers", domain: keybindingConsumers },
   { name: "zim-providers", domain: zimProviders },
+  { name: "config-mcp-providers", domain: mcpProviders },
+  { name: "config-mcp-consumers", domain: mcpConsumers },
 ] as const satisfies readonly { name: string; domain: Domain<unknown> }[];
 const text = Schema.toStandardSchemaV1(Schema.String);
 const strings = Schema.toStandardSchemaV1(Schema.UndefinedOr(Schema.Array(Schema.String)));
@@ -75,7 +78,7 @@ const registryRoute = route(
 
 export const REGISTRY_USAGE = `Registry inspection, owner registration and persistent administration (no native installation)
 node runtime/cli/registry.ts <list|explain ID|register|status|enable ID|disable ID|mask ID|unmask ID|complete> \\
-  --collection <keybinding-providers|keybinding-consumers|zim-providers> --scope <user|system>
+  --collection <keybinding-providers|keybinding-consumers|zim-providers|config-mcp-providers|config-mcp-consumers> --scope <user|system>
   [--root /absolute/low --root /absolute/high --write-root /absolute/low] [--json]
 register/status require --source /absolute/owner/descriptor.json
 Explicit roots replace XDG lookup; write-root must be one of those roots.
@@ -152,12 +155,19 @@ export async function main(
   if (model["registry-policy"] && model.root?.length)
     throw new Error("choose explicit roots or registry policy pair");
   const pair = model["registry-policy"]
-    ? await bindRegistryPolicies(audience, model["registry-policy"])
+    ? await bindRegistryPolicies(
+        audience,
+        model["registry-policy"],
+        undefined,
+        model.collection.startsWith("config-mcp-")
+          ? { providers: mcpProviders.collection, consumers: mcpConsumers.collection }
+          : undefined,
+      )
     : undefined;
   if (pair && model.collection === "zim-providers")
-    throw new Error("keybinding policy pairs do not select Zim roots");
+    throw new Error("paired policies do not select Zim roots");
   const policy = pair
-    ? model.collection === "keybinding-providers"
+    ? model.collection.endsWith("-providers")
       ? pair.providers
       : pair.consumers
     : model.root?.length

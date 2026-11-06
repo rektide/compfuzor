@@ -1,64 +1,11 @@
 /** Manage external symlinks declared by config.spec.json remote targets. */
 
-import { lstat, mkdir, readFile, readlink, realpath, rename, rm, symlink } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rename, rm, symlink } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { runAssembly } from "../config/assembly.ts";
 import type { ConfigSpec } from "../config/context.ts";
-
-type Remote = {
-  config: string;
-  directory: string;
-  pattern: string;
-  disabled_suffix: string | null;
-  /** Opt-in initial placement for new registrations; only `disabled` is honored. */
-  initial?: string;
-};
-type LinkState = { path: string; target: string } | undefined;
-
-async function linkState(path: string): Promise<LinkState> {
-  try {
-    const stat = await lstat(path);
-    if (!stat.isSymbolicLink()) throw new Error(`managed destination is not a symlink: ${path}`);
-    return { path, target: await readlink(path) };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-}
-
-function matches(pattern: string, value: string): boolean {
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`^${escaped.replaceAll("*", ".*").replaceAll("?", ".")}$`).test(value);
-}
-
-function validateName(remote: Remote, target: string, name: string): void {
-  if (!name || basename(name) !== name || name === "." || name === "..")
-    throw new Error(`invalid remote filename: ${name}`);
-  if (remote.disabled_suffix && name.endsWith(remote.disabled_suffix)) {
-    throw new Error(
-      `remote filename must not include disabled suffix ${remote.disabled_suffix}: ${name}`,
-    );
-  }
-  if (!matches(remote.pattern, name))
-    throw new Error(`${name} does not match ${target} pattern ${remote.pattern}`);
-}
-
-/**
- * Suffix for a new registration's initial placement, or undefined for the
- * enabled default. Compiled remote specs own admission; this only guards the
- * states this runtime can honor. The recipe default governs the remote
- * put/put-matching paths; config-inputs.sh put keeps its explicit --disabled
- * flag and is not driven by the recipe default.
- */
-function initialSuffix(remote: Remote): string | undefined {
-  if (!remote.initial) return undefined;
-  if (remote.initial !== "disabled")
-    throw new Error(`unsupported remote initial state: ${remote.initial}`);
-  if (!remote.disabled_suffix)
-    throw new Error("remote initial disabled requires a disabled suffix");
-  return remote.disabled_suffix;
-}
+import { matches, initialSuffix, inspect, type Remote } from "./operations.ts";
 
 async function atomicLink(source: string, destination: string): Promise<void> {
   const temporary = join(
@@ -75,25 +22,6 @@ async function atomicLink(source: string, destination: string): Promise<void> {
 async function rebuild(config: string, spec: ConfigSpec, runner: string): Promise<void> {
   const code = await runAssembly({ spec, runner, contextName: "canonical", names: [config] });
   if (code !== 0) throw new Error(`config rebuild failed (exit ${code})`);
-}
-
-async function inspect(
-  remote: Remote,
-  target: string,
-  name: string,
-): Promise<{ active: LinkState; disabled: LinkState }> {
-  validateName(remote, target, name);
-  const activePath = join(remote.directory, name);
-  const disabledPath = remote.disabled_suffix
-    ? `${activePath}${remote.disabled_suffix}`
-    : undefined;
-  const [active, disabled] = await Promise.all([
-    linkState(activePath),
-    disabledPath ? linkState(disabledPath) : Promise.resolve(undefined),
-  ]);
-  if (active && disabled)
-    throw new Error(`both active and disabled remote links exist: ${target}/${name}`);
-  return { active, disabled };
 }
 
 async function putRemote(
