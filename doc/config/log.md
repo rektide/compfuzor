@@ -21,6 +21,9 @@ build, Zim context compiler, 96 fragment assertions, owned-file formatting/lint,
 typecheck, registry lint and remaining check scripts pass; `zim.opt.pb` passes
 syntax-check. Full `pnpm check` stops on formatting in unchanged
 `runtime/registry/README.md`, left outside this change.
+The independent real-Ansible registry-preflight test also passes, including
+missing-donor/parent diagnostics, explicit skips, canonical assembly ordering,
+parent creation and fresh copy-strategy installation.
 
 The full isolated `zim_consumer.test.py` lifecycle reaches its existing
 `source_loader` assertion (lines 226/553), then fails: it deletes `init.zsh` and
