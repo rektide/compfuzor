@@ -19,6 +19,8 @@ import {
 import { bootstrapSource, loadSourceProvider } from "../provider/source.ts";
 import { publish, loadPublication } from "../discovery/publication.ts";
 import { select, admitCollection, executeCollection } from "../discovery/catalog.ts";
+import { loadExtension } from "../discovery/modules.ts";
+import { inspectCandidate, listCandidates } from "../config/recovery.ts";
 
 const source = fileURLToPath(new URL("../", import.meta.url));
 const print = (value: unknown) => Effect.sync(() => console.log(JSON.stringify(value, null, 2)));
@@ -46,12 +48,12 @@ export const withSession = <A>(
             id: "shell/site-adjust",
             stage: "adjust",
             order: 0,
-            run: (workspace) =>
+            run: (workspace, writer) =>
               workspace
                 .set(
                   ShellSettings,
                   { greeting: "Hello from collaboratively selected runtime2", cache: true },
-                  "init/site",
+                  writer,
                   "site override",
                 )
                 .pipe(Effect.asVoid),
@@ -60,15 +62,10 @@ export const withSession = <A>(
             id: "shell/resolve",
             stage: "resolve",
             order: 0,
-            run: (workspace) =>
+            run: (workspace, writer) =>
               workspace.read(ShellSettings).pipe(
                 Effect.flatMap((settings) =>
-                  workspace.set(
-                    ShellEffective,
-                    settings.value,
-                    "init/resolve",
-                    "effective shell view",
-                  ),
+                  workspace.set(ShellEffective, settings.value, writer, "effective shell view"),
                 ),
                 Effect.asVoid,
               ),
@@ -100,6 +97,8 @@ export const main = Effect.fn("runtime2.cli")(function* (argv: readonly string[]
   const publicationOption = option("--publication");
   const nodeOption = option("--node");
   const ccOption = option("--cc");
+  const modules: string[] = [];
+  while (args.includes("--module")) modules.push(option("--module")!);
   const command = args.shift() ?? "help";
   if (command === "help")
     return yield* print({
@@ -111,6 +110,7 @@ export const main = Effect.fn("runtime2.cli")(function* (argv: readonly string[]
         "run COLLECTION --target ROOT",
         "invoke OPERATION JSON --target ROOT",
         "history --target ROOT",
+        "candidates [DIRECTORY] --target ROOT",
         "bootstrap DESTINATION [--node PATH]",
       ],
       notes:
@@ -161,9 +161,30 @@ export const main = Effect.fn("runtime2.cli")(function* (argv: readonly string[]
   };
   const publication = publicationOption ?? path.join(target, ".runtime2/publication");
   const { catalog, members, receiver } = workshopCatalog(binding);
+  const extensions = yield* Effect.forEach(modules, (file) =>
+    loadExtension(file, { catalog, binding }),
+  );
+  const allMembers = [...members, ...extensions.flatMap((extension) => extension.members)];
+  const verifyModules = Effect.forEach(extensions, (extension) => extension.verify).pipe(
+    Effect.asVoid,
+  );
   if (command === "catalog")
-    return yield* print({ provider, target: binding.target, definitions: catalog.list(), members });
-  if (command === "publish") return yield* print(yield* publish(publication, binding, members));
+    return yield* print({
+      provider,
+      target: binding.target,
+      definitions: catalog.list(),
+      members: allMembers,
+      modules: extensions.map((extension) => extension.observation),
+    });
+  if (command === "publish") return yield* print(yield* publish(publication, binding, allMembers));
+  if (command === "candidates") {
+    const selected = args.shift();
+    return yield* print(
+      selected
+        ? yield* inspectCandidate(path.resolve(selected))
+        : yield* listCandidates(path.join(target, ".runtime2/candidates")),
+    );
+  }
   if (command === "history")
     return yield* print(
       yield* io("history", "read", () => readHistory(path.join(target, ".runtime2/history.jsonl"))),
@@ -192,14 +213,18 @@ export const main = Effect.fn("runtime2.cli")(function* (argv: readonly string[]
           installed: build.installed,
           package: build.package,
           offline: build.offline,
-          shell: { outputs: shell.config.artifacts, startup: shell.startup.artifacts },
+          shell: {
+            outputs: shell.config.artifacts,
+            startup: shell.startup,
+            freshShell: shell.freshShell,
+          },
           receivers,
           after,
           traceEvents: session.events.length,
         };
       }),
     );
-    yield* publish(publication, binding, members);
+    yield* publish(publication, binding, allMembers);
     return yield* print(result);
   }
   if (command === "invoke") {
@@ -211,7 +236,7 @@ export const main = Effect.fn("runtime2.cli")(function* (argv: readonly string[]
       async () => JSON.parse(args.shift() ?? "null") as unknown,
     );
     return yield* withSession(binding, (session) =>
-      catalog.admit(session, operation, raw).pipe(
+      verifyModules.pipe(Effect.andThen(catalog.admit(session, operation, raw))).pipe(
         Effect.flatMap((ticket) => ticket.execute),
         Effect.flatMap(print),
       ),
@@ -223,7 +248,12 @@ export const main = Effect.fn("runtime2.cli")(function* (argv: readonly string[]
     const route = args.shift()?.split("/").filter(Boolean) ?? [];
     const loaded = yield* loadPublication(publication);
     // Publication has its own explicit binding; CLI must not silently redirect it.
-    if (loaded.binding.target.root !== target || loaded.binding.provider.id !== binding.provider.id)
+    if (
+      loaded.binding.target.root !== target ||
+      loaded.binding.provider.id !== binding.provider.id ||
+      loaded.binding.provider.revision !== binding.provider.revision ||
+      loaded.binding.provider.root !== binding.provider.root
+    )
       return yield* fault("cli", "publication-binding-mismatch", loaded.physical);
     const chosen = select(loaded.members, collection, route);
     return yield* withSession(loaded.binding, (session) =>
@@ -237,6 +267,7 @@ export const main = Effect.fn("runtime2.cli")(function* (argv: readonly string[]
             admissions: tickets.map((ticket) => ticket.description),
             precision: "known-frontier-only; native bodies may open later frontiers",
           });
+        yield* verifyModules;
         return yield* print(yield* executeCollection(tickets, "fail-fast"));
       }),
     );
@@ -253,6 +284,7 @@ export const main = Effect.fn("runtime2.cli")(function* (argv: readonly string[]
       "run",
       "bootstrap",
       "help",
+      "candidates",
     ]),
     command,
   ).pipe(Effect.asVoid);

@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { mkdir, copyFile, chmod, writeFile, rename, symlink, readFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { admitted, Invocation, program } from "../core/program.ts";
+import { admitted, Invocation, program, occurrenceKey } from "../core/program.ts";
 import { decode, fault, io } from "../core/fault.ts";
 import { within } from "../core/binding.ts";
 import { Artifact, inspectArtifact, verifyArtifact } from "./artifact.ts";
@@ -65,7 +65,11 @@ export const pack = program({
           await copyFile(entry.artifact.path, destination);
           await chmod(destination, entry.artifact.mode);
         });
-        const copied = yield* inspectArtifact(destination, current.occurrence, entry.artifact.name);
+        const copied = yield* inspectArtifact(
+          destination,
+          occurrenceKey(current),
+          entry.artifact.name,
+        );
         if (copied.digest !== entry.artifact.digest)
           return yield* fault("package", "source-changed", entry.artifact.path);
         entries.push({
@@ -89,7 +93,7 @@ export const pack = program({
       return {
         manifest: yield* inspectArtifact(
           path.join(root, "manifest.json"),
-          current.occurrence,
+          occurrenceKey(current),
           "package-manifest",
           "application/json",
         ),
@@ -156,7 +160,11 @@ export const unpack = program({
       const installed: Artifact[] = [];
       for (const entry of input.entries)
         installed.push(
-          yield* deliver({ ...entry, representation: "copy", producer: current.occurrence }).pipe(
+          yield* deliver({
+            ...entry,
+            representation: "copy",
+            producer: occurrenceKey(current),
+          }).pipe(
             Effect.mapError((error) =>
               installed.length
                 ? fault(

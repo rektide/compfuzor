@@ -4,7 +4,8 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fault, io, type Fault } from "../core/fault.ts";
 import { type Artifact, inspectArtifact } from "../materials/artifact.ts";
-import { verifySnapshot } from "../files/snapshot.ts";
+import { digest, verifySnapshot } from "../files/snapshot.ts";
+import { type CandidateReceipt } from "./recovery.ts";
 import {
   type BoundResource,
   type CandidateHook,
@@ -24,6 +25,14 @@ export interface Candidate {
   readonly view: CandidateView;
   readonly commit: (hooks?: readonly CandidateHook[]) => Effect.Effect<CommitResult, Fault>;
   readonly dispose: Effect.Effect<void, Fault>;
+  readonly status: {
+    readonly phase: string;
+    readonly outputsCommitted: boolean;
+    readonly directory: string;
+  };
+}
+export interface PublicationDriver {
+  readonly rename: typeof rename;
 }
 
 /** Scoped explicitly: caller owns dispose. Candidate bytes survive until disposal. */
@@ -31,6 +40,7 @@ export const prepare = Effect.fn("config.prepare")(function* (
   bound: BoundResource,
   scratch: string,
   producer: string,
+  driver: PublicationDriver = { rename },
 ) {
   if (bound.recipes.length === 0)
     return yield* fault("config", "empty-selection", bound.resource.id);
@@ -74,11 +84,42 @@ export const prepare = Effect.fn("config.prepare")(function* (
     return yield* Effect.failCause(produced.cause);
   }
   const view = produced.value;
+  const receipt: CandidateReceipt = {
+    version: 1,
+    id,
+    resource: bound.resource.id,
+    producer,
+    target: bound.binding.target.id,
+    phase: "prepared",
+    published: 0,
+    outputs: bound.recipes.map((item) => ({
+      recipe: item.recipe.id,
+      destination: item.destination,
+      candidate: files.get(item.recipe.id)!.path,
+      digest: digest(files.get(item.recipe.id)!.text),
+      mode:
+        item.recipe.mode ??
+        (item.output.exists && item.output.kind === "file" ? item.output.mode : 0o644),
+      original: item.output,
+    })),
+  };
+  const saveReceipt = (phase: CandidateReceipt["phase"], published: number) =>
+    io("config", "receipt", async () => {
+      const temporary = path.join(directory, "receipt.json.next");
+      await writeFile(temporary, `${JSON.stringify({ ...receipt, phase, published }, null, 2)}\n`, {
+        mode: 0o600,
+      });
+      await rename(temporary, path.join(directory, "receipt.json"));
+    });
+  yield* saveReceipt("prepared", 0);
   let outputsCommitted = false;
   let state: "prepared" | "committing" | "committed" | "failed" | "disposed" = "prepared";
-  const dispose = io("config", "dispose", async () => {
-    await rm(directory, { recursive: true, force: true });
+  const dispose = Effect.suspend(() => {
+    if (state === "committing") return Effect.fail(fault("config", "candidate-busy", id));
     state = "disposed";
+    return io("config", "dispose", async () => {
+      await rm(directory, { recursive: true, force: true });
+    });
   });
   const commit = (hooks: readonly CandidateHook[] = []): Effect.Effect<CommitResult, Fault> =>
     Effect.gen(function* () {
@@ -99,74 +140,92 @@ export const prepare = Effect.fn("config.prepare")(function* (
               for (const item of bound.recipes) yield* verifySnapshot(item.output);
               for (const input of inputs) yield* input.verify;
               // Revalidate actual candidate bytes; a caller may inspect but not silently replace them.
-              for (const [name, entry] of files) {
-                const bytes = yield* io("config", "candidate-read", async () =>
-                  readFile(entry.path, "utf8"),
-                );
-                if (bytes !== entry.text) return yield* fault("config", "candidate-tampered", name);
-              }
+              const verifyCandidates = Effect.forEach([...files], ([name, entry]) =>
+                io("config", "candidate-read", () => readFile(entry.path, "utf8")).pipe(
+                  Effect.flatMap((bytes) =>
+                    bytes === entry.text
+                      ? Effect.void
+                      : Effect.fail(fault("config", "candidate-tampered", name)),
+                  ),
+                ),
+              ).pipe(Effect.asVoid);
+              yield* verifyCandidates;
               for (const hook of hooks) yield* hook(view);
+              yield* verifyCandidates;
               for (const input of inputs) yield* input.verify;
               for (const item of bound.recipes) yield* verifySnapshot(item.output);
-              const applied: { destination: string; backup: string | null }[] = [];
-              const mutate = Effect.gen(function* () {
-                for (const item of bound.recipes) {
-                  const entry = files.get(item.recipe.id)!;
-                  yield* io("config", "output-parent", () =>
-                    mkdir(path.dirname(item.destination), { recursive: true }),
-                  );
-                  const staged = `${item.destination}.runtime2-${id}`;
-                  const backup = item.output.exists
-                    ? path.join(directory, `${applied.length}.backup`)
-                    : null;
-                  yield* io("config", "stage", async () => {
-                    await copyFile(entry.path, staged);
-                    await chmod(
-                      staged,
-                      item.recipe.mode ??
-                        (item.output.exists && item.output.kind === "file"
-                          ? item.output.mode
-                          : 0o644),
-                    );
-                    if (backup) await rename(item.destination, backup);
-                  });
-                  applied.push({ destination: item.destination, backup });
-                  yield* io("config", "publish", () => rename(staged, item.destination));
-                }
-                outputsCommitted = true;
-              });
-              // Once publication starts, finish or ordinary-failure rollback before delivering interruption.
-              const mutation = yield* Effect.exit(Effect.uninterruptible(mutate));
-              if (Exit.isFailure(mutation)) {
-                const restored = yield* Effect.exit(
-                  io("config", "rollback", async () => {
-                    for (const entry of [...applied].reverse()) {
-                      await rm(entry.destination, { force: true });
-                      if (entry.backup) await rename(entry.backup, entry.destination);
+              return yield* Effect.uninterruptible(
+                Effect.gen(function* () {
+                  const applied: { destination: string; backup: string | null }[] = [];
+                  const mutate = Effect.gen(function* () {
+                    yield* saveReceipt("committing", 0);
+                    for (const item of bound.recipes) {
+                      const entry = files.get(item.recipe.id)!;
+                      yield* io("config", "output-parent", () =>
+                        mkdir(path.dirname(item.destination), { recursive: true }),
+                      );
+                      const staged = `${item.destination}.runtime2-${id}`;
+                      const backup = item.output.exists
+                        ? path.join(directory, `${applied.length}.backup`)
+                        : null;
+                      yield* io("config", "stage", async () => {
+                        await copyFile(entry.path, staged);
+                        await chmod(
+                          staged,
+                          item.recipe.mode ??
+                            (item.output.exists && item.output.kind === "file"
+                              ? item.output.mode
+                              : 0o644),
+                        );
+                        if (backup) await driver.rename(item.destination, backup);
+                      });
+                      applied.push({ destination: item.destination, backup });
+                      yield* io("config", "publish", () => driver.rename(staged, item.destination));
+                      yield* saveReceipt("committing", applied.length);
                     }
-                  }),
-                );
-                return yield* fault(
-                  "config",
-                  "publication-failed",
-                  Cause.pretty(mutation.cause),
-                  Exit.isFailure(restored) ? "partial" : "none",
-                  Exit.isFailure(restored)
-                    ? `Inspect retained candidate and backups: ${directory}`
-                    : "Outputs restored; inspect candidate before new admission.",
-                );
-              }
-              state = "committed";
-              const artifacts = yield* Effect.forEach(bound.recipes, ({ recipe, destination }) =>
-                inspectArtifact(destination, producer, recipe.id, "text/plain"),
+                    outputsCommitted = true;
+                  });
+                  // Once publication starts, finish or ordinary-failure rollback before delivering interruption.
+                  const mutation = yield* Effect.exit(Effect.uninterruptible(mutate));
+                  if (Exit.isFailure(mutation)) {
+                    const restored = yield* Effect.exit(
+                      io("config", "rollback", async () => {
+                        for (const entry of [...applied].reverse()) {
+                          await rm(entry.destination, { force: true });
+                          if (entry.backup) await driver.rename(entry.backup, entry.destination);
+                        }
+                      }),
+                    );
+                    yield* saveReceipt(
+                      Exit.isFailure(restored) ? "partial" : "restored",
+                      applied.length,
+                    );
+                    return yield* fault(
+                      "config",
+                      "publication-failed",
+                      Cause.pretty(mutation.cause),
+                      Exit.isFailure(restored) ? "partial" : "none",
+                      Exit.isFailure(restored)
+                        ? `Inspect retained candidate and backups: ${directory}`
+                        : "Outputs restored; inspect candidate before new admission.",
+                    );
+                  }
+                  state = "committed";
+                  yield* saveReceipt("committed", applied.length);
+                  const artifacts = yield* Effect.forEach(
+                    bound.recipes,
+                    ({ recipe, destination }) =>
+                      inspectArtifact(destination, producer, recipe.id, "text/plain"),
+                  );
+                  return {
+                    resource: bound.resource.id,
+                    transaction: id,
+                    state: "committed" as const,
+                    artifacts,
+                    guarantee: "ordinary-failure-rollback/no-crash-atomicity" as const,
+                  };
+                }),
               );
-              return {
-                resource: bound.resource.id,
-                transaction: id,
-                state: "committed" as const,
-                artifacts,
-                guarantee: "ordinary-failure-rollback/no-crash-atomicity" as const,
-              };
             }),
           () => io("config", "unlock", () => rm(lock, { recursive: true })).pipe(Effect.orDie),
         ),
@@ -184,8 +243,22 @@ export const prepare = Effect.fn("config.prepare")(function* (
         return yield* Effect.failCause(committed.cause);
       }
       return committed.value;
-    });
-  return { id, view, commit, dispose } satisfies Candidate;
+    }).pipe(
+      Effect.onExit(() =>
+        Effect.sync(() => {
+          if (state === "committing") state = "failed";
+        }),
+      ),
+    );
+  return {
+    id,
+    view,
+    commit,
+    dispose,
+    get status() {
+      return { phase: state, outputsCommitted, directory };
+    },
+  } satisfies Candidate;
 });
 
 export const assemble = Effect.fn("config.assemble")(function* (

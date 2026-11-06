@@ -144,16 +144,23 @@ void test("publication redeploy is exact, stable IDs survive rank changes, local
     await Effect.runPromise(
       withSession(selected, (session) =>
         Effect.gen(function* () {
+          const startedBefore = session.events.filter((event) => event.event === "started").length;
           const tickets = yield* admitCollection(
             catalog,
             session,
             select(loaded.members, "verify"),
             loaded.binding,
           );
-          assert.equal(session.events.filter((event) => event.event === "started").length, 0);
+          assert.equal(
+            session.events.filter((event) => event.event === "started").length,
+            startedBefore,
+          );
           const results = yield* executeCollection(tickets, "collect-all");
           assert.equal(results.length, 3);
-          assert.equal(session.events.filter((event) => event.event === "started").length, 3);
+          assert.equal(
+            session.events.filter((event) => event.event === "started").length,
+            startedBefore + 3,
+          );
         }),
       ),
     );
@@ -181,7 +188,14 @@ void test("known-frontier rejection prevents any earlier admitted member body", 
             ),
           );
           assert.ok(Exit.isFailure(result));
-          assert.equal(session.events.filter((event) => event.event === "started").length, 0);
+          assert.equal(
+            session.events.filter(
+              (event) =>
+                event.event === "started" &&
+                !(event.data as { definition: string }).definition.startsWith("runtime2/init/"),
+            ).length,
+            0,
+          );
         }),
       ),
     );

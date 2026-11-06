@@ -6,7 +6,7 @@ import { activityProgram } from "../core/activity.ts";
 import { cell } from "../core/workspace.ts";
 import { fault } from "../core/fault.ts";
 import { operations, ConfigResult } from "../config/operations.ts";
-import { resource, text, concat, jsonObject, type Input } from "../config/resource.ts";
+import { resource, text, concat, jsonObject, material, type Input } from "../config/resource.ts";
 import { compile, install, BuildResult } from "../builds/c.ts";
 import { Artifact } from "../materials/artifact.ts";
 import { pack, unpack } from "../materials/package.ts";
@@ -14,6 +14,13 @@ import { checkedProcess } from "../execution/process.ts";
 import { receiverProgram, ReceiverOutcome } from "../receivers/delivery.ts";
 import { snapshot } from "../files/snapshot.ts";
 import { Catalog, type Membership } from "../discovery/catalog.ts";
+import { blockProgram, quoteShell } from "../files/block.ts";
+
+export const shellBlock = blockProgram({
+  id: "shell/startup-block",
+  validate: (candidate, binding) =>
+    checkedProcess(binding, { tool: "sh", args: ["-n", candidate] }).pipe(Effect.asVoid),
+});
 
 export const ShellSettings = cell(
   "workshop/shell/settings",
@@ -156,7 +163,8 @@ export const shellHost = program({
   result: Schema.Struct({
     config: ConfigResult,
     cache: Schema.NullOr(Artifact),
-    startup: ConfigResult,
+    startup: Artifact,
+    freshShell: Schema.String,
   }),
   admit: (request, context) =>
     context.workspace.read(ShellEffective).pipe(
@@ -184,7 +192,7 @@ export const shellHost = program({
               id: "environment",
               output: "shell/env.sh",
               inputs: [
-                text("settings", `GREETING=${JSON.stringify(input.greeting)}\nexport GREETING\n`),
+                text("settings", `GREETING=${quoteShell(input.greeting)}\nexport GREETING\n`),
               ],
               process: concat,
               validators: [validate],
@@ -217,9 +225,7 @@ export const shellHost = program({
               {
                 id: "cache",
                 output: "shell/cache.sh",
-                inputs: config.artifacts.map((artifact) =>
-                  text(artifact.name, `. ${JSON.stringify(artifact.path)}`),
-                ),
+                inputs: config.artifacts.map((artifact) => material(artifact.name, artifact)),
                 process: concat,
                 validators: [validate],
               },
@@ -228,31 +234,18 @@ export const shellHost = program({
         );
         cache = (yield* current.calls.invoke(cacheConfig, { recipes: [] })).artifacts[0];
       }
-      const startupConfig = operations(
-        resource({
-          id: `shell/${current.occurrence}/startup`,
-          recipes: [
-            {
-              id: "startup",
-              output: "isolated-home/profile",
-              inputs: [
-                text(
-                  "loader",
-                  cache
-                    ? `. ${JSON.stringify(cache.path)}\n`
-                    : config.artifacts
-                        .map((artifact) => `. ${JSON.stringify(artifact.path)}`)
-                        .join("\n"),
-                ),
-              ],
-              process: concat,
-              validators: [validate],
-            },
-          ],
-        }),
-      );
-      const startup = yield* current.calls.invoke(startupConfig, { recipes: [] });
-      return { config, cache, startup };
+      const startup = yield* current.calls.invoke(shellBlock, {
+        file: "isolated-home/profile",
+        block: "workshop/shell",
+        body: (cache ? [cache] : config.artifacts)
+          .map((artifact) => `. ${quoteShell(artifact.path)}`)
+          .join("\n"),
+      });
+      const fresh = yield* checkedProcess(current.binding, {
+        tool: "sh",
+        args: ["-c", '. "$1"; greet', "runtime2-shell", startup.artifact.path],
+      });
+      return { config, cache, startup: startup.artifact, freshShell: fresh.stdout.trim() };
     }),
 });
 
@@ -346,6 +339,7 @@ export function receiverWorkshop(binding: Binding) {
 export function workshopCatalog(binding: Binding) {
   const receiver = receiverWorkshop(binding);
   const catalog = new Catalog()
+    .add(shellBlock)
     .add(status)
     .add(buildWorkshop)
     .add(shellHost)

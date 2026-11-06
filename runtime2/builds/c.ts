@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import path from "node:path";
 import { Binding, within } from "../core/binding.ts";
-import { admitted, Invocation, offers, program, protocol } from "../core/program.ts";
+import { admitted, Invocation, offers, program, protocol, occurrenceKey } from "../core/program.ts";
 import { fault, io } from "../core/fault.ts";
 import { Artifact, inspectArtifact, verifyArtifact, Materials } from "../materials/artifact.ts";
 import { checkedProcess } from "../execution/process.ts";
@@ -97,7 +97,7 @@ export const compile = program({
       if (input.header) yield* verifyArtifact(input.header);
       const product = yield* inspectArtifact(
         output,
-        current.occurrence,
+        occurrenceKey(current),
         input.name,
         "application/x-executable",
       );
@@ -159,7 +159,7 @@ export const install = program({
           source: product,
           destination: input.destinations[index],
           representation: input.representation,
-          producer: current.occurrence,
+          producer: occurrenceKey(current),
         }).pipe(
           Effect.mapError((error) =>
             installed.length

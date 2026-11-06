@@ -1,14 +1,14 @@
-import { Cause, Effect, Exit, Schema } from "effect";
+import { Cause, Effect, Exit, Schema, Option } from "effect";
 import { copyFile, mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { Binding, type Binding as BindingType, within } from "../core/binding.ts";
-import { admitted, Invocation, program } from "../core/program.ts";
+import { admitted, Invocation, program, occurrenceKey } from "../core/program.ts";
 import { fault, io, type Fault } from "../core/fault.ts";
 import { Artifact, verifyArtifact } from "../materials/artifact.ts";
 import { Snapshot, snapshot, verifySnapshot } from "../files/snapshot.ts";
 import { type Resource, type Input, file, bindResource } from "../config/resource.ts";
-import { prepare } from "../config/transaction.ts";
+import { prepare, type Candidate } from "../config/transaction.ts";
 
 export interface Receiver {
   readonly id: string;
@@ -84,101 +84,158 @@ export function receiverProgram(id: string, receivers: readonly Receiver[]) {
         );
       }),
     body: (input) =>
-      Effect.gen(function* () {
-        const current = yield* Invocation;
-        const outcomes: (typeof ReceiverOutcome.Type)[] = [];
-        let stopped = false;
-        for (const selected of input.selected) {
-          if (stopped) {
-            outcomes.push({
-              id: selected.id,
-              state: "not-attempted",
-              effects: "none",
-              message: "Earlier receiver failed under fail-fast policy",
-            });
-            continue;
-          }
-          const receiver = byId.get(selected.id)!;
-          let committed = false;
-          let registered = false;
-          const backup = `${selected.slot.path}.backup-${randomUUID()}`;
-          const attempt = Effect.gen(function* () {
-            yield* verifyArtifact(input.offer);
-            yield* verifySnapshot(selected.slot);
-            for (const output of selected.outputs) yield* verifySnapshot(output);
-            const slot = selected.slot.path;
-            yield* io("receiver", "register", async () => {
-              await mkdir(path.dirname(slot), { recursive: true });
-              if (selected.slot.exists) await rename(slot, backup);
-              registered = true;
-              await copyFile(input.offer.path, slot);
-            });
-            const registration = yield* snapshot(slot);
-            const resource = receiver.resource(file("incoming", slot));
-            const bound = yield* bindResource(resource, selected.binding);
-            const candidate = yield* prepare(
-              bound,
-              path.join(selected.binding.target.root, ".runtime2/candidates"),
-              current.occurrence,
-            );
-            // Compose receiver validation with exact-registration/output guards INSIDE commit.
-            const result = yield* Effect.exit(
-              candidate.commit([
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const current = yield* Invocation;
+          const outcomes: (typeof ReceiverOutcome.Type)[] = [];
+          let stopped = false;
+          for (const selected of input.selected) {
+            if (stopped) {
+              outcomes.push({
+                id: selected.id,
+                state: "not-attempted",
+                effects: "none",
+                message: "Earlier receiver failed under fail-fast policy",
+              });
+              continue;
+            }
+            const receiver = byId.get(selected.id)!;
+            let committed = false;
+            let registered = false;
+            let registration: Snapshot | undefined;
+            let candidate: Candidate | undefined;
+            let restorationFailed = false;
+            let nativePartial = false;
+            const backup = `${selected.slot.path}.backup-${randomUUID()}`;
+            const staged = `${backup}.incoming`;
+            const lock = `${selected.slot.path}.runtime2-lock`;
+            const attempt = Effect.gen(function* () {
+              yield* io("receiver", "slot-parent", () =>
+                mkdir(path.dirname(selected.slot.path), { recursive: true }),
+              );
+              return yield* Effect.acquireUseRelease(
+                io("receiver", "slot-busy", () => mkdir(lock)),
                 () =>
                   Effect.gen(function* () {
-                    yield* verifySnapshot(registration);
+                    yield* verifyArtifact(input.offer);
+                    yield* verifySnapshot(selected.slot);
                     for (const output of selected.outputs) yield* verifySnapshot(output);
-                  }),
-              ]),
-            );
-            if (Exit.isFailure(result)) {
-              yield* candidate.dispose;
-              return yield* Effect.failCause(result.cause);
+                    const slot = selected.slot.path;
+                    yield* Effect.uninterruptible(
+                      io("receiver", "register", async () => {
+                        await copyFile(input.offer.path, staged);
+                        if (selected.slot.exists) await rename(slot, backup);
+                        registered = true;
+                        await rename(staged, slot);
+                      }),
+                    );
+                    registration = yield* snapshot(slot);
+                    const resource = receiver.resource(file("incoming", slot));
+                    const bound = yield* bindResource(resource, selected.binding);
+                    candidate = yield* prepare(
+                      bound,
+                      path.join(selected.binding.target.root, ".runtime2/candidates"),
+                      occurrenceKey(current),
+                    );
+                    // Compose receiver validation with exact-registration/output guards INSIDE commit.
+                    const result = yield* Effect.exit(
+                      candidate.commit([
+                        () =>
+                          Effect.gen(function* () {
+                            yield* verifySnapshot(registration!);
+                            for (const output of selected.outputs) yield* verifySnapshot(output);
+                          }),
+                      ]),
+                    );
+                    if (Exit.isFailure(result)) {
+                      // Failed transactions retain backups/candidates, especially partial ones.
+                      return yield* Effect.failCause(result.cause);
+                    }
+                    committed = true;
+                    yield* current.evidence("receiver-config-committed", {
+                      receiver: selected.id,
+                      transaction: result.value.transaction,
+                    });
+                    yield* candidate.dispose;
+                    if (receiver.afterCommit) yield* receiver.afterCommit;
+                    yield* io("receiver", "remove-backup", () => rm(backup, { force: true }));
+                  }).pipe(
+                    Effect.onExit((exit) =>
+                      Effect.gen(function* () {
+                        committed ||= candidate?.status.outputsCommitted ?? false;
+                        if (Exit.isFailure(exit)) {
+                          const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+                          nativePartial = error?.domain === "config" && error.effects === "partial";
+                        }
+                        if (registered && !committed && !nativePartial) {
+                          const restored = yield* Effect.exit(
+                            Effect.gen(function* () {
+                              if (registration) yield* verifySnapshot(registration);
+                              else {
+                                const now = yield* snapshot(selected.slot.path);
+                                if (now.exists)
+                                  return yield* fault(
+                                    "receiver",
+                                    "unowned-slot-after-failure",
+                                    selected.slot.path,
+                                    "partial",
+                                  );
+                              }
+                              yield* io("receiver", "restore-registration", async () => {
+                                await rm(selected.slot.path, { force: true });
+                                if (selected.slot.exists) await rename(backup, selected.slot.path);
+                              });
+                            }),
+                          );
+                          restorationFailed = Exit.isFailure(restored);
+                          if (restorationFailed)
+                            yield* current.evidence("receiver-restoration-failed", {
+                              receiver: selected.id,
+                              backup,
+                            });
+                        }
+                        yield* io("receiver", "stage-cleanup", () =>
+                          rm(staged, { force: true }),
+                        ).pipe(Effect.orDie);
+                      }),
+                    ),
+                  ),
+                () =>
+                  io("receiver", "slot-unlock", () => rm(lock, { recursive: true })).pipe(
+                    Effect.orDie,
+                  ),
+              );
+            });
+            const result = yield* Effect.exit(restore(attempt));
+            if (Exit.isSuccess(result))
+              outcomes.push({
+                id: selected.id,
+                state: "updated",
+                effects: "committed",
+                message: "Registration and native CONFIG committed",
+              });
+            else if (committed)
+              outcomes.push({
+                id: selected.id,
+                state: "committed-uncertain",
+                effects: "committed",
+                message: `${Cause.pretty(result.cause)}; native outputs and registration remain; backup: ${backup}`,
+              });
+            else {
+              outcomes.push({
+                id: selected.id,
+                state: "failed",
+                effects: restorationFailed || nativePartial ? "partial" : "none",
+                message: Cause.pretty(result.cause),
+              });
             }
-            committed = true;
-            yield* current.evidence("receiver-config-committed", {
-              receiver: selected.id,
-              transaction: result.value.transaction,
-            });
-            yield* candidate.dispose;
-            if (receiver.afterCommit) yield* receiver.afterCommit;
-            yield* io("receiver", "remove-backup", () => rm(backup, { force: true }));
-          });
-          const result = yield* Effect.exit(attempt);
-          if (Exit.isSuccess(result))
-            outcomes.push({
-              id: selected.id,
-              state: "updated",
-              effects: "committed",
-              message: "Registration and native CONFIG committed",
-            });
-          else if (committed)
-            outcomes.push({
-              id: selected.id,
-              state: "committed-uncertain",
-              effects: "committed",
-              message: `${Cause.pretty(result.cause)}; native outputs and registration remain; backup: ${backup}`,
-            });
-          else {
-            const restored = registered
-              ? yield* Effect.exit(
-                  io("receiver", "restore-registration", async () => {
-                    await rm(selected.slot.path, { force: true });
-                    if (selected.slot.exists) await rename(backup, selected.slot.path);
-                  }),
-                )
-              : Exit.succeed(undefined);
-            outcomes.push({
-              id: selected.id,
-              state: "failed",
-              effects: Exit.isFailure(restored) ? "partial" : "none",
-              message: Cause.pretty(result.cause),
-            });
+            yield* current.evidence("receiver-outcome", outcomes.at(-1));
+            if (Exit.isFailure(result) && Cause.hasInterrupts(result.cause))
+              return yield* Effect.failCause(result.cause);
+            if (Exit.isFailure(result) && input.policy === "fail-fast") stopped = true;
           }
-          yield* current.evidence("receiver-outcome", outcomes.at(-1));
-          if (Exit.isFailure(result) && input.policy === "fail-fast") stopped = true;
-        }
-        return { outcomes, policy: input.policy };
-      }),
+          return { outcomes, policy: input.policy };
+        }),
+      ),
   });
 }

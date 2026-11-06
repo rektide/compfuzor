@@ -46,6 +46,8 @@ node runtime2/cli/main.ts plan install --target /tmp/opencode/my-runtime2
 node runtime2/cli/main.ts run verify --target /tmp/opencode/my-runtime2
 node runtime2/cli/main.ts invoke workshop/shell-host '{"failCache":true}' --target /tmp/opencode/my-runtime2
 node runtime2/cli/main.ts history --target /tmp/opencode/my-runtime2
+node runtime2/cli/main.ts candidates --target /tmp/opencode/my-runtime2
+node runtime2/cli/main.ts invoke extra/inventory/lines '{"file":"sources/hello.c"}' --module runtime2/examples/extra.ts --target /tmp/opencode/my-runtime2
 ```
 
 The injected cache failure deliberately occurs **after** CONFIG committed. Its
@@ -86,6 +88,12 @@ fail-fast collection policy. Receiver delivery has its own distinct continue/fai
 policy and per-target outcomes. Automatic membership is metadata only; this CLI does
 not schedule automatic work merely because it was discovered.
 
+`--module FILE` loads an explicit trusted native extension exporting the versioned
+`extension` protocol. Its entry bytes are observed/guarded; transitive imports are
+not retained. Imports execute trusted JS, not sandboxed metadata. The extra example
+adds a domain and typed protocol without any kernel changes. Supply the same module
+when consuming its published memberships; module code is not embedded in publication.
+
 ## Implemented spine
 
 - `core/`: schema-checked requests, sealed one-use admission tickets, real native
@@ -93,10 +101,15 @@ not schedule automatic work merely because it was discovered.
   calls, explicit provider/execution/workload/target bindings and safe default
   history (no automatic request/result payload recording).
 - `core/workspace.ts`: retained original observations, typed revisioned mutable
-  cells, compare-and-set and ordered observe/adjust/resolve initialization.
+  cells, compare-and-set and ordered observe/adjust/resolve initialization. Init
+  contributors themselves execute as managed native occurrences; transitions record
+  their writer and revision in the trace without recording cell values.
 - `config/`: directly authored TS resources, late input observation, native
   processors and validators, complete candidate-map hooks, separately owned
   prepare/commit handles, input/output guards and ordinary-failure rollback.
+- `config/processors.ts`, `files/block.ts`: explicit stdin-based external processor
+  adapters and independent native block operations. Blocks preserve unmanaged text
+  and validate the whole candidate; authors do not need to construct a CONFIG graph.
 - `materials/`: typed content-addressed result references with producing occurrence.
 - `execution/`: explicitly bound tools and environment, Effect scoped subprocesses.
 - `builds/`, `receivers/`, `discovery/`, `provider/`, `examples/`, `cli/`: integrated
@@ -121,6 +134,14 @@ lock coordinates cooperating commits; no automatic stale-lock removal is provide
 Sequential output publication offers ordinary-error restoration, not multi-file
 crash atomicity or concurrent-reader isolation. Failed commits retain candidate
 evidence. Reporting failures are secondary and never trigger effect replay.
+
+Candidates retain a structured `receipt.json` describing their target, expected
+outputs, original observations and known publication phase. `candidates DIRECTORY`
+freshly compares outputs with the receipt. It **never** resumes, restores or prunes
+anything automatically. Tests inject a real second-publication failure and a later
+rollback failure: restored outputs and retained partial backups are inspected.
+Commit guards also reject candidate edits made by a validation hook. Receipt writes
+are not fsynced; these are recovery clues, not a crash-durable transaction log.
 
 One active session leases one memory engine. This prevents handler registration
 from capturing another session's context; callers need independent engines for

@@ -64,6 +64,9 @@ export class Public extends Context.Service<
   }
 >()("compfuzor/runtime2/Public") {}
 
+export const occurrenceKey = (context: Pick<Invocation["Service"], "run" | "occurrence">): string =>
+  `${context.run}/${context.occurrence}`;
+
 export interface Protocol<A> {
   readonly id: string;
   readonly _type?: A;

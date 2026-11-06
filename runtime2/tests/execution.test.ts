@@ -11,6 +11,90 @@ import { checkedProcess } from "../execution/process.ts";
 import { bootstrapSource } from "../provider/source.ts";
 import { binding, temporary } from "./support.ts";
 import { io } from "../core/fault.ts";
+import { receiverProgram } from "../receivers/delivery.ts";
+import { resource, text, concat } from "../config/resource.ts";
+import { inspectArtifact } from "../materials/artifact.ts";
+
+void test(
+  "interrupted receiver restores its registered input before releasing the slot lease",
+  { timeout: 10000 },
+  async () => {
+    const { root, cleanup } = await temporary();
+    try {
+      const slot = path.join(root, "input.json");
+      const output = path.join(root, "output.json");
+      const marker = path.join(root, "validator-started");
+      await writeFile(slot, "old-input");
+      await writeFile(output, "old-output");
+      await writeFile(path.join(root, "offer.json"), "new-input");
+      const offer = await Effect.runPromise(
+        inspectArtifact(
+          path.join(root, "offer.json"),
+          "test/producer",
+          "offer",
+          "application/json",
+        ),
+      );
+      const delivery = receiverProgram("test/interrupted-receiver", [
+        {
+          id: "target",
+          binding: binding(root),
+          slot: "input.json",
+          accepts: () => Effect.void,
+          resource: (incoming) =>
+            resource({
+              id: "interrupted/native-config",
+              recipes: [
+                {
+                  id: "output",
+                  output: "output.json",
+                  inputs: [text("base", ""), incoming],
+                  process: concat,
+                },
+              ],
+              validate: () =>
+                io("test", "ready", () => writeFile(marker, "ready")).pipe(
+                  Effect.andThen(Effect.sleep("10 seconds")),
+                ),
+            }),
+        },
+      ]);
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* openSession({ binding: binding(root) });
+            const fiber = yield* Effect.forkChild(
+              session.invoke(delivery, {
+                offer,
+                receivers: ["target"],
+                policy: "continue-independent",
+              }),
+            );
+            yield* io("test", "wait-validator", async () => {
+              const deadline = Date.now() + 3000;
+              for (;;) {
+                try {
+                  await access(marker);
+                  break;
+                } catch {
+                  if (Date.now() > deadline) throw new Error("validator did not start");
+                  await new Promise((resolve) => setTimeout(resolve, 5));
+                }
+              }
+            });
+            yield* Fiber.interrupt(fiber);
+            assert.ok(session.events.some((event) => event.event === "interrupted"));
+          }),
+        ).pipe(Effect.provide(WorkflowEngine.layerMemory)),
+      );
+      assert.equal(await readFile(slot, "utf8"), "old-input");
+      assert.equal(await readFile(output, "utf8"), "old-output");
+      await assert.rejects(access(`${slot}.runtime2-lock`));
+    } finally {
+      await cleanup();
+    }
+  },
+);
 
 void test("journal failure is secondary and never replays a committed effect or stores env values", async () => {
   const { root, cleanup } = await temporary();

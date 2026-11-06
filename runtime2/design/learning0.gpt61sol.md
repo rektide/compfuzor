@@ -99,8 +99,12 @@ rejection, but retains it and outputs after known post-commit failure. A generic
 
 ## Weaknesses worth pursuing next
 
-- Candidate recovery evidence and interruption during registration/commit need
-  adversarial tests. Observation guards do not eliminate multi-process races.
+- Candidate receipts, second-publication rollback, rollback failure with retained
+  backups and interruption during receiver validation now have executable tests.
+  The registration owns a separate slot lease and a finalizer restores its slot
+  before releasing the lease on precommit interruption. A committed candidate's
+  live status prevents an outer cleanup error from triggering registration rollback.
+  Observation guards still do not eliminate arbitrary multi-process races.
 - Shared dependency links are mutable. Effect version checking is not a full
   module-identity/capability handshake.
 - CONFIG supports text resources and selected output batches. Block retirement,
@@ -110,3 +114,23 @@ rejection, but retains it and outputs after known post-commit failure. A generic
   improve typed imported handling without a central domain-kind union.
 - No global activation authority, automatic pruning or generic resume is provided.
   Those are absent deliberately, not hidden inside successful material production.
+
+## Further implementation discoveries
+
+- A candidate-map hook could accidentally replace bytes after initial validation.
+  Commit now checks the candidate both before and after hooks. Read-only TypeScript
+  types are not isolation, but this catches real accidental filesystem mutation.
+- A dangling output symlink is an existing entry, not an absent output. Observations
+  retain its link text even when referent bytes are absent. Newly created parent
+  directories may be expected; a newly introduced parent symlink is rejected.
+- JSON string escaping is not shell quoting. The shell example now quotes literal
+  settings correctly, and a fresh child test retains `$HOME` and command substitution
+  text literally. A CONFIG-produced cache consumes typed material bytes; an independent
+  block operation preserves unmanaged startup lines, and the fresh shell demonstrates
+  actual consumption without touching the caller's shell.
+- Init contributors now run through the same native invocation service. Revisions
+  carry actual writer occurrence identities and the journal records transitions
+  without cell payloads. Ordinary reducers and processors remain ordinary code.
+- Optional protocols now expose a usable CONFIG bind/prepare/commit/inspect path.
+  The extra module supplies another native domain/protocol without extending a
+  central union. Its trusted import and mutable transitive code are explicit costs.

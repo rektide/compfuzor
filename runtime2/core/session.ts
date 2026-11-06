@@ -1,11 +1,19 @@
-import { Cause, Effect, Exit, type Scope } from "effect";
+import { Cause, Effect, Exit, Schema, type Scope } from "effect";
 import { WorkflowEngine } from "effect/workflow";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Binding, type Binding as BindingType } from "./binding.ts";
 import { decode, fault, type Fault } from "./fault.ts";
-import { Invocation, type Calls, type CallOptions, type Program, type Ticket } from "./program.ts";
+import {
+  Invocation,
+  admitted,
+  program,
+  type Calls,
+  type CallOptions,
+  type Program,
+  type Ticket,
+} from "./program.ts";
 import { Workspace, initialize, type Initializer } from "./workspace.ts";
 
 export interface Event {
@@ -207,8 +215,37 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
         };
       }),
   });
-  yield* initialize(workspace, options.init ?? []);
-  return { ...makeCalls(), run, workspace, events, reportingFailures };
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      workspace.listen((transition) =>
+        record(transition.writer, "workspace-transition", transition),
+      ),
+    ),
+    (unsubscribe) => Effect.sync(unsubscribe),
+  );
+  const calls = makeCalls();
+  yield* initialize(workspace, options.init ?? [], (contributor) =>
+    calls
+      .invoke(
+        program({
+          id: `runtime2/init/${contributor.id}`,
+          description: `Initialize ${contributor.stage}: ${contributor.id}`,
+          request: Schema.Null,
+          admission: Schema.Null,
+          result: Schema.Void,
+          admit: (input) =>
+            Effect.succeed(admitted(input, { claims: [`trusted-init/${contributor.stage}`] })),
+          body: () =>
+            Effect.gen(function* () {
+              const context = yield* Invocation;
+              yield* contributor.run(context.workspace, `${context.run}/${context.occurrence}`);
+            }),
+        }),
+        null,
+      )
+      .pipe(Effect.asVoid),
+  );
+  return { ...calls, run, workspace, events, reportingFailures };
 });
 
 // Use the actual Scope service token without confusing its type with a Context key.

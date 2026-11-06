@@ -9,6 +9,7 @@ export interface ProcessRequest {
   readonly args: readonly string[];
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string>>;
+  readonly stdin?: string;
 }
 export interface ProcessResult {
   readonly code: number;
@@ -34,6 +35,8 @@ export const process = Effect.fn("execution.process")(
           cwd: request.cwd ?? binding.execution.cwd,
           env: { ...binding.execution.env, ...request.env },
           extendEnv: false,
+          stdin:
+            request.stdin === undefined ? "ignore" : Stream.succeed(Buffer.from(request.stdin)),
         }),
       )
       .pipe(Effect.mapError((cause) => fault("process", "spawn", String(cause), "possible")));

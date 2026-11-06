@@ -23,6 +23,15 @@ export class Workspace {
   readonly values = new Map<string, Revision<unknown>>();
   readonly originals = new Map<string, unknown>();
   readonly transitions: Transition[] = [];
+  readonly listeners = new Map<symbol, (transition: Transition) => Effect.Effect<void>>();
+
+  listen(listener: (transition: Transition) => Effect.Effect<void>): () => void {
+    const id = Symbol();
+    this.listeners.set(id, listener);
+    return () => {
+      this.listeners.delete(id);
+    };
+  }
 
   observe<A>(key: Cell<A>, input: unknown): Effect.Effect<A, Fault> {
     return decode(key.schema, input).pipe(
@@ -63,9 +72,25 @@ export class Workspace {
           }
           const next = { value: structuredClone(value), revision: previous + 1, writer };
           this.values.set(key.id, next);
-          this.transitions.push({ cell: key.id, revision: next.revision, writer, reason });
-          return Effect.succeed(structuredClone(next));
+          const transition = { cell: key.id, revision: next.revision, writer, reason };
+          this.transitions.push(transition);
+          return Effect.forEach([...this.listeners.values()], (listener) =>
+            listener(transition),
+          ).pipe(Effect.as(structuredClone(next)));
         }),
+      ),
+    );
+  }
+
+  update<A>(
+    key: Cell<A>,
+    writer: string,
+    reason: string,
+    change: (value: A) => A,
+  ): Effect.Effect<Revision<A>, Fault> {
+    return this.read(key).pipe(
+      Effect.flatMap((previous) =>
+        this.set(key, change(previous.value), writer, reason, previous.revision),
       ),
     );
   }
@@ -75,19 +100,22 @@ export interface Initializer {
   readonly id: string;
   readonly stage: "observe" | "adjust" | "resolve";
   readonly order: number;
-  readonly run: (workspace: Workspace) => Effect.Effect<void, Fault>;
+  readonly run: (workspace: Workspace, writer: string) => Effect.Effect<void, Fault>;
 }
 export const initialize = Effect.fn("runtime2.initialize")(function* (
   workspace: Workspace,
   contributors: readonly Initializer[],
+  execute?: (contributor: Initializer) => Effect.Effect<void, Fault>,
 ) {
   const stages = { observe: 0, adjust: 1, resolve: 2 };
   const seen = new Set<string>();
+  for (const item of contributors) {
+    if (seen.has(item.id)) return yield* fault("init", "duplicate-contributor", item.id);
+    seen.add(item.id);
+  }
   for (const item of [...contributors].sort(
     (a, b) => stages[a.stage] - stages[b.stage] || a.order - b.order || a.id.localeCompare(b.id),
   )) {
-    if (seen.has(item.id)) return yield* fault("init", "duplicate-contributor", item.id);
-    seen.add(item.id);
-    yield* item.run(workspace);
+    yield* execute ? execute(item) : item.run(workspace, `init/${item.id}`);
   }
 });

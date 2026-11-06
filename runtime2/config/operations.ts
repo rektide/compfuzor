@@ -1,14 +1,23 @@
 import { Effect, Schema } from "effect";
 import path from "node:path";
-import { admitted, Invocation, offers, program, protocol } from "../core/program.ts";
+import { admitted, Invocation, offers, program, protocol, occurrenceKey } from "../core/program.ts";
 import { fault } from "../core/fault.ts";
 import { Artifact, Materials } from "../materials/artifact.ts";
-import { type Resource, bindResource } from "./resource.ts";
-import { assemble } from "./transaction.ts";
+import { type Resource, type BoundResource, bindResource } from "./resource.ts";
+import { assemble, prepare } from "./transaction.ts";
+import { type Binding } from "../core/binding.ts";
+import { inspectCandidate } from "./recovery.ts";
 
-export const ConfigCandidates = protocol<{ readonly resource: Resource }>(
-  "compfuzor/config/candidates/v1",
-);
+export const ConfigCandidates = protocol<{
+  readonly resource: Resource;
+  readonly bind: (binding: Binding, recipes?: readonly string[]) => ReturnType<typeof bindResource>;
+  readonly prepare: (
+    bound: BoundResource,
+    scratch: string,
+    producer: string,
+  ) => ReturnType<typeof prepare>;
+  readonly inspect: typeof inspectCandidate;
+}>("compfuzor/config/candidates/v1");
 const Request = Schema.Struct({ recipes: Schema.Array(Schema.String) });
 const Bound = Schema.Struct({
   recipes: Schema.Array(Schema.String),
@@ -32,7 +41,16 @@ export function operations(resource: Resource) {
     admission: Bound,
     result: ConfigResult,
     protocols: offers([
-      [ConfigCandidates, { resource }],
+      [
+        ConfigCandidates,
+        {
+          resource,
+          bind: (binding: Binding, recipes?: readonly string[]) =>
+            bindResource(resource, binding, recipes),
+          prepare,
+          inspect: inspectCandidate,
+        },
+      ],
       [Materials, { description: "Committed selected CONFIG outputs" }],
     ]),
     admit: (request, context) =>
@@ -77,7 +95,7 @@ export function operations(resource: Resource) {
         const result = yield* assemble(
           bound,
           path.join(current.binding.target.root, ".runtime2/candidates"),
-          current.occurrence,
+          occurrenceKey(current),
         );
         yield* current.evidence("config-committed", {
           resource: result.resource,

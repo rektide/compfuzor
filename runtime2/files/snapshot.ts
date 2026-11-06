@@ -32,21 +32,11 @@ export const snapshot = (file: string) =>
       if (parent === path.dirname(parent)) break;
       parent = path.dirname(parent);
     }
-    try {
-      const stat = await lstat(absolute);
-      if (!stat.isFile() && !stat.isSymbolicLink())
-        throw fault("files", "unsupported-entry", absolute);
-      return {
-        path: absolute,
-        exists: true,
-        kind: stat.isSymbolicLink() ? "link" : "file",
-        digest: digest(await readFile(absolute)),
-        mode: stat.mode & 0o777,
-        link: stat.isSymbolicLink() ? await readlink(absolute) : null,
-        ancestry,
-      };
-    } catch (cause) {
+    const info = await lstat(absolute).catch((cause: NodeJS.ErrnoException) => {
       if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause;
+      return null;
+    });
+    if (!info) {
       return {
         path: absolute,
         exists: false,
@@ -57,6 +47,21 @@ export const snapshot = (file: string) =>
         ancestry,
       };
     }
+    if (!info.isFile() && !info.isSymbolicLink())
+      throw fault("files", "unsupported-entry", absolute);
+    const bytes = await readFile(absolute).catch((cause: NodeJS.ErrnoException) => {
+      if (!info.isSymbolicLink() || cause.code !== "ENOENT") throw cause;
+      return null;
+    });
+    return {
+      path: absolute,
+      exists: true,
+      kind: info.isSymbolicLink() ? "link" : "file",
+      digest: bytes === null ? "" : digest(bytes),
+      mode: info.mode & 0o777,
+      link: info.isSymbolicLink() ? await readlink(absolute) : null,
+      ancestry,
+    };
   });
 
 export const verifySnapshot = Effect.fn("files.verifySnapshot")(function* (observed: Snapshot) {
@@ -65,8 +70,22 @@ export const verifySnapshot = Effect.fn("files.verifySnapshot")(function* (obser
   const stableParents = observed.ancestry.every((entry) =>
     current.ancestry.some((now) => entry.path === now.path && entry.real === now.real),
   );
+  const safeNewParents = current.ancestry.every((entry) => {
+    if (observed.ancestry.some((previous) => previous.path === entry.path)) return true;
+    const ancestor = observed.ancestry.find((previous) => {
+      const relative = path.relative(previous.path, entry.path);
+      return (
+        relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+      );
+    });
+    return (
+      ancestor !== undefined &&
+      entry.real === path.resolve(ancestor.real, path.relative(ancestor.path, entry.path))
+    );
+  });
   if (
     !stableParents ||
+    !safeNewParents ||
     observed.exists !== current.exists ||
     observed.kind !== current.kind ||
     observed.digest !== current.digest ||
