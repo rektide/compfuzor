@@ -131,10 +131,13 @@ name and the resolved physical wrapper path.
 
 - `install-pnpm.sh`: probes the selected global config from a controlled
   cwd (`cd {{DIR}}`; `mise which` is project-aware, a caller's project pin
-  must not fake health); skips with a report when pnpm already resolves;
-  when missing, bootstraps `npm:pnpm` (the operator's backend — never
-  bare `pnpm`); refuses loudly when npm is not resolvable instead of
-  silently pinning node. No opt-in pin surface was added (not needed).
+  must not fake health — bounded assumption: the standard deployment DIR
+  has no mise config at or above it, but an arbitrarily overridden DIR is
+  not universally guaranteed free of ancestor configs); three-state gate
+  (see "Declared-unavailable gate" below); when pnpm is truly undeclared,
+  bootstraps `npm:pnpm` (the operator's backend — never bare `pnpm`);
+  refuses loudly when npm is not resolvable instead of silently pinning
+  node. No opt-in pin surface was added (not needed).
 - Wrappers: rendered default config path, `basedir: False` cwd
   preservation kept, PNPM_HOME/bin + PNPM_HOME appended (never
   prepended), loud 127 with self/literal recursion refusals.
@@ -264,13 +267,40 @@ deliberate no-op in those shells.
 
 ### Surfaced decisions and follow-ups
 
+- **Declared-unavailable gate (2026-11-06 correction, commit recorded
+  below).** Review found the conservative installers' skip condition too
+  narrow: `mise which` fails identically for an UNDECLARED tool and a
+  DECLARED-but-not-installed one (inspected on the current CLI:
+  `mise ls --current <key> --json` is `[]` in the first case and carries
+  `installed: false` with the declared version in the second), so an
+  existing pin whose binary was missing could fall through to
+  `mise use -g …` and reset pin/backend to latest. Both installers now
+  consult the read-only listing before touching anything:
+  declared-but-unavailable → exit 1 with the actionable remedy
+  (`mise install <declared name>` installs the existing selection
+  without rewriting config); only a truly undeclared tool reaches the
+  bootstrap default. The grep matches the tool under any backend alias
+  because in this JSON only tool keys are followed by `:`. Fail-loud was
+  chosen over auto-`mise install` per checkpoint preference.
+  Fixtures (receipts `~/.local/state/compfuzor/contributor-trials/
+  declgate/`, recorded-mock `mise` with genuine `ls` passthrough):
+  pnpm `npm:pnpm=12.6.0` unavailable and atuin `atuin=18.20.0`
+  unavailable both exited 1 with config bytes UNCHANGED and mise call
+  logs of exactly `which` + `ls --current --json` — no `use`, no
+  `install`, no download; undeclared fixtures still selected
+  `use -g npm:pnpm` / `use -g atuin` (recorded, not executed); live
+  healthy paths preserve-skip; statuses and shared installs unchanged
+  (no fixture version was ever installed).
 - Hook order: with the host module at 55, init runs before
   syntax-highlighting/autosuggestions (85), so zsh-syntax-highlighting
   wraps atuin's widgets. The guard makes this coexistence safe and the
   live probes show working bindings; if the wrapped order is ever
   undesirable, moving the host module later in `zim2.opt.pb` or disabling
   it where the contributor exists are host-roster decisions kept outside
-  this trial (roster ownership unchanged, per checkpoint).
+  this trial (roster ownership unchanged, per checkpoint). The
+  function+hook guard pair is a heuristic for the tested atuin 18.24.5
+  init ordering, not a universal proof against partial errors — stated
+  as such in the module header.
 - Domain rebuild gap (from Stage 1, now with the explicit procedure):
   native `config-inputs.sh disable|enable` rebuilds the config assembly
   only; the zimfw cache rebuild is a separate deliberate step —

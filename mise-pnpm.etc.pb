@@ -59,12 +59,28 @@
         content: |
           set -e
           export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise2_config_dir}}}"
-          # Controlled cwd: `mise which` is project-aware, so probe from the
-          # deployment dir (no mise configs at or above /etc/opt/<NAME>).
+          # Controlled cwd: avoids the CALLER's project config overriding
+          # the probe. Bounded assumption: the standard deployment DIR has
+          # no mise config at or above it; an arbitrarily overridden DIR is
+          # not universally guaranteed free of ancestor configs.
           cd "{{DIR}}"
           if mise which pnpm >/dev/null 2>&1; then
             echo "mise-pnpm: pnpm already resolvable under MISE_CONFIG_DIR=$MISE_CONFIG_DIR (declaration preserved)"
             exit 0
+          fi
+          # `mise which` fails identically for UNDECLARED and
+          # DECLARED-BUT-NOT-INSTALLED tools (inspected on the current
+          # CLI: mise ls --current <key> --json is [] in the first case
+          # and carries installed:false in the second). Discriminate with
+          # the read-only listing before touching anything: an existing
+          # selection whose binary is missing must never fall through to
+          # `mise use`, which would reset the operator's pin/backend
+          # (e.g. npm:pnpm 12.7.0 -> latest). The grep matches the tool
+          # under any backend alias (pnpm, npm:pnpm, aqua:pnpm, ...): in
+          # this JSON only tool keys are followed by ':'.
+          if mise ls --current --json 2>/dev/null | grep -Eq '"([^"]*:)?pnpm" *:'; then
+            echo "mise-pnpm: pnpm is declared under MISE_CONFIG_DIR=$MISE_CONFIG_DIR but its binary is not installed; refusing to rewrite the declaration. Remedy: mise install <declared pnpm name> (e.g. mise install npm:pnpm) installs the existing selection without changing config" >&2
+            exit 1
           fi
           if ! mise which npm >/dev/null 2>&1; then
             echo "mise-pnpm: pnpm is not declared and npm is not resolvable under MISE_CONFIG_DIR=$MISE_CONFIG_DIR; install/select node first (the npm:pnpm backend needs it), then rerun" >&2

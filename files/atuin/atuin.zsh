@@ -4,9 +4,11 @@
 # Self-protection: skip only on coherent shell-local evidence that
 # `atuin init zsh` ran to completion in THIS shell -- the Zim host's
 # zim-atuin (phase 55) does exactly that once atuin is on PATH. Coherent
-# means the hook function defined AND its precmd hook registered: the
-# function is defined early in init and the hook is appended near its
-# end, so only a completed init shows both. A lone function (stub,
+# means the hook function defined AND its precmd hook registered: in the
+# tested atuin 18.24.5 init output the function is defined early and the
+# hook is appended near its end, so the pair is a good heuristic for a
+# completed init -- not a universal proof against every partial-error
+# ordering a different version could produce. A lone function (stub,
 # partial init, autoload declaration) does not skip; widgets are not
 # used as corroboration because they are registered before the hooks and
 # can survive an interrupted init. Env markers never count:

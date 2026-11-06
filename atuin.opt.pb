@@ -33,13 +33,25 @@
         content: |
           set -e
           export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-$HOME/.config/mise2/config}"
-          # Controlled cwd: `mise which` is project-aware, so probe the
-          # selected global config from the deployment dir (no mise configs
-          # at or above /opt/<NAME>), not the caller's project.
+          # Controlled cwd: avoids the CALLER's project config overriding
+          # the probe. Bounded assumption: the standard deployment DIR has
+          # no mise config at or above it; an arbitrarily overridden DIR is
+          # not universally guaranteed free of ancestor configs.
           cd "{{DIR}}"
           if mise which atuin >/dev/null 2>&1; then
             echo "atuin: already resolvable under MISE_CONFIG_DIR=$MISE_CONFIG_DIR (declaration preserved)"
             exit 0
+          fi
+          # `mise which` fails identically for UNDECLARED and
+          # DECLARED-BUT-NOT-INSTALLED tools (inspected on the current
+          # CLI); discriminate with the read-only listing first so an
+          # existing pin whose binary is missing never falls through to
+          # `mise use`, which would reset it (e.g. atuin 18.24.5 ->
+          # latest). Only tool keys are followed by ':' in this JSON, so
+          # the grep matches the tool under any backend alias.
+          if mise ls --current --json 2>/dev/null | grep -Eq '"([^"]*:)?atuin" *:'; then
+            echo "atuin: atuin is declared under MISE_CONFIG_DIR=$MISE_CONFIG_DIR but its binary is not installed; refusing to rewrite the declaration. Remedy: mise install atuin (installs the existing selection without changing config)" >&2
+            exit 1
           fi
           mise use -g atuin
   tasks:
