@@ -1,5 +1,9 @@
 # Probe a fresh normal shell, not the installer's inherited MISE_CONFIG_DIR.
-# This catches a rendered/advertised contribution that was never imported.
+# This catches a rendered/advertised contribution that was never imported: a
+# matching inherited variable alone cannot mask a missing selection. With the
+# canonical default root (mise's own native default) the root equality is
+# satisfied by fallback as well as by import, so custom-root renders carry the
+# discrimination and npm.package_manager remains the operative settings check.
 if ! command -v zsh >/dev/null 2>&1; then
   echo "mise zsh: zsh is missing from PATH; cannot verify activation" >&2
   exit 1
@@ -23,4 +27,4 @@ env -u MISE_CONFIG_DIR -u COMPFUZOR_EMERGENCY zsh -c '
     exit 1
   fi
   print -r -- "mise zsh: ok: config=$actual; npm.package_manager=$manager"
-' mise-shell-status "${MISE2_CONFIG_DIR:-{{mise2_config_dir}}}" "${MISE_NPM_PACKAGE_MANAGER:-{{mise_npm_package_manager}}}" "{{DIR}}"
+' mise-shell-status "${MISE_CONFIG_DIR:-{{mise_config_dir}}}" "${MISE_NPM_PACKAGE_MANAGER:-{{mise_npm_package_manager}}}" "{{DIR}}"

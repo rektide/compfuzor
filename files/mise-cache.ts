@@ -81,13 +81,15 @@ interface CatalogFile {
   readonly areas: readonly Area[];
 }
 
-{% if TYPE == "mise2" %}
-// mise2: route mise invocations through this deployment's isolated config
-// root. Cache and data roots stay shared with the mise deployment until
-// MISE_CACHE_DIR/MISE_DATA_DIR are redirected as well.
-const MISE2_CONFIG_DEFAULT = "{{ mise2_config_dir }}";
+{% if mise_config_dir is defined %}
+// Route mise invocations through this deployment's selected config root.
+// One canonical variable and precedence everywhere: an explicit caller
+// MISE_CONFIG_DIR (native mise meaning) always wins; the rendered default
+// applies only when it is unset. Cache and data roots follow mise's own
+// MISE_CACHE_DIR/MISE_DATA_DIR overrides regardless.
+const MISE_CONFIG_DEFAULT = "{{ mise_config_dir }}";
 {% else %}
-const MISE2_CONFIG_DEFAULT: string | null = null;
+const MISE_CONFIG_DEFAULT: string | null = null;
 {% endif %}
 
 // Rendered fallback catalog: base areas plus every tool-mapped area
@@ -141,7 +143,7 @@ interface ResolvedArea extends Area {
 
 // Set-if-unset sourcing of the deployment env.export (envdefault semantics:
 // an inherited environment always wins), so rendered defaults like
-// MISE2_CONFIG_DIR reach this bin without Jinja in this file.
+// MISE_CONFIG_DIR reach this bin without Jinja in this file.
 let envExportLoaded = false;
 async function sourceEnv(path: string): Promise<void> {
   try {
@@ -234,7 +236,9 @@ interface ToolResult {
   readonly missing: boolean;
 }
 
-let mise2Config: string | null = null;
+// The deployment-selected config root for `mise` invocations, or null when
+// there is no rendered default and the inherited environment stands.
+let miseConfig: string | null = null;
 
 /** deployment root: import.meta.url is <DIR>/bin/mise-cache.ts */
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -265,19 +269,19 @@ function loadCatalog(): { areas: readonly Area[]; source: string } {
   };
 }
 
-/** how the command appears in logs (mise2 prefixes its config root) */
+/** how the command appears in logs (the config root prefixes mise calls) */
 function displayCmd(cmd: string): string {
   const first = cmd.trim().split(/\s+/)[0];
-  return first === "mise" && mise2Config ? `MISE_CONFIG_DIR=${mise2Config} ${cmd}` : cmd;
+  return first === "mise" && miseConfig ? `MISE_CONFIG_DIR=${miseConfig} ${cmd}` : cmd;
 }
 
 // Run a catalog command string (whitespace-separated words; no shell
 // metacharacters are authored). `mise …` runs with this deployment's config
-// root under mise2.
+// root unless the caller selected one explicitly.
 function runTool(cmd: string): Promise<ToolResult> {
   const words = cmd.trim().split(/\s+/);
   const env: NodeJS.ProcessEnv = { ...process.env };
-  if (words[0] === "mise" && mise2Config) env.MISE_CONFIG_DIR = mise2Config;
+  if (words[0] === "mise" && miseConfig) env.MISE_CONFIG_DIR = miseConfig;
   return new Promise((resolve) => {
     let child;
     try {
@@ -679,10 +683,12 @@ async function main(): Promise<number> {
   // import.meta.url is <DIR>/bin/mise-cache.ts; the deployment root is one
   // dirname up (fileURLToPath form for older @types/node).
   if (!envExportLoaded) await sourceEnv(join(ROOT, "env.export"));
-  if (MISE2_CONFIG_DEFAULT !== null) {
+  if (MISE_CONFIG_DEFAULT !== null) {
     // env.export values arrive as literal text (sourceEnv does not shell
-    // expand); expandPath handles both the $HOME forms and plain paths
-    mise2Config = expandPath(process.env.MISE2_CONFIG_DIR ?? MISE2_CONFIG_DEFAULT);
+    // expand); expandPath handles both the $HOME/XDG forms and plain paths.
+    // An explicit caller MISE_CONFIG_DIR keeps its native meaning and wins;
+    // the rendered deployment default applies only when it is unset.
+    miseConfig = expandPath(process.env.MISE_CONFIG_DIR ?? MISE_CONFIG_DEFAULT) || null;
   }
 
   const { areas: catalog, source } = loadCatalog();

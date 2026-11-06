@@ -3,6 +3,7 @@
   vars:
     TYPE: mise
     INSTANCE: main
+    RUNTIME_FLOW_EXECUTION: true
     # sysenv disabled 2026-09-05: the mise->systemd user environment bridge
     # (mise-user-env oneshot pushing `mise env` via systemctl --user
     # set-environment) was an ambient env channel competing with the zim
@@ -27,12 +28,29 @@
     ETC_FILES:
       - name: mise.bashrc
         content: |
+          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise_config_dir}}}"
           eval "$(mise activate bash)"
       - name: mise.bash_profile
         content: |
+          export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise_config_dir}}}"
           eval "$(mise activate bash --shims)"
     bash_rc: "$HOME/.bashrc"
     bash_profile: "$HOME/.bash_profile"
+    # The deployment's chosen config root: mise's canonical config (its own
+    # native default). An explicit MISE_CONFIG_DIR -- caller shell, wrapper,
+    # or maintenance invocation -- wins everywhere (shells, cache bins,
+    # installer, wrappers, health checks); this rendered default applies only
+    # when it is unset. No parallel MISE2_* variable exists anymore.
+    mise_config_dir: "${XDG_CONFIG_HOME:-$HOME/.config}/mise"
+    # Import into the chosen Zim host before zim-mise (phase 20) activates.
+    # Without this contribution only the maintenance bins use the selected
+    # config; a fresh interactive shell with a custom root silently reads a
+    # different one instead.
+    ZIM_MODULES:
+      - name: mise-config
+        source: mise-config.zsh
+        channel: zimenv
+        phase: 10
     # Literal (not ${VAR:-default}): this lands in the systemd EnvironmentFile
     # via ENV_LIST, and systemd does no shell expansion -- deferred syntax
     # reaches mise as a literal string and panics its settings parser.
@@ -42,6 +60,7 @@
     ENV_LIST:
       - bash_rc
       - bash_profile
+      - mise_config_dir
       - mise_npm_package_manager
     # Cache catalog for bin/mise-cache.ts (status/list/gc/clear) and
     # bin/config-mise-cache.ts (config lane: recomputes the catalog from
@@ -202,18 +221,28 @@
       # caches; the aggregate status.sh skips du, direct runs measure.
       - name: mise-cache.ts
         args: [status, --fast]
+      # Append reporters: the catalog's generated filenames include list order.
+      - status-mise-zsh.sh
     BINS:
       - name: install-user.sh
         content: |
           if ! command -v mise >/dev/null 2>&1; then
-            echo "{{NAME}}: mise is missing from PATH; install mise before running install-user.sh (settings were not applied)" >&2
+            echo "{{NAME}}: mise is missing from PATH; install mise before running install-user.sh (settings and shell contribution were not applied)" >&2
             exit 1
           fi
-          # Remove activation blocks owned by older mise.opt.pb revisions.
+          # Remove activation blocks owned by older mise.opt.pb revisions:
+          # exactly the `# mise-main start..end` marker blocks this
+          # deployment once wrote into the caller's zsh startup. Host loader
+          # blocks owned by the Zim deployment (zim-main-*) never match these
+          # markers and are left alone.
           for startup in "${ZDOTDIR:-$HOME}/.zshenv" "${ZDOTDIR:-$HOME}/.zshrc"; do
             [ ! -f "$startup" ] || sed -i '/^# {{NAME}} start$/,/^# {{NAME}} end$/d' "$startup"
           done
-          mise settings set npm.package_manager "${MISE_NPM_PACKAGE_MANAGER:-{{mise_npm_package_manager}}}"
+          MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{mise_config_dir}}}" \
+            mise settings set npm.package_manager "${MISE_NPM_PACKAGE_MANAGER:-{{mise_npm_package_manager}}}"
+      - name: status-mise-zsh.sh
+        src: ../status-mise-zsh.sh
+        basedir: False
       - name: install-bash-user.sh
         content: |
           command=${CONFIG_BLOCK_IN_FILE:-block-in-file}

@@ -62,12 +62,14 @@ function usage(): void {
   mise-cache.ts (--stdout prints instead of writing)`);
 }
 
-{% if TYPE == "mise2" %}
-// mise2: run mise against this deployment's isolated config root. Cache and
-// data roots stay shared with the mise deployment.
-const MISE2_CONFIG_DEFAULT = "{{ mise2_config_dir }}";
+{% if mise_config_dir is defined %}
+// Run mise against this deployment's selected config root. One canonical
+// variable and precedence everywhere: an explicit caller MISE_CONFIG_DIR
+// (native mise meaning) always wins; the rendered default applies only when
+// it is unset. Cache and data roots follow mise's own overrides regardless.
+const MISE_CONFIG_DEFAULT = "{{ mise_config_dir }}";
 {% else %}
-const MISE2_CONFIG_DEFAULT: string | null = null;
+const MISE_CONFIG_DEFAULT: string | null = null;
 {% endif %}
 
 {% macro area_literal(a) %}    {
@@ -94,7 +96,7 @@ const TOOL_AREAS: Readonly<Record<string, readonly Area[]>> = {
 {% endfor %}};
 
 // Set-if-unset sourcing of the deployment env.export (envdefault
-// semantics), so rendered defaults like MISE2_CONFIG_DIR reach this bin.
+// semantics), so rendered defaults like MISE_CONFIG_DIR reach this bin.
 async function sourceEnv(path: string): Promise<void> {
   try {
     const text = await readFile(path, "utf8");
@@ -125,7 +127,9 @@ function expandPath(raw: string): string {
   });
 }
 
-let mise2Config: string | null = null;
+// The deployment-selected config root for `mise` invocations, or null when
+// there is no rendered default and the inherited environment stands.
+let miseConfig: string | null = null;
 
 interface ToolResult {
   readonly stdout: string;
@@ -135,11 +139,11 @@ interface ToolResult {
 }
 
 // Run a whitespace-separated command string; `mise …` runs with this
-// deployment's config root under mise2.
+// deployment's config root unless the caller selected one explicitly.
 function runTool(cmd: string): Promise<ToolResult> {
   const words = cmd.trim().split(/\s+/);
   const env: NodeJS.ProcessEnv = { ...process.env };
-  if (words[0] === "mise" && mise2Config) env.MISE_CONFIG_DIR = mise2Config;
+  if (words[0] === "mise" && miseConfig) env.MISE_CONFIG_DIR = miseConfig;
   return new Promise((resolve) => {
     let child;
     try {
@@ -207,8 +211,12 @@ async function main(): Promise<number> {
   // import.meta.url is <DIR>/bin/config-mise-cache.ts
   const root = dirname(dirname(fileURLToPath(import.meta.url)));
   await sourceEnv(join(root, "env.export"));
-  if (MISE2_CONFIG_DEFAULT !== null) {
-    mise2Config = expandPath(process.env.MISE2_CONFIG_DIR ?? MISE2_CONFIG_DEFAULT);
+  if (MISE_CONFIG_DEFAULT !== null) {
+    // env.export values arrive as literal text; expandPath handles the
+    // $HOME/XDG forms and plain paths. An explicit caller MISE_CONFIG_DIR
+    // keeps its native meaning and wins; the rendered deployment default
+    // applies only when it is unset.
+    miseConfig = expandPath(process.env.MISE_CONFIG_DIR ?? MISE_CONFIG_DEFAULT) || null;
   }
 
   const tools = await detectTools();

@@ -22,7 +22,7 @@ def run(command: list[str], *, cwd: Path, env: dict[str, str], check: bool = Tru
     return result
 
 
-def render(playbook: str, payload: Path, type_: str, name: str) -> None:
+def render(playbook: str, payload: Path, type_: str, name: str, extra: dict = {}) -> None:
     payload.mkdir(parents=True, exist_ok=True)
     scenario = payload.parent / f"scenario-{name}.json"
     scenario.write_text(json.dumps({
@@ -39,6 +39,7 @@ def render(playbook: str, payload: Path, type_: str, name: str) -> None:
         "PKGS_BYPASS": True,
         "APT_BYPASS": True,
         "REPO_BYPASS": True,
+        **extra,
     }), encoding="utf-8")
     ansible_env = os.environ.copy()
     ansible_env["ANSIBLE_CONFIG"] = str(ROOT / "ansible.cfg")
@@ -83,9 +84,14 @@ def test_mise_cache_bin() -> None:
         assert not (bin_dir / "mise-cache.sh").exists()  # bash precursor retired
         rendered = cache_bin.read_text(encoding="utf-8")
         assert rendered.startswith("#!/usr/bin/env node")
-        assert "MISE2_CONFIG_DEFAULT: string | null = null" in rendered  # plain mise render
+        # canonical render bakes the ordinary config default
+        assert 'MISE_CONFIG_DEFAULT = "${XDG_CONFIG_HOME:-$HOME/.config}/mise"' in rendered
+        assert "MISE2" not in rendered
+        assert "MISE_CONFIG_DEFAULT" in (bin_dir / "config-mise-cache.ts").read_text(encoding="utf-8")
         # aggregate status.sh bakes the reporter with its fixed --fast arg
         assert "mise-cache.ts" in (bin_dir / "status.sh").read_text(encoding="utf-8")
+        # the appended fresh-shell reporter rides the aggregate after the cache
+        assert "status-mise-zsh.sh" in (bin_dir / "status.sh").read_text(encoding="utf-8")
 
         home = temporary / "home"
         xdg_cache = temporary / "xdg" / "cache"
@@ -284,30 +290,63 @@ def test_mise_cache_bin() -> None:
         bare = run([str(cache_bin), "status", "--fast"], cwd=temporary, env=env, check=False)
         assert bare.returncode == 2 and "no cache areas present" in bare.stdout
 
-        # mise2 render routes mise through its isolated config root
+        # Custom-root render of the ordinary playbook: the deployment's
+        # chosen root is the only knob. With the canonical default equal to
+        # mise's native default, a custom root is what makes the fresh-shell
+        # import check discriminating, so it carries that verification here.
         payload2 = temporary / "deploy2"
-        render("mise2.opt.pb", payload2, "mise2", "mise2-main")
+        custom_root = "$HOME/.config/mise custom/config"
+        render("mise.opt.pb", payload2, "mise", "mise-custom", extra={
+            "mise_config_dir": custom_root,
+            "NAME": "mise-custom",
+        })
         check_missing_mise_install(payload2, temporary)
         text = (payload2 / "bin" / "mise-cache.ts").read_text(encoding="utf-8")
-        assert 'MISE2_CONFIG_DEFAULT = "' in text
-        assert "MISE2_CONFIG_DEFAULT" in (payload2 / "bin" / "config-mise-cache.ts").read_text(encoding="utf-8")
+        assert 'MISE_CONFIG_DEFAULT = "$HOME/.config/mise custom/config"' in text
+        assert "MISE2" not in text
+        config_text = (payload2 / "bin" / "config-mise-cache.ts").read_text(encoding="utf-8")
+        assert 'MISE_CONFIG_DEFAULT = "$HOME/.config/mise custom/config"' in config_text
         # Shells must select the same config BEFORE zim-mise activates, not
         # merely the maintenance bins. Exercise rendered nested Jinja + shell
         # expansion, including spaces and explicit caller overrides.
-        module = payload2 / "etc" / "zim-modules" / "mise2-config" / "init.zsh"
-        fragment = payload2 / "etc" / "zim" / "zimenv" / "active" / "10-mise2-config.conf"
+        module = payload2 / "etc" / "zim-modules" / "mise-config" / "init.zsh"
+        fragment = payload2 / "etc" / "zim" / "zimenv" / "active" / "10-mise-config.conf"
         assert str(module.parent) in fragment.read_text()
         assert "{{" not in module.read_text()
         shell_env = {"HOME": str(temporary / "shell home"), "PATH": "/usr/bin:/bin"}
         probe = 'source "$1"; print -r -- "$MISE_CONFIG_DIR"'
         selected = run(["zsh", "-dfc", probe, "probe", str(module)], cwd=temporary, env=shell_env)
-        assert selected.stdout.strip() == f"{shell_env['HOME']}/.config/mise2/config"
-        for overrides, expected in (
-            ({"MISE2_CONFIG_DIR": "/custom mise2"}, "/custom mise2"),
-            ({"MISE_CONFIG_DIR": "/explicit mise", "MISE2_CONFIG_DIR": "/other"}, "/explicit mise"),
-        ):
-            selected = run(["zsh", "-dfc", probe, "probe", str(module)], cwd=temporary, env=shell_env | overrides)
-            assert selected.stdout.strip() == expected
+        assert selected.stdout.strip() == f"{shell_env['HOME']}/.config/mise custom/config"
+        # Explicit MISE_CONFIG_DIR (native meaning) wins over the rendered root.
+        selected = run(
+            ["zsh", "-dfc", probe, "probe", str(module)],
+            cwd=temporary, env=shell_env | {"MISE_CONFIG_DIR": "/explicit mise"},
+        )
+        assert selected.stdout.strip() == "/explicit mise"
+        # The maintenance bins honor the same precedence: a caller's explicit
+        # MISE_CONFIG_DIR routes mise through it instead of forcing the
+        # rendered root (the old mise2 behavior clobbered the caller).
+        (shims / "mise").write_text(
+            "#!/bin/sh\n"
+            'printf "mise %s\\n" "$*" >> "$TOOL_LOG"\n'
+            'printf "config=%s\\n" "$MISE_CONFIG_DIR" >> "$TOOL_LOG"\n'
+            'case "$1" in ls) printf \'{"just":["x"]}\\n\' ;; esac\n',
+            encoding="utf-8",
+        )
+        tool_log = Path(env["TOOL_LOG"])
+        tool_log.write_text("")
+        routed = run(
+            [str(payload2 / "bin" / "config-mise-cache.ts"), "--stdout"],
+            cwd=temporary, env=env | {"MISE_CONFIG_DIR": "/explicit mise"}, check=False,
+        )
+        assert routed.returncode == 0 and "config=/explicit mise" in tool_log.read_text(), routed.stderr
+        tool_log.write_text("")
+        default_rooted = run(
+            [str(payload2 / "bin" / "config-mise-cache.ts"), "--stdout"],
+            cwd=temporary, env=env, check=False,
+        )
+        assert default_rooted.returncode == 0, default_rooted.stderr
+        assert f"config={env['HOME']}/.config/mise custom/config" in tool_log.read_text(), tool_log.read_text()
         # A caller's matching environment must not conceal a missing import.
         # Then exercise the actual startup module, not just its advertised file.
         shell_home = Path(shell_env["HOME"])
@@ -319,7 +358,7 @@ def test_mise_cache_bin() -> None:
         status_env = shell_env | {
             "PATH": f"{status_commands}:/usr/bin:/bin",
             "ENV_BYPASS": "1",
-            "MISE_CONFIG_DIR": f"{shell_home}/.config/mise2/config",
+            "MISE_CONFIG_DIR": f"{shell_home}/.config/mise custom/config",
             "STATUS_MODULE": str(module),
         }
         reporter = str(payload2 / "bin/status-mise-zsh.sh")
@@ -330,12 +369,19 @@ def test_mise_cache_bin() -> None:
         assert "mise zsh: ok:" in healthy.stdout, healthy.stdout
         wrong_setting = run([reporter], cwd=temporary, env=status_env | {"TEST_MANAGER": "npm"}, check=False)
         assert wrong_setting.returncode == 1 and "expected pnpm" in wrong_setting.stderr
-        custom = run([reporter], cwd=temporary, env=status_env | {"MISE2_CONFIG_DIR": str(temporary / "custom config")})
-        assert str(temporary / "custom config") in custom.stdout
+        # One canonical variable: an inherited MISE_CONFIG_DIR cannot redirect
+        # the expected root past what the fresh shell actually selects (the
+        # probe strips it), so a caller-supplied different root fails loudly
+        # instead of masking a missing selection.
+        masked = run(
+            [reporter],
+            cwd=temporary, env=status_env | {"MISE_CONFIG_DIR": str(temporary / "custom config")}, check=False,
+        )
+        assert masked.returncode == 1 and "config mismatch" in masked.stderr, masked.stderr
         # Leave rendered files only when requested, for a separate tsgo pass.
         if os.environ.get("MISE_CACHE_RENDER_DIR"):
             destination = Path(os.environ["MISE_CACHE_RENDER_DIR"])
-            for name, source in (("mise", payload), ("mise2", payload2)):
+            for name, source in (("mise", payload), ("mise-custom", payload2)):
                 (destination / name).mkdir(parents=True, exist_ok=True)
                 for filename in ("mise-cache.ts", "config-mise-cache.ts"):
                     shutil.copyfile(source / "bin" / filename, destination / name / filename)

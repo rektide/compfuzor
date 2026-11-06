@@ -238,7 +238,7 @@ test("dotfile wiring honors the caller's ZDOTDIR through suffix selectors", asyn
   vi.stubEnv("HOME", "/home/suffix-test");
   vi.stubEnv("XDG_CONFIG_HOME", "/home/suffix-test/.config");
   vi.stubEnv("ZDOTDIR", "/alternate zdot");
-  const selectorSpec = {
+  const selectorSpec: Parameters<typeof resolveActivation>[2] = {
     version: 2,
     defaultContext: "user",
     configs: {
@@ -263,7 +263,7 @@ test("dotfile wiring honors the caller's ZDOTDIR through suffix selectors", asyn
       },
     },
   };
-  const zimSpec = {
+  const zimSpec: Parameters<typeof resolveActivation>[1] = {
     version: 2,
     defaultContext: "user",
     contexts: {
@@ -291,7 +291,7 @@ test("dotfile wiring honors the caller's ZDOTDIR through suffix selectors", asyn
       registry: "/canonical/zimrc",
       blockPrefix: "zim-main",
     },
-  } as const;
+  };
   const bound = resolveActivation("user", zimSpec, selectorSpec);
   expect(bound.zshenv).toBe("/alternate zdot/.zshenv");
   expect(bound.zshrc).toBe("/alternate zdot/.zshrc");
