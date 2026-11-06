@@ -40,6 +40,15 @@ void test("config-fed discovered child workloads build real products and validat
               assert.equal(second.products.length, 1);
               assert.equal(first.activation, "not-requested");
               assert.match(first.validation, /accepted/);
+              assert.match(
+                yield* Effect.promise(() =>
+                  readFile(
+                    path.join(first.image.root, "usr/lib/systemd/system/database.service"),
+                    "utf8",
+                  ),
+                ),
+                /User=root/,
+              );
               const settings = JSON.parse(
                 yield* Effect.promise(() =>
                   readFile(path.join(first.image.root, "etc/runtime2/components/web.json"), "utf8"),
@@ -126,6 +135,36 @@ void test("image validator failure retains published offline material with parti
         path.join(binding.target.root, "offline-image/etc/systemd/system/multi-user.target.wants"),
       ),
     );
+  } finally {
+    await cleanup();
+  }
+});
+
+void test("unsupported user-audience image profile rejects at admission, not after publishing material", async () => {
+  const { root, cleanup } = await temporary();
+  try {
+    const binding = await fixture(root);
+    const file = path.join(binding.workload!.root, "project.json");
+    const project = JSON.parse(await readFile(file, "utf8"));
+    project.image.audience = "user";
+    await writeFile(file, JSON.stringify(project));
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* assembleHost(binding, [extension]);
+          return yield* host.withSession((session) =>
+            Effect.exit(host.catalog.admit(session, composeImage.id, [])),
+          );
+        }),
+      ),
+    );
+    assert.ok(Exit.isFailure(result));
+    if (Exit.isFailure(result))
+      assert.equal(
+        (Option.getOrUndefined(Cause.findErrorOption(result.cause)) as Fault).code,
+        "unsupported-audience",
+      );
+    await assert.rejects(access(path.join(binding.target.root, "components")));
   } finally {
     await cleanup();
   }

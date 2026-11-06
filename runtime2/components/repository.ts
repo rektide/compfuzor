@@ -4,6 +4,7 @@ import path from "node:path";
 import { AbsolutePath, within } from "../core/binding.ts";
 import { decode, fault, io } from "../core/fault.ts";
 import { Snapshot, snapshot, verifySnapshot } from "../files/snapshot.ts";
+import { ImageAddress } from "../images/target.ts";
 
 export const Name = Schema.String.check(
   Schema.makeFilter<string>(
@@ -20,7 +21,7 @@ export const Project = Schema.Struct({
   image: Schema.Struct({
     directory: Schema.String,
     audience: Schema.Literals(["system", "user"]),
-    account: Schema.String,
+    account: ImageAddress.fields.account,
   }),
 });
 export const Component = Schema.Struct({

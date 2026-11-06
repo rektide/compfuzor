@@ -143,7 +143,7 @@ export const buildComponent = program({
               inputs: [
                 text(
                   "unit",
-                  `[Unit]\nDescription=Runtime2 component ${spec.name}\nDefaultDependencies=no\n${spec.dependencies.length ? `Requires=${spec.dependencies.map((name) => `${name}.service`).join(" ")}\nAfter=${spec.dependencies.map((name) => `${name}.service`).join(" ")}\n` : ""}\n[Service]\nType=oneshot\nExecStart=/usr/bin/${spec.name} /${configPath}\n`,
+                  `[Unit]\nDescription=Runtime2 component ${spec.name}\nDefaultDependencies=no\n${spec.dependencies.length ? `Requires=${spec.dependencies.map((name) => `${name}.service`).join(" ")}\nAfter=${spec.dependencies.map((name) => `${name}.service`).join(" ")}\n` : ""}\n[Service]\nType=oneshot\nUser=${image.account}\nExecStart=/usr/bin/${spec.name} /${configPath}\n`,
                 ),
               ],
               process: concat,
@@ -223,6 +223,12 @@ export const composeImage = program({
           "Bind cc and unit-validator before admitting image composition",
         );
       const image = yield* ImageTarget;
+      if (image.audience !== "system")
+        return yield* fault(
+          "image",
+          "unsupported-audience",
+          "This builder validates system-audience units only; no user-manager profile is implemented",
+        );
       return admitted(
         { selected, image },
         {

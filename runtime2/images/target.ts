@@ -5,7 +5,12 @@ export const ImageAddress = Schema.Struct({
   id: Schema.String,
   root: AbsolutePath,
   audience: Schema.Literals(["system", "user"]),
-  account: Schema.String,
+  account: Schema.String.check(
+    Schema.makeFilter<string>(
+      (value) =>
+        /^[a-z_][a-z0-9_-]*\$?$/.test(value) || "Expected an intended service account name",
+    ),
+  ),
   architecture: Schema.String,
 });
 /** Domain-owned material address. This is NOT a live manager connection or authority. */
