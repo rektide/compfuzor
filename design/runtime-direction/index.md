@@ -8,7 +8,7 @@ generated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-10-12}
 modified: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-06}
 sources:
   - resource: opencode://ses_e5094afe9ffebi5LDbkqt5UVmu
-    title: cosmic-rocket — reopen broad runtime construction, center CONFIG, and restore numbered Mise/Zim references without selecting the disputed promoted style
+    title: cosmic-rocket — join the broad operation and CONFIG construction inquiries, restore numbered Mise/Zim references, and keep the disputed promoted style unselected
   - resource: opencode://ses_e51ec450dffebrDA6ZWuzchJ3E
     title: kind-forest — connect the standalone post-usage runtime proposal, facet layout, recent task evolution and current operational evidence
   - resource: opencode://ses_ed178679dffeCgFbocaRLfqrm2
@@ -28,11 +28,18 @@ sources:
   playbooks restored. Compare [`zim2.opt.pb`](/zim2.opt.pb) and
   [`mise2.opt.pb`](/mise2.opt.pb) with their ordinary counterparts on their own
   terms. Restoration preserves reference material, not acceptance of either style.
+- **[Public operations as bound native programs — Sol's deep survey](/design/runtime-direction/operation-survey0.gpt61sol.md)**
+  (November 6): broad current-source survey across BINS, CONFIG, restored Mise/Zim,
+  registries, builds, systemd and material consumers. Recommends an open operation
+  contract, native CONFIG construction, staged admission/readiness, mutable init,
+  typed domain protocols and explicit partial outcomes. Includes native code
+  sketches, replacement choices and consequential forks; **proposed, not implemented**.
 - [CONFIG as a formative runtime consumer](/design/runtime-direction/config-construction0.gpt6a.md)
   (November 6): source-grounded Mise/Zim convergence and runtime packaging;
   proposes richer domain-service integration, explicit invocation binding,
   operation-scoped observations and typed material handoffs. Includes the
-  operator's clarification above; **proposed, not implemented**.
+  operator's clarification above and a final join with Sol's independent survey;
+  **proposed, not implemented**.
 - **[Runtime direction after operational use — standalone proposal](/design/runtime-direction/direction0.gpt6a.md)**
   (November 5): fresh assessment of recent `tasks/`, compiler, runtime and
   deployment work. Recommends `build.d/` / `install.d/` over multicall `facet.d/`,
@@ -53,9 +60,10 @@ sources:
 
 ## Current operational grounding
 
-- [Mise/Zim gen2 adoption](/doc/config/gen2-cutover.md): live install/status and
-  fresh-shell evidence, pending ordinary-name promotion, and a numbered-flow
-  redeploy collision. Supersedes the old “contained experiments only” picture.
+- [Mise/Zim gen2 adoption](/doc/config/gen2-cutover.md): dated live install/status,
+  fresh-shell and promotion records, plus a numbered-flow redeploy collision.
+  Supersedes the old “contained experiments only” picture; the current operator
+  clarification above governs the standing of the disputed promoted style.
 - [Actual task pipeline](/tasks/compfuzor.includes) and the new proposal's
   [source/history assessment](/design/runtime-direction/direction0.gpt6a.md#direction-ground):
   recent generation, target-side preservation, permissions and finalization changes.
@@ -68,9 +76,13 @@ sources:
 - [Sidepkg instances](/doc/sidepkg/README.md) and
   [btrfs tree/slot delivery](/doc/btrfs/README.md): concrete material, generation,
   exposure and activation distinctions, with their own verification limits.
-- [CONFIG receiver rendezvous proposal](/design/config-registry/receiver0.gpt61sol.md):
-  adjacent proposed MCP fanout, including why linked client outputs can observe
-  canonical updates without another publication call. Design, not shipped support.
+- [Advertised MCP CONFIG receivers](/doc/mcp/registry.md): implemented opt-in
+  descriptors and guarded explicit delivery through receiver-owned CONFIG
+  transactions, including partial results and canonical-link visibility. Generated
+  ordinary/combined install cutover remains later work. The
+  [receiver proposal](/design/config-registry/receiver0.gpt61sol.md) preserves the
+  design lineage; [passive file offers](/doc/config/file-contracts.md) are a separate
+  implemented declaration/registration protocol without operative delivery.
 
 ## Reading guide
 

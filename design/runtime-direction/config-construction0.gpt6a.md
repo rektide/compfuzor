@@ -11,6 +11,8 @@ sources:
     title: cosmic-rocket — recover broad runtime ambition, trace CONFIG construction, propose binding/observation semantics, and record that disputed Zim changes are not design requirements
   - resource: /design/runtime-direction/direction0.gpt6a.md
     title: Proposed facets, publications, shared runtime and domain-owned operations
+  - resource: /design/runtime-direction/operation-survey0.gpt61sol.md
+    title: Independent broad Sol survey, read only after its commit and joined in section 7
   - resource: /design/compfuzor-runtime/composition-problem0.gpt6a.md
     title: Original broad composition, material placement and early shared-runtime intent
   - resource: /design/compfuzor-runtime/reset-draft0.gpt6a.md
@@ -55,6 +57,14 @@ sources:
     title: Existing byte/topology observations and their non-isolation limitations
   - resource: /files/config/registration.ts
     title: Source registration batches and callback-owned commit outcomes
+  - resource: /files/config/inputs.ts
+    title: Verified ordinary input edits retain mutations after rebuild failure
+  - resource: /files/config-remote/runtime.ts
+    title: Verified remote input put restores its selected registration on rebuild failure
+  - resource: /runtime/configs/mcp/invocation.ts
+    title: Verified current per-receiver outcomes, continued fanout and post-commit uncertainty
+  - resource: /runtime/keybindings/invocation.ts
+    title: Verified distinct current fail-fast receiver-batch policy
   - resource: /files/zim/runtime.ts
     title: Complete install and import composition across CONFIG, caches, loaders and registry
   - resource: /files/zim/activation.ts
@@ -101,8 +111,9 @@ convert the disputed promotion into architectural requirements.
 
 This inquiry concentrates on CONFIG/Mise/Zim and on the provider/binding and input
 capture questions raised in conversation. The independently commissioned Sol
-survey addresses the broader operation/composition contract. This document was
-written without reading that survey.
+survey addresses the broader operation/composition contract. Sections 1–6 were
+written without reading that survey; section 7 joins its completed, committed
+findings.
 
 Inspected ground includes the ancestry of
 `443e75b33c2d55fca428d2177fc79306bbb5870a`, the working-copy sources on November 6,
@@ -483,6 +494,81 @@ service operations, material packaging and pre-write preparation. Keeping domain
 as owners should allow their implementation and APIs to improve substantially.
 It should not become a rule that existing shell transactions and wrapper stacks
 must remain permanently opaque.
+
+## 7. Join with the independent broad operation survey
+
+Sol high's [operation survey](/design/runtime-direction/operation-survey0.gpt61sol.md)
+was committed as `099d3c36` before this join. I read its complete account and checked
+its consequential distinctions directly in ordinary CONFIG inputs, config-remote,
+MCP and keybinding execution sources. Its reported Markdown checks are trusted;
+they were not rerun merely to confirm its work.
+
+### Native CONFIG construction is a first-class objective
+
+The strongest extension is to make native programs able to **construct** complete
+configuration resources, rather than only locate controller-generated specs.
+Independent resources and domain transactions should be available through typed
+CONFIG APIs, alongside native block/file providers that do not require a complete
+CONFIG graph for every small job.
+
+For example, a native shell module could define its input collections, block
+reducers and native validators as a typed resource, bind it to a chosen host,
+assemble it, and pass the resulting config/material handles to a Zim cache or
+activation operation. The exact constructor spelling and lifecycle remain proposed.
+Top-level CONFIGS and named YAML definitions can compile to the same semantics;
+the current named-definition YAML shape does not have to become the native API.
+
+This requires actual domain engineering. The existing shell worker cannot execute
+an arbitrary in-process TypeScript processor closure encoded into JSON. I lean
+toward a native CONFIG construction/candidate service as the destination, retaining
+external processors through explicit adapters. Complete operations and optional
+separately prepared candidates should share that implementation.
+
+### A rich public operation contract, with open domain protocols
+
+My lean on question 1 is a public **bound program**: typed public request, domain
+admission, scoped execution, typed result/error and optional domain protocols.
+Admission returns selected facts, observations, guards and deferred readiness
+obligations. Membership and occurrence are separate values. Shared initialization
+and revisioned mutable collaboration are substantive capabilities of the host.
+
+Use native Workflow/Activity exports with annotations for the public integration,
+ordinary functions/Effects inside domains, and a distinct managed invocation service
+for admission/setup/history. Keep executor/profile integration separable from the
+operation's domain semantics. Effect's raw `execute` is not automatically a managed
+CFR call. Requiring every helper to become a Workflow would obscure normal code.
+
+Optional typed protocols can expose build products, candidate transactions,
+receiver acceptance, material projection, status or recovery. Each protocol has a
+domain owner and useful imported types. This provides breadth without a central
+kind switch or a mandatory all-purpose lifecycle that every operation imitates.
+Native/library calls and pre-deployment operations remain first-class without
+creating a synthetic `.d` membership.
+
+### Failure semantics must become easier to use, not remain hidden
+
+The verified current contrasts are especially instructive:
+
+- Ordinary CONFIG input mutation calls rebuild and returns 4 on failure while
+  explicitly retaining the input edit (`files/config/inputs.ts`, lines 83–93).
+- Config-remote put restores the previous selected link or removes the new one
+  when rebuilding fails (`files/config-remote/runtime.ts`, lines 27–53).
+- MCP processes later receivers after a target failure and reports known
+  post-commit uncertainty (`runtime/configs/mcp/invocation.ts`, lines 343–425).
+- Keybinding fanout returns on the first nonzero receiver result
+  (`runtime/keybindings/invocation.ts`, lines 440–459).
+
+Those policies can be redesigned deliberately; a shared runner must first make
+their extent and outcome visible. A universal rollback hook or one batch default
+would otherwise quietly invent behavior. CONFIG's complete-candidate validation
+also requires an owner-controlled inner extension point, rather than a generic
+before/after-operation wrapper.
+
+Together the surveys support broad construction around domain services, native
+programs, explicit binding, typed material/results and declared lifecycle policies.
+The old execution authorities and source layout are replaceable. The `.d` surface
+is valuable as an inspectable collection interface, while the complete system must
+also support native construction, dynamic work, multiple targets and library use.
 
 ## Connections and verification
 
