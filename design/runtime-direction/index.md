@@ -8,7 +8,7 @@ generated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-10-12}
 modified: {by: 'model:openai/gpt-6-astra#xhigh', at: 2026-11-06}
 sources:
   - resource: opencode://ses_e5094afe9ffebi5LDbkqt5UVmu
-    title: cosmic-rocket — join broad construction inquiries, restore numbered references, preserve open design choices, and commission the Sol xhigh runtime2 experiment
+    title: cosmic-rocket — join broad inquiries, restore numbered references, commission and review two fresh Sol xhigh runtime2 builds, and assess the completed first experiment
   - resource: opencode://ses_e51ec450dffebrDA6ZWuzchJ3E
     title: kind-forest — connect the standalone post-usage runtime proposal, facet layout, recent task evolution and current operational evidence
   - resource: opencode://ses_ed178679dffeCgFbocaRLfqrm2
@@ -29,14 +29,17 @@ sources:
   experiment; it does not select the preceding proposals wholesale or adopt it into
   existing deployments.
 - [Runtime2 executable guide](/runtime2/README.md) and
-  [first implementation learning](/runtime2/design/learning0.gpt61sol.md): native
-  CONFIG candidates, real builds, typed future results, shared init, receiver
-  transactions, publications and copied-provider execution are implemented in the
-  experiment. The first builder reports 38 passing tests and actual isolated demos.
-  [Parent checkpoint review](/design/runtime-direction/runtime2-review0.gpt6a.md)
-  commissions independent hosting, richer domain contracts, provider closure and
-  unlike multi-workload construction in a fresh Sol xhigh session after rollover
-  at 249,583 measured active context tokens.
+  **[parent assessment of the completed first experiment](/design/runtime-direction/runtime2-assessment0.gpt6a.md)**:
+  two fresh Sol xhigh sessions built native CONFIG, typed programs/services/errors,
+  shared init, receiver transactions, genuine executable publications, independent
+  module hosting, multiple child workloads and retained provider delivery. The
+  second builder reports **50 passing tests** and actual isolated demonstrations.
+  [First learning](/runtime2/design/learning0.gpt61sol.md),
+  [independent-host learning](/runtime2/design/learning1.gpt61sol.md) and
+  [handoff](/runtime2/HANDOFF.md) preserve the evidence and limitations. The first
+  [parent checkpoint review](/design/runtime-direction/runtime2-review0.gpt6a.md)
+  led to rollover at 249,583 active context tokens; the second session finished its
+  coherent checkpoint at 245,325. Experiment completion is not architecture adoption.
 - **Current inquiry (November 6): broad runtime construction remains open.**
   The operator wants an extensive enhancement serving many roles. Recent Zim
   promotion changes are **not requirements or a selected destination**; the
