@@ -10,26 +10,26 @@ export interface Condition {
   readonly state: "observed" | "deferred";
   readonly description: string;
 }
-export interface Admission<A> {
+export interface Admission<A, E = Fault, R = never> {
   readonly value: A;
   readonly conditions: readonly Condition[];
   readonly claims: readonly string[];
-  readonly verify: Effect.Effect<void, Fault>;
+  readonly verify: Effect.Effect<void, E | Fault, R>;
 }
-export const admitted = <A>(
+export const admitted = <A, E = never, R = never>(
   value: A,
-  options: Partial<Omit<Admission<A>, "value">> = {},
-): Admission<A> => ({ value, conditions: [], claims: [], verify: Effect.void, ...options });
+  options: Partial<Omit<Admission<A, E, R>, "value">> = {},
+): Admission<A, E, R> => ({ value, conditions: [], claims: [], verify: Effect.void, ...options });
 
 export interface CallOptions {
   readonly label?: string;
   readonly binding?: Binding;
   readonly membership?: string;
 }
-export interface Ticket<O> {
+export interface Ticket<O, E = Fault, R = never> {
   readonly occurrence: string;
   readonly description: unknown;
-  readonly execute: Effect.Effect<O, Fault>;
+  readonly execute: Effect.Effect<O, E | Fault, R>;
   readonly result: ResultRef<O>;
 }
 
@@ -38,16 +38,16 @@ export interface Calls {
     reference: ResultRef<O>,
     expected: Schema.Codec<NoInfer<O>>,
   ): Effect.Effect<O, Fault>;
-  invoke<I, A, O>(
-    program: Program<I, A, O>,
+  invoke<I, A, O, E, R>(
+    program: Program<I, A, O, E, R>,
     input: NoInfer<I>,
     options?: CallOptions,
-  ): Effect.Effect<O, Fault>;
-  admit<I, A, O>(
-    program: Program<I, A, O>,
+  ): Effect.Effect<O, E | Fault, Exclude<R, Managed>>;
+  admit<I, A, O, E, R>(
+    program: Program<I, A, O, E, R>,
     input: NoInfer<I>,
     options?: CallOptions,
-  ): Effect.Effect<Ticket<O>, Fault>;
+  ): Effect.Effect<Ticket<O, E, Exclude<R, Managed>>, E | Fault, Exclude<R, Managed>>;
 }
 export class Invocation extends Context.Service<
   Invocation,
@@ -92,43 +92,62 @@ type Payload<A> = Schema.Struct<{
   occurrence: typeof Schema.String;
   input: Schema.Codec<A>;
 }>;
-export interface Program<I, A, O> {
+export type Managed =
+  | Invocation
+  | WorkflowEngine.WorkflowEngine
+  | WorkflowEngine.WorkflowInstance
+  | Scope.Scope;
+
+export interface Program<I, A, O, E = Fault, R = never> {
   readonly id: string;
+  /** Same token asserts the same code/schema contract, NOT the same bound resource. */
+  readonly implementation: symbol;
   readonly request: Schema.Codec<I>;
   readonly admission: Schema.Codec<A>;
   readonly result: Schema.Codec<O>;
-  readonly native: Workflow.Workflow<string, Payload<A>, Schema.Codec<O>, typeof Fault>;
+  readonly error: Schema.Codec<E | Fault>;
+  readonly native: Workflow.Workflow<string, Payload<A>, Schema.Codec<O>, Schema.Codec<E | Fault>>;
   readonly protocols: Offers;
   readonly admit: (
     request: I,
     context: Invocation["Service"],
-  ) => Effect.Effect<Admission<A>, Fault>;
-  readonly body: (
-    input: A,
-  ) => Effect.Effect<
-    O,
-    Fault,
-    Invocation | WorkflowEngine.WorkflowEngine | WorkflowEngine.WorkflowInstance | Scope.Scope
-  >;
+  ) => Effect.Effect<Admission<A, E, Exclude<R, Managed>>, E | Fault, Exclude<R, Managed>>;
+  readonly body: (input: A) => Effect.Effect<O, E | Fault, R | Managed>;
 }
 
 /** A typed pairing with a REAL native Workflow, not a custom instruction AST. */
-export function program<I, A, O>(
-  options: Omit<Program<I, A, O>, "native" | "protocols"> & {
-    readonly description: string;
-    readonly tags?: readonly string[];
-    readonly protocols?: Offers;
-  },
-): Program<I, A, O> {
+export type ProgramOptions<I, A, O, E = Fault, R = never> = Omit<
+  Program<I, A, O, E, R>,
+  "native" | "protocols" | "implementation" | "error"
+> & {
+  readonly description: string;
+  readonly tags?: readonly string[];
+  readonly protocols?: Offers;
+  readonly error?: Schema.Codec<E>;
+  readonly implementation?: symbol;
+};
+
+export function program<I, A, O, E = Fault, R = never>(
+  options: ProgramOptions<I, A, O, E, R>,
+): Program<I, A, O, E, R> {
+  const error = (options.error ? Schema.Union([Fault, options.error]) : Fault) as Schema.Codec<
+    E | Fault
+  >;
   const native = Workflow.make(options.id, {
     payload: { run: Schema.String, occurrence: Schema.String, input: options.admission },
     success: options.result,
-    error: Fault,
+    error,
     idempotencyKey: ({ run, occurrence }) => `${run}/${occurrence}`,
   }).annotate(Public, {
     description: options.description,
     tags: options.tags ?? [],
     profile: "finite-memory/no-retry",
   });
-  return { ...options, native, protocols: options.protocols ?? offers() };
+  return {
+    ...options,
+    error,
+    implementation: options.implementation ?? Symbol(options.id),
+    native,
+    protocols: options.protocols ?? offers(),
+  };
 }

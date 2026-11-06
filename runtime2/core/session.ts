@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Schema, type Scope } from "effect";
+import { Cause, Context, Effect, Exit, Schema, type Scope } from "effect";
 import { WorkflowEngine } from "effect/workflow";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile } from "node:fs/promises";
@@ -13,6 +13,7 @@ import {
   type CallOptions,
   type Program,
   type Ticket,
+  type Managed,
 } from "./program.ts";
 import { Workspace, initialize, type Initializer } from "./workspace.ts";
 
@@ -68,8 +69,12 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
   const workspace = options.workspace ?? new Workspace();
   const events: Event[] = [];
   const reportingFailures: string[] = [];
-  const registered = new Map<string, unknown>();
-  const contexts = new Map<string, Invocation["Service"]>();
+  const registered = new Map<string, symbol>();
+  // Only this heterogeneous dispatch boundary erases domain error/result types.
+  const handlers = new Map<
+    string,
+    () => Effect.Effect<unknown, unknown, Exclude<Managed, Invocation>>
+  >();
   const results = new Map<
     string,
     { definition: string; state: "admitted" | "started" | "completed" | "failed"; value?: unknown }
@@ -121,15 +126,15 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
           );
         return decode(expected, produced.value).pipe(Effect.map((value) => structuredClone(value)));
       }),
-    invoke: <I, A, O>(definition: Program<I, A, O>, input: I, opts?: CallOptions) =>
+    invoke: <I, A, O, E, R>(definition: Program<I, A, O, E, R>, input: I, opts?: CallOptions) =>
       makeCalls(parent, inherited)
         .admit(definition, input, opts)
         .pipe(Effect.flatMap((ticket) => ticket.execute)),
-    admit: <I, A, O>(
-      definition: Program<I, A, O>,
+    admit: <I, A, O, E, R>(
+      definition: Program<I, A, O, E, R>,
       input: I,
       opts: CallOptions = {},
-    ): Effect.Effect<Ticket<O>, Fault> =>
+    ): Effect.Effect<Ticket<O, E, Exclude<R, Managed>>, E | Fault, Exclude<R, Managed>> =>
       Effect.gen(function* () {
         if (!active) return yield* fault("invocation", "session-closed", run);
         const occurrence = `${++counter}:${opts.label ?? definition.id}`;
@@ -194,25 +199,42 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
                 return yield* Effect.failCause(verified.cause);
               }
               const known = registered.get(definition.id);
-              if (known && known !== definition)
+              if (known && known !== definition.implementation)
                 return yield* fault("invocation", "definition-conflict", definition.id);
               if (!known) {
                 // Handlers read occurrence payloads; no request is captured at registration.
                 yield* engine
-                  .register(definition.native, ({ occurrence: id, input: admittedInput }) =>
+                  .register(definition.native, ({ occurrence: id }) =>
                     Effect.suspend(() => {
-                      const current = contexts.get(id);
-                      if (!current)
+                      const handler = handlers.get(id);
+                      if (!handler)
                         return Effect.fail(fault("invocation", "missing-occurrence", id));
-                      return definition
-                        .body(admittedInput)
-                        .pipe(Effect.provideService(Invocation, current));
+                      return handler() as Effect.Effect<O, E | Fault, Exclude<Managed, Invocation>>;
                     }),
                   )
                   .pipe(Effect.provideService(ScopeTag, scope));
-                registered.set(definition.id, definition);
+                registered.set(definition.id, definition.implementation);
               }
-              contexts.set(occurrence, context);
+              // Capture the EXECUTING call's domain services, not the first registration
+              // or admission environment. Never carry the parent's native instance/scope.
+              const services = (yield* Effect.context<Exclude<R, Managed>>()).pipe(
+                Context.omit(
+                  Invocation,
+                  WorkflowEngine.WorkflowEngine,
+                  WorkflowEngine.WorkflowInstance,
+                  ScopeTag,
+                ),
+              );
+              handlers.set(
+                occurrence,
+                () =>
+                  definition
+                    .body(value)
+                    .pipe(
+                      Effect.provideContext(services),
+                      Effect.provideService(Invocation, context),
+                    ) as Effect.Effect<unknown, unknown, Exclude<Managed, Invocation>>,
+              );
               results.set(occurrence, { definition: definition.id, state: "started" });
               yield* record(occurrence, "started", { definition: definition.id });
               const payload = { run, occurrence, input: value };
@@ -230,7 +252,7 @@ export const openSession = Effect.fn("runtime2.openSession")(function* (options:
                   ),
                 ),
               );
-              contexts.delete(occurrence);
+              handlers.delete(occurrence);
               if (Exit.isFailure(exit)) {
                 results.set(occurrence, { definition: definition.id, state: "failed" });
                 yield* record(

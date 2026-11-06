@@ -25,9 +25,9 @@ import { inspectCandidate, listCandidates } from "../config/recovery.ts";
 const source = fileURLToPath(new URL("../", import.meta.url));
 const print = (value: unknown) => Effect.sync(() => console.log(JSON.stringify(value, null, 2)));
 
-export const withSession = <A>(
+export const withSession = <A, E, R>(
   binding: Binding,
-  run: (session: Session) => Effect.Effect<A, import("../core/fault.ts").Fault>,
+  run: (session: Session) => Effect.Effect<A, E, R>,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {

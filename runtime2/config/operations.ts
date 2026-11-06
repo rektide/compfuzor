@@ -32,8 +32,10 @@ export const ConfigResult = Schema.Struct({
 });
 
 /** Independent native resources get independent public identities and namespaces. */
+const implementation = Symbol("config/assemble/v1");
 export function operations(resource: Resource) {
   return program({
+    implementation,
     id: `${resource.id}/assemble`,
     description: `Assemble ${resource.id} as one CONFIG candidate transaction`,
     tags: ["config", "assembly"],

@@ -1,5 +1,5 @@
 import { Context, Effect, Exit, Schema } from "effect";
-import { type Calls, type Program, type Ticket, Public } from "../core/program.ts";
+import { type Calls, type Program, type Ticket, type Managed, Public } from "../core/program.ts";
 import { decode, fault, type Fault } from "../core/fault.ts";
 import { type Binding } from "../core/binding.ts";
 
@@ -24,13 +24,16 @@ export interface CatalogEntry {
     input: unknown,
     binding?: Binding,
     membership?: string,
-  ) => Effect.Effect<Ticket<unknown>, Fault>;
+  ) => Effect.Effect<Ticket<unknown, unknown>, unknown>;
 }
 
 /** Heterogeneous erasure occurs only at the discovery boundary. Native calls stay typed. */
 export class Catalog {
   readonly definitions = new Map<string, CatalogEntry>();
-  add<I, A, O>(definition: Program<I, A, O>): this {
+  add<I, A, O, E, R>(
+    definition: Program<I, A, O, E, R>,
+    ...provided: [Exclude<R, Managed>] extends [never] ? [] : [Context.Context<Exclude<R, Managed>>]
+  ): this {
     if (this.definitions.has(definition.id))
       throw fault("catalog", "duplicate-definition", definition.id);
     const annotation = Context.getUnsafe(definition.native.annotations, Public);
@@ -41,6 +44,17 @@ export class Catalog {
       admit: (calls, input, binding, membership) =>
         decode(definition.request, input).pipe(
           Effect.flatMap((request) => calls.admit(definition, request, { binding, membership })),
+          Effect.provideContext(
+            (provided[0] ?? Context.empty()) as Context.Context<Exclude<R, Managed>>,
+          ),
+          Effect.map((ticket) => ({
+            ...ticket,
+            execute: ticket.execute.pipe(
+              Effect.provideContext(
+                (provided[0] ?? Context.empty()) as Context.Context<Exclude<R, Managed>>,
+              ),
+            ),
+          })),
         ),
     });
     return this;
@@ -60,7 +74,7 @@ export class Catalog {
     input: unknown,
     binding?: Binding,
     membership?: string,
-  ): Effect.Effect<Ticket<unknown>, Fault> {
+  ): Effect.Effect<Ticket<unknown, unknown>, unknown> {
     const definition = this.definitions.get(operation);
     return definition
       ? definition.admit(calls, input, binding, membership)
@@ -99,7 +113,7 @@ export const admitCollection = Effect.fn("discovery.admitCollection")(function* 
 });
 
 export const executeCollection = Effect.fn("discovery.executeCollection")(function* (
-  tickets: readonly Ticket<unknown>[],
+  tickets: readonly Ticket<unknown, unknown>[],
   policy: "fail-fast" | "collect-all",
 ) {
   const results: {
