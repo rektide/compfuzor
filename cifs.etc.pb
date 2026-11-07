@@ -69,5 +69,10 @@
         Where: "{{WHERE}}"
         DirectoryMode: "0755"
         TimeoutIdleSec: "{{idle|default('15min')}}"
+      # Without [Install] the generated installer's `systemctl enable` is a
+      # no-op warning, leaving the automount unenabled across reboots (bit
+      # nanoshakes after the 2026-10-16 NFS flop; mirrors NFS_AUTOMOUNT).
+      SYSTEMD_INSTALLS:
+        WantedBy: multi-user.target
   tasks:
     - import_tasks: tasks/compfuzor.includes
