@@ -34,6 +34,18 @@
 # reopens the CLI-spawn window; bin/takeover.sh sweeps any squatter
 # before re-enabling).
 #
+# Automatic retirement: adb has no native idle exit (probed), so
+# adb-retire.timer (six-hourly wall clock, Persistent) runs
+# bin/retire-if-idle.sh -- no established connection on the private
+# port means no client in play, so it retires the daemon via
+# kill-server, the same designed path as a manual stop. Active client
+# sessions (IDE device tracker, scrcpy, a running install) hold an
+# established proxyd->server connection and never retire; wireless
+# device TLS and mDNS are outbound elsewhere, so a paired-but-unused
+# phone still counts as idle. Pairing keys live in the user's
+# ~/.android and survive every retirement -- the next client
+# cold-starts and reconnects by mDNS.
+#
 # ASSUMES the android-sdk deployment's shared tree (android-sdk.etc.pb):
 # the binary is /opt/android-sdk/platform-tools/adb, same tree the client
 # symlinks resolve through, so server and clients cannot version-drift.
@@ -46,7 +58,7 @@
     adb_server_unit: adb-server
     SYSTEMD_SCOPE: user
     SYSTEMD_INSTALL: user
-    SYSTEMD_ROOTS: [ADB_SOCKET, ADB_PROXY, ADB_SERVER]
+    SYSTEMD_ROOTS: [ADB_SOCKET, ADB_PROXY, ADB_SERVER, ADB_RETIRE, ADB_RETIRE_TIMER]
     ADB_SOCKET:
       SYSTEMD_SOCKET: adb
       # Start at login (default.target), not at install time: the install
@@ -86,6 +98,28 @@
         ExecStart: "{{ADB_BIN}} -L tcp:{{adb_server_port}} server nodaemon"
         Restart: on-failure
         RestartSec: 1s
+    ADB_RETIRE:
+      SYSTEMD_SERVICE: adb-retire
+      SYSTEMD_ENABLE: false
+      SYSTEMD_START: false
+      SYSTEMD_INSTALLS: false
+      SYSTEMD_UNITS:
+        Description: Android Debug Bridge idle retire (kill-server when unused)
+        Documentation: https://developer.android.com/tools/adb
+      SYSTEMD_SERVICES:
+        Type: oneshot
+        ExecStart: "{{BINS_DIR}}/retire-if-idle.sh"
+    ADB_RETIRE_TIMER:
+      SYSTEMD_TIMER: adb-retire
+      SYSTEMD_UNITS:
+        Description: Six-hourly Android Debug Bridge idle-retire check
+        Documentation: https://developer.android.com/tools/adb
+      SYSTEMD_TIMERS:
+        OnCalendar: "*-*-* 00/6:00:00"
+        Persistent: true
+        Unit: adb-retire.service
+      SYSTEMD_INSTALLS:
+        WantedBy: timers.target
     BINS:
       # Cold-start gate (proxy ExecStartPre): Type=exec counts "started"
       # at exec, not bind -- wait for the real server's port to accept
@@ -107,6 +141,22 @@
       - name: takeover.sh
         content: |
           "{{ADB_BIN}}" -L tcp:{{adb_public_port}} kill-server >/dev/null 2>&1 || true
+          exit 0
+      # Six-hourly retire gate (adb-retire.service): retire an unused
+      # server through the designed kill-server path. Idle = no
+      # established connection on the private port -- that socket only
+      # carries proxyd->server client traffic (verified live: a held
+      # logcat session shows one row, idle shows none); wireless-device
+      # TLS and mDNS are outbound elsewhere and never gate retirement.
+      # The check itself never touches an adb port, so it cannot
+      # keep the daemon alive.
+      - name: retire-if-idle.sh
+        content: |
+          systemctl --user is-active --quiet {{adb_server_unit}}.service || exit 0
+          if ss -Htn state established "( sport = :{{adb_server_port}} )" | grep -q .; then
+            exit 0
+          fi
+          "{{ADB_BIN}}" -L tcp:{{adb_server_port}} kill-server >/dev/null 2>&1 || true
           exit 0
   tasks:
     - import_tasks: tasks/compfuzor.includes
