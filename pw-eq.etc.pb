@@ -11,7 +11,7 @@
 #                       systemctl --user start pw-eq-global
 #
 # The scenario node names are load-bearing: combine_sink's fan-out
-# whitelist admits eq_sink by name (see pipewire-virtual-sink.etc.pb);
+# whitelist admits eq_sink by name (see pw-combine.etc.pb);
 # eq_global deliberately does not match, so the global chain never feeds
 # its own output back into itself. One combine config serves both.
 #

@@ -98,7 +98,7 @@
 
           ## Where things live
 
-          - combine sink + fan-out: compfuzor `pipewire-virtual-sink.etc.pb`
+          - combine sink + fan-out: compfuzor `pw-combine.etc.pb`
             (~/.config/pipewire/pipewire.conf.d/virtual-sink.conf)
           - line-in -> combine loopback: compfuzor `pw-loopback.srv.pb`
             (systemctl --user cat pw-loopback)

@@ -6,7 +6,7 @@
 #   -> combine_sink -> all hardware sinks
 #
 # eq_global deliberately does NOT match combine_sink's fan-out whitelist
-# (which admits eq_sink by name — see pipewire-virtual-sink.etc.pb): a
+# (which admits eq_sink by name — see pw-combine.etc.pb): a
 # global EQ whose sink were also fanned would feed its own output back
 # into itself. This naming split lets one combine config serve both
 # scenarios.

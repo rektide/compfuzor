@@ -8,7 +8,7 @@
 #     -> eq_sink -> EQ bands -> WEILIANG  (the EQ'd FiiO feed)
 #
 # eq_sink is admitted into combine_sink's fan-out whitelist by NAME
-# (see pipewire-virtual-sink.etc.pb). The global scenario deliberately
+# (see pw-combine.etc.pb). The global scenario deliberately
 # uses the node name eq_global, which does NOT match that whitelist,
 # so one combine config serves both scenarios without feedback loops.
 #
