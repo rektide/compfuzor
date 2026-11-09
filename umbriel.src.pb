@@ -4,6 +4,14 @@
     TYPE: umbriel
     INSTANCE: git
     REPO: https://github.com/noctalia-dev/umbriel
+    # jj-style rev@remote (opencode/jj-waltz precedent): origin stays
+    # upstream for diffing; the integrated line comes from our fork. Only
+    # datestamp bookmarks are published to the fork (floating `working` is
+    # local-only), so pin the newest datestamp. working-20261109 = 6d35e8f0
+    # (2026-11-09), VERSION file 0.1.0.
+    GIT_REMOTES:
+      rektide: https://github.com/rektide/umbriel.git
+    GIT_VERSION: working-20261109@rektide
     ENV: True
 
     # Arch packages include their development headers. The portal backend

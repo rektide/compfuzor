@@ -13,6 +13,7 @@ sources:
   - { id: shell, resource: "https://github.com/noctalia-dev/noctalia/blob/main/PACKAGING.md", title: Noctalia packaging and runtime contract }
   - { id: greeter, resource: "https://github.com/noctalia-dev/noctalia-greeter/blob/main/PACKAGING.md", title: Greeter packaging and system setup }
   - { id: waybar-policy, resource: "opencode://ses_ecc5f40bbffe1SETAJFRHF5jzL", title: "Waybar default-off site policy (waybar.etc.pb), live gate verification on workhorse, guide revision" }
+  - { id: fork-pin, resource: "opencode://ses_e3db62046ffefES9kHd7mvESDa", title: "tidy-rocket — pin umbriel source playbooks to the rektide fork's working-20261109 datestamp; alias upgraded to a dedicated workspace; compile verified" }
 ---
 
 # Noctalia desktop: architecture and operations
@@ -76,6 +77,15 @@ From the Compfuzor repository, use the local connector. Rendering a playbook
 prepares repositories, scripts, and configuration and can install dependency
 packages; it is not a guarantee that every generated installer was executed.
 Explicitly run the generated installation entry points:
+
+Umbriel's source playbook pins **our fork, not upstream `main`**: origin stays
+`noctalia-dev/umbriel` for diffing, while `GIT_VERSION: working-20261109@rektide`
+selects the integrated line from `rektide/umbriel` (6d35e8f0, 2026-11-09,
+VERSION 0.1.0). The fork publishes only datestamp bookmarks — the floating
+`working` branch is local — so moving to a newer integrated line means pinning
+a newer datestamp in [`umbriel.src.pb`](/umbriel.src.pb) (and
+[`steamos-umbriel.opt.pb`](/steamos-umbriel.opt.pb) for the SteamOS route).
+The portal backend remains an upstream checkout.
 
 ```sh
 ansible-playbook -i 'localhost,' -c local umbriel.src.pb

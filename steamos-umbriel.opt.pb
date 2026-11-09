@@ -4,6 +4,12 @@
     TYPE: steamos-umbriel
     INSTANCE: main
     REPO: https://github.com/noctalia-dev/umbriel
+    # Same fork pin as umbriel.src.pb: upstream origin kept for diffing, the
+    # integrated line from our rektide fork via its published datestamp
+    # bookmark. working-20261109 = 6d35e8f0 (2026-11-09), VERSION file 0.1.0.
+    GIT_REMOTES:
+      rektide: https://github.com/rektide/umbriel.git
+    GIT_VERSION: working-20261109@rektide
     ENV: True
 
     # Best-effort SteamOS source-build route. /opt and the archive checkout
