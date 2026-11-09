@@ -224,7 +224,11 @@
     yaml: "{{item.yaml|to_nice_yaml if item.yaml is deftruthy else ''}}"
     json: "{{item.json|to_nice_json if item.json is deftruthy else '' }}"
     fileType: "{{'file' if item.raw is deftruthy else 'template'}}"
-    isFile: "{{not (item.content|def or item.yaml|def or item.json|def or item.var|def or item.copyDir|def)}}"
+    # A defined string content — including the deliberate empty string, as
+    # emitted for env.d/99-local-priority.env with no ENV_PRIO overrides —
+    # is authored content; only non-string/absent content falls back to
+    # copying files/TYPE sources (empty-string stubs in wg.srv.pb etc.).
+    isFile: "{{not ((item.content|def) is string or item.yaml|def or item.json|def or item.var|def or item.copyDir|def)}}"
     file: "{{lookup(fileType, item.src|def(item.name, item, falsy=True)|defaultDir(srcDir)) if isFile else '' }}"
     var: "{{lookup('vars', item.var) if item.var|def else '' }}"
     all: "{{ content + file + var + yaml + json}}"
