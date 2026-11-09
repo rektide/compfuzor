@@ -134,7 +134,7 @@ def command_environment(deployment, environment):
     return json.loads(result.stdout)
 
 
-def check_projection(deployment, environment, primary, proxy, discovery, watcher, *, passwords_dir=None, password_file=None):
+def check_projection(deployment, environment, primary, proxy, discovery, *, passwords_dir=None, password_file=None):
     etc = deployment / "etc"
     service = etc / "env-projections/proxy-service.env"
     client_export = etc / "env-projections/proxy-client.env.export"
@@ -158,9 +158,13 @@ def check_projection(deployment, environment, primary, proxy, discovery, watcher
         assert daemon["BUS_PROXY_PASSWORD_FILE"] == password_file
         assert "BUS_PROXY_CREDENTIAL" not in daemon
     assert daemon["KEEP"] == "seed"
-    assert ("BUS_PROXY_SERVICE_FILE" in daemon) == discovery, (discovery, watcher, {key: value for key, value in daemon.items() if key.startswith("BUS_PROXY_")})
-    assert ("BUS_PROXY_SERVICE_WATCH_HELPER" in daemon) == (discovery and watcher)
-    assert ("BUS_PROXY_SERVICE_WATCH_SOURCE" in daemon) == (discovery and watcher)
+    assert ("BUS_PROXY_SERVICE_FILE" in daemon) == discovery, (discovery, {key: value for key, value in daemon.items() if key.startswith("BUS_PROXY_")})
+    # Record watching is a daemon default (BUS_PROXY_SERVICE_WATCH=notify);
+    # the projection carries no watch machinery, and the retired Bun-bridge
+    # names never reappear.
+    assert "BUS_PROXY_SERVICE_WATCH_HELPER" not in daemon
+    assert "BUS_PROXY_SERVICE_WATCH_SOURCE" not in daemon
+    assert "BUS_PROXY_SERVICE_WATCH" not in daemon
     if discovery:
         assert daemon["BUS_PROXY_SERVICE_MODE"] == "cooperate" and daemon["BUS_PROXY_SERVICE_METADATA"] == "true"
     for name in ("DIR", "NAME", "TYPE", "RUST_COPY", "ZIM_HOST_DIR", "APP_LOCAL", "OPENCODE_ARGS", "OPENCODE_PROXY_URL", "BUS_PROXY_STALE"):
@@ -262,20 +266,20 @@ def normal_zim_import(temporary, producer, environment):
 
 def main():
     assert shutil.which("envdefault"), "envdefault required to verify invocation-default policy"
-    with tempfile.TemporaryDirectory(prefix="proxy-env-adoption-", dir="/tmp/opencode") as tmp:
+    with tempfile.TemporaryDirectory(prefix="proxy-env-adoption-", dir=os.environ.get("TMPDIR") or "/tmp/opencode") as tmp:
         temporary = Path(tmp)
         environment = isolated_environment(temporary)
         deployment = temporary / "proxy"
         overrides = {"ENV": {"RUST_COPY": "true", "ZIM_HOST_DIR": str(temporary / "wrong-host"), "APP_LOCAL": "local",
                               "DIR": "/application-not-execution", "NAME": "application-not-execution"},
                      "ENV_PRIO": {"KEEP": "seed"}}
-        # All four off/on combinations, including changed flags on one retained
-        # deployment; no automatic cleanup is assumed.
-        for discovery, watcher in ((False, False), (False, True), (True, False), (True, True)):
+        # Both discovery off/on combinations on one retained deployment; no
+        # automatic cleanup is assumed.
+        for discovery in (False, True):
             render(temporary, deployment, ROOT / "opencode-bus-proxy.src.pb", environment,
-                   {**overrides, "OPENCODE_BUS_PROXY_DISCOVERY": discovery, "OPENCODE_BUS_PROXY_EFFECT_WATCH": watcher})
+                   {**overrides, "OPENCODE_BUS_PROXY_DISCOVERY": discovery})
             assemble(deployment, environment)
-            check_projection(deployment, environment, 49373, 49372, discovery, watcher)
+            check_projection(deployment, environment, 49373, 49372, discovery)
         values = command_environment(deployment, {**environment, "DIR": "/foreign", "NAME": "foreign", "RUST_COPY": "false", "ZIM_HOST_DIR": "/invocation-host"})
         assert values["DIR"] == str(deployment) and values["NAME"] == "opencode-bus-proxy-git", {key: values.get(key) for key in ("DIR", "NAME", "RUST_COPY", "ZIM_HOST_DIR")}
         assert values["RUST_COPY"] == "false" and values["ZIM_HOST_DIR"] == "/invocation-host", {key: values.get(key) for key in ("DIR", "NAME", "RUST_COPY", "ZIM_HOST_DIR")}
@@ -291,10 +295,10 @@ def main():
         stale = deployment / "etc/env.d/70-retired-watch.env"
         stale.write_text('BUS_PROXY_STALE="retained"\nBUS_PROXY_SERVICE_WATCH_HELPER="/obsolete"\n')
         custom = {**overrides, "OPENCODE_PRIMARY_PORT": 49473, "OPENCODE_BUS_PROXY_PORT": 49472,
-                  "OPENCODE_BUS_PROXY_DISCOVERY": False, "OPENCODE_BUS_PROXY_EFFECT_WATCH": False}
+                  "OPENCODE_BUS_PROXY_DISCOVERY": False}
         render(temporary, deployment, ROOT / "opencode-bus-proxy.src.pb", environment, custom)
         assemble(deployment, environment)
-        service, projection = check_projection(deployment, environment, 49473, 49472, False, False)
+        service, projection = check_projection(deployment, environment, 49473, 49472, False)
         check_shell(deployment, environment, 49472)
         assert stale.exists() and "BUS_PROXY_STALE" in (deployment / "env.export").read_text()
         before = (service.read_bytes(), projection.read_bytes())
@@ -310,7 +314,7 @@ def main():
                {**custom, "OPENCODE_PRIMARY_PASSWORDS_DIR": passwords_dir,
                 "ENV_PRIO": {"KEEP": "seed", "BUS_PROXY_PASSWORD_FILE": password_file}})
         assemble(deployment, environment)
-        check_projection(deployment, environment, 49473, 49472, False, False,
+        check_projection(deployment, environment, 49473, 49472, False,
                          passwords_dir=passwords_dir, password_file=password_file)
     print("ok: real proxy ENV adoption, separated projections, shell policy, and normal Zim import")
 

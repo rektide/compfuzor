@@ -124,7 +124,7 @@
 
       ENV CONFIG assembles `etc/env.d/50-proxy-service.env` and the existing
       `99-local-priority.env` into `etc/env-projections/proxy-service.env`,
-      the unit's required EnvironmentFile. Discovery/watch flags below still
+      the unit's required EnvironmentFile. Discovery flags below still
       add their service values to ENV_PRIO, preserving other priority keys.
       Build knobs in ordinary ENV remain command-only; use ENV_PRIO for
       explicit daemon overrides. Service selection excludes client values
@@ -168,18 +168,21 @@
       BUS_PROXY_UPSTREAM never comes from the discovery file.
 
       Endpoint enrichment defaults on (OPENCODE_DISCOVERY_METADATA), but
-      discovery routing itself stays opt-in. The default watcher bridge
-      reuses the existing Effect FileSystemWatchClient from
-      OPENCODE_BUS_PROXY_WATCH_SOURCE through Bun; it watches the parent
-      directory and filters the registration filename, including atomic
-      replacements. Missing helper/dependencies fall back to bounded
-      polling with a warning; `-e OPENCODE_BUS_PROXY_EFFECT_WATCH=false`
-      selects the standalone Rust polling path. Graceful stop restores
-      only the exact last contributed record; an externally changed slot
-      is left alone. The single-slot native publisher does not share the
-      proxy lock, so check-plus-rename is not transactional fencing.
-      This needs the new daemon flags in the selected build; generating
-      config is not build installation or service activation.
+      discovery routing itself stays opt-in. With a service file
+      configured, the daemon watches the record natively through inotify
+      (the BUS_PROXY_SERVICE_WATCH default, notify): the record's parent
+      directory is observed non-recursively, events are filtered to the
+      record's own path and coalesced, and atomic temp+rename publication
+      is seen — no helper process or external checkout is involved. An
+      explicit ENV_PRIO `BUS_PROXY_SERVICE_WATCH=poll` selects one-second
+      polling as the escape hatch for hosts without usable inotify;
+      with no service file nothing is watched or polled. Graceful stop
+      restores only the exact last contributed record; an externally
+      changed slot is left alone. The single-slot native publisher does
+      not share the proxy lock, so check-plus-rename is not
+      transactional fencing. This needs the discovery daemon flags in
+      the selected build; generating config is not build installation or
+      service activation.
 
       Activation from fresh builds — the operator sequence that makes the
       proxy take effect (renders are cheap; installs/restarts are yours):
@@ -270,11 +273,4 @@
           'BUS_PROXY_SERVICE_METADATA': 'true' if OPENCODE_DISCOVERY_METADATA|bool else 'false'
           }) }}"
       when: OPENCODE_BUS_PROXY_DISCOVERY|bool
-    - name: "opencode-bus-proxy: reuse existing Effect watcher via Bun bridge"
-      set_fact:
-        ENV_PRIO: "{{ ENV_PRIO|default({}) | combine({
-          'BUS_PROXY_SERVICE_WATCH_HELPER': OPENCODE_BUS_PROXY_WATCH_HELPER,
-          'BUS_PROXY_SERVICE_WATCH_SOURCE': OPENCODE_BUS_PROXY_WATCH_SOURCE
-          }) }}"
-      when: OPENCODE_BUS_PROXY_DISCOVERY|bool and OPENCODE_BUS_PROXY_EFFECT_WATCH|bool
     - import_tasks: tasks/compfuzor.includes

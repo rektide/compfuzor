@@ -56,7 +56,7 @@ def generate(temporary, variables, *, env_config=False, preliminary_tasks=None):
 
 
 def test_definitions():
-    with tempfile.TemporaryDirectory(prefix="multi-config-", dir="/tmp/opencode") as tmp:
+    with tempfile.TemporaryDirectory(prefix="multi-config-", dir=os.environ.get("TMPDIR") or "/tmp/opencode") as tmp:
         temporary = Path(tmp)
         deployment = temporary / "deployment"
         consumer = temporary / "consumer"
@@ -123,7 +123,7 @@ def test_definitions():
 
 
 def test_env():
-    with tempfile.TemporaryDirectory(prefix="env-config-", dir="/tmp/opencode") as tmp:
+    with tempfile.TemporaryDirectory(prefix="env-config-", dir=os.environ.get("TMPDIR") or "/tmp/opencode") as tmp:
         temporary = Path(tmp)
         variables = {"ENV_CONFIG": {"projections": {"client.zsh": {"files": ["50-client.env"], "format": "env-zsh"}}},
                      "ENV": {"WIN": "ordinary", "EMPTY": "", "ODD": "quote'\" dollar$ slash\\ snow☃", "ARRAY": ["one", "two"], "lookup_value": True},
@@ -170,12 +170,12 @@ def test_current_proxy_priority_preservation():
     # Never import its compfuzor play, fetch/build it, or generate/run service work.
     proxy = yaml.safe_load((ROOT / "opencode-bus-proxy.src.pb").read_text())[0]
     shared = yaml.safe_load((ROOT / "vars/opencode.yaml").read_text())
-    for discovery, watcher in ((False, True), (True, False), (True, True)):
-        with tempfile.TemporaryDirectory(prefix="proxy-env-preservation-", dir="/tmp/opencode") as tmp:
+    for discovery in (False, True):
+        with tempfile.TemporaryDirectory(prefix="proxy-env-preservation-", dir=os.environ.get("TMPDIR") or "/tmp/opencode") as tmp:
             temporary = Path(tmp)
             variables = {**shared, **{key: value for key, value in proxy["vars"].items() if key in ("ENV", "ENV_CONTRIBUTIONS", "_bus_proxy_listen", "_bus_proxy_url")},
                          "ENV_CONFIG": True, "ENV_PRIO": {"KEEP": "seed"},
-                         "OPENCODE_BUS_PROXY_DISCOVERY": discovery, "OPENCODE_BUS_PROXY_EFFECT_WATCH": watcher,
+                         "OPENCODE_BUS_PROXY_DISCOVERY": discovery,
                          "ansible_user_dir": str(temporary / "home"), "ansible_env": {"XDG_STATE_HOME": str(temporary / "state")}}
             deployment, _ = generate(temporary, variables, env_config=True, preliminary_tasks=proxy["tasks"][:-1])
             run([deployment / "bin/config-assemble.sh", "--definition", "env"], deployment)
@@ -185,14 +185,14 @@ def test_current_proxy_priority_preservation():
             assert env["BUS_PROXY_UPSTREAM"] == f'http://127.0.0.1:{shared["OPENCODE_PRIMARY_PORT"]}'
             assert env["BUS_PROXY_LISTEN"] == f'127.0.0.1:{shared["OPENCODE_BUS_PROXY_PORT"]}'
             assert ("BUS_PROXY_SERVICE_FILE" in env) == discovery
-            assert ("BUS_PROXY_SERVICE_WATCH_HELPER" in env) == (discovery and watcher)
+            assert "BUS_PROXY_SERVICE_WATCH_HELPER" not in env
             if discovery:
                 assert env["BUS_PROXY_SERVICE_MODE"] == shared["OPENCODE_BUS_PROXY_SERVICE_MODE"]
                 assert env["BUS_PROXY_SERVICE_METADATA"] == "true"
 
 
 def test_named_audience_install():
-    with tempfile.TemporaryDirectory(prefix="named-config-actions-", dir="/tmp/opencode") as tmp:
+    with tempfile.TemporaryDirectory(prefix="named-config-actions-", dir=os.environ.get("TMPDIR") or "/tmp/opencode") as tmp:
         temporary = Path(tmp)
         deployment = temporary / "deployment"
         definitions = {identity: {"etc": str(deployment / "etc" / identity),

@@ -193,8 +193,7 @@ The same explicit inputs were used on both target playbooks:
   "OPENCODE_BUS_PROXY_PORT": 49472,
   "OPENCODE_SERVER_HOSTNAME": "127.0.0.1",
   "OPENCODE_BUS_PROXY_DISCOVERY": true,
-  "OPENCODE_BUS_PROXY_SERVICE_MODE": "stomp",
-  "OPENCODE_BUS_PROXY_EFFECT_WATCH": false
+  "OPENCODE_BUS_PROXY_SERVICE_MODE": "stomp"
 }
 ```
 
@@ -204,8 +203,10 @@ were generated and installed explicitly. The origin additionally used
 `ENV_PRIO` selecting `OPENCODE_WATCHER_BACKEND=parcel` and
 `OPENCODE_FFF_WATCH=native`, because zimtest has no Watchman service. Do not pass
 an extra-vars `ENV_PRIO` into the proxy render: that would mask its conditional
-discovery `set_fact` additions. Its native Rust polling path was selected instead
-of the optional Bun/Effect watcher bridge.
+discovery `set_fact` additions. That render predated native record watching and
+selected the then-available Rust polling path over the since-removed
+Bun/Effect watcher bridge; watching is native inotify by default now, with
+`BUS_PROXY_SERVICE_WATCH=poll` as the explicit polling override.
 
 As the account, after render and binary provisioning (binaries copied to
 `~/.local/bin`, both executable by the account):

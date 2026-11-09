@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import runpy
 import subprocess
@@ -18,10 +19,9 @@ def render(root: Path, playbook: str, extra: dict | None = None) -> str:
     environment = HARNESS["isolated_environment"](root)
     deployment = root / "deployment"
     settings = {
-        # The existing generic file writer treats empty content as a template
-        # lookup. Keep this fixture focused on discovery, as the ENV adoption
-        # suite does, rather than exercising that separate empty-priority bug.
-        "ENV_PRIO": {"KEEP": "seed"},
+        # No ENV_PRIO seed: the empty priority fragment renders as an empty
+        # file since the generic file writer started honoring empty content,
+        # so this fixture also exercises the bare default surface.
         "OPENCODE_PRIMARY_PASSWORDS_DIR": str(root / "config" / "secrets"),
         "OPENCODE_DISCOVERY_FILE": str(root / "state" / "service-local.json"),
         **(extra or {}),
@@ -35,7 +35,7 @@ def render(root: Path, playbook: str, extra: dict | None = None) -> str:
 
 
 def test_rendering() -> None:
-    with tempfile.TemporaryDirectory(prefix="compfuzor-proxy-discovery-", dir="/tmp/opencode") as temporary:
+    with tempfile.TemporaryDirectory(prefix="compfuzor-proxy-discovery-", dir=os.environ.get("TMPDIR") or "/tmp/opencode") as temporary:
         root = Path(temporary)
         default = render(root / "off", "opencode-bus-proxy.src.pb")
         assert 'BUS_PROXY_UPSTREAM="http://127.0.0.1:49373"' in default
@@ -48,11 +48,14 @@ def test_rendering() -> None:
         assert f'BUS_PROXY_SERVICE_FILE="{root}/coop/state/service-local.json"' in cooperative
         assert 'BUS_PROXY_SERVICE_MODE="cooperate"' in cooperative
         assert 'BUS_PROXY_SERVICE_METADATA="true"' in cooperative
-        assert "BUS_PROXY_SERVICE_WATCH_HELPER=" in cooperative
-        assert "BUS_PROXY_SERVICE_WATCH_SOURCE=" in cooperative
+        # Record watching is a daemon default (notify); the projection carries
+        # no watch machinery, and the retired Bun-bridge names never reappear.
+        assert "BUS_PROXY_SERVICE_WATCH_HELPER=" not in cooperative
+        assert "BUS_PROXY_SERVICE_WATCH_SOURCE=" not in cooperative
+        assert "BUS_PROXY_SERVICE_WATCH=" not in cooperative
         stomp = render(root / "stomp", "opencode-bus-proxy.src.pb", {
             "OPENCODE_BUS_PROXY_DISCOVERY": True, "OPENCODE_BUS_PROXY_SERVICE_MODE": "stomp",
-            "OPENCODE_BUS_PROXY_EFFECT_WATCH": False, "OPENCODE_DISCOVERY_METADATA": False,
+            "OPENCODE_DISCOVERY_METADATA": False,
             "OPENCODE_PRIMARY_PORT": 49473, "OPENCODE_BUS_PROXY_PORT": 49472,
         })
         assert 'BUS_PROXY_UPSTREAM="http://127.0.0.1:49473"' in stomp
@@ -61,10 +64,16 @@ def test_rendering() -> None:
         assert 'BUS_PROXY_SERVICE_METADATA="false"' in stomp
         assert "BUS_PROXY_SERVICE_WATCH_HELPER=" not in stomp
         assert_proxy_shell(root / "stomp", "http://127.0.0.1:49472")
+        # The documented ENV_PRIO override lane still reaches the daemon env.
+        polling = render(root / "poll", "opencode-bus-proxy.src.pb", {
+            "OPENCODE_BUS_PROXY_DISCOVERY": True, "ENV_PRIO": {"BUS_PROXY_SERVICE_WATCH": "poll"},
+        })
+        assert 'BUS_PROXY_SERVICE_WATCH="poll"' in polling
+        assert "BUS_PROXY_SERVICE_WATCH_HELPER=" not in polling
 
 
 def test_origin_rendering() -> None:
-    with tempfile.TemporaryDirectory(prefix="compfuzor-origin-discovery-", dir="/tmp/opencode") as temporary:
+    with tempfile.TemporaryDirectory(prefix="compfuzor-origin-discovery-", dir=os.environ.get("TMPDIR") or "/tmp/opencode") as temporary:
         root = Path(temporary)
         origin = render(root / "origin", "opencode.src.pb", {"OPENCODE_BUS_PROXY_DISCOVERY": True})
         assert 'OPENCODE_PROXY_URL="http://127.0.0.1:49372"' in origin
