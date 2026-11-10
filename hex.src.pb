@@ -26,6 +26,12 @@
     GIT_VERSION: dev
     RUST: True
 
+    # Inspired by DESKTOP's desktop-file-install lane, but Hex needs both
+    # Exec lines (including Quit) bound to our binary and a hicolor icon name.
+    # Keep the staged launcher authoritative, not Hex's first-run fallback.
+    # Login ownership/verification: design/hex-desktop/draft0.gpt61sol.md.
+    PKGS: [desktop-file-utils]
+
     SYSTEMD_SCOPE: user
     SYSTEMD_INSTALL: user
     # Link + enable only; the graphical session or `hex start` activates.
@@ -65,6 +71,28 @@
     HEX_SETTINGS_FILE: "{{ETC}}/settings.json"
 
     BINS:
+      # Run standalone: bin/install-desktop-user.sh. Also joins install-user.sh.
+      # No XDG autostart: the enabled graphical-session user unit owns login
+      # startup. Leave any app/portal-managed autostart entry alone; Hex's
+      # Launch at login toggle controls that entry, not systemd enablement.
+      - name: install-desktop-user.sh
+        scope: user
+        vars: [ETC]
+        exec: |
+          set -e
+          _data="${XDG_DATA_HOME:-$HOME/.local/share}"
+          desktop-file-validate "$ETC/anomaly.hex.desktop"
+          _icons=("$REPO_DIR"/packaging/linux/icons/hicolor/*/apps/anomaly.hex.png)
+          [ -f "${_icons[0]:-}" ] || { echo "install-desktop: no Hex hicolor icons in $REPO_DIR" >&2; exit 1; }
+          for _icon in "${_icons[@]}"; do
+              _relative="${_icon#"$REPO_DIR/packaging/linux/icons/hicolor/"}"
+              install -Dm644 "$_icon" "$_data/icons/hicolor/$_relative"
+          done
+          desktop-file-install --mode=0644 --dir="$_data/applications" "$ETC/anomaly.hex.desktop"
+          update-desktop-database "$_data/applications"
+          # Like Hex's own icon installer: invalidate readers via theme mtime.
+          # Do not rebuild/repair a shared cache containing other apps' icons.
+          touch "$_data/icons/hicolor"
       - name: install-models.sh
         vars: [HEX_MODELS]
         exec: |
@@ -106,6 +134,28 @@
           done < <(jq -r '.terms[] | [(.term // error("term missing")), ((.sounds_like // []) | join(","))] | @tsv' "$HEX_VOCABULARY_FILE")
 
     ETC_FILES:
+      # Mirrors packaging/anomaly.hex.desktop, including its app-id/window
+      # identity and Quit action. Deliberately not X-Hex-Managed: Hex must not
+      # rewrite this compfuzor-owned entry. No source-checkout path or PATH
+      # lookup in Exec (notably ~/.cargo/bin/hex from cargo install).
+      - name: anomaly.hex.desktop
+        content: |
+          [Desktop Entry]
+          Type=Application
+          Name=Hex
+          Comment=Local voice dictation
+          Exec="{{GLOBAL_BINS_DIR}}/hex"
+          Icon=anomaly.hex
+          Terminal=false
+          Categories=Utility;Accessibility;
+          StartupNotify=true
+          StartupWMClass=anomaly.hex
+          Actions=quit;
+          X-Compfuzor-Managed=true
+
+          [Desktop Action quit]
+          Name=Quit Hex
+          Exec="{{GLOBAL_BINS_DIR}}/hex" quit
       # Desired settings facets: flat map of dotted setting key -> value.
       # Applied by apply-settings.sh through `hex settings set`; booleans
       # render on/off. Values are single settings-set tokens -- array/object
