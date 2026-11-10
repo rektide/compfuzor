@@ -6,6 +6,8 @@ resource: /design/hex-desktop/draft0.gpt61sol.md
 status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-10}
 sources:
+  - resource: opencode://ses_e386ec4b7ffeAgkfd00hpbuCn6
+    title: Connect the subsequent keybinding and settings extension without changing this slice's historical scope
   - resource: opencode://ses_e38a28a99ffe41TSJRohMpfzxs
     title: Implement and verify Hex desktop support without changing its service, models or config lanes
   - resource: /hex.src.pb
@@ -129,3 +131,8 @@ WAYLAND_DISPLAY, so graphical focus must not be inferred from command success.
 
 No generic DESKTOP changes, upstream Hex edits, model/config changes, XDG
 autostart management, or shared icon-cache repair are included.
+
+Subsequent work: [keybinding sets and assembled settings](draft1.gpt61sol.md)
+extends this deployment with an Umbriel producer, canonical settings facets and
+updater disarming; it records the Linux subtitle-export limitation and preserves
+the desktop/login ownership established here.

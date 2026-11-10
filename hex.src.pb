@@ -121,6 +121,11 @@
     HEX_MODELS: parakeet_unified_en
     HEX_VOCABULARY_FILE: "{{ETC}}/vocabulary.json"
     HEX_SETTINGS_FILE: "{{ETC}}/settings.json"
+    # Hex 3.3/3.4's registry says available, but Feature::on_this_os restricts
+    # SubtitleExport to macOS and the CLI refuses Linux writes. Keep the
+    # requested true in the facet, visibly deferred rather than bypassing the
+    # app's guard or pretending subtitle export is implemented on Linux.
+    HEX_SETTINGS_DEFERRED_KEYS: "{{ ['labs.subtitle_export'] if ansible_system == 'Linux' else [] }}"
 
     # Canonical assembly only; no CONFIG_CONTEXTS receiver may publish over
     # Hex's live-rewritten ~/.local/share/hex/settings.json. Flat dotted keys
@@ -174,17 +179,22 @@
           "$DIR/bin/config-assemble.sh" --context canonical settings
           _hex="$GLOBAL_BINS_DIR/hex"
           _registry="$("$_hex" settings list --json)"
-          # Validate every declared setting before mutating the first one.
+          _deferred='{{HEX_SETTINGS_DEFERRED_KEYS | to_json}}'
+          for _key in $(jq -r '.[]' <<<"$_deferred"); do
+              echo "apply-settings: DEFERRED ${_key}: requested value is staged, but Hex does not implement this Labs feature on this OS" >&2
+          done
+          _desired="$(jq -c --argjson deferred "$_deferred" 'with_entries(select(.key as $key | $deferred | index($key) | not))' "$HEX_SETTINGS_FILE")"
+          # Validate every non-deferred setting before mutating the first one.
           jq -e --argjson registry "$_registry" '
             type == "object" and length > 0 and
             all(to_entries[]; .key as $key |
               any($registry.settings[];
                 .key == $key and .writable and .available))
-          ' "$HEX_SETTINGS_FILE" >/dev/null
+          ' <<<"$_desired" >/dev/null
           # Compact entry-per-line preserves embedded tabs/newlines in objects.
           # JSON settings take whole objects/arrays, text takes unquoted strings,
           # optional null takes the CLI sentinel none; booleans accept true/false.
-          _entries="$(jq -c 'to_entries[]' "$HEX_SETTINGS_FILE")"
+          _entries="$(jq -c 'to_entries[]' <<<"$_desired")"
           while IFS= read -r _entry; do
               _key="$(jq -r '.key' <<<"$_entry")"
               # Some platform-inert Labs settings list as available but reject
@@ -199,13 +209,13 @@
               "$_hex" settings set "$_key" "$_value" --json
           done <<<"$_entries"
           # A successful CLI exit alone isn't convergence (e.g. Global's name
-          # is normalized). Read back every value and fail on any mismatch.
+          # is normalized). Read back non-deferred values; fail on any mismatch.
           _actual="$("$_hex" settings list --json)"
           jq -e --argjson actual "$_actual" '
             all(to_entries[]; . as $want |
               any($actual.settings[];
                 .key == $want.key and .value == $want.value))
-          ' "$HEX_SETTINGS_FILE" >/dev/null
+          ' <<<"$_desired" >/dev/null
       - name: apply-vocabulary.sh
         vars: [HEX_VOCABULARY_FILE]
         exec: |
@@ -268,6 +278,8 @@
         json:
           meetings.enabled: true
           meetings.output_folder: "{{ansible_env.HOME}}/Documents/hex/meetings"
+          # Staged request; Linux 3.3/3.4 refuses this macOS-only Labs flag.
+          # apply-settings.sh explicitly reports its deferral on Linux.
           labs.subtitle_export: true
           labs.follow_live_transcript: true
           labs.meeting_notes_file: true
