@@ -32,6 +32,54 @@
     # Login ownership/verification: design/hex-desktop/draft0.gpt61sol.md.
     PKGS: [desktop-file-utils]
 
+    # Stable producer identity, independent of NAME=hex-git. Install just this
+    # leaf after rendering: bin/install-keybindings.sh (no cargo-install lane).
+    # Consumer adoption: ~/.local/share/compfuzor/etc/umbriel/bin/install.mjs.
+    KEYBINDING_PRODUCER: hex
+    KEYBINDING_TARGETS: [umbriel]
+    KEYBINDING_ACTIONS:
+      hex-dictation-start:
+        exec: [hex, dictation, start]
+      hex-dictation-stop:
+        exec: [hex, dictation, stop]
+      hex-dictation-toggle:
+        exec: [hex, dictation, toggle]
+      hex-paste-last:
+        exec: [hex, paste-last]
+      hex-annotate-toggle:
+        exec: [hex, annotate, toggle]
+    KEYBINDINGS:
+      # HOLD set: the same chord must start on press and stop on release.
+      # Umbriel has no configurable release action today. Ship both identities
+      # unbound, NOT a press-only start that could leave recording locked on.
+      # Titles carry this limitation into the packaged YAML declarations.
+      hex-dictation-hold-press:
+        action: hex-dictation-start
+        keys: []
+        title: "Hex hold: press starts (unbound; Umbriel lacks release bindings)"
+      hex-dictation-hold-release:
+        action: hex-dictation-stop
+        keys: []
+        title: "Hex hold: release stops (unbound; needs consumer release support)"
+      # TOGGLE set: desktop-owned, separate from Hex's Alt+Space hold listener.
+      # Never repeat a toggle while the key is held.
+      hex-dictation-toggle:
+        action: hex-dictation-toggle
+        keys: [Ctrl+Alt+D]
+        title: "Hex: toggle dictation"
+        umbriel:
+          options: {repeat: false}
+      # Already owned by Hex internally (Ctrl+Alt+V and capture.hotkey=F9).
+      # Declare reusable actions but reserve no second desktop chord.
+      hex-paste-last:
+        action: hex-paste-last
+        keys: []
+        title: "Hex: paste last (use internal Ctrl+Alt+V)"
+      hex-annotate-toggle:
+        action: hex-annotate-toggle
+        keys: []
+        title: "Hex: toggle Annotate (use internal F9)"
+
     SYSTEMD_SCOPE: user
     SYSTEMD_INSTALL: user
     # Link + enable only; the graphical session or `hex start` activates.
