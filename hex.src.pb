@@ -18,6 +18,8 @@
 # source of truth is this deployment's ETC; the apply lane converges through
 # Hex's own control CLI (settings set / vocabulary add), which is the only
 # safe writer. Removal is deliberate (`hex vocabulary remove`), never pruned.
+# CONFIGS assembles the owned settings map, NOT the app's live settings file.
+# One apply path: bin/apply.sh -> assemble topics -> settings set + vocabulary.
 - hosts: all
   vars:
     REPO: https://github.com/anomalyco/hex
@@ -104,6 +106,8 @@
         # overrides the ENV-triggered -{{DIR}}/env default: RUST_* build
         # knobs do not belong in the dictation daemon's environment.
         EnvironmentFile: -%h/.local/share/hex/session.env
+        # src/updater.rs: disarm the updater for this service launch.
+        Environment: HEX_DISABLE_UPDATES=1
         Restart: on-failure
         RestartSec: 3
         TimeoutStopSec: 30
@@ -117,6 +121,18 @@
     HEX_MODELS: parakeet_unified_en
     HEX_VOCABULARY_FILE: "{{ETC}}/vocabulary.json"
     HEX_SETTINGS_FILE: "{{ETC}}/settings.json"
+
+    # Canonical assembly only; no CONFIG_CONTEXTS receiver may publish over
+    # Hex's live-rewritten ~/.local/share/hex/settings.json. Flat dotted keys
+    # name CLI settings; object/array values remain whole typed JSON settings.
+    CONFIG_INSTALL_OWNER: hex
+    CONFIGS:
+      settings.json:
+        name: settings
+        processor: json-deep-merge
+        inputs:
+          - glob: settings-facets/*.json
+    ETC_DIRS: [settings-facets]
 
     BINS:
       # Run standalone: bin/install-desktop-user.sh. Also joins install-user.sh.
@@ -152,16 +168,44 @@
       - name: apply-settings.sh
         vars: [HEX_SETTINGS_FILE]
         exec: |
-          set -e
-          [ -s "$HEX_SETTINGS_FILE" ] || { echo "apply-settings: no facet at $HEX_SETTINGS_FILE" >&2; exit 0; }
-          while IFS=$'\t' read -r _key _value; do
-              case "$_value" in
-                  true) _value=on ;;
-                  false) _value=off ;;
-              esac
+          set -euo pipefail
+          # Use the common CONFIGS assembler, explicitly binding its canonical
+          # context so ambient consumer-context selection cannot redirect it.
+          "$DIR/bin/config-assemble.sh" --context canonical settings
+          _hex="$GLOBAL_BINS_DIR/hex"
+          _registry="$("$_hex" settings list --json)"
+          # Validate every declared setting before mutating the first one.
+          jq -e --argjson registry "$_registry" '
+            type == "object" and length > 0 and
+            all(to_entries[]; .key as $key |
+              any($registry.settings[];
+                .key == $key and .writable and .available))
+          ' "$HEX_SETTINGS_FILE" >/dev/null
+          # Compact entry-per-line preserves embedded tabs/newlines in objects.
+          # JSON settings take whole objects/arrays, text takes unquoted strings,
+          # optional null takes the CLI sentinel none; booleans accept true/false.
+          _entries="$(jq -c 'to_entries[]' "$HEX_SETTINGS_FILE")"
+          while IFS= read -r _entry; do
+              _key="$(jq -r '.key' <<<"$_entry")"
+              # Some platform-inert Labs settings list as available but reject
+              # writes even to their existing false value (movable capsules on
+              # Linux). Keep the explicit declaration; don't write a no-op.
+              if jq -e --argjson want "$_entry" 'any(.settings[]; .key == $want.key and .value == $want.value)' <<<"$_registry" >/dev/null; then
+                  echo "apply-settings: ${_key} already matches"
+                  continue
+              fi
+              _value="$(jq -r 'if .value == null then "none" elif (.value | type) == "string" then .value else (.value | tojson) end' <<<"$_entry")"
               echo "apply-settings: ${_key} = ${_value}"
-              "$GLOBAL_BINS_DIR/hex" settings set "$_key" "$_value"
-          done < <(jq -r 'to_entries[] | "\(.key)\t\(.value | tojson)"' "$HEX_SETTINGS_FILE")
+              "$_hex" settings set "$_key" "$_value" --json
+          done <<<"$_entries"
+          # A successful CLI exit alone isn't convergence (e.g. Global's name
+          # is normalized). Read back every value and fail on any mismatch.
+          _actual="$("$_hex" settings list --json)"
+          jq -e --argjson actual "$_actual" '
+            all(to_entries[]; . as $want |
+              any($actual.settings[];
+                .key == $want.key and .value == $want.value))
+          ' "$HEX_SETTINGS_FILE" >/dev/null
       - name: apply-vocabulary.sh
         vars: [HEX_VOCABULARY_FILE]
         exec: |
@@ -204,14 +248,73 @@
           [Desktop Action quit]
           Name=Quit Hex
           Exec="{{GLOBAL_BINS_DIR}}/hex" quit
-      # Desired settings facets: flat map of dotted setting key -> value.
-      # Applied by apply-settings.sh through `hex settings set`; booleans
-      # render on/off. Values are single settings-set tokens -- array/object
-      # settings are not covered yet. Edit here, not settings.json.
-      # `content` not `json:` -- an empty json mapping is falsy and the
-      # ETC writer would fall through to a files/<type>/ template lookup.
-      - name: settings.json
-        content: '{}'
+      # Per-topic facets assemble in lexical order. Edit these declarations or
+      # add a later local *.json override in ETC; never edit assembled settings.json.
+      - name: settings-facets/10-capture.json
+        json:
+          capture.hotkey: f9
+          # xdg-user-dir DOCUMENTS = /home/rektide/Documents on this host.
+          capture.folder: "{{ansible_env.HOME}}/Documents/hex"
+          # Option<u32> None means keep forever (src/app_settings/capture.rs).
+          capture.media_days: null
+          capture.bundle_days: null
+      # Installed but excluded from the *.json glob. Deliberately copy/rename
+      # to 90-capture-retention-30d.json in ETC then run bin/apply.sh to opt in.
+      # This expires media after 30 days, but keeps the capture bundle forever.
+      - name: settings-facets/90-capture-retention-30d.json.example
+        json:
+          capture.media_days: 30
+      - name: settings-facets/20-meetings.json
+        json:
+          meetings.enabled: true
+          meetings.output_folder: "{{ansible_env.HOME}}/Documents/hex/meetings"
+          labs.subtitle_export: true
+          labs.follow_live_transcript: true
+          labs.meeting_notes_file: true
+          labs.movable_meeting_capsules: false
+          labs.expire_meeting_audio: false
+      - name: settings-facets/30-dictation.json
+        json:
+          labs.keep_recordings: true
+          labs.spoken_formatting: true
+          labs.spoken_symbols: true
+          labs.live_typing: true
+          labs.live_text: true
+      # Global's replacements run first in every app. The first app mode
+      # matching a case-insensitive executable substring selects its own
+      # corrections/rewrite/transformations; not an arbitrary deep merge.
+      # Website modes have priority over app modes. Reapplying owns the entire
+      # modes[] array; put additional modes in this facet or a later override.
+      - name: settings-facets/40-output.json
+        json:
+          dictation_processing.default_mode:
+            name: Global
+            applications: []
+            browser_hosts: []
+            replacements:
+              - {matched_phrase: cooper netties, output: kubernetes}
+            transformations: []
+            post_processing:
+              enabled: false
+              model: null
+              variant: null
+              deadline_seconds: 30
+              prompt: Rewrite the transcript into clear, natural text while preserving the speaker's intended meaning.
+      - name: settings-facets/50-term.json
+        json:
+          dictation_processing.modes:
+            - name: term
+              applications: [kitty, alacritty, foot, wezterm, gnome-terminal, konsole]
+              browser_hosts: []
+              replacements:
+                - {matched_phrase: cooper netties, output: kubernetes}
+              transformations: []
+              post_processing:
+                enabled: false
+                model: null
+                variant: null
+                deadline_seconds: 30
+                prompt: Rewrite the transcript into clear, natural text while preserving the speaker's intended meaning.
       # Custom dictionary for transcription: each term plus optional
       # "sounds like" spellings a transcript may show instead. Applied by
       # apply-vocabulary.sh through `hex vocabulary add` (additive converge;
