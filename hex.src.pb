@@ -110,8 +110,10 @@
       # Applied by apply-settings.sh through `hex settings set`; booleans
       # render on/off. Values are single settings-set tokens -- array/object
       # settings are not covered yet. Edit here, not settings.json.
+      # `content` not `json:` -- an empty json mapping is falsy and the
+      # ETC writer would fall through to a files/<type>/ template lookup.
       - name: settings.json
-        json: {}
+        content: '{}'
       # Custom dictionary for transcription: each term plus optional
       # "sounds like" spellings a transcript may show instead. Applied by
       # apply-vocabulary.sh through `hex vocabulary add` (additive converge;
