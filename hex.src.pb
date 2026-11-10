@@ -8,6 +8,9 @@
 - hosts: all
   vars:
     REPO: https://github.com/anomalyco/hex
+    # Upstream default branch is dev (there is no main); the jj archive lane
+    # needs it named explicitly.
+    GIT_VERSION: dev
     RUST: True
   tasks:
     - import_tasks: tasks/compfuzor.includes
