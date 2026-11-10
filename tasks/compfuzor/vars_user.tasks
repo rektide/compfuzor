@@ -3,10 +3,13 @@
     OWNER: "{{USER|def(_cf_user_id, falsy=True)}}"
   when: OWNER is not defined
 - name: 'Set USER as per OWNER'
+  # booltruthy, not deftruthy: a named OWNER (e.g. OWNER: etcd) marks file
+  # ownership only and must not create a user; `|bool` on a username
+  # deprecated in ansible-core 2.22 and errors in 2.23.
   set_fact:
     USER: "{{OWNER|def(TYPE, falsy=True)}}"
-  when: OWNER is defined and OWNER|bool and USER is not defined
+  when: OWNER is booltruthy and USER is not defined
 - name: 'Set default USER'
   set_fact:
     USER: "{{ TYPE }}"
-  when: OWNER|default(False) == True or OWNER|default(False) == "True"
+  when: OWNER is booltruthy

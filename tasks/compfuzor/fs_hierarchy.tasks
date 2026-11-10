@@ -41,7 +41,7 @@
       bypass: "{{(DIR_BYPASS is deftruthy or lookup('vars', names.bypass, default=False)) or not (names.sDir or names.dirs or names.dir or names.files)}}"
       linkProp: "{{lookup('vars', names.linkProp, default={})}}"
       linkBypass: "{{(DIR_LINK_BYPASS is deftruthy or lookup('vars', names.linkBypass, default=False)) or not (names.sDir or names.dirs or names.dir or names.files)}}"
-- name: "Test for {{_upper}} dir and link"
+- name: "Test for {{_upper|def('(unset)', falsy=True)}} dir and link"
   stat:
     path: "{{item}}"
   register: _stat
@@ -52,7 +52,7 @@
 
 
 # create main directory
-- name: "Create top {{_upper}} directory"
+- name: "Create top {{_upper|def('(unset)', falsy=True)}} directory"
   file:
     path: "{{_dir}}"
     state: directory
@@ -67,7 +67,7 @@
 # link include dir into DIR. Skipped when materialized and exposure roots are
 # the same path (the DIR-rooted FILES family: the file lives in DIR itself,
 # there is nothing to link).
-- name: "Link {{_upper}}"
+- name: "Link {{_upper|def('(unset)', falsy=True)}}"
   file:
     src: "{{_dir}}"
     dest: "{{_link}}"
@@ -83,7 +83,7 @@
     _become: "{{ _link|become_calc(owner=_vals.prop.owner|def(OWNER, falsy=True), group=_vals.prop.group|def(GROUP, falsy=True)) }}"
 
 # create subdirs
-- name: "Create {{_upper}} subdirs"
+- name: "Create {{_upper|def('(unset)', falsy=True)}} subdirs"
   file:
     path: "{{subdir}}"
     state: directory
@@ -109,7 +109,7 @@
     _become: "{{ subdir|become_calc(owner=item.owner|def(_prop.owner, OWNER, falsy=True), group=item.group|def(_prop.group, GROUP, falsy=True)) }}"
 
 # include files
-- name: "Do {{_upper}} lineinfile"
+- name: "Do {{_upper|def('(unset)', falsy=True)}} lineinfile"
   lineinfile:
     dest: "{{artifact.resolved_dest}}"
     line: "{{item.line}}"
@@ -141,7 +141,7 @@
 # lineinfile artifacts and a skipped or empty family never leaves a
 # marker-less register behind (the _stat seeding above exists for exactly
 # that skipped-register failure class).
-- name: "Stat {{_upper}} file parents"
+- name: "Stat {{_upper|def('(unset)', falsy=True)}} file parents"
   stat:
     path: "{{artifact.resolved_dest|dirname}}"
     follow: false
@@ -157,7 +157,7 @@
     item: "{{ artifact.item }}"
     _become: "{{ artifact.resolved_dest|dirname|become_calc(owner=item.owner|def(_vals.prop.owner, OWNER, falsy=True), group=item.group|def(_vals.prop.group, GROUP, falsy=True)) }}"
 
-- name: "Stat {{_upper}} file destinations"
+- name: "Stat {{_upper|def('(unset)', falsy=True)}} file destinations"
   stat:
     path: "{{artifact.resolved_dest}}"
     follow: false
@@ -176,7 +176,7 @@
 # parent dirs for nested file entries. The template module used to do this
 # implicitly for FILES; copy does not, and nested names (FILES `sub/file`,
 # ETC_FILES `applications/x.desktop`) are legal compiled destinations.
-- name: "Create {{_upper}} file parent dirs"
+- name: "Create {{_upper|def('(unset)', falsy=True)}} file parent dirs"
   file:
     path: "{{parent}}"
     state: directory
@@ -198,7 +198,7 @@
     _prop: "{{_vals.prop|prop_for(parent)}}"
     _become: "{{ parent|become_calc(owner=item.owner|def(_prop.owner, OWNER, falsy=True), group=item.group|def(_prop.group, GROUP, falsy=True)) }}"
 
-- name: "Create {{_upper}} files"
+- name: "Create {{_upper|def('(unset)', falsy=True)}} files"
   copy:
     content: "{{all if item.copyDir is deffalsy  else omit}}"
     src: "{{src|default(False) if item.copyDir|default(False) == True else omit}}"

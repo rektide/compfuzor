@@ -1,4 +1,4 @@
-- name: "Creating user: {{ USER }}"
+- name: "Creating user{{ ': ' ~ USER if USER is deftruthy else ' (none requested)' }}"
   user:
     name: "{{ USER }}"
     system: "{{ USERMODE is deffalsy }}"
