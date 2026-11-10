@@ -23,9 +23,17 @@
 # an explicitly supplied target linker — run bin/build.sh by hand with that
 # environment instead of failing mid-render:
 #   CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=... bin/build.sh
+# On hosts WITH a system C compiler, invoke with `-e BINS_RUN_BYPASS=False`:
+# the bypass also skips link-siblings.sh and build-rust.sh, so with the
+# default nothing would link siblings or build at all.
 - hosts: all
   vars:
     REPO: https://github.com/rektide/term-preserver
+    # Deploy main. origin is first-party: while unpublished work sits only in
+    # the first-party checkout, the operator fast-forwards the archive's main
+    # bookmark to that tip and the deployment runs ahead of origin until the
+    # push lands (the next fetch then reconciles without divergence).
+    GIT_VERSION: main
     # .opt carrier + REPO would derive INSTANCE main (an /opt/<name>-main
     # deployment); pin git to keep the live-checkout name and the existing
     # /opt/term-preserver-git tree.
@@ -38,8 +46,9 @@
     BINS_RUN_BYPASS: True
 
     # term-preserver's Cargo.toml path-depends on sibling checkouts even for
-    # plain `cargo metadata`: ../tta/session/launcher, ../tta/shell/command,
-    # and ../tmux-interface-control (tmax 0.4.0). The git lane clones only the
+    # plain `cargo metadata`: ../tta/session/launcher, ../tta/session/runner,
+    # and ../tta/shell/command (tta crates pinned =0.8.0), plus
+    # ../tmux-interface-control (tmax 0.7.0). The git lane clones only the
     # repo into DIR/repo, so link-siblings.sh (run before the rust build)
     # links both siblings from this machine's first-party checkouts below,
     # anchored beside the checkout. Not portable to machines without those

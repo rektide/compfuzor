@@ -4,9 +4,15 @@
 - hosts: all
   vars:
     REPO: https://github.com/rektide/tta
+    # Deploy the published main line: the archive lane fast-forwards its main
+    # bookmark from origin on every run, so the workspace builds exactly what
+    # origin publishes (0.8.0: app/cli, session launcher+runner, shell
+    # command, scaffolds, verification).
+    GIT_VERSION: main
     RUST: True
     RUST_BIN: tta
-    # Select only the launcher from the virtual workspace, not tta-verify.
+    # Select only the CLI package (app/cli, package `tta`) from the 0.8.0
+    # virtual workspace, not tta-verify or the other members.
     RUST_PKG: tta
     RUST_LOCKED: True
     RUST_COPY: True
@@ -25,15 +31,18 @@
           a session. Import through install-zim-user.sh after checkout/build.
 
     # tta is a Rust workspace whose root Cargo.toml path-depends on the
-    # sibling checkout ../tmux-interface-control (package tmax). The repo lane
-    # only prepares tta, so link-tmax.sh links the sibling from this machine's
-    # first-party checkout before the rust build runs. Not portable to machines
-    # without that checkout; override TMAX_SRC there or use a REPOS clone once
-    # a suitable revision is available remotely.
+    # sibling checkout ../tmux-interface-control (package tmax, pinned =0.7.0
+    # by the 0.8.0 workspace). The repo lane only prepares tta, so
+    # link-tmax.sh links the sibling from this machine's first-party checkout
+    # before the rust build runs. Not portable to machines without that
+    # checkout; override TMAX_SRC there or use a REPOS clone once a suitable
+    # revision is available remotely.
     TMAX_SRC: /home/rektide/src/tmux-interface-control
     RUST_COMMENT:
-      - workspace path-depends on ../tmux-interface-control (tmax);
+      - workspace path-depends on ../tmux-interface-control (tmax =0.7.0);
         link-tmax.sh links it from the first-party checkout before this build
+      - edition-2024 workspace needing Rust >= 1.99; the rust TOOL_VERSIONS
+        slice (rust 1 -> mise 1.99.0) supplies it for the build lane
     BINS:
       - name: link-tmax.sh
         run: True
