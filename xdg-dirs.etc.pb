@@ -12,7 +12,8 @@
 # Staged migration: vars/xdg.preferred.yaml is shipped as xdg.preferred.yaml,
 # NOT activated. vars/xdg.legacy.yaml lists every historical spelling. Review
 # bin/migrate-dirs.sh (dry run), explicitly run it with --apply, then copy
-# vars/xdg.preferred.yaml over vars/xdg.yaml and redeploy. Old-name compat
+# vars/xdg.preferred.yaml over vars/xdg.yaml, redeploy, then explicitly run
+# bin/install-user.sh to publish the user config. Old-name compat
 # symlinks keep pre-activation XDG values and absolute paths resolving. Rerun
 # consumers' apply lanes last. Deployment never runs the migration itself.
 #

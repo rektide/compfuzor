@@ -2,7 +2,8 @@
 # Review bin/migrate-dirs.sh's default dry run, then explicitly run --apply.
 # Old absolute paths keep working through compatibility symlinks afterwards.
 # Only after a successful migration: copy this file over vars/xdg.yaml and
-# redeploy xdg-dirs.etc.pb; finally rerun consumers' apply lanes.
+# redeploy xdg-dirs.etc.pb, then run its bin/install-user.sh to publish the
+# user config; finally rerun consumers' apply lanes.
 XDG_DIRS_NAMES:
   DESKTOP: desktop
   DOCUMENTS: doc
