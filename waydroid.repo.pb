@@ -16,5 +16,3 @@
     APT_TRUSTED: waydroid
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: etc

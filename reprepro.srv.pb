@@ -33,8 +33,6 @@
   - [ "private/reprepro/$configset.yaml", "private/reprepro.yaml", "examples-private/reprepro.yaml" ]
   tasks:
   - import_tasks: tasks/compfuzor.includes
-    vars:
-      type: srv
   - name: render per-repo override files
     template: src=files/reprepro/override dest="{{ETC}}/override-dsc.{{item.name}}"
     with_items: "{{REPREPROS}}"

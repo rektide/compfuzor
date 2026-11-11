@@ -121,5 +121,3 @@
       `systemctl daemon-reload && systemctl restart below-git`.
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: src

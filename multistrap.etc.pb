@@ -40,8 +40,6 @@
   - shell: echo "no {{ARCH}} configured"; return 1
     when: ARCH is not defined
   - import_tasks: tasks/compfuzor.includes
-    vars:
-      type: srv
   # already built? don't build again
   - name: test -e {{DIR}}/{{BASETGZ}} as NO_MULTISTRAP_BUILD
     shell: test -e {{DIR}}/{{BASETGZ}}; echo $?

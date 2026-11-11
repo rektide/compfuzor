@@ -11,5 +11,3 @@
       "/etc/alternatives/x-terminal-emulator": "/usr/bin/termit"
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "etc"

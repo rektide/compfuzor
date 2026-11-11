@@ -9,8 +9,6 @@
     - "dhclient-domain.conf"
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "etc"
 
   # create base dhclient.conf.d setup
   - file: path={{dhclient_conf}}.d state=directory

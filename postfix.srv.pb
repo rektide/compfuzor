@@ -40,8 +40,6 @@
   - include_tasks: handlers.yml
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "srv"
   #- user: name={{USER}} system=true home={{DIR}}
   # todo: notify restart service when ETC_FILES changed
   - shell: chdir={{ETC}} postalias aliases

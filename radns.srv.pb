@@ -7,5 +7,3 @@
     SYSTEMD_EXEC: "/usr/bin/env radns -f {{VAR}}/resolv.conf -v"
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "opt"

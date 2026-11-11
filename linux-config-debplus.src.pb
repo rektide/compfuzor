@@ -252,5 +252,3 @@
       mode: "0644"
   tasks:
   - import_tasks: tasks/compfuzor.includes
-    vars:
-      type: src

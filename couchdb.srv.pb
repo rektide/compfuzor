@@ -22,5 +22,3 @@
       content: "[couchdb]\nuuid = {{UUID}}\ndatabase_dir = {{VAR}}/db\nview_index_dir = {{VAR}}/view-index"
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "srv"

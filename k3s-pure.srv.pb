@@ -42,5 +42,3 @@
       K3S_KUBECONFIG_MODE: "0640"
   tasks:
     - include_tasks: tasks/compfuzor.includes
-      vars:
-        type: "srv"

@@ -22,8 +22,6 @@
         - 'localhost:9100'
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "srv"
   - set_fact: yaml_indent=2 yaml_special=item
   - template: src="files/_yaml" dest="{{ETC}}/prometheus.yml.d/scrapes.d/50-{{item.job_name}}"
     with_items: "{{scrape_configs}}"

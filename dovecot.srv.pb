@@ -51,8 +51,6 @@
   - [ "private/dovecot.vars", "examples-private/dovecot.vars" ]
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "srv"
 
   # copy defaults into place
   - include_tasks: tasks/linkdir.includes

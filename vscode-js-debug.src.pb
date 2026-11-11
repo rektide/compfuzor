@@ -13,5 +13,3 @@
           npm run compile
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: src

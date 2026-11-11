@@ -90,4 +90,3 @@
     - import_tasks: tasks/compfuzor.includes
       vars:
         # Persistent SteamOS home-partition offload.
-        type: opt

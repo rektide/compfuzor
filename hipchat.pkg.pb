@@ -9,6 +9,4 @@
     - hipchat
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "opt"
   #- include: tasks/apt.list.install.tasks

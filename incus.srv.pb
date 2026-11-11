@@ -60,6 +60,4 @@
           incus snapshot c1 snap0                 # btrfs-backed, cheap
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: srv
 

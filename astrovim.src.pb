@@ -48,5 +48,3 @@
       ZSHRC: "~/.zshrc"
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: opt

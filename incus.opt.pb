@@ -69,6 +69,4 @@
       | daemon state  | /var/lib/incus (btrfs -> srv's btrfs pool)|
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: opt
 

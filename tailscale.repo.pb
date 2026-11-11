@@ -19,5 +19,3 @@
     APT_KEYRING_URL: "https://pkgs.tailscale.com/stable/debian/{{APT_DEFAULT_DISTRIBUTION}}.noarmor.gpg"
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: etc

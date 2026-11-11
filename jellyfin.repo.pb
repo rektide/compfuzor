@@ -29,5 +29,3 @@
     # (4918AABC486CA052358D778D49023CD01DE21A7B)
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: etc

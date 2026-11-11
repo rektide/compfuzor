@@ -10,5 +10,3 @@
       - OPENSTACK_KEYSTONE_NOVA
       - OPENSTACK_KEYSTONE_CLIENT
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "srv"

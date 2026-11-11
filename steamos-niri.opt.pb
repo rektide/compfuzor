@@ -170,4 +170,3 @@
     - import_tasks: tasks/compfuzor.includes
       vars:
         # write into persistent ext4 /opt
-        type: opt

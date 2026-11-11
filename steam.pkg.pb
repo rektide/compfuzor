@@ -25,5 +25,3 @@
   - shell: apt-get update
     become: True
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "opt"

@@ -9,8 +9,6 @@
     platform: 23
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "src"
   - shell: npm install -g cordova
     become: True
   - shell: chdir="{{DIR}}/framework" android update project -p . -t android-{{platform}}

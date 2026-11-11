@@ -20,8 +20,6 @@
       ETC: "{{ansible_user_dir}}/.ssh"
     when: USERMODE|default(False) and not ETC_DIR|default(False)
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "srv"
 
   # look for keys
   - name: "look for a global key file to try to use"

@@ -25,5 +25,3 @@
       - tmux
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: src

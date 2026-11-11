@@ -14,5 +14,3 @@
     APT_KEYRING_URL: https://liquorix.net/liquorix-keyring.gpg
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: etc

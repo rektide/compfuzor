@@ -7,5 +7,3 @@
     APT_COMPONENT: "/"
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "pkg"

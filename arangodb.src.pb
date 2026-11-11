@@ -23,5 +23,3 @@
         make
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "src"

@@ -17,5 +17,3 @@
     SYSTEMD_DESCRIPTION: strongSwan IPsec IKEv2 daemon
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "srv"

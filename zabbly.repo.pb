@@ -35,5 +35,3 @@
     APT_GPG_EXT: asc   # armored key, no dearmor; signed-by -> zabbly.asc
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: etc

@@ -66,8 +66,6 @@
     #- tftpd-hpa
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "srv"
 
   # symlink extras
   # TODO: u-boot defaults: at91-sama5d3_xplained.dtb zImage

@@ -22,5 +22,3 @@
       Pin-Priority: 100
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: etc

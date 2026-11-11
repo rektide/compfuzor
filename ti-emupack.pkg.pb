@@ -27,5 +27,3 @@
         ./xdsdfu -f firmware_3.0.0.13.bin -r
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "opt"

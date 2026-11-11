@@ -12,5 +12,3 @@
     SYSTEMD_SERVICE: False
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "src"

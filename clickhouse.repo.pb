@@ -15,5 +15,3 @@
     APT_DEARMOR: True
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: etc

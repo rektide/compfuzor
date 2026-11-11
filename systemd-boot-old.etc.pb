@@ -68,5 +68,3 @@
     cmdline: "add_efi_memmap"
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "etc"

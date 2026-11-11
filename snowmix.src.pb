@@ -28,8 +28,6 @@
     - ini
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "src"
   - set_fact: src_dir="{{DIR}}"
   - get_url: url="{{file}}" dest="{{SRCS_DIR}}/{{nice}}.tgz"
   - shell: chdir="{{SRCS_DIR}}" tar -xvzf "{{nice}}.tgz"
@@ -53,8 +51,6 @@
   - file: path="{{SRCS_DIR}}/{{bad}}" state=absent
     when: clean.stdout|int != 0
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "opt"
   - shell: cp -aurv "{{src_dir}}/fonts/Eurosti.ttf" "{{FONTS_TTF}}/Eurosti.ttf"
   #- shell: chdir="{{src_dir}}" ./bootstrap
   #- shell: chdir="{{src_dir}}" LIBS=-lpng12 ./configure --prefix="{{DIR}}"

@@ -287,5 +287,3 @@
       root/home scheme prefixes built from the flavor.
   tasks:
     - import_tasks: tasks/compfuzor.includes
-      vars:
-        type: opt

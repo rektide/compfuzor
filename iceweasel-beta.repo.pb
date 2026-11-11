@@ -12,5 +12,3 @@
     APT_PIN_PRIORITY: 600
   tasks:
   - include_tasks: tasks/compfuzor.includes
-    vars:
-      type: "opt"
