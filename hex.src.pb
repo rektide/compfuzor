@@ -27,6 +27,11 @@
     # needs it named explicitly.
     GIT_VERSION: dev
     RUST: True
+    # Full override of the rust contrib's build deps (RUST_PKGS replaces
+    # the [build-essential, pkg-config] default): hex's dep tree pulls
+    # openssl-sys via ureq/native-tls (model downloader), which needs
+    # libssl-dev's openssl.pc at build time.
+    RUST_PKGS: [build-essential, pkg-config, libssl-dev]
 
     # Inspired by DESKTOP's desktop-file-install lane, but Hex needs both
     # Exec lines (including Quit) bound to our binary and a hicolor icon name.
