@@ -1,24 +1,19 @@
-# Declared XDG user directories -- the desired map the xdg-dirs playbook
-# deploys. Values are $HOME-RELATIVE names; user-dirs.dirs renders them as
-# XDG_<KEY>_DIR="$HOME/<name>" and user-dirs.defaults as KEY=<name>.
+# Declared XDG user directories -- PARTIAL by design.
 #
-# Consumers should NOT read this file: every play already has the OBSERVED
-# values ambient (XDG_DOCUMENTS_DIR & friends, resolved live by
-# vars_base.tasks via xdg-user-dir). Read those -- they follow whatever this
-# layer deploys.
+# Only the keys named here are managed: the xdg-dirs install lane rewrites
+# exactly these lines in ~/.config/user-dirs.dirs and preserves every other
+# key (standard or nonstandard extras like PROJECTS) untouched. Omit a key
+# to stop managing it; add one to start.
 #
-# Migration example (~/doc): set DOCUMENTS: doc below, deploy xdg-dirs.etc.pb,
-# then rerun consumer apply lanes; observed vars and consumers move with it.
+# Runtime story (the chicken/egg split): THIS file is the single render-time
+# declaration point -- the one place the values are authored. Everything
+# else evaluates at run time: consumers resolve $(xdg-user-dir KEY) in their
+# apply lanes (see hex's settings facets), so a redeploy here reaches them
+# on their next apply, without an ansible run over the consumer.
+#
+# Migration convention: short names sit beside symlinks onto the stock dirs
+# (~/doc -> Documents, ~/public -> Public), so absolute paths written by
+# older consumers keep resolving while the declared name is the XDG truth.
 XDG_DIRS_NAMES:
-  DESKTOP: Desktop
-  DOCUMENTS: Documents
-  DOWNLOAD: Downloads
-  MUSIC: Music
-  PICTURES: Pictures
-  PUBLICSHARE: Public
-  TEMPLATES: Templates
-  VIDEOS: Videos
-# Nonstandard extras kept from the prior live config. xdg-user-dirs-update
-# only manages the eight standard keys; extras ride along inertly.
-XDG_DIRS_EXTRA_NAMES:
-  PROJECTS: Projects
+  DOCUMENTS: doc
+  PUBLICSHARE: public

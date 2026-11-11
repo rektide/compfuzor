@@ -210,6 +210,12 @@
                   continue
               fi
               _value="$(jq -r 'if .value == null then "none" elif (.value | type) == "string" then .value else (.value | tojson) end' <<<"$_entry")"
+          # Runtime evaluation: string values containing $ are shell
+          # expressions evaluated HERE, at apply time -- not at playbook
+          # render time. XDG dir facets use $(xdg-user-dir KEY)/... so a
+          # redeployed xdg-dirs mapping reaches Hex on the next apply.sh
+          # without an ansible run.
+          case "$_value" in *'$'*) eval "_value=\"${_value}\"" ;; esac
               echo "apply-settings: ${_key} = ${_value}"
               "$_hex" settings set "$_key" "$_value" --json
           done <<<"$_entries"
@@ -268,9 +274,10 @@
       - name: settings-facets/10-capture.json
         json:
           capture.hotkey: f9
-          # Observed XDG documents dir (ambient via vars_base; follows
-          # whatever xdg-dirs.pb deploys, e.g. a future ~/doc migration).
-          capture.folder: "{{XDG_DOCUMENTS_DIR}}/hex"
+          # Runtime-resolved XDG documents dir: evaluated by apply-settings.sh
+          # at apply time via xdg-user-dir, so an xdg-dirs redeploy (e.g. the
+          # ~/doc mapping) reaches Hex on the next apply.sh, ansible-free.
+          capture.folder: "$(xdg-user-dir DOCUMENTS)/hex"
           # Option<u32> None means keep forever (src/app_settings/capture.rs).
           capture.media_days: null
           capture.bundle_days: null
@@ -283,7 +290,7 @@
       - name: settings-facets/20-meetings.json
         json:
           meetings.enabled: true
-          meetings.output_folder: "{{XDG_DOCUMENTS_DIR}}/hex/meetings"
+          meetings.output_folder: "$(xdg-user-dir DOCUMENTS)/hex/meetings"
           # Staged request; Linux 3.3/3.4 refuses this macOS-only Labs flag.
           # apply-settings.sh explicitly reports its deferral on Linux.
           labs.subtitle_export: true

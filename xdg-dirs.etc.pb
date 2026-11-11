@@ -1,16 +1,18 @@
 ---
-# XDG user directories: one declaration point, two receivers.
+# XDG user directories: one declaration point, two receivers, PARTIAL scope.
 #
-# The declared layer is vars/xdg.yaml ($HOME-relative names). This deploys it
-# as ~/.config/user-dirs.dirs (user receiver, enabled=False so
-# xdg-user-dirs-update never churns or re-adds keys to the managed file) and
-# /etc/xdg/user-dirs.defaults (defaults for NEW accounts; copy, not a link --
-# the file is static by design). The install lane mkdirs every declared dir:
-# with enabled=False, xdg-user-dirs-update no longer creates them itself.
+# The declared layer is vars/xdg.yaml ($HOME-relative names, only the keys
+# it names). The install lane rewrites exactly those managed lines in
+# ~/.config/user-dirs.dirs and preserves every other key the live file has
+# (other standard dirs, nonstandard extras); it keeps enabled=False so
+# xdg-user-dirs-update never churns the managed file, and mkdirs the
+# managed dirs. /etc/xdg/user-dirs.defaults carries the same managed keys
+# as new-account defaults (copy; static by design).
 #
-# Consumers do not couple to this playbook: observed dirs are ambient in
-# every play (XDG_DOCUMENTS_DIR & friends, vars_base). Migrate a dir by
-# editing vars/xdg.yaml, deploying here, and rerunning consumer apply lanes.
+# Runtime split: this playbook is the one render-time owner of the values;
+# consumers evaluate $(xdg-user-dir KEY) in their apply lanes at run time,
+# so they follow a redeploy here without an ansible run (hex is the
+# precedent).
 #
 # Consolidates the retired xdg-dirs.user.pb (imported a vars_xdg.tasks that
 # no longer exists; templated files/_env's export format into
@@ -26,21 +28,18 @@
     # no ENV declared at all hits a template error.
     ENV: True
     ETC_FILES:
+      # Managed entries only -- the partial declared set. The install lane
+      # merges these into the live file; unmanaged keys are preserved.
       - name: user-dirs.dirs
         content: |
-          # Managed by compfuzor (xdg-dirs.etc.pb); edit vars/xdg.yaml, not this file.
-          # enabled=False: xdg-user-dirs-update makes no changes to this file.
-          enabled=False
           {% for _key in XDG_DIRS_NAMES | sort %}
           XDG_{{_key}}_DIR="$HOME/{{XDG_DIRS_NAMES[_key]}}"
           {% endfor %}
-          {% for _key in XDG_DIRS_EXTRA_NAMES | sort %}
-          XDG_{{_key}}_DIR="$HOME/{{XDG_DIRS_EXTRA_NAMES[_key]}}"
-          {% endfor %}
       - name: user-dirs.defaults
         content: |
-          # Managed by compfuzor (xdg-dirs.etc.pb); defaults for new accounts.
-          # Format: KEY=$HOME-relative path (user-dirs.defaults(5)).
+          # Managed by compfuzor (xdg-dirs.etc.pb); new-account defaults for
+          # the declared keys only. Format: KEY=$HOME-relative path
+          # (user-dirs.defaults(5)).
           {% for _key in XDG_DIRS_NAMES | sort %}
           {{_key}}={{XDG_DIRS_NAMES[_key]}}
           {% endfor %}
@@ -51,12 +50,27 @@
         exec: |
           set -e
           _xdg_config="${XDG_CONFIG_HOME:-$HOME/.config}"
-          install -Dm644 "$ETC/user-dirs.dirs" "$_xdg_config/user-dirs.dirs"
+          _live="$_xdg_config/user-dirs.dirs"
+          mkdir -p "$_xdg_config"
+          _managed="$(sed -n 's/^\(XDG_[A-Z]*_DIR\)=.*/\1/p' "$ETC/user-dirs.dirs")"
+          _pattern="$(sed 's/^/^/;s/$/=/' <<<"$_managed" | paste -sd '|' -)"
+          {
+              printf '# Managed by compfuzor (xdg-dirs.etc.pb); edit vars/xdg.yaml, not this file.\n'
+              printf '# enabled=False: xdg-user-dirs-update makes no changes to this file.\n'
+              printf '# Unmanaged keys below are preserved from the prior live file.\n'
+              printf 'enabled=False\n'
+              if [ -f "$_live" ]; then
+                  grep -vE "$_pattern" "$_live" | grep -vE '^(enabled=|#)' || true
+              fi
+              grep '^XDG_' "$ETC/user-dirs.dirs"
+          } > "$_live.new"
+          mv "$_live.new" "$_live"
           # enabled=False opts out of xdg-user-dirs-update's dir creation;
-          # create every declared dir (standard and extras) ourselves.
+          # create every managed dir (mkdir -p follows doc->Documents-style
+          # symlinks onto stock dirs).
           while IFS= read -r _rel; do
               mkdir -p "$HOME/$_rel"
-          done < <(sed -n 's/^XDG_[A-Z]*_DIR="\$HOME\/\([^"]*\)"$/\1/p' "$_xdg_config/user-dirs.dirs")
+          done < <(sed -n 's/^XDG_[A-Z]*_DIR="\$HOME\/\([^"]*\)"$/\1/p' "$_live")
       - name: install-defaults.sh
         become: true
         vars: [ETC]
