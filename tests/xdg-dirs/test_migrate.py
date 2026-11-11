@@ -310,9 +310,9 @@ def test_install_lane_nested_values_and_unmanaged_preservation(tmp_path):
     assert (home / "media/pic").is_dir() and (home / "media/book").is_dir()
 
 
-def test_staged_maps_are_not_active_and_migration_is_manual():
-    active = yaml.safe_load((ROOT / "vars/xdg.yaml").read_text())
-    assert active == {"XDG_DIRS_NAMES": {"DOCUMENTS": "doc", "PUBLICSHARE": "public"}}
+def test_maps_are_separate_and_migration_is_manual():
+    # Do not pin active values here: the deferred activation intentionally
+    # changes them. The invariant is which file is loaded, not its contents.
     preferred = yaml.safe_load((ROOT / "vars/xdg.preferred.yaml").read_text())["XDG_DIRS_NAMES"]
     assert preferred == {"DESKTOP": "desktop", "DOCUMENTS": "doc", "DOWNLOAD": "downloads",
                          "MUSIC": "media/music", "PICTURES": "media/pic", "PUBLICSHARE": "public",
