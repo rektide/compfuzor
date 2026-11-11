@@ -120,3 +120,5 @@
         mise-pnpm.etc.pb and any source build.
       - Deployment-local .tool-versions pins still override per-build; this
         playbook owns the interactive/default toolset.
+  tasks:
+    - import_tasks: tasks/compfuzor.includes
