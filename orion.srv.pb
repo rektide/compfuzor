@@ -1,9 +1,9 @@
 ---
 - hosts: all
-  sudo: True
+  become: True
   gather_facts: false
   handlers:
-  - include: handlers.yml
+  - include_tasks: handlers.yml
   vars:
     TYPE: orion
     INSTANCE: main
@@ -17,11 +17,15 @@
   - vars/common.vars
   - vars/srv.vars
   tasks:
-  - include: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/cfvar_includes.tasks
   - shell: echo hello from {{NAME}}
-  - include: tasks/srv.user.tasks
-  - include: tasks/systemd.service.tasks 
-  - include: tasks/npm.prepare.tasks subdir=modules/orionode
+  - include_tasks: tasks/srv.user.tasks
+  - include_tasks: tasks/systemd.service.tasks
+  - include_tasks: tasks/npm.prepare.tasks
+    vars:
+      subdir: "modules/orionode"
   - shell: chdir={{DIR}} chown {{USER}} . -R
-  - include: tasks/systemd.thunk.tasks service={{NAME}}
+  - include_tasks: tasks/systemd.thunk.tasks
+    vars:
+      service: "{{NAME}}"
     only_if: ${has_service.changed}

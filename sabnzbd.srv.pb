@@ -1,11 +1,11 @@
 ---
 - hosts: all
-  sudo: True
+  become: True
   vars_files:
   - private/sabnzbd.vars
   - vars/common.vars
   handlers:
-  - include: handlers.yml
+  - include_tasks: handlers.yml
   tasks:
   - apt: state=$APT_INSTALL pkg=sabnzbdplus,sabnzbdplus-theme-classic,sabnzbdplus-theme-mobile
   - user: name=sabnzbd home=/srv/nzb shell=/bin/false system=true

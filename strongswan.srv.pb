@@ -16,4 +16,6 @@
     SYSTEMD_RESTART: on-abnormal
     SYSTEMD_DESCRIPTION: strongSwan IPsec IKEv2 daemon
   tasks:
-  - include: tasks/compfuzor.includes type=srv
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "srv"

@@ -25,6 +25,8 @@
   vars_files:
   - ["private/nginx/$configset.yaml", "private/nginx.yaml", "examples-private/nginx.yaml"]
   tasks:
-  - include: tasks/compfuzor.includes type=srv
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "srv"
   - template: src=files/nginx/global.conf dest={{ETC}}/global.d/01-global.conf
   - file: src=/etc/nginx/mime.types dest={{ETC}}/mime.types state=link

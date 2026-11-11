@@ -41,4 +41,6 @@
       K3S_TOKEN: "{{is_server|ternary(token, generated_token)}}"
       K3S_KUBECONFIG_MODE: "0640"
   tasks:
-    - include: tasks/compfuzor.includes type=srv
+    - include_tasks: tasks/compfuzor.includes
+      vars:
+        type: "srv"

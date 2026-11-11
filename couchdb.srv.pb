@@ -21,4 +21,6 @@
     - name: local.d/var.ini
       content: "[couchdb]\nuuid = {{UUID}}\ndatabase_dir = {{VAR}}/db\nview_index_dir = {{VAR}}/view-index"
   tasks:
-  - include: tasks/compfuzor.includes type=srv
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "srv"

@@ -25,4 +25,6 @@
     - time
     - vmstat
   tasks:
-  - include: tasks/compfuzor.includes type=srv
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "srv"

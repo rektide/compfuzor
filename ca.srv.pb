@@ -13,7 +13,9 @@
     - name: root
     - name: signing
   tasks:
-  - include: tasks/compfuzor.includes type=srv
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "srv"
   - file: state=directory path={{VAR}}/{{item.name}}/private
     with_items: signing
   - file: state=directory path={{VAR}}/{{item.name}}/crl

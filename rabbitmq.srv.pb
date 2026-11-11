@@ -21,4 +21,4 @@
   - vars/common.vars
   - vars/srv.vars
   tasks:
-  - include: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/cfvar_includes.tasks

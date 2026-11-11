@@ -50,10 +50,15 @@
   vars_files:
   - [ "private/dovecot.vars", "examples-private/dovecot.vars" ]
   tasks:
-  - include: tasks/compfuzor.includes type=srv
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "srv"
 
   # copy defaults into place
-  - include: tasks/linkdir.includes from="{{confd}}" to="{{ETC}}/conf.d"
+  - include_tasks: tasks/linkdir.includes
+    vars:
+      from: "{{confd}}"
+      to: "{{ETC}}/conf.d"
   #- shell: chdir="{{confd}}" ls
   #  register: confd_files
   #- shell: "test -e {{ETC}}/conf.d/{{item}} || ln -s {{confd}}/{{item}} {{ETC}}/conf.d/{{item}}"
@@ -69,5 +74,5 @@
 
   - lineinfile: dest="{{ETC}}/conf.d/20-lmtp.conf" regexp="postmaster_address\s+=\s+" line="  postmaster_address = {{postmaster}}" insertafter="^protocol\s+lmtp\s+{"
   - lineinfile: dest="{{postconf_file}}" regexp="^(mailbox|virtual)_transport\s*=\s*" line="mailbox_transport = {{lmtp_postfix_addr}}"
-  - include: tasks/compfuzor.d.includes
+  - include_tasks: tasks/compfuzor.d.includes
   # ssl pem

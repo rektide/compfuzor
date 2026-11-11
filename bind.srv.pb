@@ -38,9 +38,9 @@
   - files/bind/defaults.vars
   - [ "private/bind/$zoneset.vars", "private/bind9.vars" ]
   handlers:
-  - include: handlers.yml
+  - include_tasks: handlers.yml
   tasks:
-  - include: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/cfvar_includes.tasks
   - apt: state=${APT_INSTALL} pkg=bind9,bind9-doc,dnsutils
   - user: name=${user} system=true home={{DIR}}
   - set_fact: zoneset=GLOBAL

@@ -1,6 +1,6 @@
 ---
 - hosts: all
-  sudo: True
+  become: True
   vars:
     TYPE: c9
     INSTANCE: main
@@ -18,9 +18,9 @@
   - vars/srv.vars
   gather_facts: false
   handlers:
-  - include: handlers.yml
+  - include_tasks: handlers.yml
   tasks:
-  - include: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/cfvar_includes.tasks
   - user: name=${user} system=true home={{DIR}}
   - shell: which sm; echo $?
     register: missing_sm

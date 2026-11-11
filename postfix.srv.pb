@@ -37,20 +37,33 @@
   - files/postfix/defaults.vars
   - [ "private/postfix/$configset.vars", "private/postfix.vars" ]
   handlers:
-  - include: handlers.yml
+  - include_tasks: handlers.yml
   tasks:
-  - include: tasks/compfuzor.includes type=srv
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "srv"
   #- user: name={{USER}} system=true home={{DIR}}
   # todo: notify restart service when ETC_FILES changed
   - shell: chdir={{ETC}} postalias aliases
-  - include: tasks/linkdir.includes from="/etc/postfix" to="{{ETC}}"
+  - include_tasks: tasks/linkdir.includes
+    vars:
+      from: "/etc/postfix"
+      to: "{{ETC}}"
   - assemble: src="{{ETC}}/main.cf.d" dest="{{ETC}}/main.cf"
   - file: path={{SPOOL}} state=directory owner={{USER}}
   - file: path={{ETC}} mode=551 state=directory
   # create {{SPOOL}}/dev subsystem, including rsyslog
   - file: path={{SPOOL}}/dev state=directory
-  - include: tasks/mknod.tasks _path="{{SPOOL}}/dev/random" nod_type="c" minor="8"
-  - include: tasks/mknod.tasks _path="{{SPOOL}}/dev/urandom" nod_type="c" minor="9"
+  - include_tasks: tasks/mknod.tasks
+    vars:
+      _path: "{{SPOOL}}/dev/random"
+      nod_type: "c"
+      minor: "8"
+  - include_tasks: tasks/mknod.tasks
+    vars:
+      _path: "{{SPOOL}}/dev/urandom"
+      nod_type: "c"
+      minor: "9"
   # todo: check for rsyslog first
   # todo: notify rsyslog when changed
   - template: src=files/postfix/rsyslog.conf dest=/etc/rsyslog.d/{{NAME}}.conf

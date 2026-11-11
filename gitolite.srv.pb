@@ -14,8 +14,8 @@
   - vars/common.vars
   - vars/srv.vars
   handlers:
-  - include: handlers.yml
+  - include_tasks: handlers.yml
   tasks:
-  - include: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/cfvar_includes.tasks
   - apt: state=${APT_INSTALL} pkg=gitolite
   - user: name={{USER}} system=true home={{DIR}}

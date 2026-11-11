@@ -14,4 +14,4 @@
     - openvswitch-vtep
     - python-openvswitch
   tasks:
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes

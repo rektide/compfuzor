@@ -21,8 +21,12 @@
       - targets:
         - 'localhost:9100'
   tasks:
-  - include: tasks/compfuzor.includes type=srv
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "srv"
   - set_fact: yaml_indent=2 yaml_special=item
   - template: src="files/_yaml" dest="{{ETC}}/prometheus.yml.d/scrapes.d/50-{{item.job_name}}"
     with_items: "{{scrape_configs}}"
-  - include: tasks/systemd.thunk.tasks service="{{SYSTEMD_SERVICE}}"
+  - include_tasks: tasks/systemd.thunk.tasks
+    vars:
+      service: "{{SYSTEMD_SERVICE}}"

@@ -19,7 +19,9 @@
     set_fact:
       ETC: "{{ansible_user_dir}}/.ssh"
     when: USERMODE|default(False) and not ETC_DIR|default(False)
-  - include: tasks/compfuzor.includes type=srv
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "srv"
 
   # look for keys
   - name: "look for a global key file to try to use"
@@ -51,5 +53,7 @@
     register: has_keys
 
   # thunk for real
-  - include: tasks/systemd.thunk.tasks service="{{NAME}}@{{item}}"
+  - include_tasks: tasks/systemd.thunk.tasks
+    vars:
+      service: "{{NAME}}@{{item}}"
     with_items: "{{SYSTEMD_INSTANCES|default([])}}"

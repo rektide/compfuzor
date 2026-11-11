@@ -23,6 +23,6 @@
     complete: "{{XDG_DOWNLOAD_DIR}}/torrent"
     incomplete: "{{XDG_DOWNLOAD_DIR}}/torrent/_incomplete"
   tasks:
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes
   - file: path={{complete}} state=directory
   - file: path={{incomplete}} state=directory
