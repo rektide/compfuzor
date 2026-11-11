@@ -7,7 +7,7 @@
 # vars_base.tasks via xdg-user-dir). Read those -- they follow whatever this
 # layer deploys.
 #
-# Migration example (~/doc): set DOCUMENTS: doc below, deploy xdg-dirs.pb,
+# Migration example (~/doc): set DOCUMENTS: doc below, deploy xdg-dirs.etc.pb,
 # then rerun consumer apply lanes; observed vars and consumers move with it.
 XDG_DIRS_NAMES:
   DESKTOP: Desktop
