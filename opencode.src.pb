@@ -998,15 +998,17 @@
       # Tab/message navigation, recaptured from the live receiver
       # (~/.config/opencode/cli.json). The alt+h/l family switches tabs on
       # the built-in session.tab.* commands with arrow and bracket
-      # alternates; ctrl+pageup/pagedown walk messages. The earlier ctrl+h/l
-      # pair is retired: ctrl+h parses as backspace under tmux.
+      # alternates; ctrl+pageup/pagedown walk user prompt to user prompt
+      # (session.message.user.* — the part-level session.message.* pair
+      # steps through individual message parts instead). The earlier
+      # ctrl+h/l pair is retired: ctrl+h parses as backspace under tmux.
       - name: cli/facets/10-navigation.json
         json:
           keybinds:
             session.tab.previous: "alt+h,alt+up,ctrl+["
             session.tab.next: "alt+l,alt+down,ctrl+]"
-            session.message.previous: "ctrl+pageup"
-            session.message.next: "ctrl+pagedown"
+            session.message.user.previous: "ctrl+pageup"
+            session.message.user.next: "ctrl+pagedown"
       # Alt-shift tab moving. The bundled selfuse-vimnav plugin ships
       # alt+shift+h / alt+shift+l on its stable command ids; this facet pins
       # that confirmed-working keyset explicitly so an assembly carries it
