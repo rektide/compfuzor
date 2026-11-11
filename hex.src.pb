@@ -33,8 +33,9 @@
     # downloader), alsa-sys (cpal audio), yeslogic-fontconfig-sys (parley
     # text), wayland-sys (winit wayland backend links libwayland-client),
     # transcribe-cpp-sys (cmake-built whisper core; g++ rides
-    # build-essential, the cmake binary does not).
-    RUST_PKGS: [build-essential, pkg-config, libssl-dev, libasound2-dev, libfontconfig1-dev, libwayland-dev, cmake]
+    # build-essential, the cmake binary does not) with its default
+    # TRANSCRIBE_VULKAN=ON ggml backend needing libvulkan-dev + glslc.
+    RUST_PKGS: [build-essential, pkg-config, libssl-dev, libasound2-dev, libfontconfig1-dev, libwayland-dev, cmake, libvulkan-dev, glslc]
 
     # Inspired by DESKTOP's desktop-file-install lane, but Hex needs both
     # Exec lines (including Quit) bound to our binary and a hicolor icon name.
