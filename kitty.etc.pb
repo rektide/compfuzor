@@ -46,8 +46,13 @@
     ETC: "{{DIR}}"
     # terminal font selection: FONTS_CATALOG alias -> family + packages.
     # symbols rides along: the symbol_map references its family.
+    # 2026-11-11: forky (the desktop-tree image) does not carry
+    # fonts-iosevka-term (unstable-only until it migrates), so the font
+    # ALIAS stays but its package drops from the default set -- the
+    # machine's kitty falls back to the bundled monospace until then.
+    # Hosts on suites that carry it: -e FONTS="[iosevka-term,symbols]".
+    FONTS: ["symbols"]
     FONT_ALIAS: iosevka-term
-    FONTS: ["{{FONT_ALIAS}}", "symbols"]
     PKGS: "{{ FONTS | fonts_pkgs('deb') }}"
     ARCH_PKGS: "{{ FONTS | fonts_pkgs('arch') }}"
     ETC_FILES:
