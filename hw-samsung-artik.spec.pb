@@ -7,4 +7,4 @@
     GET_URLS:
     - "http://download.tizen.org/snapshots/tizen/tv/latest/images/arm-wayland/tv-wayland-armv7l-odroidu3/tizen-tv_20160812.2_tv-wayland-armv7l-odroidu3.tar.gz"
   tasks:
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes
