@@ -417,12 +417,33 @@
           # Policy roles run as playbooks, not runner plumbing:
           # resolved-mdns.etc.pb (fleet mDNS) and ssh-key.etc.pb
           # (operator authorized_keys) close out the list.
+          # 2026-11-11 extension per design/starting-workspace/draft0.glm53m.md:
+          # after the proven prefix come ZIM producers (git) and the shell
+          # foundation (zsh), then the jj stack and the agent/ATProto line
+          # (opencode, atgc, vit, hex) riding mise-pnpm, kitty's config via
+          # block-in-file, and term-preserver (root provisioning sidesteps
+          # its /opt chown handoff). The umbriel stack gains the portal and
+          # user config between source and vicinae (portal builds against
+          # the compositor; vicinae delivers keybindings into umbriel.etc's
+          # consumer host). Policy roles still close the list.
           mise.opt.pb
           mise-pnpm.etc.pb
           atuin.opt.pb
           block-in-file.src.pb
           zim.opt.pb
+          git.etc.pb
+          zsh.etc.pb
+          jujutsu.src.pb
+          jj-waltz.src.pb
+          opencode.src.pb
+          atgc.src.pb
+          vit.src.pb
+          hex.src.pb
+          kitty.etc.pb
+          term-preserver.opt.pb
           umbriel.src.pb
+          xdg-desktop-portal-umbriel.src.pb
+          umbriel.etc.pb
           vicinae.src.pb
           resolved-mdns.etc.pb
           ssh-key.etc.pb
@@ -436,7 +457,19 @@
           atuin.opt.pb
           block-in-file.src.pb
           zim.opt.pb
+          git.etc.pb
+          zsh.etc.pb
+          jujutsu.src.pb
+          jj-waltz.src.pb
+          opencode.src.pb
+          atgc.src.pb
+          vit.src.pb
+          hex.src.pb
+          kitty.etc.pb
+          term-preserver.opt.pb
           umbriel.src.pb
+          xdg-desktop-portal-umbriel.src.pb
+          umbriel.etc.pb
           vicinae.src.pb
           resolved-mdns.etc.pb
           ssh-key.etc.pb
