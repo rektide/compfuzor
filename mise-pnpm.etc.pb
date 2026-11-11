@@ -100,8 +100,24 @@
             exit 1
           fi
           if ! mise which npm >/dev/null 2>&1; then
-            echo "mise-pnpm: pnpm is not declared and npm is not resolvable under MISE_CONFIG_DIR=$MISE_CONFIG_DIR; install/select node first (the npm:pnpm backend needs it), then rerun" >&2
-            exit 1
+            # Fresh-machine bootstrap: when NOTHING has declared node yet
+            # there is no operator pin to preserve, so declare node here
+            # and continue (the in-machine provision lane hits exactly
+            # this: mise.opt.pb installs mise but no tools, and this bin
+            # runs at playbook time, before any tool-declaring playbook).
+            # A DECLARED-but-uninstalled node skips this and keeps the
+            # refusal below -- the existing selection must not be reset.
+            if ! grep -Eq '"([^"]*:)?node" *:' <<<"$inventory"; then
+              echo "mise-pnpm: node is not declared under MISE_CONFIG_DIR=$MISE_CONFIG_DIR (fresh machine); declaring node"
+              mise use -g node || {
+                echo "mise-pnpm: fresh-machine node bootstrap failed (mise use -g node); no declaration was left half-written that pnpm depends on -- fix node, then rerun" >&2
+                exit 1
+              }
+            fi
+            if ! mise which npm >/dev/null 2>&1; then
+              echo "mise-pnpm: pnpm is not declared and npm is not resolvable under MISE_CONFIG_DIR=$MISE_CONFIG_DIR; node is declared but not installed -- run mise install node (preserves the declaration), then rerun" >&2
+              exit 1
+            fi
           fi
           mise use -g npm:pnpm
       # System-visible pnpm for non-login execs: one wrapper, mise stays
