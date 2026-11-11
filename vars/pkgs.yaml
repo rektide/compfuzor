@@ -343,8 +343,9 @@ WORKSTATION:
   - x11-xserver-utils
   - fonts-noto-color-emoji
   - fonts-stix
-  - nodejs
-  - npm
+  # node via mise (mise-languages.etc.pb in provision lists), not the image:
+  # dropping nodejs+npm removes the node-*/eslint/webpack recommends flood
+  # that rode npm's Depends.
   - pci.ids
   - extra-xdg-menus
   - mdevctl
@@ -1018,16 +1019,17 @@ ZIM_HOST_PREREQS:
   # machine (machine-install-provision): the Zim host packages from
   # zim.opt.pb plus the provisioning toolchain (ansible, git for module
   # fetches, jq for mise-systemd-env). Named for the playbook it serves.
-  # nodejs+node-corepack: block-in-file.src.pb (a provision dependency of
-  # the config subsystem) builds via pnpm and its standalone runs on stock
-  # node. jj comes via WORKSTATION (repo-jj-archive runs jj); cli niceties
-  # (bat/eza/zoxide, fzf/ripgrep in BASE) live in the tier sets.
+  # node: no longer baked (2026-11-11) -- provision-time builds run with
+  # the runner's host-node bind over /usr/local/bin/node plus mise shims on
+  # PATH, and the machine's default node is a mise declaration
+  # (mise-languages.etc.pb); block-in-file's standalone runs resolve node
+  # through mise activation (zim) or the shims dir. jj comes via
+  # WORKSTATION (repo-jj-archive runs jj); cli niceties (bat/eza/zoxide,
+  # fzf/ripgrep in BASE) live in the tier sets.
   - zsh
   - git
   - jq
   - ansible
-  - nodejs
-  - node-corepack # forky: corepack renamed (nodejs depends on it anyway)
 
 CONTAINER_CORE:
   # Console-tier subset of CONTAINER: the podman/buildah OCI stack, rootless

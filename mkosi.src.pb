@@ -401,7 +401,10 @@
       - name: provision/debos-console
         content: |
           # Provisioning for the console tier machine (mkosi.images/console).
+          # mise-languages: node/rust as mise declarations (same model as
+          # the desktop tier; the image bakes no runtimes).
           mise.opt.pb
+          mise-languages.etc.pb
           zim.opt.pb
       - name: provision/debos-desktop
         content: |
@@ -426,14 +429,20 @@
           # user config between source and vicinae (portal builds against
           # the compositor; vicinae delivers keybindings into umbriel.etc's
           # consumer host). Policy roles still close the list.
+          # 2026-11-11 ruling: jj comes BAKED via the WORKSTATION pkgset
+          # (Debian jujutsu, also the provisioning prereq for jj-colocated
+          # source deploys) -- jujutsu.src.pb is out. mise-languages.etc.pb
+          # follows mise.opt.pb: node/rust are mise declarations, not image
+          # packages (nodejs/npm dropped from WORKSTATION, nodejs/
+          # node-corepack dropped from ZIM_HOST_PREREQS).
           mise.opt.pb
+          mise-languages.etc.pb
           mise-pnpm.etc.pb
           atuin.opt.pb
           block-in-file.src.pb
           zim.opt.pb
           git.etc.pb
           zsh.etc.pb
-          jujutsu.src.pb
           jj-waltz.src.pb
           opencode.src.pb
           atgc.src.pb
@@ -453,13 +462,13 @@
       - name: provision/debos-desktop-tree
         content: |
           mise.opt.pb
+          mise-languages.etc.pb
           mise-pnpm.etc.pb
           atuin.opt.pb
           block-in-file.src.pb
           zim.opt.pb
           git.etc.pb
           zsh.etc.pb
-          jujutsu.src.pb
           jj-waltz.src.pb
           opencode.src.pb
           atgc.src.pb
