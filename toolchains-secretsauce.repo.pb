@@ -7,5 +7,5 @@
     APT_DISTRIBUTION: unstable
     APT_TRUST: False
   tasks:
-  - include: tasks/compfuzor/apt.tasks
+  - include_tasks: tasks/compfuzor/apt.tasks
   - shell: dpkg --add-architecture armel

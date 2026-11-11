@@ -6,4 +6,6 @@
     APT_REPO: http://dl.bintray.com/sbt/debian
     APT_COMPONENT: "/"
   tasks:
-  - include: tasks/compfuzor.includes type=pkg
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "pkg"

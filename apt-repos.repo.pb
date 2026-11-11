@@ -1,6 +1,6 @@
 ---
 - hosts: all
-  sudo: True
+  become: True
   gather_facts: False
   vars:
     src: files/apt-repos/sources.list.d

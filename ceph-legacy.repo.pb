@@ -9,4 +9,4 @@
     APT_DISTRIBUTION: wheezy
     PKGSET: CEPH
   tasks:
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes

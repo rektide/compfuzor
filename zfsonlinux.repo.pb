@@ -10,4 +10,6 @@
     APT_TRUSTED: zfsonlinux
     PKGSET: zfsonlinux
   tasks:
-  - include: tasks/compfuzor.includes type=opt
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "opt"

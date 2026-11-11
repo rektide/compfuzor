@@ -11,4 +11,6 @@
     APT_PIN: 'release o=Debian Mozilla Team'
     APT_PIN_PRIORITY: 600
   tasks:
-  - include: tasks/compfuzor.includes type=opt
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "opt"
