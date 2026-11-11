@@ -756,7 +756,12 @@ SUBSYSTEM:
           'RUST_LOCKED': RUST_LOCKED, 'RUST_COPY': RUST_COPY,
           'RUST_CLEAN_BUILD': RUST_CLEAN_BUILD, 'RUST_CLEAN_FORCE': RUST_CLEAN_FORCE
         }) }}
-      PKGS: "{{ RUST_PKGS | default([]) }}"
+      # Build deps for the lane (cc + libc headers for linking; pkg-config
+      # for the common -sys crates), mirroring the nodejs contrib's
+      # [build-essential, python3]: a contrib owns its lane's system deps so
+      # fresh machines (the in-tree provision lane) can build without a
+      # pre-loaded host. RUST_PKGS still overrides; set it to [] to opt out.
+      PKGS: "{{ RUST_PKGS | default(['build-essential', 'pkg-config']) }}"
       TOOL_VERSIONS:
         rust: true
 
