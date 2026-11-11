@@ -85,6 +85,9 @@
   tags: ['vars', 'always']
 - import_tasks: compfuzor/gen_config.tasks
   tags: ['vars', 'always']
+- import_tasks: compfuzor/gen_environment_d.tasks
+  when: ENVIRONMENT_D is defined
+  tags: ['vars', 'always']
 - import_tasks: compfuzor/gen_zim.tasks
   when: ZIM_MODULE is defined or ZIM_MODULES is defined or ZIM_HOST is defined or ZIM_ENV is defined or ZIM_ARRAYS is defined
   tags: ['vars', 'always']

@@ -1,0 +1,14 @@
+---
+# Session declarations stay separate from ENV (deployment defaults), ZIM (shell
+# startup), and SYSTEMD_ENV (service-lifecycle manager publication).
+- name: "Compfuzor: compile user-session environment.d declarations"
+  set_fact:
+    _ENVIRONMENT_D_COMPILED: "{{ lookup('template_value', ENVIRONMENT_D) | environment_d_compile(ETC) }}"
+  when: lookup('subsys', id='environment_d', get='active', default=false) | bool
+
+- name: "Compfuzor: synthesize environment.d subsystem artifacts"
+  set_fact:
+    ETC_FILES: "{{ lookup('merge_subsys', id='environment_d', contrib='ETC_FILES') }}"
+    ETC_DIRS: "{{ lookup('merge_subsys', id='environment_d', contrib='ETC_DIRS', preset='append_unique') }}"
+    BINS: "{{ lookup('merge_subsys', id='environment_d', contrib='BINS') }}"
+  when: lookup('subsys', id='environment_d', get='active', default=false) | bool

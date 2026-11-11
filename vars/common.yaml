@@ -823,6 +823,7 @@ SUBSYSTEM:
       TOOL_VERSIONS:
         python: true
 
+  # Contract and examples: doc/environment/README.md.
   # Persistent user-session declarations; compilation is task-scoped to render
   # nested Jinja values before validation. Nothing is installed at play time.
   environment_d:
