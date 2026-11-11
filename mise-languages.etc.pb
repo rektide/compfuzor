@@ -86,7 +86,7 @@
           {% endfor %}
           # Rewrite the record from the tools we own right now (skipped
           # tools stay absent -- they remain operator-owned).
-          if [ "${#owned[@]}" -gt 0 ]; then
+          if [ "${{'{#'}}owned[@]}" -gt 0 ]; then
             : >"$record.tmp"
             printf '{\n' >>"$record.tmp"
             first=1
