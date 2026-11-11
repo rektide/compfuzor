@@ -435,6 +435,16 @@ async function provisionMachine(a) {
     ? "/run/systemd/resolve/resolv.conf"
     : "/etc/resolv.conf"
   const RESOLV_BIND = [`--bind-ro=${resolvSrc}:/etc/resolv.conf`]
+  // Container PATH with mise shims APPENDED: source lanes (rust, nodejs)
+  // exec cargo/rustc and other mise tools without an activated shell --
+  // on the host these run from mise-activated shells, so appending the
+  // shims dir is fidelity to "run the playbooks the way the host runs
+  // them", not env injection redux (deployment-specific env like the
+  // retired PNPM_ENV stays the bins' own job). Appended, never
+  // prepended: /usr/local/bin deployment bins and the host-node bind
+  // above keep precedence over shims.
+  const PATH_ENV =
+    "--setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/share/mise/shims"
   // Prep (same nspawn context): corepack-enable pnpm/yarn shims into
   // /usr/local/bin. Source builds (nodejs subsystem) exec pnpm bare; the
   // host gets it from user tooling, containers need the system shim.
@@ -457,7 +467,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, ...RESOLV_BIND, "--setenv=HOME=/root",
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, ...RESOLV_BIND, "--setenv=HOME=/root", PATH_ENV,
         "/bin/sh", "-c", script, "provision", pb,
       ],
       { stdio: "inherit" },
@@ -480,7 +490,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, ...RESOLV_BIND, "--setenv=HOME=/root",
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, ...RESOLV_BIND, "--setenv=HOME=/root", PATH_ENV,
         "/bin/bash", "-c",
         // pnpm env (PNPM_HOME + bin dirs on PATH) used to be injected
         // here by the runner; mise-pnpm's /usr/local/bin wrapper now
@@ -506,7 +516,7 @@ async function provisionMachine(a) {
       "systemd-nspawn",
       [
         "--quiet", ...target,
-        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, ...RESOLV_BIND, "--setenv=HOME=/root",
+        `--bind-ro=${src}:/opt/compfuzor`, ...nodeBind, ...RESOLV_BIND, "--setenv=HOME=/root", PATH_ENV,
         "--setenv=ZIM_HOST_DIR=/opt/zim-main",
         "/bin/bash", "-c",
         'if [ ! -f "$1" ] || [ ! -d "${ZIM_HOST_DIR:-}" ]; then exit 0; fi\n' +
