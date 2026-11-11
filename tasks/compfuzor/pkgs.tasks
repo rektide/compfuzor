@@ -18,7 +18,7 @@
     pkg: "{{_pkgs}}"
   become: "{{ PKG_BECOME|default(True) }}"
   when: >
-    (_pkgs is deflengthy or PKGS is truthy) and
+    (_pkgs is deflengthy or PKGS is deftruthy) and
     ansible_pkg_mgr|default('apt') == 'apt'
 # Arch side: _arch_pkgs is gathered once by gen_arch.tasks (compile phase,
 # single source -- see its header) and simply consumed here. Empty default
