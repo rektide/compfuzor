@@ -8,12 +8,13 @@
   vars_files:
   - vars/java-webupd8.vars
   vars:
-    NAME: java9-webupd8
+    NAME: java7-webupd8
     PKGS:
-    - oracle-java9-installer
-    - oracle-java9-set-default
-    - maven
+    - oracle-java7-installer
+    - oracle-java7-set-default
   tasks:
   - shell: echo debconf shared/accepted-oracle-license-v1-1 select true | /usr/bin/debconf-set-selections
   - shell: echo debconf shared/accepted-oracle-license-v1-1 seen true | /usr/bin/debconf-set-selections
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "opt"

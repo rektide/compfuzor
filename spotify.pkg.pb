@@ -1,6 +1,6 @@
 ---
 - hosts: all
-  sudo: True
+  become: True
   tags:
   - packages
   - root
@@ -17,7 +17,7 @@
     - no-osd.sh
     GLOBAL_BINS_BYPASS: True
   tasks:
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes
   #- include: tasks/apt.key.install.tasks name=$NAME
   #- include: tasks/apt.list.install.tasks name=$NAME.unstable
   #- include: tasks/apt.srclist.install.tasks name=$NAME.unstable

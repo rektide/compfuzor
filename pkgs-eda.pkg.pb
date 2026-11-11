@@ -6,4 +6,4 @@
     PKGSET: EDA
     DIR_BYPASS: True
   tasks:
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes

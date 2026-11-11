@@ -1,6 +1,6 @@
 ---
 - hosts: all
-  sudo: True
+  become: True
   vars_files:
   - vars/common.vars
   tasks:

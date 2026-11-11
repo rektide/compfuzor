@@ -9,7 +9,9 @@
   - vars/common.vars
   - vars/opt.vars
   tasks:
-  - include: tasks/compfuzor.includes type=opt
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "opt"
   - get_url: url="{{url}}" dest="{{SRCS_DIR}}/{{file}}"
   - shell: chdir="{{OPTS_DIR}}" unzip "{{SRCS_DIR}}/{{file}}"
   - file: path="{{OPT_DIR}}" state=absent

@@ -11,4 +11,4 @@
   tasks:
   - get_url: url={{scala_base_url}}{{scala_deb}} dest={{SRCS_DIR}}/{{scala_deb}}
   - shell: dpkg -i {{SRCS_DIR}}/{{scala_deb}}
-    sudo: True
+    become: True

@@ -18,8 +18,12 @@
   - vars/common.vars
   - vars/src.vars
   tasks:
-  - include: tasks/cfvar_includes.tasks
-  - include: tasks/template.tasks src=files/trivial dest=$SRCS_DIR/$urlfile content=$repo
+  - include_tasks: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/template.tasks
+    vars:
+      src: "files/trivial"
+      dest: "$SRCS_DIR/$urlfile"
+      content: "$repo"
   #- lineinfile: dest=$SRCS_DIR/$urlfile regexp='^http' line=$repo create=yes
   - get_url: url=$repo dest=$SRCS_DIR/$tarfile
   - shell: chdir=$SRCS_DIR tar -xzf $tarfile

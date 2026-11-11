@@ -1,6 +1,6 @@
 ---
 - hosts: all
-  sudo: True
+  become: True
   tags:
   - packages
   - root
@@ -14,9 +14,13 @@
   - vars/common.vars
   - vars/pkgs.vars
   tasks:
-  - include: tasks/cfvar_includes.tasks
-  - include: tasks/apt.key.install.tasks name={{NAME}}
-  - include: tasks/apt.list.install.tasks name={{NAME}}-{{APT_DISTRIBUTION}}
+  - include_tasks: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/apt.key.install.tasks
+    vars:
+      name: "{{NAME}}"
+  - include_tasks: tasks/apt.list.install.tasks
+    vars:
+      name: "{{NAME}}-{{APT_DISTRIBUTION}}"
   #- include: tasks/apt.srclist.install.tasks name={{NAME}}
   - apt: state={{APT_INSTALL}} pkg={{item}}
     with_items: WORKSTATION_MATE

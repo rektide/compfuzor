@@ -1,6 +1,6 @@
 ---
 - hosts: all
-  sudo: True
+  become: True
   gather_facts: False
   tags:
   - packages
@@ -8,7 +8,7 @@
   vars_files:
   - vars/common.vars
   - vars/pkgs.vars
-  sudo: True
+  become: True
   tasks:
   - apt: pkg=${item} state=${APT_INSTALL}
     with_items: ${OPENSTACK_NODE}

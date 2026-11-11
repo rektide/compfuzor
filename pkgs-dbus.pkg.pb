@@ -12,4 +12,4 @@
     - bustle
   tasks:
   - apt: pkg={{item}} state={{APT_INSTALL}}
-    with_items: {{PKGS}}
+    with_items: "{{PKGS}}"

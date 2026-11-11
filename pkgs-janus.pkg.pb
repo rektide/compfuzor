@@ -7,4 +7,6 @@
     APT_REPO: http://ag-projects.com/debian
     APT_DISTRO: unstable
   tasks:
-  - include: tasks/compfuzor.includes type="pkg"
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "pkg"

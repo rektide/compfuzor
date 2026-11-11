@@ -24,4 +24,6 @@
     become: True
   - shell: apt-get update
     become: True
-  - include: tasks/compfuzor.includes type=opt
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "opt"

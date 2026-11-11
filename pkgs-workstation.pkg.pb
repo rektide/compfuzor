@@ -21,4 +21,4 @@
     - MEDIA_X
     - DIA
   tasks:
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes

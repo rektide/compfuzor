@@ -26,4 +26,6 @@
         # flash then reset
         ./xdsdfu -f firmware_3.0.0.13.bin -r
   tasks:
-  - include: tasks/compfuzor.includes type=opt
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "opt"

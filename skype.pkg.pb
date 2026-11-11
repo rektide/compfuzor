@@ -9,8 +9,8 @@
     - libqt4-dbus
     deb: http://www.skype.com/go/getskype-linux-deb
   tasks:
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes
   - get_url: url="{{deb}}" dest="/tmp/skype.deb"
   - shell: dpkg -i --force-architecture /tmp/skype.deb
-    sudo: True
+    become: True
   - file: path="/tmp/skype.deb" state=absent

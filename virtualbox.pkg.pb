@@ -1,6 +1,6 @@
 ---
 - hosts: all
-  sudo: True
+  become: True
   tags:
   - packages
   - root
@@ -15,9 +15,13 @@
   vars_files:
   - vars/common.vars
   tasks:
-  - include: tasks/cfvar_includes.tasks
-  - include: tasks/apt.key.install.tasks name=$NAME
-  - include: tasks/apt.list.install.tasks name=$NAME.unstable
+  - include_tasks: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/apt.key.install.tasks
+    vars:
+      name: "$NAME"
+  - include_tasks: tasks/apt.list.install.tasks
+    vars:
+      name: "$NAME.unstable"
   #- include: tasks/apt.srclist.install.tasks name=$NAME.unstable
   - apt: state=${APT_INSTALL} pkg=dkms,virtualbox-4.2
     only_if: not ${APT_BYPASS}

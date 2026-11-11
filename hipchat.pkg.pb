@@ -8,5 +8,7 @@
     PKGS:
     - hipchat
   tasks:
-  - include: tasks/compfuzor.includes type=opt
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "opt"
   #- include: tasks/apt.list.install.tasks

@@ -8,7 +8,7 @@
     - gobby-0.5
     - infinoted
   handlers:
-  - include: handlers.yml
+  - include_tasks: handlers.yml
   tasks:
   - apt: state=$APT_INSTALL pkg=$item
     with_items: $PACKAGES

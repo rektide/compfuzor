@@ -19,4 +19,4 @@
       LD_LIBRARY_PATH: "{{DIR}}/usr/lib:$LD_LIBRARY_PATH"
       MANPATH: "{{DIR}}/usr/share/man:$MANPATH"
   tasks:
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes
