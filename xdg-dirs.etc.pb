@@ -9,12 +9,12 @@
 # managed dirs. /etc/xdg/user-dirs.defaults carries the same managed keys
 # as new-account defaults (copy; static by design).
 #
-# Staged migration: vars/xdg.preferred.yaml is shipped as xdg.preferred.yaml,
-# NOT activated. vars/xdg.legacy.yaml lists every historical spelling. Review
-# bin/migrate-dirs.sh (dry run), explicitly run it with --apply, then copy
-# vars/xdg.preferred.yaml over vars/xdg.yaml, redeploy, then explicitly run
-# bin/install-user.sh to publish the user config. Old-name compat
-# symlinks keep pre-activation XDG values and absolute paths resolving. Rerun
+# Staged migration: XDG_DIRS_PREFERRED (in vars/xdg.yaml, beside ACTIVE) is
+# compiled into migrate-dirs.json, NOT rendered into user-dirs.dirs. Review
+# bin/migrate-dirs.sh (dry run), explicitly run it with --apply, then move
+# the preferred entries into XDG_DIRS_ACTIVE, redeploy, then explicitly run
+# bin/install-user.sh to publish the user config. Old-name compat symlinks
+# keep pre-activation XDG values and absolute paths resolving. Rerun
 # consumers' apply lanes last. Deployment never runs the migration itself.
 #
 # Runtime split: this playbook is the one render-time owner of the values;
@@ -36,32 +36,28 @@
     # no ENV declared at all hits a template error.
     ENV: True
     ETC_FILES:
-      - name: xdg.preferred.yaml
-        content: "{{ lookup('file', '../../vars/xdg.preferred.yaml') }}"
-      - name: xdg.legacy.yaml
-        content: "{{ lookup('file', '../../vars/xdg.legacy.yaml') }}"
-      # Compile the two YAML declarations once; runtime needs only Python's
-      # standard library and never reads the active user-dirs.dirs values.
+      # Compile the staged target + legacy spellings from the one vars file;
+      # runtime needs only Python's standard library and never reads the
+      # active user-dirs.dirs values.
       - name: migrate-dirs.json
         content: >-
-          {{ {'targets': (lookup('file', '../../vars/xdg.preferred.yaml') | from_yaml).XDG_DIRS_NAMES,
-              'legacy': (lookup('file', '../../vars/xdg.legacy.yaml') | from_yaml).XDG_DIRS_LEGACY} | to_nice_json }}
+          {{ {'targets': XDG_DIRS_PREFERRED, 'legacy': XDG_DIRS_LEGACY} | to_nice_json }}
       - name: migrate-dirs.py
         content: "{{ lookup('file', '../../files/xdg-dirs/migrate-dirs.py') }}"
       # Managed entries only -- the partial declared set. The install lane
       # merges these into the live file; unmanaged keys are preserved.
       - name: user-dirs.dirs
         content: |
-          {% for _key in XDG_DIRS_NAMES | sort %}
-          XDG_{{_key}}_DIR="$HOME/{{XDG_DIRS_NAMES[_key]}}"
+          {% for _key in XDG_DIRS_ACTIVE | sort %}
+          XDG_{{_key}}_DIR="$HOME/{{XDG_DIRS_ACTIVE[_key]}}"
           {% endfor %}
       - name: user-dirs.defaults
         content: |
           # Managed by compfuzor (xdg-dirs.etc.pb); new-account defaults for
           # the declared keys only. Format: KEY=$HOME-relative path
           # (user-dirs.defaults(5)).
-          {% for _key in XDG_DIRS_NAMES | sort %}
-          {{_key}}={{XDG_DIRS_NAMES[_key]}}
+          {% for _key in XDG_DIRS_ACTIVE | sort %}
+          {{_key}}={{XDG_DIRS_ACTIVE[_key]}}
           {% endfor %}
     BINS:
       # Manual only: no run/args/become, no install/apply action membership.

@@ -312,12 +312,20 @@ def test_install_lane_nested_values_and_unmanaged_preservation(tmp_path):
 
 def test_maps_are_separate_and_migration_is_manual():
     # Do not pin active values here: the deferred activation intentionally
-    # changes them. The invariant is which file is loaded, not its contents.
-    preferred = yaml.safe_load((ROOT / "vars/xdg.preferred.yaml").read_text())["XDG_DIRS_NAMES"]
-    assert preferred == {"DESKTOP": "desktop", "DOCUMENTS": "doc", "DOWNLOAD": "downloads",
+    # changes them. The invariant is which map is loaded, not its contents.
+    maps = yaml.safe_load((ROOT / "vars/xdg.yaml").read_text())
+    assert maps["XDG_DIRS_PREFERRED"] == {"DESKTOP": "desktop", "DOCUMENTS": "doc", "DOWNLOAD": "downloads",
                          "MUSIC": "media/music", "PICTURES": "media/pic", "PUBLICSHARE": "public",
                          "TEMPLATES": "media/templates", "VIDEOS": "media/video", "PROJECTS": "src", "BOOKS": "media/book"}
-    play = yaml.safe_load((ROOT / "xdg-dirs.etc.pb").read_text())[0]
+    play_text = (ROOT / "xdg-dirs.etc.pb").read_text()
+    # Only the ACTIVE map may reach the user-dirs renderers; the preferred
+    # map rides along solely as migration data.
+    assert "XDG_DIRS_ACTIVE | sort" in play_text
+    assert "XDG_DIRS_NAMES" not in play_text
+    # The preferred map rides along solely as migration data, never as a
+    # renderer input: its only templated use is the migrate-dirs.json compile.
+    assert "{'targets': XDG_DIRS_PREFERRED, 'legacy': XDG_DIRS_LEGACY}" in play_text
+    play = yaml.safe_load(play_text)[0]
     assert play["vars_files"] == ["vars/xdg.yaml"]
     migration = next(b for b in play["vars"]["BINS"] if b["name"] == "migrate-dirs.sh")
     assert not any(migration.get(key) for key in ["run", "args", "become", "action"])
