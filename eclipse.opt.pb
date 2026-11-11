@@ -190,7 +190,9 @@
     - install-eclim
     BIN_RUN_BYPASS: True
   tasks:
-  - include: tasks/compfuzor.includes type=opt
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "opt"
   - get_url: url="{{eclim_url}}" dest="{{SRCS_DIR}}/{{eclim_url|basename}}"
 #  - shell: tar --strip-components 1 -xvzf "{{SRCS_DIR}}/{{eclipse_file}}" -C "{{OPT}}"
   - file: src="{{OPT}}" dest="{{OPTS_DIR}}/eclipse" state=link
