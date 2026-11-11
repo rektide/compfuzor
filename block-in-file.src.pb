@@ -13,6 +13,13 @@
     # standalone into the deployment dir: the repo lives under the admin's
     # 0700 archive, so shared consumers cannot exec from repo/dist directly.
     NODEJS: True
+    # The package `build` script runs build:bundle and build:standalone
+    # through concurrently, and tsdown's clean in one leg deletes the
+    # other's dist output mid-race (observed: standalone completes at
+    # ~46ms, bundle's clean removes it ~5ms later, the promoting install
+    # below finds nothing). Sequential, standalone LAST so nothing cleans
+    # it afterward -- deterministic regardless of timing.
+    NODEJS_BUILD_SCRIPTS: build:bundle,build:standalone
     NODEJS_BUILD_COMMANDS: >-
       install -D -m 0755 dist/block-in-file.standalone.mjs
       {{DIR}}/dist/block-in-file.standalone.mjs
