@@ -14,8 +14,10 @@
   - vars/src.vars
   gather_facts: false
   tasks:
-  - include: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/cfvar_includes.tasks
   - git: repo=$repo_base/$item dest=$SRCS_DIR/$item-$INSTANCE
     with_items: $repos
-  - include: tasks/npm.installg.tasks dir=$SRCS_DIR/$item-$INSTANCE
+  - include_tasks: tasks/npm.installg.tasks
+    vars:
+      dir: "$SRCS_DIR/$item-$INSTANCE"
     with_items: $repos

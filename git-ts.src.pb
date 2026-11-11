@@ -11,5 +11,5 @@
   - vars/common.vars
   - vars/src.vars
   tasks:
-  - include: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/cfvar_includes.tasks
   - shell: chdir={{DIR}} npm install -g

@@ -5,5 +5,7 @@
     INSTANCE: git
     REPO: https://github.com/HSAFoundation/HSA-Drivers-Linux-AMD
   tasks:
-  - include: tasks/compfuzor.includes type=src
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "src"
   - shell: "dpkg -i $(ls \"{{DIR}}/kfd-*/ubuntu/*deb|grep -v linux)"

@@ -12,6 +12,6 @@
   - vars/common.vars
   - vars/src.vars
   tasks:
-  - include: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/cfvar_includes.tasks
   - file: path={{DIR}} state=directory
   - shell: chdir={{SRCS_DIR}} svn co {{REPO}} {{NAME}}

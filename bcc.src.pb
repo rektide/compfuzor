@@ -13,4 +13,4 @@
     BINS:
     - cmake.sh
   tasks:
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes

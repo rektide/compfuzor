@@ -8,9 +8,11 @@
     - ant
     platform: 23
   tasks:
-  - include: tasks/compfuzor.includes type=src
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "src"
   - shell: npm install -g cordova
-    sudo: True
+    become: True
   - shell: chdir="{{DIR}}/framework" android update project -p . -t android-{{platform}}
   - shell: chdir="{{DIR}}/framework" ant jar
   - shell: chdir="{{DIR}}/framework" ls --sort=time cordova*jar | tail -n 1

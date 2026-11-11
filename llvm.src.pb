@@ -13,6 +13,6 @@
   - vars/common.vars
   - vars/src.vars
   tasks:
-  - include: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/cfvar_includes.tasks
   - shell: echo hello
   - git: repo=${clang_repo} dest=${clang_dir}

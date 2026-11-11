@@ -22,4 +22,6 @@
         cmake ..
         make
   tasks:
-  - include: tasks/compfuzor.includes type=src
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "src"

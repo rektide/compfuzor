@@ -22,7 +22,7 @@
   - vars/common.vars
   - vars/src.vars
   tasks:
-  - include: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/cfvar_includes.tasks
   # DIY: - include: src-llvm.pb
   - file: path={{ DEST }} state=directory
     with_items: $FOR

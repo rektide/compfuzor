@@ -6,5 +6,7 @@
     INSTANCE: git
     REPO: https://github.com/sidorares/dbusfs
   tasks:
-  - include: tasks/compfuzor.includes type=opt
-  - include: tasks/npm.installg.tasks
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "opt"
+  - include_tasks: tasks/npm.installg.tasks

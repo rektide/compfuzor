@@ -11,7 +11,7 @@
   - vars/common.vars
   - vars/src.vars
   tasks:
-  - include: tasks/cfvar_includes.tasks
+  - include_tasks: tasks/cfvar_includes.tasks
   - git: repo=git://nbd.name/packages.git dest={{DIR}}/feeds/packages
   - file: src=files/openwrt/feeds.conf.default dest={{DIR}}/feeds.conf.default # ran after git repo is checked out
   #- shell: chdir={{DIR} ./scripts/feeds update -a  # BROKEN have not install prereqs yet.

@@ -9,4 +9,6 @@
       exec: cd repo && npm link .
       become: True
   tasks:
-  - include: tasks/compfuzor.includes type=opt
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "opt"
