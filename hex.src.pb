@@ -36,7 +36,9 @@
     # build-essential, the cmake binary does not) with its default
     # TRANSCRIBE_VULKAN=ON ggml backend needing libvulkan-dev, glslc,
     # and spirv-headers (ggml-vulkan's find_package(SPIRV-Headers)).
-    RUST_PKGS: [build-essential, pkg-config, libssl-dev, libasound2-dev, libfontconfig1-dev, libwayland-dev, cmake, libvulkan-dev, glslc, spirv-headers]
+    # Final link adds two more: libxkbcommon (the xkbcommon 0.9 crate
+    # links it rather than dlopening) and libopenblas (whisper's BLAS).
+    RUST_PKGS: [build-essential, pkg-config, libssl-dev, libasound2-dev, libfontconfig1-dev, libwayland-dev, cmake, libvulkan-dev, glslc, spirv-headers, libxkbcommon-dev, libopenblas-dev]
 
     # Inspired by DESKTOP's desktop-file-install lane, but Hex needs both
     # Exec lines (including Quit) bound to our binary and a hicolor icon name.
