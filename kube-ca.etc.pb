@@ -79,7 +79,9 @@
       VAR: "{{DIR}}/var"
       DEFAULT_DOMAIN: "{{DEFAULT_DOMAIN}}"
   tasks:
-  - include: tasks/compfuzor.includes type=srv
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "srv"
   # two outputs: 
   # 1. ca's
   # 2. env files appropriate 

@@ -1,6 +1,6 @@
 ---
 - hosts: all
-  sudo: True
+  become: True
   gather_facts: false
   tags:
   - packages
@@ -11,7 +11,7 @@
   - apt: pkg=gnupg state=$APT_INSTALL
 - hosts: all
   user: rektide
-  sudo: False
+  become: False
   tags:
   - user
   gather_facts: false

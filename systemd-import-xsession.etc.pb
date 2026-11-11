@@ -7,4 +7,6 @@
     LINKS:
       "{{ETC}}/96systemd-import": "/etc/X11/Xsession.d/96systemd-import"
   tasks:
-  - include: tasks/compfuzor.includes type=etc
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "etc"

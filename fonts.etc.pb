@@ -23,7 +23,7 @@
     register: otffiles
   - file: src="{{DIR}}/{{item}}" dest="/usr/share/fonts/opentype/{{item}}" state=link
     with_items: otffiles.stdout_lines
-   install ttf files
+  # install ttf files
   - shell: chdir={{DIR}} find . -iname "*.ttf"
     register: ttffiles
   - file: src="{{DIR}}/{{item}}" dest="/usr/share/fonts/truetype/{{item}}" state=link

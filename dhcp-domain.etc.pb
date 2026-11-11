@@ -8,7 +8,9 @@
     ETC_FILES:
     - "dhclient-domain.conf"
   tasks:
-  - include: tasks/compfuzor.includes type=etc
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "etc"
 
   # create base dhclient.conf.d setup
   - file: path={{dhclient_conf}}.d state=directory

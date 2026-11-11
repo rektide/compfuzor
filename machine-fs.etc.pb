@@ -6,7 +6,7 @@
     INSTANCE: firstpost
     usr: 
   tasks:
-  - include: tasks/cmpfuzor.includes
+  - include_tasks: tasks/cmpfuzor.includes
   # allocate btrfs space
   # create .machine
   # ovs device for .machine

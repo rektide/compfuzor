@@ -28,7 +28,9 @@
   tasks:
   - shell: echo "no {{ARCH}} configured"; return 1
     when: ARCH is not defined
-  - include: tasks/compfuzor.includes type=srv
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "srv"
   # already built? don't build again
   - name: test -e {{DIR}}/{{BASETGZ}} as NO_PDEBUILD_CROSS_BUILD
     shell: test -e {{DIR}}/{{BASETGZ}}; echo $?
@@ -40,5 +42,5 @@
   # execute
   - shell: /usr/sbin/pdebuild-cross-create; echo $?
     when: NO_PDEBUILD_CROSS_BUILD.stdout|int != 0 and not BUILD_BYPASS|default(False)
-  - include: tasks/compfuzor/bins_run.tasks
+  - include_tasks: tasks/compfuzor/bins_run.tasks
     when: NO_PDEBUILD_CROSS_BUILD.stdout|int != 0 and not BUILD_BYPASS|default(False)

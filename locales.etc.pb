@@ -16,6 +16,6 @@
         inputs:
           - glob: locale.gen.d/*
   tasks:
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes
   - shell: locale-gen
   - file: path=/etc/locale.gen mode=644

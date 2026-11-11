@@ -67,4 +67,6 @@
     efi: /boot
     cmdline: "add_efi_memmap"
   tasks:
-  - include: tasks/compfuzor.includes type=etc
+  - include_tasks: tasks/compfuzor.includes
+    vars:
+      type: "etc"

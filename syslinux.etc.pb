@@ -36,4 +36,4 @@
     append: ""
     image: "vmlinuz"
   tasks:
-  - include: tasks/compfuzor.includes
+  - include_tasks: tasks/compfuzor.includes
