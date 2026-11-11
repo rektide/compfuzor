@@ -263,8 +263,9 @@
       - name: settings-facets/10-capture.json
         json:
           capture.hotkey: f9
-          # xdg-user-dir DOCUMENTS = /home/rektide/Documents on this host.
-          capture.folder: "{{ansible_env.HOME}}/Documents/hex"
+          # Observed XDG documents dir (ambient via vars_base; follows
+          # whatever xdg-dirs.pb deploys, e.g. a future ~/doc migration).
+          capture.folder: "{{XDG_DOCUMENTS_DIR}}/hex"
           # Option<u32> None means keep forever (src/app_settings/capture.rs).
           capture.media_days: null
           capture.bundle_days: null
@@ -277,7 +278,7 @@
       - name: settings-facets/20-meetings.json
         json:
           meetings.enabled: true
-          meetings.output_folder: "{{ansible_env.HOME}}/Documents/hex/meetings"
+          meetings.output_folder: "{{XDG_DOCUMENTS_DIR}}/hex/meetings"
           # Staged request; Linux 3.3/3.4 refuses this macOS-only Labs flag.
           # apply-settings.sh explicitly reports its deferral on Linux.
           labs.subtitle_export: true

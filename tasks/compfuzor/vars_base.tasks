@@ -58,12 +58,16 @@
 
 - name: set compfuzor base facts
   set_fact:
+    # Observed XDG user dirs: what the live user-dirs.dirs resolves to at
+    # play time (xdg-user-dir). The DECLARED desired map lives in
+    # vars/xdg.yaml and is deployed by xdg-dirs.pb; consumers read these
+    # observed vars so they follow whatever is deployed.
     XDG_DESKTOP_DIR: "{{COMPFUZOR_BASE.stdout_lines[0]}}"
     XDG_DOCUMENTS_DIR: "{{COMPFUZOR_BASE.stdout_lines[1]}}"
     XDG_DOWNLOAD_DIR: "{{COMPFUZOR_BASE.stdout_lines[2]}}"
     XDG_MUSIC_DIR: "{{COMPFUZOR_BASE.stdout_lines[3]}}"
     XDG_PICTURES_DIR: "{{COMPFUZOR_BASE.stdout_lines[4]}}"
-    XDG_PUBICSHARE_DIR: "{{COMPFUZOR_BASE.stdout_lines[5]}}"
+    XDG_PUBLICSHARE_DIR: "{{COMPFUZOR_BASE.stdout_lines[5]}}"
     XDG_TEMPLATES_DIR: "{{COMPFUZOR_BASE.stdout_lines[6]}}"
     XDG_VIDEOS_DIR: "{{COMPFUZOR_BASE.stdout_lines[7]}}"
     # ref: https://wiki.archlinux.org/title/XDG_Base_Directory

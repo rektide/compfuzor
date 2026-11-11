@@ -1,56 +1,24 @@
-XDG_PREFIX: "$HOME/"
-XDG_MEDIA_DIR: "{{MEDIAS_DIR}}"
-XDG_DOCUMENTS_DIR: "{{MEDIAS_DIR}}/doc"
-XDG_DESKTOP_DIR: "{{MEDIAS_DIR}}/desktop"
-XDG_DOWNLOAD_DIR: "{{MEDIAS_DIR}}/download"
-XDG_MUSIC_DIR: "{{MEDIAS_DIR}}/music"
-XDG_PICTURES_DIR: "{{MEDIAS_DIR}}/pic"
-XDG_BOOKS_DIR: "{{MEDIAS_DIR}}/book"
-XDG_PUBLICSHARE_DIR: "{{MEDIAS_DIR}}/public"
-XDG_TEMPLATES_DIR: "{{MEDIAS_DIR}}/template"
-XDG_VIDEOS_DIR: "{{MEDIAS_DIR}}/video"
-XDG_VAR_DIR: "{{VARS_DIR}}"
-XDG_CONFIG_DIR: "{{ETCS_DIR}}"
-XDG_CACHE_DIR: "{{CACHES_DIR}}"
-#XDG_DIRS:
-#- MEDIA
-#- DOCUMENTS
-#- DESKTOP
-#- DOWNLOAD
-#- MUSIC
-#- PICTURES
-#- BOOKS
-#- PUBLICSHARE
-#- TEMPLATES
-#- VIDEOS
-#- VAR
-#- CONFIG
-#- CACHE
-XDG:
-  MEDIA: "{{XDG_MEDIA_DIR}}"
-  DOCUMENTS: "{{XDG_DOCUMENTS_DIR}}"
-  DESKTOP: "{{XDG_DESKTOP_DIR}}"
-  DOWNLOAD: "{{XDG_DOWNLOAD_DIR}}"
-  MUSIC: "{{XDG_MUSIC_DIR}}"
-  PICTURES: "{{XDG_PICTURES_DIR}}"
-  BOOKS: "{{XDG_BOOKS_DIR}}"
-  PUBLICSHARE: "{{XDG_PUBLICSHARE_DIR}}"
-  TEMPLATES: "{{XDG_TEMPLATES_DIR}}"
-  VIDEOS: "{{XDG_VIDEOS_DIR}}"
-  VAR: "{{XDG_VAR_DIR}}"
-  CONFIG: "{{XDG_CONFIG_DIR}}"
-  CACHE: "{{XDG_CACHE_DIR}}"
-XDG_DIRS:
-  XDG_MEDIA_DIR: "{{XDG_MEDIA_DIR}}"
-  XDG_DOCUMENTS_DIR: "{{XDG_DOCUMENTS_DIR}}"
-  XDG_DESKTOP_DIR: "{{XDG_DESKTOP_DIR}}"
-  XDG_DOWNLOAD_DIR: "{{XDG_DOWNLOAD_DIR}}"
-  XDG_MUSIC_DIR: "{{XDG_MUSIC_DIR}}"
-  XDG_PICTURES_DIR: "{{XDG_PICTURES_DIR}}"
-  XDG_BOOKS_DIR: "{{XDG_BOOKS_DIR}}"
-  XDG_PUBLICSHARE_DIR: "{{XDG_PUBLICSHARE_DIR}}"
-  XDG_TEMPLATES_DIR: "{{XDG_TEMPLATES_DIR}}"
-  XDG_VIDEOS_DIR: "{{XDG_VIDEOS_DIR}}"
-  XDG_VAR_DIR: "{{XDG_VAR_DIR}}"
-  XDG_CONFIG_DIR: "{{XDG_CONFIG_DIR}}"
-  XDG_CACHE_DIR: "{{XDG_CACHE_DIR}}"
+# Declared XDG user directories -- the desired map the xdg-dirs playbook
+# deploys. Values are $HOME-RELATIVE names; user-dirs.dirs renders them as
+# XDG_<KEY>_DIR="$HOME/<name>" and user-dirs.defaults as KEY=<name>.
+#
+# Consumers should NOT read this file: every play already has the OBSERVED
+# values ambient (XDG_DOCUMENTS_DIR & friends, resolved live by
+# vars_base.tasks via xdg-user-dir). Read those -- they follow whatever this
+# layer deploys.
+#
+# Migration example (~/doc): set DOCUMENTS: doc below, deploy xdg-dirs.pb,
+# then rerun consumer apply lanes; observed vars and consumers move with it.
+XDG_DIRS_NAMES:
+  DESKTOP: Desktop
+  DOCUMENTS: Documents
+  DOWNLOAD: Downloads
+  MUSIC: Music
+  PICTURES: Pictures
+  PUBLICSHARE: Public
+  TEMPLATES: Templates
+  VIDEOS: Videos
+# Nonstandard extras kept from the prior live config. xdg-user-dirs-update
+# only manages the eight standard keys; extras ride along inertly.
+XDG_DIRS_EXTRA_NAMES:
+  PROJECTS: Projects
