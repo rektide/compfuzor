@@ -1392,7 +1392,11 @@ _npm_src_bins:
       pnpm i
       IFS=',' read -ra _cf_build_scripts <<< "${NODEJS_BUILD_SCRIPTS:-build}"
       for _cf_script in "${_cf_build_scripts[@]}"; do
-        if jq -e ".scripts.${_cf_script}" package.json > /dev/null 2>&1; then
+        # --arg indexing: pnpm-conventional script names carry colons
+        # (build:bundle), and a literal ".scripts.build:bundle" jq path is
+        # a syntax error -- the existence check silently failed and the
+        # script was skipped, leaving no build output to promote.
+        if jq -e --arg s "$_cf_script" '.scripts[$s]' package.json > /dev/null 2>&1; then
           echo "Building via ${_cf_script}..."
           pnpm run "${_cf_script}"
         fi
