@@ -1,0 +1,28 @@
+# Every historical spelling is inspected, not just the active XDG value.
+# Keys are HOME-relative directory names; values are XDG keys. Multiple
+# populated real directories for one key require operator resolution.
+XDG_DIRS_LEGACY:
+  Documents: DOCUMENTS
+  doc: DOCUMENTS
+  Downloads: DOWNLOAD
+  downloads: DOWNLOAD
+  dl: DOWNLOAD
+  Pictures: PICTURES
+  pictures: PICTURES
+  pic: PICTURES
+  Videos: VIDEOS
+  videos: VIDEOS
+  video: VIDEOS
+  Music: MUSIC
+  music: MUSIC
+  Templates: TEMPLATES
+  templates: TEMPLATES
+  tmpl: TEMPLATES
+  Desktop: DESKTOP
+  desktop: DESKTOP
+  Public: PUBLICSHARE
+  public: PUBLICSHARE
+  Projects: PROJECTS
+  projects: PROJECTS
+  Books: BOOKS
+  books: BOOKS

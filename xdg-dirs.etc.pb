@@ -9,6 +9,13 @@
 # managed dirs. /etc/xdg/user-dirs.defaults carries the same managed keys
 # as new-account defaults (copy; static by design).
 #
+# Staged migration: vars/xdg.preferred.yaml is shipped as xdg.preferred.yaml,
+# NOT activated. vars/xdg.legacy.yaml lists every historical spelling. Review
+# bin/migrate-dirs.sh (dry run), explicitly run it with --apply, then copy
+# vars/xdg.preferred.yaml over vars/xdg.yaml and redeploy. Old-name compat
+# symlinks keep pre-activation XDG values and absolute paths resolving. Rerun
+# consumers' apply lanes last. Deployment never runs the migration itself.
+#
 # Runtime split: this playbook is the one render-time owner of the values;
 # consumers evaluate $(xdg-user-dir KEY) in their apply lanes at run time,
 # so they follow a redeploy here without an ansible run (hex is the
@@ -28,6 +35,10 @@
     # no ENV declared at all hits a template error.
     ENV: True
     ETC_FILES:
+      - name: xdg.preferred.yaml
+        content: "{{ lookup('file', '../../vars/xdg.preferred.yaml') }}"
+      - name: xdg.legacy.yaml
+        content: "{{ lookup('file', '../../vars/xdg.legacy.yaml') }}"
       # Managed entries only -- the partial declared set. The install lane
       # merges these into the live file; unmanaged keys are preserved.
       - name: user-dirs.dirs

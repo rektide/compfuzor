@@ -1,0 +1,16 @@
+# STAGED ONLY: this map is shipped for migration, NOT loaded as active vars.
+# Review bin/migrate-dirs.sh's default dry run, then explicitly run --apply.
+# Old absolute paths keep working through compatibility symlinks afterwards.
+# Only after a successful migration: copy this file over vars/xdg.yaml and
+# redeploy xdg-dirs.etc.pb; finally rerun consumers' apply lanes.
+XDG_DIRS_NAMES:
+  DESKTOP: desktop
+  DOCUMENTS: doc
+  DOWNLOAD: downloads
+  MUSIC: media/music
+  PICTURES: media/pic
+  PUBLICSHARE: public
+  TEMPLATES: media/templates
+  VIDEOS: media/video
+  PROJECTS: src
+  BOOKS: media/book
