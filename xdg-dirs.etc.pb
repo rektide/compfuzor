@@ -39,6 +39,14 @@
         content: "{{ lookup('file', '../../vars/xdg.preferred.yaml') }}"
       - name: xdg.legacy.yaml
         content: "{{ lookup('file', '../../vars/xdg.legacy.yaml') }}"
+      # Compile the two YAML declarations once; runtime needs only Python's
+      # standard library and never reads the active user-dirs.dirs values.
+      - name: migrate-dirs.json
+        content: >-
+          {{ {'targets': (lookup('file', '../../vars/xdg.preferred.yaml') | from_yaml).XDG_DIRS_NAMES,
+              'legacy': (lookup('file', '../../vars/xdg.legacy.yaml') | from_yaml).XDG_DIRS_LEGACY} | to_nice_json }}
+      - name: migrate-dirs.py
+        content: "{{ lookup('file', '../../files/xdg-dirs/migrate-dirs.py') }}"
       # Managed entries only -- the partial declared set. The install lane
       # merges these into the live file; unmanaged keys are preserved.
       - name: user-dirs.dirs
@@ -55,6 +63,12 @@
           {{_key}}={{XDG_DIRS_NAMES[_key]}}
           {% endfor %}
     BINS:
+      # Manual only: no run/args/become, no install/apply action membership.
+      - name: migrate-dirs.sh
+        scope: user
+        vars: [ETC]
+        exec: |
+          exec python3 "$ETC/migrate-dirs.py" --map "$ETC/migrate-dirs.json" "$@"
       - name: install-dirs-user.sh
         scope: user
         vars: [ETC]
