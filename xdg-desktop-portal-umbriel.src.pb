@@ -47,6 +47,9 @@
       - wayland-protocols
       - wireplumber
       - xdg-desktop-portal
+      # 2026-11-11: meson requires libei-1.0 (input-capture client side);
+      # umbriel itself only needs libeis-dev, the portal needs both sides.
+      - libei-dev
 
     # Install missing source-build dependencies without turning this playbook
     # into an opportunistic workhorse graphics-stack upgrade.
