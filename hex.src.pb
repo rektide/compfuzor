@@ -28,10 +28,13 @@
     GIT_VERSION: dev
     RUST: True
     # Full override of the rust contrib's build deps (RUST_PKGS replaces
-    # the [build-essential, pkg-config] default): hex's dep tree pulls
-    # openssl-sys via ureq/native-tls (model downloader), which needs
-    # libssl-dev's openssl.pc at build time.
-    RUST_PKGS: [build-essential, pkg-config, libssl-dev]
+    # the [build-essential, pkg-config] default), enumerated once from the
+    # repo's Cargo.lock -sys set: openssl-sys (ureq/native-tls model
+    # downloader), alsa-sys (cpal audio), yeslogic-fontconfig-sys (parley
+    # text), wayland-sys (winit wayland backend links libwayland-client),
+    # transcribe-cpp-sys (cmake-built whisper core; g++ rides
+    # build-essential, the cmake binary does not).
+    RUST_PKGS: [build-essential, pkg-config, libssl-dev, libasound2-dev, libfontconfig1-dev, libwayland-dev, cmake]
 
     # Inspired by DESKTOP's desktop-file-install lane, but Hex needs both
     # Exec lines (including Quit) bound to our binary and a hicolor icon name.
