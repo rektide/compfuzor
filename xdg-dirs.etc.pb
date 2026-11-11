@@ -9,12 +9,12 @@
 # managed dirs. /etc/xdg/user-dirs.defaults carries the same managed keys
 # as new-account defaults (copy; static by design).
 #
-# Staged migration: XDG_DIRS_PREFERRED (in vars/xdg.yaml, beside ACTIVE) is
-# compiled into migrate-dirs.json, NOT rendered into user-dirs.dirs. Review
-# bin/migrate-dirs.sh (dry run), explicitly run it with --apply, then move
-# the preferred entries into XDG_DIRS_ACTIVE, redeploy, then explicitly run
-# bin/install-user.sh to publish the user config. Old-name compat symlinks
-# keep pre-activation XDG values and absolute paths resolving. Rerun
+# Migration runbook (all steps manual; see vars/xdg.yaml for the full
+# ordered list): quiesce writers; edit XDG_DIRS; redeploy (stages the new
+# user-dirs.dirs + compiled migrate-dirs.json, publishes nothing); review
+# bin/migrate-dirs.sh (dry run); run it with --apply (moves legacy content,
+# leaves old-name compat symlinks); then run bin/install-dirs-user.sh to
+# publish the mapping. Old absolute paths keep resolving afterwards. Rerun
 # consumers' apply lanes last. Deployment never runs the migration itself.
 #
 # Runtime split: this playbook is the one render-time owner of the values;
@@ -41,23 +41,23 @@
       # active user-dirs.dirs values.
       - name: migrate-dirs.json
         content: >-
-          {{ {'targets': XDG_DIRS_PREFERRED, 'legacy': XDG_DIRS_LEGACY} | to_nice_json }}
+          {{ {'targets': XDG_DIRS, 'legacy': XDG_DIRS_LEGACY} | to_nice_json }}
       - name: migrate-dirs.py
         content: "{{ lookup('file', '../../files/xdg-dirs/migrate-dirs.py') }}"
       # Managed entries only -- the partial declared set. The install lane
       # merges these into the live file; unmanaged keys are preserved.
       - name: user-dirs.dirs
         content: |
-          {% for _key in XDG_DIRS_ACTIVE | sort %}
-          XDG_{{_key}}_DIR="$HOME/{{XDG_DIRS_ACTIVE[_key]}}"
+          {% for _key in XDG_DIRS | sort %}
+          XDG_{{_key}}_DIR="$HOME/{{XDG_DIRS[_key]}}"
           {% endfor %}
       - name: user-dirs.defaults
         content: |
           # Managed by compfuzor (xdg-dirs.etc.pb); new-account defaults for
           # the declared keys only. Format: KEY=$HOME-relative path
           # (user-dirs.defaults(5)).
-          {% for _key in XDG_DIRS_ACTIVE | sort %}
-          {{_key}}={{XDG_DIRS_ACTIVE[_key]}}
+          {% for _key in XDG_DIRS | sort %}
+          {{_key}}={{XDG_DIRS[_key]}}
           {% endfor %}
     BINS:
       # Manual only: no run/args/become, no install/apply action membership.

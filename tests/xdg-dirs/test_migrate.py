@@ -26,6 +26,23 @@ def tree(tmp_path):
     return home, config
 
 
+def test_legacy_spellings_for_undeclared_keys_are_inert(tree):
+    # One declaration map: the legacy table covers all history, so entries
+    # whose key is not declared must report-and-skip, never error.
+    home, config = tree
+    directory(home, "Books", content=True)
+    config.write_text(json.dumps({"targets": {"PICTURES": "media/pic"}, "legacy": {
+        "Pictures": "PICTURES",
+        "Books": "BOOKS", "books": "BOOKS",   # BOOKS not declared
+        "Desktop": "DESKTOP"}}))
+    result = run(tree)
+    assert result.returncode == 0, result.stderr
+    assert "ignored legacy spellings" in result.stdout
+    assert "Books" in result.stdout and "Desktop" in result.stdout
+    assert (home / "Books" / ".hidden-data").exists()  # untouched
+    assert not (home / "media/pic").exists()           # nothing planned for it
+
+
 def run(tree, *args):
     home, config = tree
     return subprocess.run([sys.executable, str(TOOL), "--home", str(home), "--map", str(config), *args],
@@ -310,22 +327,19 @@ def test_install_lane_nested_values_and_unmanaged_preservation(tmp_path):
     assert (home / "media/pic").is_dir() and (home / "media/book").is_dir()
 
 
-def test_maps_are_separate_and_migration_is_manual():
-    # Do not pin active values here: the deferred activation intentionally
-    # changes them. The invariant is which map is loaded, not its contents.
-    maps = yaml.safe_load((ROOT / "vars/xdg.yaml").read_text())
-    assert maps["XDG_DIRS_PREFERRED"] == {"DESKTOP": "desktop", "DOCUMENTS": "doc", "DOWNLOAD": "downloads",
-                         "MUSIC": "media/music", "PICTURES": "media/pic", "PUBLICSHARE": "public",
-                         "TEMPLATES": "media/templates", "VIDEOS": "media/video", "PROJECTS": "src", "BOOKS": "media/book"}
+def test_single_declaration_and_manual_transition():
+    # One declaration map: renderers and the migration compile both read
+    # XDG_DIRS; the historical staging names must not return.
     play_text = (ROOT / "xdg-dirs.etc.pb").read_text()
-    # Only the ACTIVE map may reach the user-dirs renderers; the preferred
-    # map rides along solely as migration data.
-    assert "XDG_DIRS_ACTIVE | sort" in play_text
-    assert "XDG_DIRS_NAMES" not in play_text
-    # The preferred map rides along solely as migration data, never as a
-    # renderer input: its only templated use is the migrate-dirs.json compile.
-    assert "{'targets': XDG_DIRS_PREFERRED, 'legacy': XDG_DIRS_LEGACY}" in play_text
+    assert "XDG_DIRS | sort" in play_text
+    assert "{'targets': XDG_DIRS, 'legacy': XDG_DIRS_LEGACY}" in play_text
+    for retired in ("XDG_DIRS_NAMES", "XDG_DIRS_ACTIVE", "XDG_DIRS_PREFERRED"):
+        assert retired not in play_text
+        assert retired not in (ROOT / "vars/xdg.yaml").read_text()
     play = yaml.safe_load(play_text)[0]
     assert play["vars_files"] == ["vars/xdg.yaml"]
-    migration = next(b for b in play["vars"]["BINS"] if b["name"] == "migrate-dirs.sh")
-    assert not any(migration.get(key) for key in ["run", "args", "become", "action"])
+    # The transition is operator-gated: neither the migration nor the
+    # user-config publication is ever auto-run by a deploy.
+    bins = {b["name"]: b for b in play["vars"]["BINS"]}
+    for manual in ("migrate-dirs.sh", "install-dirs-user.sh"):
+        assert not any(bins[manual].get(key) for key in ["run", "args", "become", "action"])

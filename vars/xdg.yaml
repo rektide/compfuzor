@@ -1,42 +1,37 @@
-# XDG user directories -- ONE declaration file, three maps.
+# XDG user directories -- ONE declaration file, two maps.
 #
-# XDG_DIRS_ACTIVE     the deployed mapping: the only map this playbook
-#                     renders into user-dirs.dirs / user-dirs.defaults.
-#                     PARTIAL by design -- only named keys are managed; the
-#                     install lane preserves every other key in the live
-#                     file (standard or extras).
-# XDG_DIRS_PREFERRED  the staged migration target, NOT rendered. Review
-#                     bin/migrate-dirs.sh (dry run), explicitly run it with
-#                     --apply, then move these entries into ACTIVE,
-#                     redeploy, and run bin/install-user.sh to publish.
-#                     Old absolute paths keep resolving through compat
-#                     symlinks the migration leaves behind.
-# XDG_DIRS_LEGACY     every historical spelling -> key, inspected by the
-#                     migration tool so multiple old locations are checked
-#                     per key. HOME-relative directory names as keys.
+# XDG_DIRS          THE declaration: what user-dirs.dirs / user-dirs.defaults
+#                   render, and the migration tool's target set. PARTIAL by
+#                   design -- only named keys are managed; the install lane
+#                   preserves every other key in the live file (standard or
+#                   extras).
+# XDG_DIRS_LEGACY   every historical spelling -> key, inspected by the
+#                   migration tool so multiple old locations are checked
+#                   per key. HOME-relative directory names as keys.
 #
 # Runtime split: this file is the single render-time owner of the values;
 # consumers evaluate $(xdg-user-dir KEY) in their apply lanes at run time
-# (hex is the precedent), so an activation here reaches them on their next
+# (hex is the precedent), so a change here reaches them on their next
 # apply without an ansible run over the consumer.
 #
+# Changing a declared name (the migration runbook, all steps manual):
+#   0. the pending chosen set (desktop, downloads, media/*, src,
+#      media/book) is recorded in design/xdg-dirs/migrate0.gpt61sol.md
+#   1. quiesce writers; edit XDG_DIRS; redeploy (stages the new
+#      user-dirs.dirs + compiled migrate-dirs.json; publishes nothing)
+#   2. bin/migrate-dirs.sh           # dry run review
+#   3. bin/migrate-dirs.sh --apply   # moves legacy content to targets,
+#                                    # leaves old-name compat symlinks
+#   4. bin/install-dirs-user.sh      # publishes the mapping + mkdirs
+#                                    # (publish-first is also recoverable:
+#                                    # the tool replaces empty targets)
+#   5. rerun consumers' apply lanes
 # Migration convention: short names sit beside compat symlinks onto the
 # stock dirs (~/doc -> Documents), so absolute paths written by older
 # consumers keep resolving while the declared name is the XDG truth.
-XDG_DIRS_ACTIVE:
+XDG_DIRS:
   DOCUMENTS: doc
   PUBLICSHARE: public
-XDG_DIRS_PREFERRED:
-  DESKTOP: desktop
-  DOCUMENTS: doc
-  DOWNLOAD: downloads
-  MUSIC: media/music
-  PICTURES: media/pic
-  PUBLICSHARE: public
-  TEMPLATES: media/templates
-  VIDEOS: media/video
-  PROJECTS: src
-  BOOKS: media/book
 XDG_DIRS_LEGACY:
   Documents: DOCUMENTS
   doc: DOCUMENTS

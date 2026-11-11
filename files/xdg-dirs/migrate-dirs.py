@@ -47,7 +47,7 @@ def relative_name(value: object) -> str:
     return value
 
 
-def load_maps(path: Path) -> tuple[dict[str, str], dict[str, str]]:
+def load_maps(path: Path) -> tuple[dict[str, str], dict[str, str], list[str]]:
     data = json.loads(path.read_text())
     targets, legacy = data["targets"], data["legacy"]
     if not isinstance(targets, dict) or not targets or not isinstance(legacy, dict):
@@ -56,14 +56,21 @@ def load_maps(path: Path) -> tuple[dict[str, str], dict[str, str]]:
         if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
             raise ValueError(f"invalid XDG key: {key!r}")
         relative_name(name)
+    # The legacy table covers ALL history; the declaration owns what is
+    # actionable. Spellings for keys not (yet) declared are inert history:
+    # dropped from the plan and reported, never an error.
+    actionable: dict[str, str] = {}
+    ignored: list[str] = []
     for name, key in legacy.items():
         relative_name(name)
-        if key not in targets:
-            raise ValueError(f"legacy name {name!r} has no preferred key: {key!r}")
+        if key in targets:
+            actionable[name] = key
+        else:
+            ignored.append(name)
     # No key may consume another key's path or a parent/child of any declared
     # path. Equality within one key is normal (e.g. doc is both old and new).
     owners: dict[str, str] = {}
-    for name, key in [*((name, key) for key, name in targets.items()), *legacy.items()]:
+    for name, key in [*((name, key) for key, name in targets.items()), *actionable.items()]:
         for other, owner in owners.items():
             if name == other and key != owner:
                 raise ValueError(f"shared path across keys: {name}")
@@ -71,7 +78,7 @@ def load_maps(path: Path) -> tuple[dict[str, str], dict[str, str]]:
                                   or PurePosixPath(other) in PurePosixPath(name).parents):
                 raise ValueError(f"overlapping directory paths: {name}, {other}")
         owners[name] = key
-    return targets, legacy
+    return targets, actionable, ignored
 
 
 def kind(path: Path) -> str:
@@ -219,7 +226,7 @@ def main() -> int:
     parser.add_argument("--skip-collisions", action="store_true", help="leave colliding keys untouched and accept those omissions (exit 0 unless another error)")
     args = parser.parse_args()
     try:
-        targets, legacy = load_maps(args.map)
+        targets, legacy, ignored = load_maps(args.map)
         home = args.home.resolve(strict=True)
         if not home.is_dir():
             raise ValueError("HOME must be an existing directory")
@@ -244,6 +251,8 @@ def main() -> int:
             failed |= not skipped
         plans.append(plan)
         print(f"{key} | {', '.join(found) or '-'} | {name} | {'; '.join(plan.actions)}")
+    if ignored:
+        print(f"ignored legacy spellings (key not declared; inert history): {', '.join(sorted(ignored))}")
 
     if args.apply:
         for plan in plans:
