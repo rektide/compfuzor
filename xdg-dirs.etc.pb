@@ -21,10 +21,14 @@
   vars:
     TYPE: xdg-dirs
     INSTANCE: main
+    # ENV opt-in (empty mapping content): the artifact compiler materializes
+    # env.export unconditionally, and fs_env's re-render of a deployment with
+    # no ENV declared at all hits a template error.
+    ENV: True
     ETC_FILES:
       - name: user-dirs.dirs
         content: |
-          # Managed by compfuzor (xdg-dirs.pb); edit vars/xdg.yaml, not this file.
+          # Managed by compfuzor (xdg-dirs.etc.pb); edit vars/xdg.yaml, not this file.
           # enabled=False: xdg-user-dirs-update makes no changes to this file.
           enabled=False
           {% for _key in XDG_DIRS_NAMES | sort %}
@@ -35,7 +39,7 @@
           {% endfor %}
       - name: user-dirs.defaults
         content: |
-          # Managed by compfuzor (xdg-dirs.pb); defaults for new accounts.
+          # Managed by compfuzor (xdg-dirs.etc.pb); defaults for new accounts.
           # Format: KEY=$HOME-relative path (user-dirs.defaults(5)).
           {% for _key in XDG_DIRS_NAMES | sort %}
           {{_key}}={{XDG_DIRS_NAMES[_key]}}
