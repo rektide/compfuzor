@@ -875,6 +875,12 @@
       command help paths, and required system tools execute successfully.
       Building these variants needs network access for mise/Node downloads;
       `image.sh` enables it. No image build was performed as packaging validation.
+      Rebuild-after-provision: provisioning runs as root (nspawn), so a
+      provisioned tree carries root-owned /root and /opt state the
+      unprivileged build cannot `rm -rf` (mkosi -f dies wiping the old
+      output). Privileged wipe first, then rebuild:
+      `sudo rm -rf var/output/<tree>{,.efi,.initrd,.vmlinuz} && sudo btrfs
+      subvolume delete var/output/<tree> 2>/dev/null; bin/image.sh <variant>`
 
       Compression is tool-only: no fleet mount declaration, kernel parameters,
       install/apply lane, or automatic remount is shipped. For an offline target:
