@@ -178,9 +178,15 @@
         vars: [HEX_MODELS]
         exec: |
           set -e
+          # Order-independent: the install compositor may run this before
+          # install-rust.sh links /usr/local/bin/hex -- fall back to the
+          # repo's built binary (same build, same behavior) when the global
+          # link isn't there yet.
+          _hex="$GLOBAL_BINS_DIR/hex"
+          [ -x "$_hex" ] || _hex="${REPO_DIR}/target/release/hex"
           for _m in ${HEX_MODELS}; do
               echo "install-models: ${_m}"
-              "$GLOBAL_BINS_DIR/hex" model install "${_m}"
+              "$_hex" model install "${_m}"
           done
       - name: apply-settings.sh
         vars: [HEX_SETTINGS_FILE]
