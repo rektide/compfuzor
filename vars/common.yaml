@@ -823,6 +823,15 @@ SUBSYSTEM:
       TOOL_VERSIONS:
         python: true
 
+  # Persistent user-session declarations; compilation is task-scoped to render
+  # nested Jinja values before validation. Nothing is installed at play time.
+  environment_d:
+    requested: "{{ ENVIRONMENT_D is defined }}"
+    contrib:
+      ETC_FILES: "{{ (_ENVIRONMENT_D_COMPILED | default({})).files | default([]) }}"
+      ETC_DIRS: "{{ (_ENVIRONMENT_D_COMPILED | default({})).dirs | default([]) }}"
+      BINS: "{{ (_ENVIRONMENT_D_COMPILED | default({})).bins | default([]) }}"
+
   desktop:
     requested: "{{ DESKTOP is defined }}"
     contrib:
@@ -1089,7 +1098,8 @@ SUBSYSTEM:
           phase: identity
           generated: |
             SYSUSERSDIR="{{SYSUSERSDIR}}"
-            SUDO_CMD="sudo"
+            # No sudo when already root (same rationale as the apt lane).
+            SUDO_CMD="sudo"; [ "$(id -u)" = "0" ] && SUDO_CMD=""
             _src="${DIR}/etc/sysusers.d/{{NAME}}.conf"
             _dest="${SYSUSERSDIR}/{{NAME}}.conf"
             if [ ! -f "$_src" ]; then
@@ -1203,7 +1213,11 @@ SUBSYSTEM:
                 esac
             fi
             command -v apt-get >/dev/null 2>&1 || { echo "apt: apt-get not found, skipping"; exit 0; }
-            SUDO_CMD="sudo"
+            # No sudo when already root: container contexts (nspawn provision
+            # lanes) run as root without a necessarily-sane sudo, and sudo
+            # there can refuse on ownership quirks of the container's own
+            # binaries. The apt module's become path never shells out to it.
+            SUDO_CMD="sudo"; [ "$(id -u)" = "0" ] && SUDO_CMD=""
             _pkgs="{{ _apt_pkgs | join(' ') }}"
             [ -n "$_pkgs" ] || { echo "apt: no packages declared"; exit 0; }
             # No apt-get update here on purpose (see apt subsystem notes).
@@ -1325,7 +1339,8 @@ SUBSYSTEM:
             command -v pacman >/dev/null 2>&1 || { echo "arch: pacman not found, skipping"; exit 0; }
             command -v pacman-conf >/dev/null 2>&1 || { echo "arch: pacman-conf not found, skipping"; exit 0; }
             [ -n "$(pacman-conf --repo-list 2>/dev/null)" ] || { echo "arch: no pacman repositories configured, skipping"; exit 0; }
-            SUDO_CMD="sudo"
+            # No sudo when already root (same rationale as the apt lane).
+            SUDO_CMD="sudo"; [ "$(id -u)" = "0" ] && SUDO_CMD=""
             _pkgs="{{ _arch_pkgs | join(' ') }}"
             [ -n "$_pkgs" ] || { echo "arch: no packages declared"; exit 0; }
             # No pacman -Sy here on purpose (see archlane notes): --needed

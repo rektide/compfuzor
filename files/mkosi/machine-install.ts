@@ -386,6 +386,18 @@ async function provisionMachine(a) {
   } else if (await fsp.stat(tree).then((s) => s.isDirectory()).catch(() => false)) {
     // Tree-model output (Format=directory): provision runs against the
     // bare tree via nspawn --directory -- same binds, same playbooks.
+    // Ownership normalization FIRST: unprivileged mkosi builds (the
+    // directory variants) unpack debs inside a user namespace, leaving
+    // the whole tree owned by the invoking uid -- sudo/setuid binaries,
+    // /etc/sudo.conf, dpkg metadata (observed: 257k files at uid 1000).
+    // A deployed tree in that state has broken sudo, and the in-lane
+    // apt bins trip sudo's ownership refusal even as root. Provisioning
+    // is a root-context consumer; sweep to root:root before any exec.
+    // machined-installed and raw-image targets never need this (their
+    // install/build paths ran as real root).
+    const chown = spawnSync("sudo", ["chown", "-R", "0:0", tree], { stdio: "inherit" })
+    if (chown.status !== 0) throw new Error(`ownership sweep failed for ${tree} (exit ${chown.status})`)
+    console.error(`machine-install: tree ${tree} ownership normalized to root:root`)
     target = [`--directory=${tree}`]
     console.error(`machine-install: ${a.name} not in ${MACHINES_DIR}; provisioning tree ${tree}`)
   } else if (await fsp.stat(image).then(() => true, () => false)) {
