@@ -6,6 +6,8 @@ resource: /doc/playwright/README.md
 status: active
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-10-18}
 sources:
+  - resource: opencode://ses_e2e1fbae5ffeEQUlXsggpeOzSk
+    title: clever-cactus — diagnosed the AutomationControlled infobar to the MCP launch hook and Chromium's bad-flags name check; deployed the guard-arg + webdriver-only Chrome masking, refreshed the checkout to v0.0.85 with playwright-core 1.66.0-alpha and Firefox build 1573, verified the masked surface with a live CDP launch
   - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
     title: Connect October 31 facet adoption and default-off receiver; update the named Chrome producer-record path while preserving earlier live evidence
   - resource: opencode://ses_eaf8225bdffePtIv2dlUZgAGb3
@@ -41,7 +43,7 @@ to reconfigure the personal browser.
 | | MCP source playbook | CLI package playbook |
 |---|---|---|
 | Installed interface | `@playwright/mcp`, stdio tools for OpenCode | `playwright-cli` from `@playwright/cli@latest` |
-| Current verified version | 0.0.83 | 0.1.22 |
+| Current verified version | 0.0.85 | 0.1.22 |
 | Deployment | `/usr/local/src/playwright-mcp-git` | `/opt/playwright-cli-main` |
 | Invocation | `node …/repo/cli.js --config …/playwright.json` | Shell commands with named `-s=` sessions |
 | State | Separate persistent Firefox profile; headed | In-memory profile and headless by default; `--persistent` / `--headed` opt in |
@@ -110,6 +112,7 @@ obsolete `mcp-server-playwright` launcher or a global pnpm link.
 | `etc/mcp.json` | Portable local MCP record: command and graphical-session environment |
 | `etc/playwright.json` | Browser type, headed/headless setting, viewport, profile and output directories |
 | `etc/automation-masking.js` | Init script reporting the regular-browser `navigator.webdriver` value |
+| `etc/automation-masking-chrome.js` | Chrome twin: masks `navigator.webdriver` only (everything else is stock in branded Chrome) |
 | `/var/lib/playwright-mcp-git/profile` | Dedicated automation profile, **not** the desktop profile |
 | `/var/lib/playwright-mcp-git/output` | Browser-tool output |
 | `etc/playwright-chrome.json` | Branded-Chrome variant: `channel: chrome`, headful, same viewport, own profile and output |
@@ -166,10 +169,11 @@ through the MCP console tooling — while the getters and wrapped builtins
 still answer native-shaped `toString()` so the instrumentation does not
 become its own tell. `'webdriver' in navigator`-style probes do not invoke
 getters and remain unobservable without a navigator Proxy (a larger
-fingerprint seam than the signal). Upstream Playwright MCP does the
-Chromium equivalent by
-default (`--disable-blink-features=AutomationControlled`), so this brings the
-Firefox profile to parity rather than adding a novel deception. A config-file
+fingerprint seam than the signal). Upstream Playwright MCP would do the
+Chromium equivalent by pushing
+`--disable-blink-features=AutomationControlled`, bringing the Firefox profile
+to parity; since 2026-11-12 the Chrome profile does **not** accept that flag
+(see below) and uses its own init script instead. A config-file
 change is only read at server startup: an unchanged MCP command needs an
 explicit `mcp … disconnect`/`connect` cycle (or OpenCode restart) before the
 new config takes effect.
@@ -192,9 +196,10 @@ stamps `HeadlessChrome` into its user agent and Cloudflare's "Just a
 moment…" gate stops it, so headless launches must pass a regular
 `userAgent` override
 (`Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36`);
-with that, headless loads straight into the logged-in ChatGPT UI. No masking
-init script is registered for Chrome — upstream already handles Chromium
-automation markers. Register it under its own server name with the same
+with that, headless loads straight into the logged-in ChatGPT UI. Chrome does
+register a masking init script — `etc/automation-masking-chrome.js`,
+webdriver-only — because the upstream flag is deliberately neutralized (next
+paragraph). Register it under its own server name with the same
 display environment as the Firefox record:
 
 ```sh
@@ -204,6 +209,33 @@ opencode mcp add playwright-chrome --global \
   node /usr/local/src/playwright-mcp-git/repo/cli.js \
   --config /etc/opt/playwright-mcp-git/playwright-chrome.json
 ```
+
+### The unsupported-flag infobar (2026-11-12)
+
+Upstream's MCP launch hook unconditionally pushes
+`--disable-blink-features=AutomationControlled` for `browserName: chromium`
+*unless* some configured arg already contains the substring
+`--disable-blink-features`. That flag is on Chromium's bad-flags list
+(`chrome/browser/ui/startup/bad_flags_prompt.cc` keys the "You are using an
+unsupported command-line flag … Stability and security may suffer." infobar
+on the exact switch *name* `disable-blink-features`, regardless of value), so
+every headed Chrome window wore the warning bar. Supplying our own
+`--disable-blink-features=<other-value>` would not help — the bar fires on
+the switch name alone — so `playwright-chrome.json` passes
+`--disable-blink-features-neutralized` instead: it contains the substring
+(the MCP skips its push) but is a different switch name, so Chrome ignores it
+and no bad flag exists on the command line. Empirically, Chrome 156 under the
+CDP pipe then reports `navigator.webdriver: true` (the upstream flag was
+load-bearing, not cosmetic), so `etc/automation-masking-chrome.js` masks that
+one property back to `false` before page scripts — the same in-page
+architecture as the Firefox profile, but webdriver-only, because branded
+Chrome's `plugins` (5), `mimeTypes`, and `pdfViewerEnabled` are already stock
+and re-masking them would replace real native objects with synthetic ones.
+Verified with a live CDP launch: masked `webdriver: false`, stock plugins,
+regular UA, and no blink switch on the command line. If Google SSO ever
+regresses on the masked surface, the fallback is to restore the upstream
+flag and add `--test-type` (which suppresses the bad-flags infobar without
+touching the page surface).
 
 ## OpenCode V2 and Compfuzor CONFIG
 
@@ -281,8 +313,33 @@ one session. Avoid broad `close-all`, `kill-all`, and `delete-data` unless that
 is actually the intended operation. No optional skill registration is necessary
 for skills-less CLI use; `playwright-cli --help` is the command reference.
 
-## Verification and update evidence — 2026-10-18
+## Verification and update evidence — 2026-11-12
 
+- The operator reported the persistent "unsupported command-line flag:
+  --disable-blink-features=AutomationControlled" infobar on every headed
+  Chrome window. Root cause chain verified from source: the MCP launch hook
+  (now inside playwright-core's `coreBundle.js`) pushes that flag for
+  chromium configs unless an arg contains the substring
+  `--disable-blink-features`; Chromium's bad-flags prompt fires on the
+  switch name alone. Upstream 0.0.84/0.0.85 (28 commits reviewed) change
+  none of this — a version bump alone would not have fixed the bar.
+- Fix deployed in `playwright-mcp.src.pb`: guard arg
+  `--disable-blink-features-neutralized` (substring match, not a real
+  switch) plus a new webdriver-only `files/playwright-mcp/automation-masking-chrome.js`
+  registered as the Chrome config's `initScript`. Scratch pre-test with a
+  live CDP launch (`.test-agent/playwright/chrome-flagless-test.cjs`):
+  without the flag Chrome 156 reports `navigator.webdriver: true`; with the
+  guard arg + init script it reports `false` with stock `plugins: 5`,
+  `pdfViewerEnabled: true`, regular Chrome/156 UA.
+- Refresh to current upstream: checkout updated b8b4183 → 78eca85 (v0.0.85),
+  `npm ci` reinstalled with playwright-core 1.66.0-alpha-2026-11-09,
+  `install-browser firefox` brought the patched Firefox build 1553 → 1573
+  (Firefox 159.0). `npm audit --omit=dev`: zero production vulnerabilities.
+  Playbook re-rendered locally with the standard bypass set; `etc/playwright-chrome.json`
+  now carries the guard arg and initScript, `etc/automation-masking-chrome.js`
+  rendered alongside the Firefox script.
+
+## Verification and update evidence — 2026-10-18
 - `dl` refreshed the Playwright, playwright-mcp, and playwright-cli archives.
   It returned nonzero for an externally changed archlist export and unavailable
   GitHub wiki clones; repository fetches completed. The archlist was not adopted

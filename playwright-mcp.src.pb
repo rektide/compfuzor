@@ -55,21 +55,37 @@
             contextOptions:
               viewport: {width: 1356, height: 1356}
           outputDir: "{{VAR}}/output"
-      # Second server: branded Chrome (google-chrome) in its own headful
-      # profile. Google SSO fingerprint-rejects the patched Playwright
-      # Firefox at the email step even with webdriver masked (plugins and
-      # other build tells), while real Chrome passes through to the password
-      # step. Upstream MCP already launches Chromium with
-      # --disable-blink-features=AutomationControlled, so no masking init
-      # script is registered here. See doc/playwright/README.md.
+      # Chrome twin of the masking script: webdriver-only. Branded Chrome's
+      # plugins/mimeTypes/pdfViewerEnabled are already stock, so only the
+      # webdriver property needs masking (Google SSO blanket-rejects
+      # webdriver:true; see the notes under playwright-chrome.json and
+      # doc/playwright/README.md).
+      - name: automation-masking-chrome.js
       - name: playwright-chrome.json
         json:
           browser:
             browserName: chromium
             userDataDir: "{{VAR}}/profile-chrome"
+            # The guard arg contains the substring "--disable-blink-features"
+            # so the MCP's launch-config hook (which otherwise unconditionally
+            # pushes --disable-blink-features=AutomationControlled for
+            # browserName chromium when no arg already includes that
+            # substring) skips its push. The arg is NOT a real Chrome switch
+            # (different name), so Chrome ignores it and it is absent from
+            # Chromium's bad-flags list — the "unsupported command-line flag"
+            # infobar is keyed on the exact switch name "disable-blink-features"
+            # (chrome/browser/ui/startup/bad_flags_prompt.cc) and never fires.
+            # Without that flag Chrome 156 reports navigator.webdriver true
+            # under the CDP pipe, so automation-masking-chrome.js restores the
+            # regular-browser value in-page — the same architecture as the
+            # Firefox profile's parity masking.
+            initScript:
+              - "{{ETC}}/automation-masking-chrome.js"
             launchOptions:
               channel: chrome
               headless: false
+              args:
+                - --disable-blink-features-neutralized
             contextOptions:
               viewport: {width: 1356, height: 1356}
           outputDir: "{{VAR}}/output-chrome"
@@ -103,6 +119,13 @@
       step, so `etc/playwright-chrome.json` and `etc/mcp/playwright-chrome.json`
       deploy a second headful branded-Chrome server (`channel: chrome`, own
       profile at `{{VAR}}/profile-chrome`), which passes to the password step.
+      Upstream's MCP would launch Chromium with
+      `--disable-blink-features=AutomationControlled`, which Chrome flags with
+      the "unsupported command-line flag" infobar; the config instead passes a
+      substring guard arg (`--disable-blink-features-neutralized`, an ignored
+      non-switch) that makes the MCP skip its push, and masks
+      navigator.webdriver in-page through `etc/automation-masking-chrome.js`
+      (Chrome 156 reports true under the CDP pipe without the flag).
       Register the chrome record under its own server name (the collection
       name, `playwright-chrome`, replaces the old `etc/mcp-chrome.json` path).
       The MCP record carries the rendering session's display coordinates so

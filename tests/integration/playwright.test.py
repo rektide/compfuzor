@@ -97,11 +97,29 @@ def test_playwright_mcp() -> None:
         chrome_browser = json.loads(
             (deployment / "etc/playwright-chrome.json").read_text())["browser"]
         assert chrome_browser["browserName"] == "chromium"
-        assert chrome_browser["launchOptions"] == {"channel": "chrome", "headless": False}
+        assert chrome_browser["launchOptions"]["channel"] == "chrome"
+        assert chrome_browser["launchOptions"]["headless"] is False
+        # The guard arg contains the substring the MCP's launch hook looks
+        # for (so it skips pushing --disable-blink-features=AutomationControlled,
+        # which Chrome's bad-flags infobar names) without being that switch.
+        guard_args = chrome_browser["launchOptions"]["args"]
+        assert any("--disable-blink-features" in arg for arg in guard_args)
+        assert not any(arg.split("=")[0] == "--disable-blink-features"
+                       for arg in guard_args)
         assert chrome_browser["userDataDir"] == str(
             directory / "var/playwright-mcp-git/profile-chrome")
         assert chrome_browser["contextOptions"]["viewport"] == {"width": 1356, "height": 1356}
-        assert "initScript" not in chrome_browser
+        # Chrome masks webdriver in-page too (the neutralized flag leaves
+        # navigator.webdriver true under the CDP pipe), but webdriver only:
+        # branded Chrome's plugins surface is already stock.
+        assert chrome_browser["initScript"] == [
+            str(directory / "etc/playwright-mcp-git/automation-masking-chrome.js")]
+        chrome_masking = (directory / "etc/playwright-mcp-git/automation-masking-chrome.js").read_text()
+        assert "webdriver" in chrome_masking and "return false" in chrome_masking
+        assert "console.warn" in chrome_masking and "native-check" in chrome_masking
+        # webdriver-only: no redefinition of the already-stock surfaces.
+        for stock_key in ("plugins", "mimeTypes", "pdfViewerEnabled"):
+            assert f"Navigator.prototype, '{stock_key}'" not in chrome_masking
         assert json.loads((deployment / "etc/playwright-chrome.json").read_text())["outputDir"] == \
             str(directory / "var/playwright-mcp-git/output-chrome")
         render("playwright-mcp.src.pb", directory,
