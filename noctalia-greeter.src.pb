@@ -47,6 +47,7 @@
       - harfbuzz
       - libglvnd
       - libinput
+      - libjxl
       - librsvg
       - libwebp
       - libxkbcommon
@@ -80,6 +81,7 @@
       - libglib2.0-dev
       - libharfbuzz-dev
       - libinput-dev
+      - libjxl-dev
       - libpango1.0-dev
       - librsvg2-dev
       - libstb-dev
