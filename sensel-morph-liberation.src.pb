@@ -68,6 +68,14 @@
     UDEV_TRIGGERS:
       - subsystem: tty
         action: add
+    # Mutable per-device data: /var/lib/{{NAME}}/calibrations holds
+    # calibration_<serial>.json files (sole producer: the Processing
+    # calibrator). SENSEL_CALIBRATION points the bridge wrappers at the
+    # directory; upstream's loader picks by connected serial and fails loud
+    # on mismatch, so multiple Morphs can share it.
+    VAR_DIR: True
+    VAR_DIRS:
+      - calibrations
     # User-scope units, link-only (SYSTEMD_ENABLE: False on both roots):
     # a bridge starts only by explicit operator action -- `systemctl --user
     # start` or a deliberate `enable --now` -- never as an install side
@@ -114,6 +122,10 @@
     # never overrides) still wins.
     ENV:
       SENSEL_HOST: 127.0.0.1
+      # Bridge wrappers prepend --calibration "$SENSEL_CALIBRATION" when the
+      # directory exists and holds a calibration_*.json; explicit
+      # --calibration still wins, and an empty dir means uncalibrated.
+      SENSEL_CALIBRATION: "{{VARS_DIR}}/{{NAME}}/calibrations"
     BINS:
       # Global wrappers around the venv console scripts. The device-reading
       # ones carry the Linux --device shim; sensel_decode_pressure works on
@@ -128,13 +140,23 @@
           # Prepended, so explicit flags in "$@" still win.
           DEV=/dev/sensel-morph
           HOST="${SENSEL_HOST:-}"
+          CAL="${SENSEL_CALIBRATION:-}"
           for a in "$@"; do
             case "$a" in
               --device|--device=*) DEV= ;;
               --host|--host=*) HOST= ;;
+              --calibration|--calibration=*) CAL= ;;
             esac
           done
           [ -n "$DEV" ] && [ ! -e "$DEV" ] && DEV=
+          if [ -n "$CAL" ] && [ -d "$CAL" ]; then
+            _has_cal=0
+            for _f in "$CAL"/calibration_*.json; do _has_cal=1; break; done
+            [ "$_has_cal" = 0 ] && CAL=
+          else
+            CAL=
+          fi
+          if [ -n "$CAL" ]; then set -- --calibration "$CAL" "$@"; fi
           if [ -n "$HOST" ]; then set -- --host "$HOST" "$@"; fi
           if [ -n "$DEV" ]; then set -- --device "$DEV" "$@"; fi
           exec "$DIR/.venv/bin/sensel_morph_osc" "$@"
@@ -147,13 +169,23 @@
           # the caller chose one.
           DEV=/dev/sensel-morph
           HOST="${SENSEL_HOST:-}"
+          CAL="${SENSEL_CALIBRATION:-}"
           for a in "$@"; do
             case "$a" in
               --device|--device=*) DEV= ;;
               --host|--host=*) HOST= ;;
+              --calibration|--calibration=*) CAL= ;;
             esac
           done
           [ -n "$DEV" ] && [ ! -e "$DEV" ] && DEV=
+          if [ -n "$CAL" ] && [ -d "$CAL" ]; then
+            _has_cal=0
+            for _f in "$CAL"/calibration_*.json; do _has_cal=1; break; done
+            [ "$_has_cal" = 0 ] && CAL=
+          else
+            CAL=
+          fi
+          if [ -n "$CAL" ]; then set -- --calibration "$CAL" "$@"; fi
           if [ -n "$HOST" ]; then set -- --host "$HOST" "$@"; fi
           if [ -n "$DEV" ]; then set -- --device "$DEV" "$@"; fi
           exec "$DIR/.venv/bin/sensel_morph_ws" "$@"
@@ -206,6 +238,58 @@
       - name: sensel-watch.ts
         raw: True
         global: True
+      # Launcher for the checkout's Processing sketches (processing-java if
+      # installed, else the IDE binary, else install pointers) and the p5.js
+      # browser receiver. Not a URL service: the sketches are GUI apps; the
+      # only url-able view is p5js/ over the WS bridge.
+      - name: sensel-processing.sh
+        global: True
+        content: |
+          PROC="$DIR/repo/processing"
+          P5="$DIR/repo/p5js"
+          LIST="apps: osc (sensel_morph_osc_transmitter), receiver
+          (sensel_morph_osc_receiver), syphon
+          (sensel_morph_syphon_osc_transmitter, Processing 4.3 only), ws
+          (sensel_morph_websocket_transmitter), viewer
+          (sensel_morph_capture_viewer, offline recordings), calibrator
+          (sensel_morph_osc_calibrator). Also: p5 [v1|v2] opens the p5.js
+          browser receiver."
+          pick() {
+            case "$1" in
+              osc|osc_transmitter|sensel_morph_osc_transmitter) echo sensel_morph_osc_transmitter ;;
+              receiver|osc_receiver|sensel_morph_osc_receiver) echo sensel_morph_osc_receiver ;;
+              syphon|sensel_morph_syphon_osc_transmitter) echo sensel_morph_syphon_osc_transmitter ;;
+              ws|websocket_transmitter|sensel_morph_websocket_transmitter) echo sensel_morph_websocket_transmitter ;;
+              viewer|capture_viewer|sensel_morph_capture_viewer) echo sensel_morph_capture_viewer ;;
+              calibrator|cal|sensel_morph_osc_calibrator) echo sensel_morph_osc_calibrator ;;
+            esac
+          }
+          if [ "${1:-}" = p5 ]; then
+            ver="${2:-v1}"
+            case "$ver" in v1|v2) ;; *) echo "p5: expected v1 or v2" >&2; exit 1 ;; esac
+            systemctl --user is-active --quiet sensel-morph-ws || echo "hint: the receiver needs the WS bridge: systemctl --user start sensel-morph-ws" >&2
+            exec xdg-open "$P5/sensel_morph_ws_receiver_p5$ver/index.html"
+          fi
+          app="$(pick "${1:-}")"
+          if [ -z "$app" ] || [ ! -d "$PROC/$app" ]; then
+            echo "$LIST" >&2
+            exit 1
+          fi
+          case "$app" in
+            *_calibrator)
+              echo "hint: the calibrator listens on UDP 1560; feed it: sensel_morph_osc --pressure --pressure-res high --pressure-type uint16" >&2 ;;
+            *_osc_receiver|*_capture_viewer)
+              ;;
+            *)
+              echo "hint: this sketch opens the Morph itself; stop the units first: systemctl --user stop sensel-morph-osc sensel-morph-ws" >&2 ;;
+          esac
+          if command -v processing-java >/dev/null 2>&1; then
+            exec processing-java --sketch="$PROC/$app" --run
+          elif command -v processing >/dev/null 2>&1; then
+            exec processing "$PROC/$app"
+          fi
+          echo "Processing is not installed. Install 4.5.5 from https://processing.org/download (Syphon app: 4.3), then re-run; processing-java or the IDE both work." >&2
+          exit 1
     README: |
       # Sensel Morph Liberation
 
@@ -312,11 +396,12 @@
          (broad, varied directions; space clears a slot); Return computes
          gain and writes calibration_<serial>.json under the sketch's
          calibrations/<timestamp>/.
-      4. Copy that JSON into {{DIR}}/calibrations/ and verify:
-         `sensel_morph_osc --pressure --calibration {{DIR}}/calibrations`.
-         Make it permanent with a `systemctl --user edit` ExecStart override
-         appending the flag. Both bridges consume calibration (WS status
-         reports "calibrated": true).
+      4. Copy that JSON into $SENSEL_CALIBRATION
+         ({{VARS_DIR}}/{{NAME}}/calibrations; sudo may be needed for /var/lib).
+         Both bridges pick it up automatically on their next start -- the
+         wrappers pass --calibration whenever the dir holds a
+         calibration_*.json -- and the WS bridge then reports
+         "calibrated": true. An explicit --calibration flag always wins.
 
       Serial matching is strict (file device_serial AND filename serial must
       equal the connected device), so a shared calibrations/ dir safely
