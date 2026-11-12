@@ -183,6 +183,8 @@ def test_format_and_write_preserve_exact_arguments(install, tmp_path: Path) -> N
     mock(mock_bin, "systemd-repart", "printf '%s\\n' \"$*\" >>\"$MOCK_LOG\"; printf 'repart output\\n'")
     mock(mock_bin, "lsblk", "printf '%s\\n' \"${@: -1}\"")
     mock(mock_bin, "findmnt", "exit 1")
+    mock(mock_bin, "sfdisk", "exit 1")
+    mock(mock_bin, "losetup", "[ \"$1\" = -j ] || exit 1")
     target = tmp_path / "disk.img"; target.write_bytes(b"disk")
 
     previewed = run(
@@ -215,6 +217,8 @@ def test_write_rejects_modified_draft(install, tmp_path: Path) -> None:
     mock(mock_bin, "systemd-repart", "exit 0")
     mock(mock_bin, "lsblk", "printf '%s\n' \"${@: -1}\"")
     mock(mock_bin, "findmnt", "exit 1")
+    mock(mock_bin, "sfdisk", "exit 1")
+    mock(mock_bin, "losetup", "[ \"$1\" = -j ] || exit 1")
     target = tmp_path / "disk.img"; target.write_bytes(b"disk")
     previewed = run(cli, env, "format", str(target), "--date", "20260817")
     assert previewed.returncode == 0, previewed.stderr
@@ -230,6 +234,8 @@ def test_write_fails_closed_when_mount_check_errors(install, tmp_path: Path) -> 
     mock(mock_bin, "systemd-repart", "exit 0")
     mock(mock_bin, "lsblk", "printf '%s\n' \"${@: -1}\"")
     mock(mock_bin, "findmnt", "exit 2")
+    mock(mock_bin, "sfdisk", "exit 1")
+    mock(mock_bin, "losetup", "[ \"$1\" = -j ] || exit 1")
     target = tmp_path / "disk.img"; target.write_bytes(b"disk")
     previewed = run(cli, env, "format", str(target), "--date", "20260817")
     assert previewed.returncode == 0, previewed.stderr
@@ -244,6 +250,8 @@ def test_pivot_checks_source_and_renders_bdr_token(install, tmp_path: Path) -> N
     mock(mock_bin, "stat", f"if [ \"${{1:-}}\" = -f ]; then echo btrfs; else exec {real_stat} \"$@\"; fi")
     mock(mock_bin, "btrfs", "printf 'devid 1 size 1 path /dev/loop0\\n'")
     mock(mock_bin, "systemd-repart", "if [ \"${1:-}\" = --version ]; then echo 'systemd 261'; fi")
+    mock(mock_bin, "sfdisk", "exit 1")
+    mock(mock_bin, "losetup", "[ \"$1\" = -j ] || exit 1")
     target = tmp_path / "disk.img"; target.write_bytes(b"disk")
     source = tmp_path / "source"; source.mkdir()
     result = run(cli, env, "pivot", str(target), "--source", str(source))

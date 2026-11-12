@@ -273,6 +273,23 @@
         content: |
           #!/bin/sh
           exec /opt/compfuzor-toolkit/bin/node /opt/compress-tools/bin/status-fstab-options.ts "$@"
+      # Live-transfer helpers: the same bdr-* wrappers pivot-bdr.srv.pb
+      # installs, shipped at /usr/local/bin so a running desktop (whose root
+      # is single-device btrfs) can migrate itself onto the internal disk:
+      # bdr-preflight.sh -> BDR_CONFIRM=<disk> bdr-migrate.sh <disk>.
+      # Single source: files/pivot-bdr/bin/.
+      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/bdr-preflight.sh
+        content: "{{ lookup('file', '../../files/pivot-bdr/bin/bdr-preflight.sh') }}"
+        mode: "0755"
+      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/bdr-migrate.sh
+        content: "{{ lookup('file', '../../files/pivot-bdr/bin/bdr-migrate.sh') }}"
+        mode: "0755"
+      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/bdr-format.sh
+        content: "{{ lookup('file', '../../files/pivot-bdr/bin/bdr-format.sh') }}"
+        mode: "0755"
+      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/bdr-grub.sh
+        content: "{{ lookup('file', '../../files/pivot-bdr/bin/bdr-grub.sh') }}"
+        mode: "0755"
       - name: mkosi.images/disk/mkosi.extra/usr/local/bin/networkd-static.sh
         content: "{{ lookup('file', '../../files/mkosi/networkd-static.sh') }}"
         mode: "0755"
@@ -866,7 +883,11 @@
       Public guest commands are `repart`, `fstab-options`, and
       `status-fstab-options` under `/usr/local/bin`. Repart's compatible private
       entrypoint remains `/opt/repart-main/bin/repart`; its canonical definitions
-      remain tokenized for the target's future renders.
+      remain tokenized for the target's future renders. The toolkit also
+      ships the pivot-bdr live-transfer wrappers at `/usr/local/bin/bdr-*.sh`
+      (single source: `files/pivot-bdr/bin/`), so a running desktop can
+      migrate itself onto the internal disk — see pivot-bdr's README,
+      "live transfer from the mkosi desktop".
 
       The postinst installs mise, then official Node `{{MKOSI_TOOLKIT_NODE}}`
       into `/opt/compfuzor-toolkit/` (override via `MKOSI_TOOLKIT_NODE`). Wrappers

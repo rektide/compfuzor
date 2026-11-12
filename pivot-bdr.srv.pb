@@ -85,117 +85,22 @@
 
       # NOTE: no repart scripts or defs are embedded here — they live in the
       # shared instance at $REPART_DIR (default /opt/repart-main, see ENV).
-      # The bdr-* bins below are thin BDR-specific glue over that kit.
-
-      # Pre-flight: verify the source root is migratable by BDR.
+      # The bdr-* bins are thin BDR-specific glue over that kit, with a single
+      # source in files/pivot-bdr/bin/ — the same files ship inside the mkosi
+      # desktop toolkit (mkosi.toolkit), so a live desktop can migrate itself
+      # onto the internal disk. Edit the files, not rendered copies.
       - name: bdr-preflight.sh
-        content: |
-          # Confirm the running root is a single-device btrfs (BDR requires it)
-          # and that repart is new enough.
-          SRC="${BDR_SOURCE_MOUNT:-/}"
-          REPART="${REPART_DIR:-/opt/repart-main}"
-          [ -x "$REPART/bin/repart" ] || {
-            echo "Error: repart toolkit missing at $REPART (run repart.opt.pb)" >&2
-            exit 1
-          }
-
-          if ! stat -f -c %T "$SRC" | grep -q btrfs; then
-            echo "Error: $SRC is not btrfs (BlockDeviceReplace= is btrfs-only)" >&2
-            exit 1
-          fi
-
-          ndev="$(btrfs filesystem show "$SRC" 2>/dev/null | grep -c 'devid')"
-          if [ "$ndev" != "1" ]; then
-            echo "Error: $SRC btrfs has $ndev devices; BDR needs exactly 1" >&2
-            exit 1
-          fi
-
-          ver="$(systemd-repart --version | awk 'NR==1{print $2}')"
-          [ "$ver" -ge 261 ] || { echo "Error: systemd-repart $ver < 261" >&2; exit 1; }
-          echo "preflight OK: $SRC is single-device btrfs, repart $ver present" >&2
-          echo "source device: $(btrfs filesystem show "$SRC" | awk '/devid/{print $NF}')"
-
-      # The migration itself. DESTROYS everything on $BDR_DISK.
+        src: ../pivot-bdr/bin/bdr-preflight.sh
+        raw: true
       - name: bdr-migrate.sh
-        content: |
-          # Live-migrate the running btrfs root onto $BDR_DISK with a fresh GPT
-          # (grub-bios + root + 16G swap), no reboot.
-          #
-          # Usage: bdr-migrate.sh [disk]
-          set -eu
-          DISK="${1:-${BDR_DISK:-/dev/vda}}"
-          REPART="${REPART_DIR:-/opt/repart-main}"
-          TOKEN="${BDR_DATE_TOKEN:-@DATE@}"
-          DEFAULT_SUBVOL="${BDR_DEFAULT_SUBVOL:-}"
-          # stamp the run-time date into any tokened template
-          if case "$DEFAULT_SUBVOL" in *"$TOKEN"*) true ;; *) false ;; esac; then
-            DATE="${BDR_DATE:-$(date +%Y%m%d)}"
-            case "$DATE" in '' | *[!0-9]*) echo "Error: bad BDR_DATE '$DATE' (want YYYYMMDD)" >&2; exit 1 ;; esac
-            DEFAULT_SUBVOL="${DEFAULT_SUBVOL//$TOKEN/$DATE}"
-          fi
-          SRC="${BDR_SOURCE_MOUNT:-/}"
-
-          "{{BINS_DIR}}/bdr-preflight.sh"
-
-          export REPART_FLAVOR="${BDR_FLAVOR:-superbfowle}"
-          args=(pivot "$DISK" --source "$SRC" --swap "${BDR_SWAP_SIZE:-16G}")
-          [ -z "${BDR_ARCH:-}" ] || args+=(--arch "$BDR_ARCH")
-          [ -z "${BDR_DATE:-}" ] || args+=(--date "$BDR_DATE")
-          DRAFT="$("$REPART/bin/repart" "${args[@]}")"
-          echo "draft retained at $DRAFT" >&2
-          [ "${BDR_CONFIRM:-}" = "$DISK" ] || { echo "Set BDR_CONFIRM=$DISK to write $DRAFT" >&2; exit 1; }
-          "$REPART/bin/repart" write "$DRAFT" --confirm "$DISK"
-
-          # Online BDR can't set the default subvolume; btrfs-default does it:
-          # the (stamped) $DEFAULT_SUBVOL if set+present, else newest subvol
-          # under the root base, else a soft skip. Empty/absent DEFAULT_SUBVOL
-          # goes straight to newest — the toolkit owns the scheme.
-          set +e
-          "$REPART/bin/repart" btrfs-default "$SRC" "$DEFAULT_SUBVOL" >/dev/null 2>&1
-          rc=$?
-          set -e
-          case $rc in
-            0) : ;;
-            *) "$REPART/bin/repart" btrfs-default "$SRC" latest \
-                 || echo "note: no root-base subvol for flavor ${BDR_FLAVOR:-superbfowle}; skipping set-default" ;;
-          esac
-
-          echo "Migration done. Root now lives on $DISK. Install grub next:"
-          echo "  bdr-grub.sh $DISK"
-
-      # Install grub for BIOS/GPT (embeds into the 1MiB bios_grub partition).
-      - name: bdr-grub.sh
-        content: |
-          set -eu
-          DISK="${1:-${BDR_DISK:-/dev/vda}}"
-          if [ ! -d /sys/firmware/efi ]; then
-            grub-install --target=i386-pc --recheck "$DISK"
-          else
-            echo "warning: system is UEFI; this profile is BIOS/GPT only" >&2
-            exit 1
-          fi
-          update-grub
-          echo "grub installed to $DISK (BIOS/GPT)"
-
-      # Offline path: format a fresh disk OR image file from format.d.
+        src: ../pivot-bdr/bin/bdr-migrate.sh
+        raw: true
       - name: bdr-format.sh
-        content: |
-          # Lay down grub-bios + btrfs(@/@home) + swap on an empty target.
-          # Use for mkosi-style images or rescue-env formatting (NOT for the
-          # running root; that is bdr-migrate.sh).
-          #
-          # Usage: bdr-format.sh <disk-or-image>       (env: BDR_DATE=YYYYMMDD)
-          set -eu
-          TARGET="${1:?usage: bdr-format.sh <disk-or-image>}"
-          REPART="${REPART_DIR:-/opt/repart-main}"
-          export REPART_FLAVOR="${BDR_FLAVOR:-superbfowle}"
-          args=(format "$TARGET" --swap "${BDR_SWAP_SIZE:-16G}")
-          [ -z "${BDR_ARCH:-}" ] || args+=(--arch "$BDR_ARCH")
-          [ -z "${BDR_DATE:-}" ] || args+=(--date "$BDR_DATE")
-          DRAFT="$("$REPART/bin/repart" "${args[@]}")"
-          echo "draft retained at $DRAFT" >&2
-          [ "${BDR_CONFIRM:-}" = "$TARGET" ] || { echo "Set BDR_CONFIRM=$TARGET to write $DRAFT" >&2; exit 1; }
-          "$REPART/bin/repart" write "$DRAFT" --confirm "$TARGET"
+        src: ../pivot-bdr/bin/bdr-format.sh
+        raw: true
+      - name: bdr-grub.sh
+        src: ../pivot-bdr/bin/bdr-grub.sh
+        raw: true
 
       # De-identify a clone (e.g. after btrfs send|receive of an image).
       # Now a raw copy of the canonical files/mkosi/identity.sh (whose default
@@ -237,6 +142,10 @@
 
       ### bins (`bin/`)
 
+      Single source: [`files/pivot-bdr/bin/`](files/pivot-bdr/bin/) — the same
+      files also ship inside mkosi images via the shared toolkit (see "live
+      transfer from the mkosi desktop" below).
+
       | bin | what |
       |---|---|
       | `bdr-preflight.sh` | source is btrfs? single-device? repart >= 261? toolkit present? |
@@ -263,6 +172,27 @@
       the population); `DefaultSubvolume=` needs `--offline` — the opposite of
       BDR — so bdr-migrate sets the default subvolume through
       `repart btrfs-default`.
+
+      ## live transfer from the mkosi desktop
+
+      The mkosi desktop image ships the same bdr-* wrappers at
+      `/usr/local/bin` (via mkosi.toolkit, alongside the repart CLI). Boot the
+      desktop from removable media, then move the RUNNING install onto the
+      machine's internal disk:
+
+          bdr-preflight.sh                        # running root: btrfs, single-device, repart >= 261
+          BDR_CONFIRM=/dev/nvme0n1 bdr-migrate.sh /dev/nvme0n1
+          # BIOS/GPT target: bdr-grub.sh /dev/nvme0n1
+          # UEFI target: populate the fresh ESP (UKIs arrived in the moved
+          # /boot; bootctl/kernel-install from the new root)
+          reboot                                  # then remove the removable medium
+
+      "Unmount the root" is not a step, and that is the point: the replace
+      swaps the device-id under the live mount, so the moment it commits, the
+      running filesystem IS the internal disk and the removable medium is
+      redundant — you reboot off it rather than unmount. A flat root (no
+      dated subvols) skips set-default harmlessly. The systemd >= 261 gate
+      depends on the image's suite; preflight answers it definitively.
 
   tasks:
     - import_tasks: tasks/compfuzor.includes
