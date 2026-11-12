@@ -64,7 +64,7 @@
           # wrappers target; cu.usbmodem<serial> feeds upstream's
           # find_device() glob (macOS-style path), which
           # sensel_morph_capture_session -- no --device flag -- depends on.
-          KERNEL=="ttyACM[0-9]*", SUBSYSTEM=="tty", SUBSYSTEMS=="usb", ATTRS{idVendor}=="2c2f", ATTRS{idProduct}=="0003", MODE="0660", GROUP="dialout", TAG+="uaccess", SYMLINK+="sensel-morph cu.usbmodem%s{serial}"
+          KERNEL=="ttyACM[0-9]*", SUBSYSTEM=="tty", SUBSYSTEMS=="usb", ATTRS{idVendor}=="2c2f", ATTRS{idProduct}=="0003", MODE="0660", GROUP="dialout", TAG+="uaccess", SYMLINK+="sensel-morph cu.usbmodem%s{serial}", TAG+="systemd", ENV{SYSTEMD_ALIAS}="/dev/sensel-morph"
     UDEV_TRIGGERS:
       - subsystem: tty
         action: add
@@ -83,10 +83,17 @@
     # serial port, so only one bridge may hold /dev/sensel-morph at a time.
     # SENSEL_HOST reaches both via SYSTEMD_SERVICES_DEFAULT's
     # EnvironmentFile=-{{DIR}}/env (the ENV declared below).
+    # Designated-bridge lifecycle: the udev rule aliases the device unit as
+    # dev-sensel-morph.device (stable across kernel-node renames on replug),
+    # each bridge BindsTo it (unplug STOPS the daemon -- a stuck holder of a
+    # dead ttyACM* fd is exactly what silent survivors look like), and each
+    # bridge has a link-only .path unit that starts it when /dev/sensel-morph
+    # appears. Designation = which .path unit you enable (enable at most one;
+    # the path units Conflict so double-enablement cannot fight at runtime).
     SYSTEMD_SCOPE: user
     SYSTEMD_INSTALL: user
     SYSTEMD_USERMODE: True
-    SYSTEMD_ROOTS: [senselOscService, senselWsService]
+    SYSTEMD_ROOTS: [senselOscService, senselWsService, senselOscPath, senselWsPath]
     senselOscService:
       SYSTEMD_SERVICE: sensel-morph-osc
       SYSTEMD_ENABLE: False
@@ -94,6 +101,8 @@
         Description: Sensel Morph OSC bridge (pressure and contacts to UDP 1560)
         Documentation: https://github.com/CreativeInquiry/Sensel-Morph-Liberation
         ConditionPathExists: /dev/sensel-morph
+        BindsTo: dev-sensel\x2dmorph.device
+        After: dev-sensel\x2dmorph.device
         Conflicts: sensel-morph-ws.service
       SYSTEMD_SERVICES:
         ExecStart: "{{GLOBAL_BINS_DIR}}/sensel_morph_osc --pressure --contacts"
@@ -108,6 +117,8 @@
         Description: Sensel Morph WebSocket bridge (pressure raster, TCP 1561)
         Documentation: https://github.com/CreativeInquiry/Sensel-Morph-Liberation
         ConditionPathExists: /dev/sensel-morph
+        BindsTo: dev-sensel\x2dmorph.device
+        After: dev-sensel\x2dmorph.device
         Conflicts: sensel-morph-osc.service
       SYSTEMD_SERVICES:
         ExecStart: "{{GLOBAL_BINS_DIR}}/sensel_morph_ws --pressure"
@@ -115,6 +126,29 @@
         RestartSec: 3
       SYSTEMD_INSTALLS:
         WantedBy: default.target
+    # Plug-activation (kfreestyle2d path-unit precedent; covers both plug and
+    # login-with-pad-attached, which udev SYSTEMD_USER_WANTS misses). Link-only:
+    # enabling one designates that bridge.
+    senselOscPath:
+      SYSTEMD_PATH: sensel-morph-osc
+      SYSTEMD_ENABLE: False
+      SYSTEMD_UNITS:
+        Description: Start the Sensel Morph OSC bridge when the pad appears
+        Conflicts: sensel-morph-ws.path
+      SYSTEMD_PATHS:
+        PathExists: /dev/sensel-morph
+      SYSTEMD_INSTALLS:
+        WantedBy: paths.target
+    senselWsPath:
+      SYSTEMD_PATH: sensel-morph-ws
+      SYSTEMD_ENABLE: False
+      SYSTEMD_UNITS:
+        Description: Start the Sensel Morph WebSocket bridge when the pad appears
+        Conflicts: sensel-morph-osc.path
+      SYSTEMD_PATHS:
+        PathExists: /dev/sensel-morph
+      SYSTEMD_INSTALLS:
+        WantedBy: paths.target
     # SENSEL_HOST feeds --host wherever the tools take it: the OSC
     # destination (sensel_morph_osc) and the WebSocket bind (sensel_morph_ws).
     # The wrappers only apply it when no explicit --host was passed, so a
@@ -350,6 +384,27 @@
       (clean failure while unplugged) and inherit SENSEL_HOST from the unit's
       EnvironmentFile=-{{DIR}}/env. Adjust flags (labels, ports, frame
       content) with a `systemctl --user edit` ExecStart override.
+
+      ## Hot plug
+
+      The udev rule aliases the device unit as dev-sensel-morph.device —
+      stable across kernel-node renames on replug (ttyACM0 -> ttyACM1 ->
+      ...). Each bridge BindsTo it, so unplugging STOPS the daemon (a bridge
+      holding a dead fd cannot silently survive), and each bridge has a
+      link-only .path unit that starts it when /dev/sensel-morph appears.
+
+      The designated active bridge is whichever .path unit you enable —
+      enable at most one (the path units Conflict, so a double-enable cannot
+      fight at runtime; the last starter wins):
+
+          systemctl --user enable --now sensel-morph-osc.path  # designate OSC
+          systemctl --user disable sensel-morph-osc.path       # stand down
+          systemctl --user enable --now sensel-morph-ws.path   # switch to WS
+
+      With one designated: plug starts it, unplug stops it, replug restarts
+      it cleanly on whatever ttyACM* node the kernel picks, crashes restart
+      (Restart=on-failure), and ad-hoc `systemctl --user start` of either
+      bridge still works for one-off runs.
 
       ## Quick start
 
