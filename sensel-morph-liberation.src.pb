@@ -15,15 +15,24 @@
 # symlinked from ~/archive) and editable-installs python/ into it.
 #
 # Device access: the Morph enumerates as USB CDC ACM (VID:PID 2c2f:0003,
-# /dev/ttyACM*). 71-sensel-morph.rules (compfuzor-owned ETC_FILES + LINKS,
-# kfreestyle2d precedent) gives it dialout + uaccess and a stable
-# /dev/sensel-morph symlink. Upstream's find_device() only globs the macOS
-# /dev/cu.usbmodem* path, so on Linux --device is otherwise required; the
-# global command wrappers prepend --device /dev/sensel-morph when the
-# caller hasn't chosen a device and the symlink exists.
+# /dev/ttyACM*). 71-sensel-morph.rules (standard UDEV_RULES subsystem)
+# gives it dialout + uaccess and two stable names: /dev/sensel-morph (what
+# the wrappers target) and cu.usbmodem<serial> (what upstream's
+# find_device() globs -- the macOS-style path, which
+# sensel_morph_capture_session, having no --device flag, depends on).
+# The other tools take --device, and their wrappers prepend
+# /dev/sensel-morph when the caller hasn't chosen a device.
 #
 # Deploy after render: `sudo bin/install.sh` (pkgs + udev rule link), then
-# `sudo bin/apply-udev.sh` (reload rules + retrigger tty).
+# `sudo bin/apply-udev.sh` (reload rules + retrigger tty); `bin/install-user.sh`
+# links the user units.
+#
+# Units: sensel-morph-osc / sensel-morph-ws (user scope, link-only -- the
+# bridges are started deliberately, surface-dial precedent). They Conflict=
+# each other: the Morph is a single exclusive CDC serial port, so only one
+# bridge may hold /dev/sensel-morph at a time. SENSEL_HOST reaches them
+# through SYSTEMD_SERVICES_DEFAULT's EnvironmentFile=-{{DIR}}/env (declared
+# ENV), which the wrappers translate to --host.
 - hosts: all
   vars:
     TYPE: sensel-morph-liberation
@@ -43,27 +52,69 @@
       # pyusb (declared dep) dlopens libusb-1.0 at runtime; the tools
       # themselves talk pyserial over CDC ACM. Everything else wheels.
       - libusb-1.0-0
-    ETC_FILES:
+    UDEV_RULES:
       # 71- not 99-: the uaccess builtin consuming TAG+="uaccess" runs from
       # 73-seat-late.rules (kfreestyle2d note). Matches only sysfs attrs on
       # the tty's USB ancestry, so no earlier ordering needs.
       - name: 71-sensel-morph.rules
-        mode: "0644"
         content: |
           # Sensel Morph (2c2f:0003) CDC ACM callout: dialout + uaccess for
-          # the seated user, plus a stable name -- the kernel ttyACM0 node
-          # shifts with plug order.
-          KERNEL=="ttyACM[0-9]*", SUBSYSTEM=="tty", SUBSYSTEMS=="usb", ATTRS{idVendor}=="2c2f", ATTRS{idProduct}=="0003", MODE="0660", GROUP="dialout", TAG+="uaccess", SYMLINK+="sensel-morph"
-    LINKS:
-      - src: "{{ETC}}/71-sensel-morph.rules"
-        dest: /etc/udev/rules.d/71-sensel-morph.rules
-        scope: system
-        policy: replace
+          # the seated user, plus stable names -- the kernel ttyACM0 node
+          # shifts with plug order. /dev/sensel-morph is the name the
+          # wrappers target; cu.usbmodem<serial> feeds upstream's
+          # find_device() glob (macOS-style path), which
+          # sensel_morph_capture_session -- no --device flag -- depends on.
+          KERNEL=="ttyACM[0-9]*", SUBSYSTEM=="tty", SUBSYSTEMS=="usb", ATTRS{idVendor}=="2c2f", ATTRS{idProduct}=="0003", MODE="0660", GROUP="dialout", TAG+="uaccess", SYMLINK+="sensel-morph cu.usbmodem%s{serial}"
+    UDEV_TRIGGERS:
+      - subsystem: tty
+        action: add
+    # User-scope units, link-only (SYSTEMD_ENABLE: False on both roots):
+    # a bridge starts only by explicit operator action -- `systemctl --user
+    # start` or a deliberate `enable --now` -- never as an install side
+    # effect. The pair Conflict= each other: the Morph is one exclusive CDC
+    # serial port, so only one bridge may hold /dev/sensel-morph at a time.
+    # SENSEL_HOST reaches both via SYSTEMD_SERVICES_DEFAULT's
+    # EnvironmentFile=-{{DIR}}/env (the ENV declared below).
+    SYSTEMD_SCOPE: user
+    SYSTEMD_INSTALL: user
+    SYSTEMD_USERMODE: True
+    SYSTEMD_ROOTS: [senselOscService, senselWsService]
+    senselOscService:
+      SYSTEMD_SERVICE: sensel-morph-osc
+      SYSTEMD_ENABLE: False
+      SYSTEMD_UNITS:
+        Description: Sensel Morph OSC bridge (pressure and contacts to UDP 1560)
+        Documentation: https://github.com/CreativeInquiry/Sensel-Morph-Liberation
+        ConditionPathExists: /dev/sensel-morph
+        Conflicts: sensel-morph-ws.service
+      SYSTEMD_SERVICES:
+        ExecStart: "{{GLOBAL_BINS_DIR}}/sensel_morph_osc --pressure --contacts"
+        Restart: on-failure
+        RestartSec: 3
+      SYSTEMD_INSTALLS:
+        WantedBy: default.target
+    senselWsService:
+      SYSTEMD_SERVICE: sensel-morph-ws
+      SYSTEMD_ENABLE: False
+      SYSTEMD_UNITS:
+        Description: Sensel Morph WebSocket bridge (pressure raster, TCP 1561)
+        Documentation: https://github.com/CreativeInquiry/Sensel-Morph-Liberation
+        ConditionPathExists: /dev/sensel-morph
+        Conflicts: sensel-morph-osc.service
+      SYSTEMD_SERVICES:
+        ExecStart: "{{GLOBAL_BINS_DIR}}/sensel_morph_ws --pressure"
+        Restart: on-failure
+        RestartSec: 3
+      SYSTEMD_INSTALLS:
+        WantedBy: default.target
+    # SENSEL_HOST feeds --host wherever the tools take it: the OSC
+    # destination (sensel_morph_osc) and the WebSocket bind (sensel_morph_ws).
+    # The wrappers only apply it when no explicit --host was passed, so a
+    # per-invocation flag (or a caller-exported SENSEL_HOST, which envdefault
+    # never overrides) still wins.
+    ENV:
+      SENSEL_HOST: 127.0.0.1
     BINS:
-      - name: apply-udev.sh
-        content: |
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --subsystem-match=tty --action=add
       # Global wrappers around the venv console scripts. The device-reading
       # ones carry the Linux --device shim; sensel_decode_pressure works on
       # captured files and passes straight through.
@@ -73,28 +124,45 @@
           # Live USB reader + OSC broadcaster (default 127.0.0.1:1560).
           # Shim: upstream find_device() globs only macOS /dev/cu.usbmodem*;
           # default --device to the udev symlink unless the caller chose a
-          # device. Prepended, so an explicit --device in "$@" still wins.
+          # device. SENSEL_HOST ({{DIR}}/env) defaults --host the same way.
+          # Prepended, so explicit flags in "$@" still win.
           DEV=/dev/sensel-morph
-          for a in "$@"; do case "$a" in --device|--device=*) DEV= ;; esac; done
+          HOST="${SENSEL_HOST:-}"
+          for a in "$@"; do
+            case "$a" in
+              --device|--device=*) DEV= ;;
+              --host|--host=*) HOST= ;;
+            esac
+          done
           [ -n "$DEV" ] && [ ! -e "$DEV" ] && DEV=
-          [ -n "$DEV" ] && exec "$DIR/.venv/bin/sensel_morph_osc" --device "$DEV" "$@"
+          if [ -n "$HOST" ]; then set -- --host "$HOST" "$@"; fi
+          if [ -n "$DEV" ]; then set -- --device "$DEV" "$@"; fi
           exec "$DIR/.venv/bin/sensel_morph_osc" "$@"
       - name: sensel_morph_ws
         global: True
         content: |
           # Live USB reader + WebSocket broadcaster (default 127.0.0.1:1561)
-          # for the p5.js receivers. Same --device shim as sensel_morph_osc.
+          # for the p5.js receivers. Same --device shim as sensel_morph_osc;
+          # SENSEL_HOST ({{DIR}}/env) defaults the --host bind address unless
+          # the caller chose one.
           DEV=/dev/sensel-morph
-          for a in "$@"; do case "$a" in --device|--device=*) DEV= ;; esac; done
+          HOST="${SENSEL_HOST:-}"
+          for a in "$@"; do
+            case "$a" in
+              --device|--device=*) DEV= ;;
+              --host|--host=*) HOST= ;;
+            esac
+          done
           [ -n "$DEV" ] && [ ! -e "$DEV" ] && DEV=
-          [ -n "$DEV" ] && exec "$DIR/.venv/bin/sensel_morph_ws" --device "$DEV" "$@"
+          if [ -n "$HOST" ]; then set -- --host "$HOST" "$@"; fi
+          if [ -n "$DEV" ]; then set -- --device "$DEV" "$@"; fi
           exec "$DIR/.venv/bin/sensel_morph_ws" "$@"
       - name: sensel_morph_led
         global: True
         content: |
-          # 24-white-LED strip control: `info`, `set`, or pressure-reactive
-          # `mode glow|pulse|kitt|twinkle|columns|meter`. Same --device shim
-          # (prepended options stay legal before the subcommand).
+          # 24-white-LED strip control: `info` probe, or pressure-reactive
+          # `mode glow|pulse|kitt|twinkle|columns|meter` until Ctrl-C. Same
+          # --device shim (prepended options stay legal before the subcommand).
           DEV=/dev/sensel-morph
           for a in "$@"; do case "$a" in --device|--device=*) DEV= ;; esac; done
           [ -n "$DEV" ] && [ ! -e "$DEV" ] && DEV=
@@ -115,11 +183,9 @@
         content: |
           # stdin-driven recorder; JSONL commands like
           # {"label":"full","duration":10,"out_dir":"captures"} then quit.
-          # Same --device shim.
-          DEV=/dev/sensel-morph
-          for a in "$@"; do case "$a" in --device|--device=*) DEV= ;; esac; done
-          [ -n "$DEV" ] && [ ! -e "$DEV" ] && DEV=
-          [ -n "$DEV" ] && exec "$DIR/.venv/bin/sensel_morph_capture_session" --device "$DEV" "$@"
+          # No --device shim: upstream takes no --device flag here; it finds
+          # the Morph via its own cu.usbmodem* glob, served by the udev
+          # alias in 71-sensel-morph.rules.
           exec "$DIR/.venv/bin/sensel_morph_capture_session" "$@"
       - name: sensel_decode_pressure
         global: True
@@ -142,15 +208,50 @@
 
       The Morph enumerates as USB CDC ACM (VID:PID 2c2f:0003) at /dev/ttyACM*.
       The rendered 71-sensel-morph.rules (dialout + uaccess for the seated
-      user, stable symlink) is linked by install.sh:
+      user) creates two stable names: /dev/sensel-morph (used by the command
+      wrappers' --device default) and /dev/cu.usbmodem<serial> (upstream's
+      find_device() glob — sensel_morph_capture_session, which takes no
+      --device flag, resolves through it):
 
           sudo bash {{DIR}}/bin/install.sh       # pkgs + udev rule link
           sudo bash {{DIR}}/bin/apply-udev.sh    # reload rules + retrigger tty
           ls -l /dev/sensel-morph
 
-      Upstream's find_device() globs only macOS's /dev/cu.usbmodem*, so every
-      device-reading wrapper prepends --device /dev/sensel-morph unless you
-      pass your own --device (later flag wins) or the symlink is absent.
+      Upstream's find_device() globs only macOS's /dev/cu.usbmodem*, so the
+      wrappers of --device-taking tools prepend --device /dev/sensel-morph
+      unless you pass your own (later flag wins) or the symlink is absent;
+      sensel_morph_capture_session takes no --device and reaches the Morph
+      through the cu.usbmodem alias above.
+
+      ## Host
+
+      SENSEL_HOST ({{DIR}}/env, default 127.0.0.1) defaults --host for both
+      the OSC destination (sensel_morph_osc) and the WebSocket bind
+      (sensel_morph_ws); an explicit --host flag still wins. Expose the WS
+      bridge to LAN p5.js clients without editing the deployment:
+
+          SENSEL_HOST=0.0.0.0 sensel_morph_ws --pressure
+
+      The persistent default is the playbook's ENV declaration (re-render
+      regenerates {{DIR}}/env), or a one-off render with
+      `-e SENSEL_HOST=0.0.0.0`.
+
+      ## Units
+
+      Two link-only user units; install never enables them -- enabling a
+      bridge is a deliberate choice, and they Conflict= each other because
+      the Morph is a single exclusive serial port:
+
+          bash {{DIR}}/bin/install-user.sh
+          systemctl --user start sensel-morph-osc    # or sensel-morph-ws
+          systemctl --user enable --now sensel-morph-ws   # persistent pick
+
+      sensel-morph-osc broadcasts pressure+contacts over OSC (SENSEL_HOST,
+      port 1560); sensel-morph-ws serves the pressure raster over WebSocket
+      (SENSEL_HOST, port 1561). Both carry ConditionPathExists=/dev/sensel-morph
+      (clean failure while unplugged) and inherit SENSEL_HOST from the unit's
+      EnvironmentFile=-{{DIR}}/env. Adjust flags (labels, ports, frame
+      content) with a `systemctl --user edit` ExecStart override.
 
       ## Quick start
 
