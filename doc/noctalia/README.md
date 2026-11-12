@@ -25,8 +25,13 @@ scripts; this guide explains how those deployments fit together.
 
 **Default operational posture:** build/install the components, link the shell's
 user unit, then deliberately enable shell autostart after resolving competing
-desktop services. Greeter setup and display-manager cutover remain manual.
-Neither installation nor this guide silently switches the running desktop.
+desktop services. Greeter setup and display-manager cutover remain manual on
+**live hosts**; the mkosi image line is the exception — its provisioning ends
+with [`noctalia-greeter-dm.etc.pb`](/noctalia-greeter-dm.etc.pb), the named
+cutover playbook (greetd as the display manager via the Debian
+`display-manager.service` alias; vt 7 and `_greetd`, verified in QEMU
+2026-11-12, receipts in the kit README). Neither installation nor this guide
+silently switches a **running** desktop.
 
 ## 1. Pieces and ownership
 
