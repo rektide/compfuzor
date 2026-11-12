@@ -8,7 +8,7 @@ generated: { by: model:gpt6sol, at: 2026-11-12 }
 updated: { by: model:gpt6sol, at: 2026-11-12 }
 sources:
   - resource: opencode://ses_e2e7a0f5affey2JwnudAU7v203
-    title: Tag experiments, original design, and commissioned implementation of the operator-selected contract
+    title: Tag experiments, original design, commissioned implementation and local PoDoFo rollout
   - resource: opencode://ses_e2e9cc31bffenS73dI1VANB4TT
     title: Operator decisions on GIT_TAG syntax, follow-with-recovery policy, primary Git parity, and PoDoFo migration, conveyed through the parent
   - resource: /archive/src/repository/tag-pin.ts
@@ -17,6 +17,12 @@ sources:
     title: Independent GIT_TAG selection and early option validation
   - resource: /archive/test/repository/tag-pin.test.ts
     title: Selection, advertisement, environment and cancellation unit checks
+  - resource: /.test-agent/tagpins/podofo-render.log
+    title: Local PoDoFo render/build completion and tag-pin notice
+  - resource: /.test-agent/tagpins/podofo-artifacts.log
+    title: Source comparison, static libraries, OPT resolution and clean workspace evidence
+  - resource: /.test-agent/tagpins/verify-podofo.py
+    title: Read-only source and artifact verification, excluding Gitlink recursion
   - resource: /tasks/compfuzor/repo_jj_archive.tasks
     title: Runner invocation and notice collection
   - resource: /tasks/compfuzor/repo_git.tasks
@@ -690,5 +696,60 @@ cargo run --quiet --manifest-path ~/src/rekon/tool/rust/Cargo.toml -- \
   check --okf design/repo-jj-archive/tagpins0.gpt6sol.md archive/README.md
 ```
 
-PoDoFo's live deployment/build verification belongs to the following migration
-stage; no local rollout result is asserted by this implementation checkpoint.
+### PoDoFo live migration and build
+
+The local tag-first rollout completed after the core checks above. Inspection
+found `/usr/local/src/podofo-1.1.2/repo` vacant, so no occupied checkout was
+converted or removed. Retired inputs were moved, not deleted, under
+`/usr/local/src/podofo-1.1.2/retired-tarball-20261112/`: the old `src/`, tarball,
+and generated `bin/build.sh` / `bin/get-urls.sh`. Installed `include/` and `lib/`
+remained in place during cutover; CMake then installed the rebuilt libraries
+there. The existing `/opt/podofo-1.1.2` symlink was not redirected.
+
+```sh
+ansible-playbook podofo.src.pb --syntax-check
+# playbook: podofo.src.pb; exit 0
+
+ansible-playbook -i 'localhost,' -c local podofo.src.pb \
+  -e PKGS_BYPASS=True -e APT_BYPASS=True -e MODULES_BYPASS=True \
+  -e SYSTEMD_THUNK_BYPASS=True \
+  -e COMPFUZOR_REPO_JJ_RUNNER=/home/rektide/src/compfuzor/script/repo-jj-archive.ts
+# localhost: ok=108 changed=6 unreachable=0 failed=0 skipped=202 rescued=0 ignored=0
+
+node archive/src/repo-jj-archive.ts deploy --json \
+  --archive /home/rektide/archive/podofo/podofo \
+  --workspace /usr/local/src/podofo-1.1.2/repo \
+  --repo https://github.com/podofo/podofo --tag 1.1.2 --label podofo-1.1.2
+# {"changed":false,"notices":[]}
+
+python3 .test-agent/tagpins/verify-podofo.py
+# Tracked source comparison: identical=813 missing_from_old_archive=0 different=0
+# The working copy has no changes.
+```
+
+The release's peeled commit is
+`e91d8b727763724f3efd96c589c8033f4333c68c`. The workspace's empty child and
+retained pin both select it. The comparison checked file bytes and executable
+bits against the retired tarball source. Two Gitlinks (`extern/deps` and
+`extern/resources`) were explicitly **not recursively compared or initialized**;
+this is not a claim of submodule-content equivalence. The original local
+tarball's measured SHA-256 matched the bypy value recorded in the playbook.
+
+Build configuration evidence from `build/CMakeCache.txt` and target `flags.make`
+files: source is `DIR/repo`, install prefix is `DIR`, lib-only and static are
+enabled, and `-fPIC` is present for public/private/third-party static targets.
+Artifacts observed after the successful build/install:
+
+| Path | Observed result |
+|---|---|
+| `/usr/local/src/podofo-1.1.2/build` | Out-of-workspace CMake build directory. |
+| `/usr/local/src/podofo-1.1.2/lib/libpodofo.a` | 14,716,122 bytes. |
+| `/usr/local/src/podofo-1.1.2/lib/libpodofo_private.a` | 5,063,606 bytes. |
+| `/usr/local/src/podofo-1.1.2/lib/libpodofo_3rdparty.a` | 1,156,806 bytes. |
+| `/opt/podofo-1.1.2/include/podofo/podofo.h` | Resolves to the installed public header. |
+| `/opt/podofo-1.1.2` | Still resolves to `/usr/local/src/podofo-1.1.2`. |
+
+The existing `/usr/local/src/calibre-git/env` still declares
+`PODOFO_INC_DIR=/opt/podofo-1.1.2/include/podofo` and
+`PODOFO_LIB_DIR=/opt/podofo-1.1.2/lib`; both resolve. Calibre itself was not rebuilt
+by this task. No occupied-path or destructive-action question remained blocked.

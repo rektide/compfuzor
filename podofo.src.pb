@@ -13,12 +13,14 @@
 #   PODOFO_INC_DIR=/opt/podofo-1.1.2/include/podofo
 #   PODOFO_LIB_DIR=/opt/podofo-1.1.2/lib        (libpodofo.a)
 #
-# Why the release tarball instead of the repo lane: the pin is a tag, and the
-# jj archive lane resolves GIT_VERSION against bookmarks only
-# (archive/src/repository/deploy.ts; hex.src.pb's named-branch note), so a tag
-# cannot drive it. The tarball is the same artifact bypy fetches
-# (github.com/podofo/podofo archive/refs/tags/1.1.2.tar.gz,
-# sha256 d6ffe6fc173ac6d6e5b00f5cb9db01990cab1bdf7cc03bdeffce3013bc9ec63a).
+# Tag-first repo deployment: GIT_TAG selects the native jj remote tag and
+# keeps DIR/repo as a clean deployment workspace. The old GET_URLS/extraction
+# lane is retired; its bypy artifact remains provenance, not a Git checksum:
+# github.com/podofo/podofo archive/refs/tags/1.1.2.tar.gz,
+# sha256 d6ffe6fc173ac6d6e5b00f5cb9db01990cab1bdf7cc03bdeffce3013bc9ec63a.
+# Build artifacts live at DIR/build, outside the snapshotted repo workspace.
+# A later trunk experiment can drop GIT_TAG and set GIT_VERSION: master;
+# this deployment intentionally starts at the 1.1.2 release tag.
 #
 # Bump together with calibre's bypy pin when calibre.src.pb moves; INSTANCE
 # carries the version so a new pin lands at a new DIR rather than mutating a
@@ -27,10 +29,8 @@
   vars:
     TYPE: podofo
     INSTANCE: "1.1.2"
-    PODOFO_VERSION: "1.1.2"
-    GET_URLS:
-      - url: "https://github.com/podofo/podofo/archive/refs/tags/{{PODOFO_VERSION}}.tar.gz"
-        dest: "{{DIR}}/{{NAME}}.tar.gz"
+    REPO: https://github.com/podofo/podofo
+    GIT_TAG: "1.1.2"
     PKGS:
       - build-essential
       - cmake
@@ -54,22 +54,15 @@
       - name: build.sh
         run: true
         basedir: False
+        vars: [REPO_DIR]
         exec: |
-          TARBALL="$DIR/{{NAME}}.tar.gz"
-          SRC_DIR="$DIR/src"
-          [ -f "$TARBALL" ] || { echo "missing $TARBALL (run bin/get-urls.sh)" >&2; exit 1; }
-          if [ ! -f "$SRC_DIR/CMakeLists.txt" ]; then
-            rm -rf "$SRC_DIR"
-            mkdir -p "$SRC_DIR"
-            tar -xzf "$TARBALL" -C "$SRC_DIR" --strip-components=1
-          fi
-          cmake -S "$SRC_DIR" -B "$SRC_DIR/build" \
+          cmake -S "$REPO_DIR" -B "$DIR/build" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$DIR" \
             -DPODOFO_BUILD_LIB_ONLY=TRUE \
             -DPODOFO_BUILD_STATIC=TRUE \
             -DCMAKE_POSITION_INDEPENDENT_CODE=ON
-          cmake --build "$SRC_DIR/build" --parallel "$(nproc)"
-          cmake --install "$SRC_DIR/build"
+          cmake --build "$DIR/build" --parallel "$(nproc)"
+          cmake --install "$DIR/build"
   tasks:
     - import_tasks: tasks/compfuzor.includes
