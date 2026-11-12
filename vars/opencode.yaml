@@ -22,5 +22,12 @@ OPENCODE_PRIMARY_PASSWORDS_DIR: "{{ansible_user_dir}}/.config/opencode/secrets"
 # publisher explicitly select stomp to reapply proxy routing after each write.
 OPENCODE_BUS_PROXY_DISCOVERY: false
 OPENCODE_BUS_PROXY_SERVICE_MODE: cooperate
+# Client-side selective delivery switch: contributes
+# experimental.session_streaming to the managed cli config (opencode.src.pb
+# cli facet) when true. Selective delivery needs BOTH this switch and the
+# discovery routing above: routed-but-broadcast clients (switch off) get the
+# full firehose through the proxy exactly as before. Safe for direct/explicit
+# --server clients too — the origin serves the controlled feed natively.
+OPENCODE_BUS_PROXY_SESSION_STREAMING: false
 OPENCODE_DISCOVERY_METADATA: true
 OPENCODE_DISCOVERY_FILE: "{{ ansible_env.XDG_STATE_HOME | default(ansible_user_dir ~ '/.local/state', true) }}/opencode/service-local.json"

@@ -618,6 +618,13 @@
 
       Native proxy discovery is opt-in: run both this playbook and
       opencode-bus-proxy.src.pb with `-e OPENCODE_BUS_PROXY_DISCOVERY=true`.
+      Selective event delivery is a separate client-side opt-in: render with
+      `-e OPENCODE_BUS_PROXY_SESSION_STREAMING=true` to contribute
+      `experimental.session_streaming: true` to the managed cli config
+      (cli/facets/20-session-streaming.json; an empty facet when off). With
+      the switch on, clients declare interests on the controlled feed
+      instead of legacy broadcast — the event-feed overflow fix; without it,
+      proxied clients stay routed-but-broadcast.
       New server-reg source publishes OPENCODE_PROXY_URL as its contact and
       describes the original service/proxy URLs; the daemon defaults to
       cooperative enrichment. For older publishers, explicitly set
@@ -1020,6 +1027,20 @@
           keybinds:
             vimnav.tab.move.left: "alt+shift+h"
             vimnav.tab.move.right: "alt+shift+l"
+      # Bus-proxy selective delivery (Phase 4 payoff): with this on, clients
+      # declare interests on the controlled feed (/api/experimental/event)
+      # instead of legacy broadcast, so each TUI receives fragments only for
+      # open session families — the fix for the event-feed SubscriberOverflow
+      # reconnect storm. Authored as content, not json:, so the off state is
+      # a literal {} facet (json-deep-merge of {} is inert) — templated json
+      # booleans risk rendering as truthy strings.
+      - name: cli/facets/20-session-streaming.json
+        content: |
+          {%- if OPENCODE_BUS_PROXY_SESSION_STREAMING|bool %}
+          {"experimental": {"session_streaming": true}}
+          {%- else %}
+          {}
+          {%- endif %}
       #- name: agent/mcp-gathering.md
       #  content: |
       #    ---
