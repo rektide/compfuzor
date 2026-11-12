@@ -278,13 +278,17 @@ declare -A oc_args=()
 
 scan_processes() {
   oc_pids=(); oc_ppid=(); oc_args=()
+  # comm ^opencode catches TUIs (opencode, opencode-last, opencode-live) but
+  # must spare sibling daemons: opencode-bus-proxy (comm truncates to 15
+  # chars as "opencode-bus-prox") is a service, not a client — a stray
+  # record entry here gets TERM'd by kill.
   local pid ppid comm args
   while read -r pid ppid comm args; do
     [ -n "$pid" ] || continue
     oc_pids[$pid]=1
     oc_ppid[$pid]=$ppid
     oc_args[$pid]=${args:-}
-  done < <(ps -eo pid=,ppid=,comm=,args= 2>/dev/null | awk '$3 ~ /^opencode/ {print}' || true)
+  done < <(ps -eo pid=,ppid=,comm=,args= 2>/dev/null | awk '$3 ~ /^opencode/ && $3 !~ /^opencode-bus/ {print}' || true)
 }
 
 is_server_process() {
@@ -302,6 +306,12 @@ is_tui_argv() {
   # relaunched into its pane.
   local -a tok
   read -r -a tok <<<"$1"
+  # Drop argv[0] before parsing: ps args include the command name, and
+  # treating it as the first positional inverted every verdict — bare
+  # `opencode` (no slash) was rejected while `/usr/local/bin/opencode-*`
+  # daemons passed the directory test (2026-11-11: zero TUIs recorded,
+  # bus-proxy misrecorded as a client and TERM'd).
+  tok=("${tok[@]:1}")
   local i=0 n=${#tok[@]}
   while [ "$i" -lt "$n" ]; do
     case ${tok[$i]} in
@@ -309,6 +319,8 @@ is_tui_argv() {
       --server=*|--session=*|--prompt=*|--log-level=*|--completions=*) i=$((i + 1)) ;;
       --standalone|--print-logs|--wizard|--auto|--continue|-c) i=$((i + 1)) ;;
       --) return 1 ;;
+      # unambiguous non-TUI invocations: print-and-exit, never a session
+      --version|--help|-h|-V) return 1 ;;
       -*) i=$((i + 1)) ;;
       *)
         # first positional: the TUI takes a directory here, nothing else
