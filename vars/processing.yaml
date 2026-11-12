@@ -1,0 +1,20 @@
+# processing-java -- pinned release data.
+#
+# PROCESSING_VERSION/REVISION: the GitHub tag is processing-<rev>-<ver>;
+# assets live under
+#   https://github.com/processing/processing4/releases/download/processing-<rev>-<ver>/
+# Bump both together, update PROCESSING_ASSET_SHA256 from the release's
+# published asset digests, re-render (the 585MB archive lands in
+# DIR/src), and bin/install-processing-java.sh re-extracts.
+PROCESSING_VERSION: "4.5.7"
+PROCESSING_REVISION: "1435"
+# Asset arch fragment (release names): x86_64 -> x64, aarch64 -> aarch64.
+PROCESSING_ASSET_ARCH: "{{ 'aarch64' if ansible_architecture == 'aarch64' else 'x64' }}"
+PROCESSING_ASSET: "processing-{{PROCESSING_VERSION}}-linux-{{PROCESSING_ASSET_ARCH}}-portable.zip"
+PROCESSING_URL: "https://github.com/processing/processing4/releases/download/processing-{{PROCESSING_REVISION}}-{{PROCESSING_VERSION}}/{{PROCESSING_ASSET}}"
+# sha256 digests from the release's asset list (GitHub API `digest`).
+PROCESSING_ASSET_SHA256:
+  x64: b3f04e18f5b3012662663c49558bf05504fcfb7fc73db7e6f558196c00fe92e0
+  aarch64: 6aee8d8e8e111fd8d58bfc6c2838f9a62f6e1997ab4ef029c9414c8adaa27656
+# Resolved scalar for bins: the digest for THIS machine's asset arch.
+PROCESSING_ASSET_SHA: "{{ PROCESSING_ASSET_SHA256[PROCESSING_ASSET_ARCH] }}"
