@@ -35,10 +35,7 @@
 # `rust = 1` in mise.toml, which mise rejects as an integer. The overlay pin
 # matches the house nightly (2026-10-14 line) that builds zk; build-mise.sh
 # drops the excluded mise.toml symlink into the dev tree so cargo there and
-# the deployment share one toolchain. JAVA_BYPASS: vars/pkgs.yaml still
-# carries the legacy JAVA package list (oracle-java9), and include_defaults
-# fills it whenever PKGS load, tripping `JAVA is deftruthy` and routing a
-# java temurin pin into mise; the documented subsystem bypass disarms it.
+# the deployment share one toolchain.
 #
 # The play renders and builds; the install lane is deliberate (afk-dim /
 # gmellon flow): `sudo /usr/local/src/zooming-kittens-git/bin/install.sh`
@@ -61,6 +58,5 @@
     RUST_BIN: zk
     MISE_VERSIONS:
       rust: nightly-2026-10-14
-    JAVA_BYPASS: true
   tasks:
     - import_tasks: tasks/compfuzor.includes

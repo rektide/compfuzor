@@ -1418,9 +1418,6 @@ MEDIA_X:
   #- streamtuner2 # forky: removed from archive
   #- tunapie
   #- gnome-mpv # celluloid (MEDIA) supersedes
-JAVA:
-  - oracle-java9-installer
-  - oracle-java9-unlimited-jce-policy
 LLVM:
   - llvm-3.8
   - llvm-3.8-doc
