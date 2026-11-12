@@ -49,6 +49,21 @@
       - name: status-usage.sh
         helpers: False
         basedir: False
+      - name: verify-discovery.sh
+        # read-only post-cutover verification: health, record contact and
+        # retained origin identity, forwarded /api/info parity, controlled
+        # feed, journal contribution vs reconnect-storm signature, usage
+        # ratio. Exit 0 pass / 1 fail / 2 incomplete.
+        helpers: False
+        basedir: False
+      - name: cutover-discovery.sh
+        # one-command activation of discovery routing; self-escapes the
+        # opencode.service cgroup via systemd-run --user --scope (a plain
+        # detached runner dies with the unit's cgroup kill on origin
+        # restart), records/relaunches tmux pane clients itself, checks
+        # proxy port occupancy, then execs verify-discovery.sh.
+        helpers: False
+        basedir: False
       - name: build-proxy-env.sh
         # Both the render run lane (this bin precedes generated Rust bins)
         # and ordinary build.sh (identity/prepare before main) need ENV before Rust's
@@ -103,7 +118,9 @@
       interest PUTs are owned here, everything else is forwarded (WebSocket
       upgrades tunneled). Selective delivery additionally needs the client
       setting `experimental.session_streaming: true`; without it clients
-      broadcast exactly as before.
+      broadcast exactly as before. opencode.src.pb can contribute that
+      switch to the managed cli config — render both playbooks with
+      `-e OPENCODE_BUS_PROXY_SESSION_STREAMING=true` (see vars/opencode.yaml).
 
       Import this deployment's Zim contribution for endpoint metadata:
 
@@ -147,7 +164,9 @@
       its own prerequisite. With BINS_RUN_BYPASS=true the
       importer supplies the same prerequisite without building the daemon.
       This deployment contributes Zim material; it is not another Zim host.
-      Updating files does not refresh existing shells or restart the service.
+      Updating files does not refresh existing shells or restart a RUNNING
+      service — but install-user.sh enables units with `--now`, so a
+      STOPPED unit is started at install time.
 
       Opt in to ordinary native discovery (not a shell wrapper) by running
       this and opencode.src.pb with `-e OPENCODE_BUS_PROXY_DISCOVERY=true`.
@@ -194,17 +213,33 @@
           ansible-playbook -i 'localhost,' -c local opencode-bus-proxy.src.pb \
             -e OPENCODE_BUS_PROXY_DISCOVERY=true
           # 2. Install (user scope, both deployments; Zim for client metadata).
+          #    Note: install enables units with --now — a STOPPED unit is
+          #    STARTED by install (a running one is not restarted).
           /usr/local/src/opencode-git/bin/install-user.sh
           {{DIR}}/bin/install-user.sh
           ZIM_HOST_DIR=<zim-host> {{DIR}}/bin/install-zim-user.sh
-          # 3. Clients down first (discovery is build-stamped), then the
-          #    origin republishes with the proxy contact, then the proxy,
-          #    then clients back.
+          # 3+4. Cutover and verify in one command:
+          {{DIR}}/bin/cutover-discovery.sh          # --dry-run to rehearse
+
+      cutover-discovery.sh runs clients-down -> origin restart -> proxy
+      restart (with a port-occupancy precheck) -> clients-back -> verify,
+      in that order, because discovery is build-stamped. It owns client
+      record/relaunch itself (tmux panes with an opencode foreground +
+      cotail find-id), and it re-execs under `systemd-run --user --scope`
+      when invoked from inside opencode.service: that unit's restart kills
+      its whole cgroup and setsid does NOT escape a cgroup kill, so a
+      naive detached runner dies mid-sequence (2026-11-11 incident).
+      Everything is logged to
+      `{{OPENCODE_DISCOVERY_FILE|dirname}}/cutover-discovery.log`.
+      `{{DIR}}/bin/verify-discovery.sh` re-runs the post-cutover checks
+      alone at any time.
+
+      The equivalent manual sequence, for when the script cannot be used:
+
           /usr/local/src/opencode-git/bin/restart-clients.sh kill
           /usr/local/src/opencode-git/bin/restart.sh
           systemctl --user restart opencode-bus-proxy
           /usr/local/src/opencode-git/bin/restart-clients.sh relaunch
-          # 4. Verify: source health, the registration's contact, the ramp.
           curl -fsS -u "opencode:$(cat ~/.config/opencode/secrets/OPENCODE_PASSWORD)" \
             {{_bus_proxy_url}}/_bus/health
           cat ~/.local/state/opencode/service-local.json
@@ -212,14 +247,19 @@
 
       The origin's restart.sh only restarts the server; relaunching clients
       through restart-clients.sh keeps server and client builds matched,
-      which build-stamped discovery requires. An old origin publisher that
+      which build-stamped discovery requires — but verify its record step
+      actually recorded your clients before relying on its relaunch (this
+      build misrecords plain `opencode` TUIs; cutover-discovery.sh avoids
+      it). An old origin publisher that
       ignores OPENCODE_PROXY_URL needs the proxy playbook rendered with
       `-e OPENCODE_BUS_PROXY_SERVICE_MODE=stomp` instead of the cooperate
       default. Dated snapshot clients (opencode-last) dial the origin
       directly through their explicit --server and bypass the proxy.
       Selective event delivery additionally wants client
-      `experimental.session_streaming: true`; routed-but-broadcast clients
-      behave exactly as before. Rollback: rerender both playbooks without
+      `experimental.session_streaming: true` (contributed to the managed
+      cli config by rendering with
+      `-e OPENCODE_BUS_PROXY_SESSION_STREAMING=true`); routed-but-broadcast
+      clients behave exactly as before. Rollback: rerender both playbooks without
       the flag and restart both units — a graceful proxy stop restores only
       its exact last contributed record, and the origin's next publication
       reclaims the slot with its own contact.
