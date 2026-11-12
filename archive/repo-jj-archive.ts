@@ -2678,7 +2678,7 @@ const FailureImpl = function(failure) {
 };
 FailureImpl.prototype = FailureProto;
 /** @internal */
-const fail$7 = (failure) => new FailureImpl(failure);
+const fail$8 = (failure) => new FailureImpl(failure);
 /** @internal */
 const SuccessImpl = function(success) {
 	this.success = success;
@@ -3966,7 +3966,7 @@ const succeed$7 = succeed$8;
 * @category constructors
 * @since 4.0.0
 */
-const fail$6 = fail$7;
+const fail$7 = fail$8;
 /**
 * Checks whether a `Result` is a `Failure`.
 *
@@ -5726,7 +5726,7 @@ const causeInterrupt = (fiberId) => new CauseImpl([new Interrupt(fiberId)]);
 /** @internal */
 const findFail = (self) => {
 	const reason = self.reasons.find(isFailReason$1);
-	return reason ? succeed$7(reason) : fail$6(self);
+	return reason ? succeed$7(reason) : fail$7(self);
 };
 /** @internal */
 const findError = (self) => {
@@ -5734,12 +5734,12 @@ const findError = (self) => {
 		const reason = self.reasons[i];
 		if (reason._tag === "Fail") return succeed$7(reason.error);
 	}
-	return fail$6(self);
+	return fail$7(self);
 };
 /** @internal */
 const findDefect = (self) => {
 	const reason = self.reasons.find(isDieReason);
-	return reason ? succeed$7(reason.defect) : fail$6(self);
+	return reason ? succeed$7(reason.defect) : fail$7(self);
 };
 /** @internal */
 const hasInterrupts = (self) => self.reasons.some(isInterruptReason);
@@ -6168,7 +6168,7 @@ const succeed$6 = exitSucceed;
 /** @internal */
 const failCause$3 = exitFailCause;
 /** @internal */
-const fail$5 = exitFail;
+const fail$6 = exitFail;
 /** @internal */
 const sync$2 = /*#__PURE__*/ makePrimitive$1({
 	op: "Sync",
@@ -6206,7 +6206,7 @@ const failCauseSync$1 = (evaluate) => suspend$3(() => failCause$3(evaluate()));
 /** @internal */
 const die$2 = (defect) => exitDie(defect);
 /** @internal */
-const failSync = (error) => suspend$3(() => fail$5(error()));
+const failSync = (error) => suspend$3(() => fail$6(error()));
 /** @internal */
 const void_$2 = /*#__PURE__*/ succeed$6(void 0);
 /** @internal */
@@ -6217,7 +6217,7 @@ const try_$1 = (options) => {
 		try {
 			return succeed$6(evaluate());
 		} catch (err) {
-			return fail$5(catcher(err));
+			return fail$6(catcher(err));
 		}
 	});
 };
@@ -6228,7 +6228,7 @@ const tryPromise$1 = (options) => {
 	return callbackOptions(function(resume, signal) {
 		const failWithCatch = (cause) => {
 			try {
-				resume(fail$5(internalCall(() => catcher(cause))));
+				resume(fail$6(internalCall(() => catcher(cause))));
 			} catch (err) {
 				resume(die$2(err));
 			}
@@ -6525,7 +6525,7 @@ const exitIsSuccess = (self) => self._tag === "Success";
 /** @internal */
 const exitIsFailure = (self) => self._tag === "Failure";
 /** @internal */
-const exitFilterCause = (self) => self._tag === "Failure" ? succeed$7(self.cause) : fail$6(self);
+const exitFilterCause = (self) => self._tag === "Failure" ? succeed$7(self.cause) : fail$7(self);
 /** @internal */
 const exitVoid = /*#__PURE__*/ exitSucceed(void 0);
 /** @internal */
@@ -6624,7 +6624,7 @@ const catchTags$1 = /*#__PURE__*/ dual((args) => isEffect$1(args[0]), (self, cas
 	let keys;
 	return catchFilter$1(self, (e) => {
 		keys ??= Object.keys(cases);
-		return hasProperty(e, "_tag") && isString(e["_tag"]) && keys.includes(e["_tag"]) ? succeed$7(e) : fail$6(e);
+		return hasProperty(e, "_tag") && isString(e["_tag"]) && keys.includes(e["_tag"]) ? succeed$7(e) : fail$7(e);
 	}, (e) => cases[e["_tag"]](e), orElse);
 });
 /** @internal */
@@ -6648,7 +6648,7 @@ const ignore$1 = /*#__PURE__*/ dual((args) => isEffect$1(args[0]), (self, option
 });
 /** @internal */
 const result$1 = (self) => matchEager(self, {
-	onFailure: fail$6,
+	onFailure: fail$7,
 	onSuccess: succeed$7
 });
 /** @internal */
@@ -7679,7 +7679,7 @@ const fromReasons = causeFromReasons;
 * @category constructors
 * @since 2.0.0
 */
-const fail$4 = causeFail;
+const fail$5 = causeFail;
 /**
 * Creates a `Cause` containing a single `Die` reason with the
 * given defect.
@@ -7956,7 +7956,7 @@ const failCause$2 = exitFailCause;
 * @category constructors
 * @since 2.0.0
 */
-const fail$3 = exitFail;
+const fail$4 = exitFail;
 const void_$1 = exitVoid;
 /**
 * Checks whether an Exit is a Success.
@@ -9217,8 +9217,8 @@ const filterDone = (cause) => {
 	let hasFailure = false;
 	for (const reason of cause.reasons) if (isDoneFailure(reason)) done ??= reason.error;
 	else if (reason._tag !== "Interrupt") hasFailure = true;
-	if (done === void 0) return fail$6(cause);
-	return hasFailure ? fail$6(fromReasons(cause.reasons.filter((reason) => !isDoneFailure(reason)))) : succeed$7(done);
+	if (done === void 0) return fail$7(cause);
+	return hasFailure ? fail$7(fromReasons(cause.reasons.filter((reason) => !isDoneFailure(reason)))) : succeed$7(done);
 };
 /**
 * Filters a Cause to extract the leftover value from done errors.
@@ -9869,7 +9869,7 @@ const gen = gen$1;
 * @category constructors
 * @since 2.0.0
 */
-const fail$2 = fail$5;
+const fail$3 = fail$6;
 /**
 * Creates an `Effect` that represents a failure with a specific `Cause`.
 *
@@ -12033,11 +12033,11 @@ const logError = /*#__PURE__*/ logWithLevel("Error");
 const effectify = (fn, onError, onSyncError) => (...args) => callback$1((resume) => {
 	try {
 		fn(...args, (err, result) => {
-			if (err) resume(fail$2(onError ? onError(err, args) : err));
+			if (err) resume(fail$3(onError ? onError(err, args) : err));
 			else resume(succeed$3(result));
 		});
 	} catch (err) {
-		resume(onSyncError ? fail$2(onSyncError(err, args)) : die(err));
+		resume(onSyncError ? fail$3(onSyncError(err, args)) : die(err));
 	}
 });
 /**
@@ -14197,9 +14197,9 @@ const Arrays = class extends ASTNodeImpl {
 				if (options.errors === "all") {
 					if (state.issues) state.issues.push(issue);
 					else state.issues = [issue];
-				} else return fail$2(new Composite(ast, [issue], input, options));
+				} else return fail$3(new Composite(ast, [issue], input, options));
 			}
-			if (state.issues) return fail$2(new Composite(ast, state.issues, input, options));
+			if (state.issues) return fail$3(new Composite(ast, state.issues, input, options));
 			return succeed$2(state.output);
 		};
 		const parse = (input, options) => {
@@ -14232,7 +14232,7 @@ const Arrays = class extends ASTNodeImpl {
 		return (input, options) => {
 			if (input === missing) return missingExit;
 			try {
-				if (!Array.isArray(input)) return fail$2(new InvalidType(ast, input, options));
+				if (!Array.isArray(input)) return fail$3(new InvalidType(ast, input, options));
 				if (!elements) {
 					elements = ast.elements.map((ast) => ({
 						ast,
@@ -14279,7 +14279,7 @@ function stepArray(s, item, exit, i) {
 		if (s.options.errors === "all") {
 			if (s.issues) s.issues.push(issue);
 			else s.issues = [issue];
-		} else return fail$3(new Composite(s.ast, [issue], s.input, s.options));
+		} else return fail$4(new Composite(s.ast, [issue], s.input, s.options));
 	}
 }
 const parseArrayOptions = {
@@ -14300,7 +14300,7 @@ const wrapPropertyKeyIssue = (s, ast, key, exit) => {
 	if (s.options.errors === "all") {
 		if (s.issues) s.issues.push(pointer);
 		else s.issues = [pointer];
-	} else return fail$3(new Composite(ast, [pointer], s.input, s.options));
+	} else return fail$4(new Composite(ast, [pointer], s.input, s.options));
 };
 /**
 * floating point or integer, with optional exponent
@@ -14454,7 +14454,7 @@ const Objects = class extends ASTNodeImpl {
 			}) : void 0;
 			return fnUntracedEager(function* (input, options) {
 				if (input === missing) return missing;
-				if (!(typeof input === "object" && input !== null && !Array.isArray(input))) return yield* fail$2(new InvalidType(ast, input, options));
+				if (!(typeof input === "object" && input !== null && !Array.isArray(input))) return yield* fail$3(new InvalidType(ast, input, options));
 				compileMembers();
 				const record = input;
 				const out = {};
@@ -14482,7 +14482,7 @@ const Objects = class extends ASTNodeImpl {
 								if (state.issues) state.issues.push(issue);
 								else state.issues = [issue];
 								continue;
-							} else return yield* fail$2(new Composite(ast, [issue], input, options));
+							} else return yield* fail$3(new Composite(ast, [issue], input, options));
 						}
 					}
 				}
@@ -14510,7 +14510,7 @@ const Objects = class extends ASTNodeImpl {
 					const eff = parseIndexes(state, keyPairs, { concurrency });
 					if (eff) yield* eff;
 				}
-				if (state.issues) return yield* fail$2(new Composite(ast, state.issues, input, options));
+				if (state.issues) return yield* fail$3(new Composite(ast, state.issues, input, options));
 				return out;
 			});
 		};
@@ -14529,7 +14529,7 @@ const Objects = class extends ASTNodeImpl {
 		return (input, options) => {
 			if (input === missing) return missingExit;
 			if (options.errors === "all" || options.onExcessProperty !== void 0 || options.concurrency !== void 0 && resolveConcurrency(options.concurrency) !== 1) return (fallback ??= makeFallback())(input, options);
-			if (!(typeof input === "object" && input !== null && !Array.isArray(input))) return fail$2(new InvalidType(ast, input, options));
+			if (!(typeof input === "object" && input !== null && !Array.isArray(input))) return fail$3(new InvalidType(ast, input, options));
 			const props = compileMembers();
 			const record = input;
 			const out = {};
@@ -14603,7 +14603,7 @@ function stepProperty(s, p, exit) {
 			if (s.issues) s.issues.push(issue);
 			else s.issues = [issue];
 			return;
-		} else return fail$3(new Composite(s.ast, [issue], s.input, s.options));
+		} else return fail$4(new Composite(s.ast, [issue], s.input, s.options));
 	}
 }
 const parsePropertiesOptions = {
@@ -14874,7 +14874,7 @@ const Union$1 = class extends ASTNodeImpl {
 		return (input, options) => {
 			if (input === missing) return missingExit;
 			const candidates = getCandidates(input, ast.types, compileField !== void 0);
-			if (candidates.length === 0) return fail$2(new AnyOf(ast, [], input, options));
+			if (candidates.length === 0) return fail$3(new AnyOf(ast, [], input, options));
 			if (candidates.length === 1) {
 				const result = compile(candidates[0])(input, options);
 				if (result._tag === "Success") return result;
@@ -14892,12 +14892,12 @@ const Union$1 = class extends ASTNodeImpl {
 			const eff = parseUnion(state, candidates);
 			if (!eff) {
 				if (state.out) return state.out;
-				return fail$2(new AnyOf(ast, state.issues ?? [], input, options));
+				return fail$3(new AnyOf(ast, state.issues ?? [], input, options));
 			}
 			return flatMapEager(eff, (_) => {
 				if (state.out === sameExit) return succeed$3(input);
 				if (state.out) return state.out;
-				return fail$2(new AnyOf(ast, state.issues ?? [], input, options));
+				return fail$3(new AnyOf(ast, state.issues ?? [], input, options));
 			});
 		};
 	}
@@ -14947,7 +14947,7 @@ const Union$1 = class extends ASTNodeImpl {
 function failSingleUnionCandidate(ast, cause, input, options) {
 	const issue = getSchemaIssue(cause);
 	if (!issue) return failCause$2(cause);
-	return fail$3(new AnyOf(ast, [issue], input, options));
+	return fail$4(new AnyOf(ast, [issue], input, options));
 }
 const parseUnion = /*#__PURE__*/ iterateEager()({
 	onItem(s, ast) {
@@ -14962,7 +14962,7 @@ const parseUnion = /*#__PURE__*/ iterateEager()({
 		} else {
 			if (s.out && s.successes) {
 				s.successes.push(candidate);
-				return fail$3(new OneOf(s.ast, s.successes, s.input, s.options));
+				return fail$4(new OneOf(s.ast, s.successes, s.input, s.options));
 			}
 			s.out = exit;
 			if (s.successes) s.successes.push(candidate);
@@ -15399,14 +15399,14 @@ function fromConst(ast, value) {
 	return (input, options) => {
 		if (input === missing) return missingExit;
 		if (input === value) return succeed;
-		return fail$2(new InvalidType(ast, input, options));
+		return fail$3(new InvalidType(ast, input, options));
 	};
 }
 function fromRefinement(ast, refinement) {
 	return (input, options) => {
 		if (input === missing) return missingExit;
 		if (refinement(input)) return sameExit;
-		return fail$2(new InvalidType(ast, input, options));
+		return fail$3(new InvalidType(ast, input, options));
 	};
 }
 /** @internal */
@@ -15527,7 +15527,7 @@ function isJson(u) {
 	return isTree(u, isJsonLeaf);
 }
 /** @internal */
-const Json$1 = /*#__PURE__*/ new Declaration([], () => (input, ast, options) => isJson(input) ? sameExit : fail$2(new InvalidType(ast, input, options)), {
+const Json$1 = /*#__PURE__*/ new Declaration([], () => (input, ast, options) => isJson(input) ? sameExit : fail$3(new InvalidType(ast, input, options)), {
 	representation: {
 		id: "effect/schema/Json",
 		payload: null
@@ -15547,7 +15547,7 @@ function isStringTree(u) {
 	return isTree(u, isStringTreeLeaf);
 }
 /** @internal */
-const unknownToStringTree = /*#__PURE__*/ new Link(/* @__PURE__ */ new Declaration([], () => (input, ast, options) => isStringTree(input) ? sameExit : fail$2(new InvalidType(ast, input, options)), {
+const unknownToStringTree = /*#__PURE__*/ new Link(/* @__PURE__ */ new Declaration([], () => (input, ast, options) => isStringTree(input) ? sameExit : fail$3(new InvalidType(ast, input, options)), {
 	expected: "StringTree",
 	toCodecStringTree: () => void 0
 }), /*#__PURE__*/ passthrough());
@@ -15626,13 +15626,13 @@ function compile(ast, compile, compileField, base, specialize) {
 					const output = result === sameExit ? input : result[args];
 					if (input !== missing && output !== missing) {
 						const issues = collectIssues(encodingChecks, input, void 0, ast, options);
-						if (issues) result = fail$2(new Composite(ast, issues, input, options));
+						if (issues) result = fail$3(new Composite(ast, issues, input, options));
 					}
 				}
 			} else result = flatMap$1(result, (value) => {
 				if (input !== missing && value !== missing) {
 					const issues = collectIssues(encodingChecks, input, void 0, ast, options);
-					if (issues) return fail$2(new Composite(ast, issues, input, options));
+					if (issues) return fail$3(new Composite(ast, issues, input, options));
 				}
 				return succeed$3(value);
 			});
@@ -15643,12 +15643,12 @@ function compile(ast, compile, compileField, base, specialize) {
 					const value = result === sameExit ? input : result[args];
 					if (value === missing) return result;
 					const issues = collectIssues(checks, value, void 0, ast, options);
-					if (issues) result = fail$2(new Composite(ast, issues, value, options));
+					if (issues) result = fail$3(new Composite(ast, issues, value, options));
 				}
 			} else result = flatMap$1(result, (value) => {
 				if (value !== missing) {
 					const issues = collectIssues(checks, value, void 0, ast, options);
-					if (issues) return fail$2(new Composite(ast, issues, value, options));
+					if (issues) return fail$3(new Composite(ast, issues, value, options));
 				}
 				return succeed$3(value);
 			});
@@ -15891,7 +15891,7 @@ const mergeParseOptions = (options, overrideOptions) => overrideOptions ? {
 	...overrideOptions
 } : options;
 const getValue = (value) => {
-	if (value === missing) return fail$2(new InvalidValue$1());
+	if (value === missing) return fail$3(new InvalidValue$1());
 	return succeed$3(value);
 };
 /** @internal */
@@ -16829,7 +16829,7 @@ function getClassSchemaFactory(from, identifier, annotations) {
 		const isClassValue = (input) => input instanceof self || hasProperty(input, ClassTypeId);
 		const transformation = getClassTransformation(self);
 		return memo = decodeTo(make$17(new Declaration([from.ast], () => (input, ast, options) => {
-			return isClassValue(input) ? succeed$3(input) : fail$2(new InvalidType(ast, input, options));
+			return isClassValue(input) ? succeed$3(input) : fail$3(new InvalidType(ast, input, options));
 		}, {
 			identifier,
 			[CONSTRUCTOR_ANNOTATION_KEY]: ([from]) => ({
@@ -19706,7 +19706,7 @@ const transduce = /*#__PURE__*/ dual(2, (self, sink) => transformPull(self, (ups
 		}
 		return upstream;
 	}).pipe(catch_((error) => {
-		done$9 = fail$3(error);
+		done$9 = fail$4(error);
 		return done();
 	}));
 	const pull = map$5(suspend$2(() => sink.transform(upstreamWithLeftover, scope)), ([value, leftover_]) => {
@@ -19911,7 +19911,7 @@ const FileSystem = /*#__PURE__*/ Service("effect/FileSystem");
 const make$10 = (impl) => FileSystem.of({
 	...impl,
 	[TypeId$9]: TypeId$9,
-	exists: (path) => pipe(impl.access(path), as(true), catchTag("PlatformError", (e) => e.reason._tag === "NotFound" ? succeed$3(false) : fail$2(e))),
+	exists: (path) => pipe(impl.access(path), as(true), catchTag("PlatformError", (e) => e.reason._tag === "NotFound" ? succeed$3(false) : fail$3(e))),
 	readFileString: (path, encoding) => flatMap$1(impl.readFile(path), (_) => try_({
 		try: () => new TextDecoder(encoding).decode(_),
 		catch: (cause) => badArgument({
@@ -20417,7 +20417,7 @@ const make$9 = (impl) => {
 		randomULID: clockWith((clock) => succeed$3(ulidString(clock.currentTimeMillisUnsafe(), randomBytesUnsafe(10))))
 	});
 };
-const validateSize = (method, size) => Number.isSafeInteger(size) && size >= 0 ? succeed$3(size) : fail$2(badArgument({
+const validateSize = (method, size) => Number.isSafeInteger(size) && size >= 0 ? succeed$3(size) : fail$3(badArgument({
 	module: "Crypto",
 	method,
 	description: "size must be a non-negative safe integer"
@@ -21561,7 +21561,7 @@ const Choice = (choices) => {
 	const validChoices = choices.map(([key]) => format$1(key)).join(" | ");
 	const primitive = makePrimitive("Choice", (value) => {
 		if (choiceMap.has(value)) return succeed$3(choiceMap.get(value));
-		return fail$2(validChoices);
+		return fail$3(validChoices);
 	});
 	return Object.assign(primitive, { choiceKeys: choices.map(([key]) => key) });
 };
@@ -21982,8 +21982,8 @@ const Number$1 = (options) => {
 		decrementBy: 1,
 		precision: 2,
 		validate: (n) => {
-			if (n < opts.min) return fail$2(`${n} must be greater than or equal to ${opts.min}`);
-			if (n > opts.max) return fail$2(`${n} must be less than or equal to ${opts.max}`);
+			if (n < opts.min) return fail$3(`${n} must be greater than or equal to ${opts.min}`);
+			if (n > opts.max) return fail$3(`${n} must be less than or equal to ${opts.max}`);
 			return succeed$3(n);
 		},
 		...options
@@ -22020,8 +22020,8 @@ const Int = (options) => {
 		incrementBy: 1,
 		decrementBy: 1,
 		validate: (n) => {
-			if (n < opts.min) return fail$2(`${n} must be greater than or equal to ${opts.min}`);
-			if (n > opts.max) return fail$2(`${n} must be less than or equal to ${opts.max}`);
+			if (n < opts.min) return fail$3(`${n} must be greater than or equal to ${opts.min}`);
+			if (n > opts.max) return fail$3(`${n} must be less than or equal to ${opts.max}`);
 			return succeed$3(n);
 		},
 		...options
@@ -25242,7 +25242,7 @@ const makeCommand = (options) => {
 	const annotations = options.annotations ?? empty$3();
 	const globalFlags = options.globalFlags ?? [];
 	const subcommands = options.subcommands ?? [];
-	const handle = (input, commandPath) => isNotUndefined(options.handle) ? options.handle(input, commandPath) : fail$2(new ShowHelp({
+	const handle = (input, commandPath) => isNotUndefined(options.handle) ? options.handle(input, commandPath) : fail$3(new ShowHelp({
 		commandPath,
 		errors: []
 	}));
@@ -27155,7 +27155,7 @@ const runWith = (command, config) => {
 			onSome: (level) => make$28(MinimumLogLevel, level)
 		});
 		yield* provideContext(program, services);
-	}, catchFilter((error) => isCliError(error) && error._tag === "ShowHelp" ? succeed$7(error) : fail$6(error), (error) => andThen(showHelp(command, error, config.renderErrors !== false), fail$2(error))), catchFilter((error) => config.renderErrors !== false && isCliError(error) && error._tag === "UserError" ? succeed$7(error) : fail$6(error), (error) => andThen(showUserError(error), fail$2(error))), catchFilter((e) => isQuitError(e) ? succeed$7(e) : fail$6(e), (_) => interrupt$1));
+	}, catchFilter((error) => isCliError(error) && error._tag === "ShowHelp" ? succeed$7(error) : fail$7(error), (error) => andThen(showHelp(command, error, config.renderErrors !== false), fail$3(error))), catchFilter((error) => config.renderErrors !== false && isCliError(error) && error._tag === "UserError" ? succeed$7(error) : fail$7(error), (error) => andThen(showUserError(error), fail$3(error))), catchFilter((e) => isQuitError(e) ? succeed$7(e) : fail$7(e), (_) => interrupt$1));
 };
 //#endregion
 //#region node_modules/.pnpm/effect@4.0.0-rc.118/node_modules/effect/dist/process/ChildProcessSpawner.js
@@ -27571,7 +27571,7 @@ const pullIntoWritable = (options) => options.pull.pipe(flatMap$1((chunk) => {
 		});
 	});
 }) : identity, raceFirst(callback$1((resume) => {
-	const onError = (error) => resume(fail$2(options.onError(error)));
+	const onError = (error) => resume(fail$3(options.onError(error)));
 	options.writable.once("error", onError);
 	return sync$1(() => {
 		options.writable.off("error", onError);
@@ -27623,11 +27623,11 @@ const readableToPullUnsafe = (options) => {
 		latch.openUnsafe();
 	}
 	function onError(error) {
-		exit.current = fail$3(options.onError(error));
+		exit.current = fail$4(options.onError(error));
 		latch.openUnsafe();
 	}
 	function onEnd() {
-		exit.current = fail$3(Done());
+		exit.current = fail$4(Done());
 		latch.openUnsafe();
 	}
 	readable.on("readable", onReadable);
@@ -27637,7 +27637,7 @@ const readableToPullUnsafe = (options) => {
 		let item = options.readable.read(options.chunkSize);
 		if (item === null) {
 			if (exit.current) return exit.current;
-			if (readable.readableEnded) return fail$2(Done());
+			if (readable.readableEnded) return fail$3(Done());
 			latch.closeUnsafe();
 			return flatMap$1(latch.await, loop);
 		}
@@ -27846,7 +27846,7 @@ const layer$11 = /*#__PURE__*/ effect(ChildProcessSpawner, /* @__PURE__ */ gen(f
 		const deferred = makeUnsafe$5();
 		const handle = NodeChildProcess.spawn(command.command, command.args, spawnOptions);
 		handle.on("error", (error) => {
-			resume(fail$2(toPlatformError("spawn", error, command)));
+			resume(fail$3(toPlatformError("spawn", error, command)));
 		});
 		handle.on("exit", (...args) => {
 			doneUnsafe(deferred, succeed$5(args));
@@ -27861,7 +27861,7 @@ const layer$11 = /*#__PURE__*/ effect(ChildProcessSpawner, /* @__PURE__ */ gen(f
 	const killProcessGroup = (command, childProcess, signal) => {
 		if (globalThis.process.platform === "win32") return callback$1((resume) => {
 			taskkill(childProcess, (error) => {
-				if (error) resume(fail$2(toPlatformError("kill", toError(error), command)));
+				if (error) resume(fail$3(toPlatformError("kill", toError(error), command)));
 				else resume(void_);
 			});
 		});
@@ -27884,7 +27884,7 @@ const layer$11 = /*#__PURE__*/ effect(ChildProcessSpawner, /* @__PURE__ */ gen(f
 	const killProcess = (command, childProcess, signal) => suspend$2(() => {
 		if (!childProcess.kill(signal)) {
 			const error = new globalThis.Error("Failed to kill child process");
-			return fail$2(toPlatformError("kill", error, command));
+			return fail$3(toPlatformError("kill", error, command));
 		}
 		return void_;
 	});
@@ -27988,7 +27988,7 @@ const layer$11 = /*#__PURE__*/ effect(ChildProcessSpawner, /* @__PURE__ */ gen(f
 				const exitCode = flatMap$1(_await(exitSignal), ([code, signal]) => {
 					if (isNotNull(code)) return succeed$3(ExitCode(code));
 					const error = new globalThis.Error(`Process interrupted due to receipt of signal: '${signal}'`);
-					return fail$2(toPlatformError("exitCode", error, cmd));
+					return fail$3(toPlatformError("exitCode", error, cmd));
 				});
 				const kill = (options) => terminateProcessGroup(cmd, childProcess, exitSignal, options);
 				return makeHandle({
@@ -28120,7 +28120,7 @@ const toHashAlgorithm = (algorithm) => {
 		case "SHA-512": return "sha512";
 	}
 };
-const digest$1 = (algorithm, data) => try_({
+const digest$2 = (algorithm, data) => try_({
 	try: () => Uint8Array.from(NodeCrypto.createHash(toHashAlgorithm(algorithm)).update(data).digest()),
 	catch: (cause) => systemError({
 		module: "Crypto",
@@ -28153,7 +28153,7 @@ const digest$1 = (algorithm, data) => try_({
 */
 const layer$9 = /* @__PURE__ */ succeed$4(Crypto, /* @__PURE__ */ make$9({
 	randomBytes: NodeCrypto.randomBytes,
-	digest: digest$1
+	digest: digest$2
 }));
 //#endregion
 //#region node_modules/.pnpm/@effect+platform-node-shared@4.0.0-rc.118_effect@4.0.0-rc.118/node_modules/@effect/platform-node-shared/dist/NodeFileSystem.js
@@ -28287,7 +28287,7 @@ const makeFile = /*#__PURE__*/ (() => {
 		seek(offset, from) {
 			return suspend$2(() => {
 				const position = from === "start" ? offset : this.position + offset;
-				if (position < BigInt(0)) return fail$2(badArgument({
+				if (position < BigInt(0)) return fail$3(badArgument({
 					module: "FileSystem",
 					method: "seek",
 					description: "Cannot seek before the start of the file"
@@ -28326,7 +28326,7 @@ const makeFile = /*#__PURE__*/ (() => {
 						return some(dst);
 					});
 				} catch (cause) {
-					return fail$2(handleBadArgument("readAlloc")(cause));
+					return fail$3(handleBadArgument("readAlloc")(cause));
 				}
 			});
 		}
@@ -28351,7 +28351,7 @@ const makeFile = /*#__PURE__*/ (() => {
 			return suspend$2(() => {
 				const position = this.position;
 				return flatMap$1(this.append ? succeed$3(void 0) : positionToNumber(position, "writeAll"), (nodePosition) => flatMap$1(nodeWriteAll(this.fd, buffer, void 0, void 0, nodePosition), (bytesWritten) => {
-					if (bytesWritten === 0) return fail$2(systemError({
+					if (bytesWritten === 0) return fail$3(systemError({
 						module: "FileSystem",
 						method: "writeAll",
 						_tag: "WriteZero",
@@ -28392,11 +28392,11 @@ const readDirectory = (path, options) => tryPromise({
 const readFile$1 = (path) => callback$1((resume, signal) => {
 	try {
 		NFS.readFile(path, { signal }, (err, data) => {
-			if (err) resume(fail$2(handleErrnoException("FileSystem", "readFile")(err, [path])));
+			if (err) resume(fail$3(handleErrnoException("FileSystem", "readFile")(err, [path])));
 			else resume(succeed$3(data));
 		});
 	} catch (err) {
-		resume(fail$2(handleBadArgument("readFile")(err)));
+		resume(fail$3(handleBadArgument("readFile")(err)));
 	}
 });
 const readLink = /*#__PURE__*/ (() => {
@@ -28472,7 +28472,7 @@ const watchNode = (path, info, options) => callback((queue) => acquireRelease(sy
 		}
 	});
 	watcher.on("error", (error) => {
-		failCauseUnsafe(queue, fail$4(systemError({
+		failCauseUnsafe(queue, fail$5(systemError({
 			module: "FileSystem",
 			_tag: "Unknown",
 			method: "watch",
@@ -28493,11 +28493,11 @@ const writeFile$1 = (path, data, options) => callback$1((resume, signal) => {
 			flag: options?.flag,
 			mode: options?.mode
 		}, (err) => {
-			if (err) resume(fail$2(handleErrnoException("FileSystem", "writeFile")(err, [path])));
+			if (err) resume(fail$3(handleErrnoException("FileSystem", "writeFile")(err, [path])));
 			else resume(void_);
 		});
 	} catch (err) {
-		resume(fail$2(handleBadArgument("writeFile")(err)));
+		resume(fail$3(handleBadArgument("writeFile")(err)));
 	}
 });
 const makeFileSystem = /*#__PURE__*/ map$5(/*#__PURE__*/ serviceOption(WatchBackend), (backend) => make$10({
@@ -28754,7 +28754,7 @@ const layer$2 = /*#__PURE__*/ effect(Terminal, /*#__PURE__*/ (/* @__PURE__ */ fn
 		onSome: succeed$3
 	})), mapError(() => new QuitError({}))));
 	const display = (prompt) => uninterruptible(callback$1((resume) => {
-		stdout.write(prompt, (err) => isNullish(err) ? resume(void_) : resume(fail$2(badArgument({
+		stdout.write(prompt, (err) => isNullish(err) ? resume(void_) : resume(fail$3(badArgument({
 			module: "Terminal",
 			method: "display",
 			description: "Failed to write prompt to stdout",
@@ -29088,7 +29088,7 @@ const gitRead = (args, options) => spawnGit([
 * ref-store uses this for destination writes: sanitized inheritance plus its
 * deliberate env decides where the write lands.
 */
-const gitChecked = (args, options) => git$1(args, options).pipe(flatMap$1((result) => result.exitCode === 0 ? succeed$3(result.stdout) : fail$2(new GitError({
+const gitChecked = (args, options) => git$1(args, options).pipe(flatMap$1((result) => result.exitCode === 0 ? succeed$3(result.stdout) : fail$3(new GitError({
 	argv: args,
 	cwd: options?.cwd,
 	exitCode: result.exitCode,
@@ -29137,7 +29137,7 @@ function oid(value, format) {
 	if (!new RegExp(`^[0-9a-f]{${format === "sha1" ? 40 : 64}}$`).test(value)) invalid(`invalid ${format} object ID`);
 	return value;
 }
-function digest(value) {
+function digest$1(value) {
 	if (!/^[0-9a-f]{64}$/.test(value)) invalid("invalid SHA-256 digest");
 	return value;
 }
@@ -29255,7 +29255,7 @@ const shape = (fields) => (value, at) => {
 };
 const hash = (value, at) => {
 	str(value, at);
-	digest(value);
+	digest$1(value);
 };
 const path = (value, at) => {
 	str(value, at);
@@ -30923,6 +30923,9 @@ const REF_TEMPLATE = "name ++ \"\\t\" ++ if(remote,remote,\"-\") ++ \"\\t\" ++ i
 const COMMIT_TEMPLATE = "commit_id ++ \"\\t\" ++ empty ++ \"\\t\" ++ parents.map(|c| c.commit_id()).join(\",\") ++ \"\\t\" ++ conflict ++ \"\\n\"";
 const HEAD_TEMPLATE = "commit_id ++ \"\\n\"";
 const refKey = (name, remote) => `${name}\t${remote}`;
+/** Force kind selection: jj resolves tag symbols before same-named bookmarks. */
+const commitRev = (id) => `commit_id(${JSON.stringify(id)})`;
+const bookmarkRev = (name) => `bookmarks(exact:${JSON.stringify(name)})`;
 async function refs(dest, options, execution) {
 	const result = /* @__PURE__ */ new Map();
 	for (const line of lines(await jj([
@@ -30940,6 +30943,32 @@ async function refs(dest, options, execution) {
 			target: parts[2],
 			tracked: parts[3] === "true"
 		});
+	}
+	return result;
+}
+/** Native tags are a separate namespace; JSON names preserve literal punctuation. */
+async function tagRefs(dest, options, execution) {
+	const template = "json(name) ++ \"\\t\" ++ if(remote,json(remote),\"null\") ++ \"\\t\" ++ if(normal_target,normal_target.commit_id(),\"conflict\") ++ \"\\t\" ++ tracked ++ \"\\n\"";
+	const result = /* @__PURE__ */ new Map();
+	for (const line of lines(await jj([
+		"tag",
+		"list",
+		"--all-remotes",
+		"-T",
+		template
+	], dest, options, execution))) {
+		const parts = line.split("	");
+		if (parts.length !== 4) throw new Error(`malformed tag line: ${line}`);
+		const name = JSON.parse(parts[0]);
+		const remote = JSON.parse(parts[1]);
+		if (typeof name !== "string" || remote !== null && typeof remote !== "string") throw new Error(`malformed tag identity: ${line}`);
+		const ref = {
+			name,
+			remote: remote ?? "-",
+			target: parts[2],
+			tracked: parts[3] === "true"
+		};
+		result.set(refKey(ref.name, ref.remote), ref);
 	}
 	return result;
 }
@@ -31005,7 +31034,7 @@ function visibleHeads(repo) {
 			"-T",
 			"commit_id ++ \"\\n\""
 		], repo)).split("\n").filter((line) => line !== "");
-		if (heads.length > 512) return yield* fail$2(new CustodyError("inspection-failed", `jj visible heads exceed 512`));
+		if (heads.length > 512) return yield* fail$3(new CustodyError("inspection-failed", `jj visible heads exceed 512`));
 		return heads;
 	});
 }
@@ -31278,7 +31307,7 @@ function localHelpers(root) {
 				"^(filter\\.|core\\.fsmonitor$|core\\.hooksPath$)"
 			], root);
 			if (out.exitCode === 1) continue;
-			if (out.exitCode !== 0) return yield* fail$2(new CustodyError("inspection-failed", `${scope} helper config could not be inspected`));
+			if (out.exitCode !== 0) return yield* fail$3(new CustodyError("inspection-failed", `${scope} helper config could not be inspected`));
 			pairs.push(...yield* sync(() => parseConfigPairs(out.stdout)));
 		}
 		return pairs.filter(({ key, value }) => key !== "core.fsmonitor" || value !== "false").map(({ key }) => key);
@@ -31421,14 +31450,14 @@ function gitLfsCandidates(root, entries, revision) {
 			"--"
 		], root);
 		if (matches.exitCode === 1) return [];
-		if (matches.exitCode !== 0) return yield* fail$2(new CustodyError("inspection-failed", `LFS ${revision} grep failed`));
+		if (matches.exitCode !== 0) return yield* fail$3(new CustodyError("inspection-failed", `LFS ${revision} grep failed`));
 		const byPath = new Map(entries.filter(({ mode }) => mode !== "160000").map((entry) => [entry.path, entry]));
 		const names = yield* sync(() => parseNulPaths(matches.stdout));
-		if (names.length > BOUNDS.untracked) return yield* fail$2(new CustodyError("inspection-failed", `LFS ${revision} candidates exceed ${BOUNDS.untracked}`));
+		if (names.length > BOUNDS.untracked) return yield* fail$3(new CustodyError("inspection-failed", `LFS ${revision} candidates exceed ${BOUNDS.untracked}`));
 		const pointers = [];
 		for (const name of names) {
 			const path = revision === "HEAD" ? name.slice(5) : name;
-			if (revision === "HEAD" && !name.startsWith("HEAD:")) return yield* fail$2(new CustodyError("inspection-failed", "LFS HEAD grep returned an unexpected path"));
+			if (revision === "HEAD" && !name.startsWith("HEAD:")) return yield* fail$3(new CustodyError("inspection-failed", "LFS HEAD grep returned an unexpected path"));
 			const entry = byPath.get(path);
 			if (entry === void 0) continue;
 			const size = yield* git([
@@ -31436,16 +31465,16 @@ function gitLfsCandidates(root, entries, revision) {
 				"-s",
 				entry.blobOid
 			], root);
-			if (size.exitCode !== 0) return yield* fail$2(new CustodyError("inspection-failed", `LFS ${revision} blob size query failed`));
+			if (size.exitCode !== 0) return yield* fail$3(new CustodyError("inspection-failed", `LFS ${revision} blob size query failed`));
 			const length = yield* sync(() => Number(strictUtf8(size.stdout, "LFS blob size").trim()));
-			if (!Number.isSafeInteger(length) || length < 0) return yield* fail$2(new CustodyError("inspection-failed", "LFS blob size is invalid"));
+			if (!Number.isSafeInteger(length) || length < 0) return yield* fail$3(new CustodyError("inspection-failed", "LFS blob size is invalid"));
 			if (length > 1024) continue;
 			const blob = yield* git([
 				"cat-file",
 				"blob",
 				entry.blobOid
 			], root);
-			if (blob.exitCode !== 0) return yield* fail$2(new CustodyError("inspection-failed", `LFS ${revision} blob read failed`));
+			if (blob.exitCode !== 0) return yield* fail$3(new CustodyError("inspection-failed", `LFS ${revision} blob read failed`));
 			if (Buffer.from(blob.stdout.subarray(0, LFS_PROBE_BYTES)).equals(Buffer.from(LFS_POINTER_PREFIX))) pointers.push(path);
 		}
 		return pointers;
@@ -32274,7 +32303,7 @@ function probeSource(source, options) {
 			fingerprintFiles,
 			dirty
 		};
-	}).pipe(catchDefect((defect) => fail$2(defect instanceof CustodyError ? defect : new CustodyError("inspection-failed", `unexpected defect: ${String(defect)}`))));
+	}).pipe(catchDefect((defect) => fail$3(defect instanceof CustodyError ? defect : new CustodyError("inspection-failed", `unexpected defect: ${String(defect)}`))));
 }
 /** Read-only destination checks: clean worktree, declared origin, exact pre-state. */
 function probeDestination(dest, declaredRepo, sourceFormat) {
@@ -32509,7 +32538,7 @@ function probeDestination(dest, declaredRepo, sourceFormat) {
 			statusSha256,
 			indexSha256: indexBytes === null ? null : sha256(indexBytes)
 		};
-	}).pipe(catchDefect((defect) => fail$2(defect instanceof CustodyError ? defect : new CustodyError("inspection-failed", `unexpected defect: ${String(defect)}`))));
+	}).pipe(catchDefect((defect) => fail$3(defect instanceof CustodyError ? defect : new CustodyError("inspection-failed", `unexpected defect: ${String(defect)}`))));
 }
 //#endregion
 //#region archive/src/custody/inventory.ts
@@ -33971,7 +34000,7 @@ const sourceDriftOf = async (input, receipt, signal) => {
 //#endregion
 //#region archive/src/custody/apply.ts
 /** Append-only adoption orchestration. No source or destination worktree writes. */
-const fail = (code, detail) => {
+const fail$1 = (code, detail) => {
 	throw new CustodyError(code, detail);
 };
 const ready = (plan) => {
@@ -34023,14 +34052,14 @@ function receiptOf(plan, facts, bundle) {
 /** Reinspect exact immutable input and worktree/index/refs before proceeding. */
 function recheck(first, next, retry) {
 	const now = ready(next);
-	if (!same(first.source, now.source) || !same(first.proposedSnapshot, now.proposedSnapshot) || !same(first.pins, now.pins) || !same(first.cleanHeadPathReview, now.cleanHeadPathReview) || first.identity.legacyRealpathAtCapture !== now.identity.legacyRealpathAtCapture || first.identity.destinationRealpath !== now.identity.destinationRealpath) fail("source-drift", "source inventory or reviewed snapshot changed during apply");
+	if (!same(first.source, now.source) || !same(first.proposedSnapshot, now.proposedSnapshot) || !same(first.pins, now.pins) || !same(first.cleanHeadPathReview, now.cleanHeadPathReview) || first.identity.legacyRealpathAtCapture !== now.identity.legacyRealpathAtCapture || first.identity.destinationRealpath !== now.identity.destinationRealpath) fail$1("source-drift", "source inventory or reviewed snapshot changed during apply");
 	for (const key of [
 		"destinationWorktreeFingerprintSha256",
 		"destinationIndexSha256",
 		"selectedBranch",
 		"declaredRepo"
-	]) if (!same(first.baselines[key], now.baselines[key])) fail("destination-drift", `destination baseline changed during apply: ${key}`);
-	if (!retry && !same(first.baselines.destinationPreRefs, now.baselines.destinationPreRefs)) fail("destination-drift", "destination refs changed during apply");
+	]) if (!same(first.baselines[key], now.baselines[key])) fail$1("destination-drift", `destination baseline changed during apply: ${key}`);
+	if (!retry && !same(first.baselines.destinationPreRefs, now.baselines.destinationPreRefs)) fail$1("destination-drift", "destination refs changed during apply");
 }
 const mutation = (args, cwd, input, env) => gitChecked(args, {
 	cwd,
@@ -34117,30 +34146,30 @@ function mintReceipt(stageGitDir, receipt) {
 function precheck(refs, ref, pins) {
 	const desired = [ref, ...pins.map((pin) => pin.destinationRef)];
 	for (const name of desired) {
-		if (refs.has(name)) fail("occupied-namespace", `custody ref already exists: ${name}`);
-		for (const existing of refs.keys()) if (prefixConflict(name, existing)) fail("occupied-namespace", `custody ref prefix conflict: ${name} / ${existing}`);
+		if (refs.has(name)) fail$1("occupied-namespace", `custody ref already exists: ${name}`);
+		for (const existing of refs.keys()) if (prefixConflict(name, existing)) fail$1("occupied-namespace", `custody ref prefix conflict: ${name} / ${existing}`);
 	}
 	const label = ref.split("/")[3];
-	for (const old of [`refs/heads/harvest/${label}/head`, `refs/heads/harvest/${label}/working-copy`]) if (refs.has(old)) fail("occupied-namespace", `old harvest namespace occupied: ${old}`);
+	for (const old of [`refs/heads/harvest/${label}/head`, `refs/heads/harvest/${label}/working-copy`]) if (refs.has(old)) fail$1("occupied-namespace", `old harvest namespace occupied: ${old}`);
 }
 function assertObservedRefs(plan, actual) {
 	const observed = plan.baselines.destinationPreRefs.map(({ name, oid }) => [name, oid]);
-	if (!same(sortedRefPairs(observed), sortedRefPairs(actual))) fail("destination-drift", "destination refs changed since the read-only plan");
+	if (!same(sortedRefPairs(observed), sortedRefPairs(actual))) fail$1("destination-drift", "destination refs changed since the read-only plan");
 }
 /** The receipt's own refs are the only discounted entries on retry. */
 function retryRefsUnchanged(plan, original, current, commitOid) {
 	const expected = new Map([[original.receiptRef, commitOid], ...original.pins.map((pin) => [pin.destinationRef, pin.destinationOid])]);
 	const clean = new Map([...current].filter(([name]) => !expected.has(name)));
 	const baseline = new Map(original.baselines.destinationPreRefs.map(({ name, oid }) => [name, oid]));
-	if (!same(sortedRefPairs(clean), sortedRefPairs(baseline))) fail("destination-drift", "destination refs changed since original receipt");
+	if (!same(sortedRefPairs(clean), sortedRefPairs(baseline))) fail$1("destination-drift", "destination refs changed since original receipt");
 	const observed = plan.baselines.destinationPreRefs.map(({ name, oid }) => [name, oid]);
-	if (!same(sortedRefPairs(observed), sortedRefPairs(current))) fail("destination-drift", "destination ref observation changed");
+	if (!same(sortedRefPairs(observed), sortedRefPairs(current))) fail$1("destination-drift", "destination ref observation changed");
 }
 /** Fail closed until every independent proof passes; historical drift is diagnostic. */
 function verified(report) {
-	if (!report.custodyVerified || report.custodyFailures.length) fail("verification-failed", `independent custody verification failed: ${report.custodyFailures.map((i) => i.code).join(", ")}`);
-	if (report.sourceDrift !== "unchanged") fail("source-drift", `source changed or became uninspectable during apply: ${report.sourceDrift}`);
-	if (report.destinationDrift !== "unchanged") fail("destination-drift", `destination changed or became uninspectable during apply: ${report.destinationDrift}`);
+	if (!report.custodyVerified || report.custodyFailures.length) fail$1("verification-failed", `independent custody verification failed: ${report.custodyFailures.map((i) => i.code).join(", ")}`);
+	if (report.sourceDrift !== "unchanged") fail$1("source-drift", `source changed or became uninspectable during apply: ${report.sourceDrift}`);
+	if (report.destinationDrift !== "unchanged") fail$1("destination-drift", `destination changed or became uninspectable during apply: ${report.destinationDrift}`);
 	return report;
 }
 /** Promise adapters only around the existing legacy Promise-based seams. */
@@ -34155,15 +34184,15 @@ function proveExistingBundle(receipt, dest, scratchRoot) {
 		const intent = yield* fromPromise(async (signal) => {
 			const file = await open(join(dirname(bundlePath), INTENT_NAME), constants.O_RDONLY | constants.O_NOFOLLOW);
 			try {
-				if (!(await file.stat()).isFile()) fail("bundle-invalid", "existing intent is not a regular file");
+				if (!(await file.stat()).isFile()) fail$1("bundle-invalid", "existing intent is not a regular file");
 				return file.readFile({ signal });
 			} finally {
 				await file.close();
 			}
 		}, "bundle-invalid");
 		const expectedIntent = intentBytes(intentFacts(receipt, receipt.bundle));
-		if (!Buffer.from(intent).equals(Buffer.from(expectedIntent))) fail("different-receipt", "sealed original intent does not match existing receipt");
-		if (sha256(yield* fromPromise((signal) => readFile(bundlePath, { signal }), "bundle-invalid")) !== receipt.bundle.sha256) fail("bundle-invalid", "existing receipt bundle checksum mismatch");
+		if (!Buffer.from(intent).equals(Buffer.from(expectedIntent))) fail$1("different-receipt", "sealed original intent does not match existing receipt");
+		if (sha256(yield* fromPromise((signal) => readFile(bundlePath, { signal }), "bundle-invalid")) !== receipt.bundle.sha256) fail$1("bundle-invalid", "existing receipt bundle checksum mismatch");
 		const proof = yield* fromPromise((signal) => checkBundleRestoration({
 			bundlePath,
 			objectFormat: receipt.source.objectFormat,
@@ -34175,7 +34204,7 @@ function proveExistingBundle(receipt, dest, scratchRoot) {
 				paths: receipt.snapshot.paths
 			}
 		}, { signal }), "bundle-invalid");
-		if (!same(proof.verifiedHeads, receipt.bundle.verifiedHeads)) fail("bundle-invalid", "existing receipt bundle advertises different pin heads");
+		if (!same(proof.verifiedHeads, receipt.bundle.verifiedHeads)) fail$1("bundle-invalid", "existing receipt bundle advertises different pin heads");
 		return bundlePath;
 	});
 }
@@ -34194,7 +34223,7 @@ const applyAdoption = (input, testHooks = {}) => gen(function* () {
 	if (current.has(ref)) {
 		const original = yield* fromPromise((signal) => readReceipt(dest, ref, { signal }), "different-receipt");
 		const receipt = original.receipt;
-		if (original.receiptCommitOid !== current.get(ref)) fail("ref-race", "receipt ref changed while it was being read");
+		if (original.receiptCommitOid !== current.get(ref)) fail$1("ref-race", "receipt ref changed while it was being read");
 		retryRefsUnchanged(plan, receipt, current, original.receiptCommitOid);
 		const install = approveSameInputRetry(plan, receipt, original.receiptCommitOid, current);
 		const scratch = yield* fromPromise(() => mkdtemp(join(dirname(dest), ".compfuzor-verify-")), "inspection-failed");
@@ -34226,8 +34255,8 @@ const applyAdoption = (input, testHooks = {}) => gen(function* () {
 	precheck(current, ref, plan.pins);
 	const scratch = yield* fromPromise(() => mkdtemp(join(dirname(dest), ".compfuzor-stage-")), "inspection-failed");
 	const stage = yield* fromPromise((signal) => prepareSnapshot(stageRequest(plan, scratch), { signal }), "source-drift");
-	if (!same(stage.snapshot, plan.proposedSnapshot)) fail("source-drift", "private stage differs from the exact reviewed snapshot");
-	if (stage.snapshot !== null && !plan.pins.some(({ sourceKind, sourceOid }) => sourceKind === "working-copy" && sourceOid === stage.snapshot?.commitOid)) fail("invalid-input", "ready dirty plan has no exact working-copy pin");
+	if (!same(stage.snapshot, plan.proposedSnapshot)) fail$1("source-drift", "private stage differs from the exact reviewed snapshot");
+	if (stage.snapshot !== null && !plan.pins.some(({ sourceKind, sourceOid }) => sourceKind === "working-copy" && sourceOid === stage.snapshot?.commitOid)) fail$1("invalid-input", "ready dirty plan has no exact working-copy pin");
 	recheck(plan, yield* planAdoption(input), false);
 	const proven = yield* fromPromise((signal) => proveBundle(stage, plan.pins, { signal }), "bundle-invalid");
 	recheck(plan, yield* planAdoption(input), false);
@@ -34267,7 +34296,7 @@ const applyAdoption = (input, testHooks = {}) => gen(function* () {
 		receiptCommitOid: commitOid,
 		verification
 	};
-}).pipe(catchDefect((defect) => fail$2(defect instanceof CustodyError ? defect : new CustodyError("inspection-failed", `unexpected apply defect: ${String(defect)}`))));
+}).pipe(catchDefect((defect) => fail$3(defect instanceof CustodyError ? defect : new CustodyError("inspection-failed", `unexpected apply defect: ${String(defect)}`))));
 //#endregion
 //#region archive/src/cli/flags.ts
 /**
@@ -34360,7 +34389,7 @@ async function saveDisplacedTip(dest, branch, target, execution) {
 		"create",
 		name,
 		"-r",
-		target
+		commitRev(target)
 	], dest, void 0, execution);
 	return {
 		kind: "bookmark-created",
@@ -34474,6 +34503,24 @@ async function reconcile(dest, differences, execution) {
 	], dest, void 0, execution);
 }
 //#endregion
+//#region archive/src/repository/selection.ts
+/** GIT_VERSION is deliberately not a tag parser, and tag names do not split @. */
+function tagSelection(options) {
+	if (options.tag === void 0) return void 0;
+	if (options.version !== void 0 && options.version !== "HEAD") throw new Error("GIT_TAG/--tag and non-default GIT_VERSION/--branch are mutually exclusive; remove one");
+	if (options.tag.length === 0) throw new Error("GIT_TAG/--tag must be a nonempty Git tag name");
+	if (options.fetchScope === "all" || (options.untrack ?? "none") !== "none") throw new Error("GIT_TAG/--tag requires --fetch-scope selected and --untrack none; omit the overrides");
+	const remote = options.remote ?? "origin";
+	const url = declaredRemotes(options.repo, options.remotes).get(remote);
+	if (url === void 0) throw new Error(`selected remote '${remote}' is not declared`);
+	return {
+		kind: "tag",
+		name: options.tag,
+		remote,
+		url
+	};
+}
+//#endregion
 //#region archive/src/repository/snapshot.ts
 /**
 * Snapshot an archive worktree: materialize visible heads, then import
@@ -34490,6 +34537,237 @@ async function snapshot(dest, execution) {
 		dest,
 		conflicts
 	};
+}
+//#endregion
+//#region archive/src/repository/tag-pin.ts
+/** Release content pins: follow live movement, preserving displaced exact tips. */
+var TagPinError = class extends Error {
+	notice;
+	constructor(kind, message) {
+		super(`${kind}: ${message}`);
+		this.name = "TagPinError";
+		this.notice = {
+			kind,
+			message
+		};
+	}
+};
+const fail = (kind, message) => {
+	throw new TagPinError(kind, message);
+};
+const digest = (text) => createHash("sha256").update(text).digest("hex");
+const pinName = (workspace, selection) => `compfuzor/pin/${digest(workspace)}/${digest(`${selection.remote}\0${selection.name}`)}`;
+async function canonicalDestination(path) {
+	const absolute = resolve(path);
+	return await exists(absolute) ? realpath(absolute) : join(await canonicalDestination(dirname(absolute)), basename(absolute));
+}
+/** Transport credentials may survive; Git routing/config injection may not. */
+function tagTransportEnv(env = process.env) {
+	return Object.fromEntries([
+		"GIT_SSH_COMMAND",
+		"GIT_SSH",
+		"GIT_ASKPASS",
+		"GIT_TERMINAL_PROMPT"
+	].map((key) => [key, env[key]]));
+}
+async function validateTagName(name, execution) {
+	if ((await runPromise(git$1(["check-ref-format", `refs/tags/${name}`]), { signal: execution?.signal })).exitCode !== 0) fail("tag-pin-invalid", `GIT_TAG/--tag is not a legal Git tag name: ${JSON.stringify(name)}`);
+}
+/** ls-remote patterns are filtered again by exact ref identity; a cache is not proof. */
+function decodeAdvertisement(output, name) {
+	const wanted = `refs/tags/${name}`;
+	const entries = /* @__PURE__ */ new Map();
+	for (const line of output.trim().split("\n").filter(Boolean)) {
+		const [oid, ref, ...extra] = line.split("	");
+		if (extra.length || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(oid) || ref !== wanted && ref !== `${wanted}^{}` || entries.has(ref)) fail("tag-pin-invalid", `malformed or ambiguous advertisement for ${JSON.stringify(name)}`);
+		entries.set(ref, oid);
+	}
+	const object = entries.get(wanted);
+	if (object === void 0) return fail("tag-pin-missing", `remote does not advertise tag ${JSON.stringify(name)}`);
+	return {
+		object,
+		commit: entries.get(`${wanted}^{}`) ?? object
+	};
+}
+async function advertisedTag(selection, execution) {
+	const ref = `refs/tags/${selection.name}`;
+	const result = await runPromise(git$1([
+		"ls-remote",
+		"--exit-code",
+		"--tags",
+		"--",
+		selection.url,
+		ref,
+		`${ref}^{}`
+	], { env: tagTransportEnv() }), { signal: execution?.signal });
+	if (result.exitCode === 2) return fail("tag-pin-missing", `${selection.name}@${selection.remote} is missing upstream; cached tags are not evidence of existence`);
+	if (result.exitCode !== 0) return fail("tag-pin-transport", `cannot inspect ${selection.name}@${selection.remote} (git ls-remote exited ${result.exitCode}); check remote connectivity and authentication`);
+	return decodeAdvertisement(utf8Fatal(result.stdout), selection.name);
+}
+async function readPin(dest, name, execution) {
+	const available = await refs(dest, { readOnly: true }, execution);
+	if ([...available.values()].some((ref) => ref.name === name && ref.remote !== "-" && ref.remote !== "git" && ref.tracked)) return fail("tag-pin-invalid", `pin bookmark ${name} must not track a remote`);
+	const target = available.get(refKey(name, "-"))?.target;
+	if (target === "conflict") return fail("tag-pin-invalid", `pin bookmark ${name} is conflicted; resolve it deliberately`);
+	return target;
+}
+async function tagWork(dest, execution) {
+	await snapshot(dest, execution);
+	const work = await revision(dest, "@", execution);
+	if (!work.empty || work.conflict || work.parents.length !== 1) return fail("tag-pin-local-work", `${dest} has nonempty, conflicted or multi-parent @ (${work.commit}); preserve/rehome local work before deploying a release tag`);
+	return work;
+}
+/** dest is the existing deployment workspace, or archive only for initial creation. */
+async function prepareTagPin(options, identity, initial, execution) {
+	const selection = tagSelection(options);
+	await validateTagName(selection.name, execution);
+	const present = await exists(options.dest);
+	const pin = pinName(identity, selection);
+	const update = initial || options.update !== "false";
+	const urls = declaredRemotes(options.repo, options.remotes);
+	const differences = present ? await remoteDiff(options.dest, urls, execution, true) : [];
+	if (differences.some((diff) => diff.actual !== null) && !options.reconcileRemotes) throw mismatchError(options.dest, differences, options.repo, options.remotes);
+	if (present) await preflight(options.dest, { readOnly: true }, execution);
+	const previous = present ? await readPin(options.dest, pin, execution) : void 0;
+	const notices = [];
+	let changed = false;
+	if (!update) {
+		if (previous === void 0) return fail("tag-pin-unbound", `no retained pin for ${selection.name}@${selection.remote} in ${identity}; run once with --update true`);
+		if (differences.length) {
+			await reconcile(options.dest, differences, execution);
+			changed = true;
+		}
+		return {
+			selection,
+			pin,
+			previous,
+			commit: previous,
+			update,
+			changed,
+			notices
+		};
+	}
+	const advertised = await advertisedTag(selection, execution);
+	if (!present) {
+		await mkdir(dirname(options.dest), { recursive: true });
+		await jj([
+			"git",
+			"clone",
+			"--colocate",
+			"--remote",
+			selection.remote,
+			"--tag",
+			`exact:${JSON.stringify(selection.name)}`,
+			...options.depth === void 0 ? [] : ["--depth", options.depth],
+			"--",
+			selection.url,
+			options.dest
+		], dirname(options.dest), void 0, execution);
+		notices.push({
+			kind: "notice",
+			message: `cloned jj-colocated archive ${options.dest}`
+		});
+		changed = true;
+	}
+	const missingRemotes = present ? differences : await remoteDiff(options.dest, urls, execution, true);
+	if (missingRemotes.length) {
+		await reconcile(options.dest, missingRemotes, execution);
+		changed = true;
+	}
+	const before = (await tagRefs(options.dest, { readOnly: true }, execution)).get(refKey(selection.name, selection.remote));
+	await jj([
+		"--config",
+		"git.abandon-unreachable-commits=false",
+		"git",
+		"fetch",
+		"--remote",
+		`exact:${JSON.stringify(selection.remote)}`,
+		"--tag",
+		`exact:${JSON.stringify(selection.name)}`
+	], options.dest, void 0, execution);
+	const after = (await tagRefs(options.dest, { readOnly: true }, execution)).get(refKey(selection.name, selection.remote));
+	const checked = await advertisedTag(selection, execution);
+	if (advertised.object !== checked.object || advertised.commit !== checked.commit) return fail("tag-pin-raced", `${selection.name}@${selection.remote} changed during fetch; retry after stopping other writers`);
+	if (after === void 0 || after.target === "conflict" || after.target !== checked.commit) return fail("tag-pin-invalid", `${selection.name}@${selection.remote} did not resolve to the advertised single commit after fetch`);
+	if (before?.target !== after.target) changed = true;
+	return {
+		selection,
+		pin,
+		previous,
+		commit: after.target,
+		update,
+		changed,
+		notices
+	};
+}
+async function applyTagPin(dest, prepared, execution) {
+	const work = await tagWork(dest, execution);
+	if (!prepared.update && work.parents[0] !== prepared.commit) return fail("tag-pin-local-work", `${dest} is not on its retained release pin; --update false cannot switch its source`);
+	if (prepared.previous !== void 0 && work.parents[0] !== prepared.previous && work.parents[0] !== prepared.commit) {
+		const prefix = prepared.pin.slice(0, prepared.pin.lastIndexOf("/") + 1);
+		if (![...(await refs(dest, { readOnly: true }, execution)).values()].some((ref) => ref.remote === "-" && ref.name.startsWith(prefix) && ref.target === work.parents[0])) return fail("tag-pin-local-work", `${dest} has an empty @ on an unrecognized local base ${work.parents[0]}; preserve/rehome that work before selecting a release`);
+	}
+	if (await readPin(dest, prepared.pin, execution) !== prepared.previous) return fail("tag-pin-raced", `pin ${prepared.pin} changed during deployment; inspect and retry`);
+	const notices = [...prepared.notices];
+	let changed = prepared.changed;
+	if (prepared.previous !== void 0 && prepared.previous !== prepared.commit) {
+		const saved = await saveDisplacedTip(dest, `tag-${prepared.selection.remote}-${prepared.selection.name}`, prepared.previous, execution);
+		notices.push({
+			...saved,
+			message: `saved displaced tag target ${prepared.previous} as ${saved.name}`
+		});
+		notices.push({
+			kind: "tag-pin-moved",
+			name: prepared.selection.name,
+			target: prepared.commit,
+			message: `${prepared.selection.name}@${prepared.selection.remote}: ${prepared.previous} -> ${prepared.commit}; previous release retained as ${saved.name}`
+		});
+	}
+	if (work.parents[0] !== prepared.commit) {
+		if ((await tagWork(dest, execution)).commit !== work.commit) return fail("tag-pin-local-work", `${dest} changed while preserving the previous release; inspect local work before retrying`);
+		await jj(["new", commitRev(prepared.commit)], dest, void 0, execution);
+		changed = true;
+		if (prepared.previous === prepared.commit) notices.push({
+			kind: "tag-pin",
+			name: prepared.selection.name,
+			target: prepared.commit,
+			message: `selected retained ${prepared.selection.name}@${prepared.selection.remote} at ${prepared.commit} in ${dest} (${prepared.pin})`
+		});
+	}
+	if (prepared.previous !== prepared.commit) {
+		await jj([
+			"bookmark",
+			prepared.previous === void 0 ? "create" : "set",
+			...prepared.previous === void 0 ? [] : ["-B"],
+			"-r",
+			commitRev(prepared.commit),
+			prepared.pin
+		], dest, void 0, execution);
+		changed = true;
+		if (prepared.previous === void 0) notices.push({
+			kind: "tag-pin",
+			name: prepared.selection.name,
+			target: prepared.commit,
+			message: `pinned ${prepared.selection.name}@${prepared.selection.remote} at ${prepared.commit} in ${dest} (${prepared.pin})`
+		});
+	}
+	const final = await revision(dest, "@", execution);
+	if (!final.empty || final.conflict || final.parents.length !== 1 || final.parents[0] !== prepared.commit) return fail("tag-pin-local-work", `${dest} changed during release selection; inspect working copy before building`);
+	return {
+		changed,
+		notices
+	};
+}
+async function refreshTag(options, execution) {
+	options = {
+		...options,
+		dest: resolve(options.dest)
+	};
+	const initial = !await exists(options.dest);
+	if (!initial && (!await isDirectory$1(join(options.dest, ".jj")) || !await exists(join(options.dest, ".git")))) throw new Error(`${options.dest} is not a jj-colocated checkout; prepare it separately before selecting a tag`);
+	if (!initial) await tagWork(options.dest, execution);
+	const prepared = await prepareTagPin(options, await canonicalDestination(options.dest), initial, execution);
+	return applyTagPin(options.dest, prepared, execution);
 }
 //#endregion
 //#region archive/src/repository/refresh.ts
@@ -34518,6 +34796,11 @@ function validateRefreshOptions(options) {
 async function refreshArchive(options, execution) {
 	const { dest, repo, remotes: remotesArg, label, reconcileRemotes } = options;
 	validateRefreshOptions(options);
+	const selectedTag = tagSelection(options);
+	if (selectedTag) {
+		await validateTagName(selectedTag.name, execution);
+		return refreshTag(options, execution);
+	}
 	const update = options.update ?? "true";
 	const fetchScope = options.fetchScope ?? "all";
 	const untrack = options.untrack ?? "none";
@@ -34720,14 +35003,14 @@ async function refreshArchive(options, execution) {
 			"-r",
 			"@",
 			"-d",
-			base
+			bookmarkRev(base)
 		], dest, void 0, execution);
 		else {
 			if (empty && current.commit !== work) await harvest$1("head", work);
 			await jj([
 				"new",
 				"@",
-				base
+				bookmarkRev(base)
 			], dest, void 0, execution);
 		}
 		changed = true;
@@ -34792,6 +35075,11 @@ const gitWorktreeBelongsTo = async (archive, workspace) => {
 	return pointer.startsWith("gitdir: ") && (await realpath(resolve(workspace, pointer.slice(8)))).startsWith(`${await realpath(`${archive}/.git`)}/worktrees/`);
 };
 async function deployWorkspace(options, execution) {
+	const selectedTag = tagSelection(options);
+	if (selectedTag) {
+		validateRefreshOptions(options);
+		await validateTagName(selectedTag.name, execution);
+	}
 	const archive = resolve(options.archive);
 	const workspace = resolve(options.workspace);
 	const archiveEntry = await archiveEntryAt(archive);
@@ -34819,14 +35107,19 @@ async function deployWorkspace(options, execution) {
 		changed: false,
 		notices: []
 	};
-	if (!archiveEntry) createdArchive = await refreshArchive({
+	if (!archiveEntry && !selectedTag) createdArchive = await refreshArchive({
 		...options,
 		dest: archive
 	}, execution);
-	else if (!options.reconcileRemotes) {
+	else if (archiveEntry && !options.reconcileRemotes) {
 		const differences = await remoteDiff(archive, declaredRemotes(options.repo, options.remotes), execution, true);
 		if (differences.some((difference) => difference.actual !== null)) throw mismatchError(archive, differences, options.repo, options.remotes);
 	}
+	if (selectedTag && existing) await tagWork(workspace, execution);
+	const preparedTag = selectedTag ? await prepareTagPin({
+		...options,
+		dest: existing ? workspace : archive
+	}, actualWorkspace, !existing, execution) : void 0;
 	if (addGitWorktree) {
 		await jj([
 			"git",
@@ -34836,20 +35129,24 @@ async function deployWorkspace(options, execution) {
 		if (!await gitWorktreeBelongsTo(archive, workspace)) throw new Error(`jj did not create a Git worktree of ${archive} at ${workspace}`);
 	}
 	if (!existing) {
-		const urls = declaredRemotes(options.repo, options.remotes);
-		let remote = options.remote ?? "origin";
-		let branch = options.version ?? "HEAD";
-		const at = branch.lastIndexOf("@");
-		if (at !== -1 && urls.has(branch.slice(at + 1))) {
-			remote = branch.slice(at + 1);
-			branch = branch.slice(0, at);
+		let target = preparedTag === void 0 ? void 0 : commitRev(preparedTag.commit);
+		if (target === void 0) {
+			const urls = declaredRemotes(options.repo, options.remotes);
+			let remote = options.remote ?? "origin";
+			let branch = options.version ?? "HEAD";
+			const at = branch.lastIndexOf("@");
+			if (at !== -1 && urls.has(branch.slice(at + 1))) {
+				remote = branch.slice(at + 1);
+				branch = branch.slice(0, at);
+			}
+			if (!urls.has(remote)) throw new Error(`selected remote '${remote}' is not declared`);
+			const available = await refs(archive, { readOnly: true }, execution);
+			if (branch === "HEAD") branch = ["main", "master"].find((name) => available.has(refKey(name, remote))) ?? "";
+			if (!branch || !available.has(refKey(branch, remote))) throw new Error(`${branch || "HEAD"}@${remote} is unavailable in ${archive}; fetch it before creating ${workspace}`);
+			if (available.get(refKey(branch, remote))?.target === "conflict") throw new Error(`${branch}@${remote} is conflicted; resolve it before creating ${workspace}`);
+			if (archiveAlias && available.get(refKey(branch, "-"))?.target === "conflict") throw new Error(`local bookmark ${branch} is conflicted; resolve it before creating ${workspace}`);
+			target = commitRev(available.get(refKey(branch, remote)).target);
 		}
-		if (!urls.has(remote)) throw new Error(`selected remote '${remote}' is not declared`);
-		const available = await refs(archive, { readOnly: true }, execution);
-		if (branch === "HEAD") branch = ["main", "master"].find((name) => available.has(refKey(name, remote))) ?? "";
-		if (!branch || !available.has(refKey(branch, remote))) throw new Error(`${branch || "HEAD"}@${remote} is unavailable in ${archive}; fetch it before creating ${workspace}`);
-		if (available.get(refKey(branch, remote))?.target === "conflict") throw new Error(`${branch}@${remote} is conflicted; resolve it before creating ${workspace}`);
-		if (archiveAlias && available.get(refKey(branch, "-"))?.target === "conflict") throw new Error(`local bookmark ${branch} is conflicted; resolve it before creating ${workspace}`);
 		await mkdir(dirname(workspace), { recursive: true });
 		const workspaceName = `compfuzor-${safeLabel(options.label)}-${createHash("sha256").update(workspace).digest("hex").slice(0, 12)}`;
 		if (archiveAlias) {
@@ -34865,7 +35162,7 @@ async function deployWorkspace(options, execution) {
 				"--name",
 				workspaceName,
 				"--revision",
-				`${branch}@${remote}`,
+				target,
 				workspace
 			], archive, void 0, execution);
 		} catch (error) {
@@ -34877,10 +35174,10 @@ async function deployWorkspace(options, execution) {
 			throw error;
 		}
 	}
-	const result = await refreshArchive({
+	const result = preparedTag === void 0 ? await refreshArchive({
 		...options,
 		dest: workspace
-	}, execution);
+	}, execution) : await applyTagPin(workspace, preparedTag, execution);
 	return {
 		changed: createdArchive.changed || !existing || addGitWorktree || result.changed,
 		notices: [
@@ -34912,8 +35209,9 @@ const deploy = make$5("deploy", {
 	label: labelFlag,
 	remote: String$1("remote").pipe(withDefault("origin")),
 	branch: String$1("branch").pipe(withDefault("HEAD")),
+	tag: optional(String$1("tag").pipe(withDescription$1("Release tag on --remote; mutually exclusive with a non-HEAD --branch"))),
 	update: String$1("update").pipe(withDefault("true")),
-	"fetch-scope": String$1("fetch-scope").pipe(withDefault("all"), withDescription$1("Fetch all declared branches or only the selected branch: all|selected")),
+	"fetch-scope": optional(String$1("fetch-scope").pipe(withDescription$1("all|selected; defaults to all for branches, selected for tags (tags require selected)"))),
 	untrack: String$1("untrack").pipe(withDefault("none"), withDescription$1("Explicit tracking override: none|selected|all")),
 	"no-save-displaced": Boolean$1("no-save-displaced").pipe(withDefault(false), withDescription$1("Leave diverged bookmarks conflicted instead of saving and resolving")),
 	depth: optional(String$1("depth")),
@@ -34928,8 +35226,9 @@ const deploy = make$5("deploy", {
 	label: input.label,
 	remote: input.remote,
 	version: input.branch,
+	tag: getOrElse(input.tag, () => void 0),
 	update: input.update,
-	fetchScope: input["fetch-scope"],
+	fetchScope: getOrElse(input["fetch-scope"], () => void 0),
 	untrack: input.untrack,
 	saveDisplaced: !input["no-save-displaced"],
 	depth: getOrElse(input.depth, () => void 0),
@@ -35070,8 +35369,9 @@ const refresh = make$5("refresh", {
 	label: labelFlag,
 	remote: String$1("remote").pipe(withDefault("origin"), withDescription$1("Selected declared remote")),
 	branch: String$1("branch").pipe(withDefault("HEAD"), withDescription$1("Branch or branch@remote; HEAD chooses main then master")),
+	tag: optional(String$1("tag").pipe(withDescription$1("Release tag on --remote; mutually exclusive with a non-HEAD --branch"))),
 	update: String$1("update").pipe(withDefault("true"), withDescription$1("Fetch/reconcile: true or false")),
-	"fetch-scope": String$1("fetch-scope").pipe(withDefault("all"), withDescription$1("Fetch all declared branches, or only the selected branch: all|selected")),
+	"fetch-scope": optional(String$1("fetch-scope").pipe(withDescription$1("all|selected; defaults to all for branches, selected for tags (tags require selected)"))),
 	untrack: String$1("untrack").pipe(withDefault("none"), withDescription$1("Explicit tracking override: none|selected|all")),
 	"no-save-displaced": Boolean$1("no-save-displaced").pipe(withDefault(false), withDescription$1("Leave divergent bookmarks conflicted instead of saving and resolving")),
 	depth: optional(String$1("depth").pipe(withDescription$1("Clone depth (only for new archives)"))),
@@ -35085,8 +35385,9 @@ const refresh = make$5("refresh", {
 	label: input.label,
 	remote: input.remote,
 	version: input.branch,
+	tag: getOrElse(input.tag, () => void 0),
 	update: input.update,
-	fetchScope: input["fetch-scope"],
+	fetchScope: getOrElse(input["fetch-scope"], () => void 0),
 	untrack: input.untrack,
 	saveDisplaced: !input["no-save-displaced"],
 	depth: getOrElse(input.depth, () => void 0),

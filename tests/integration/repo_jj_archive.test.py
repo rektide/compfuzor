@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,10 +62,18 @@ def toolkit(*args: str, cwd: Path, check: bool = True) -> str:
     return run("node", str(ROOT / "archive/src/repo-jj-archive.ts"), *args, cwd=cwd, check=check)
 
 
+def installed_jj() -> str:
+    # A mise shim may resolve jj back through our injected PATH and recurse.
+    for directory in os.get_exec_path():
+        candidate = Path(directory) / "jj"
+        if candidate.is_file() and os.access(candidate, os.X_OK) and candidate.resolve().name != "mise":
+            return str(candidate.resolve())
+    raise AssertionError("fixture interception requires a real installed jj binary, not a mise shim")
+
+
 def intercept_jj(tmp: Path, action: str) -> dict[str, str]:
     """Intercept selected external jj invocations; delegate everything else to real jj."""
-    actual = shutil.which("jj")
-    assert actual
+    actual = installed_jj()
     bindir = tmp / "bin"
     bindir.mkdir()
     wrapper = bindir / "jj"
@@ -78,6 +88,405 @@ def intercept_jj(tmp: Path, action: str) -> dict[str, str]:
 
 def names(archive: Path) -> list[str]:
     return run("jj", "bookmark", "list", "--all-remotes", "-T", 'name ++ "\\n"', cwd=archive).splitlines()
+
+
+def release_remote(tmp: Path, *, annotated: bool = False, tag: str = "1.1.2") -> tuple[Path, Path, str]:
+    remote, seed = create_remote(tmp)
+    target = run("git", "rev-parse", "HEAD", cwd=seed)
+    run("git", "tag", *(["-a", "-m", "release"] if annotated else []), tag, cwd=seed)
+    run("git", "push", "origin", f"refs/tags/{tag}", cwd=seed)
+    advance(seed, "newer branch tip\n")
+    return remote, seed, target
+
+
+def tag_deploy_args(archive: Path, workspace: Path, remote: Path, tag: str = "1.1.2") -> tuple[str, ...]:
+    return ("deploy", "--json", "--archive", str(archive), "--workspace", str(workspace),
+            "--repo", str(remote), "--tag", tag, "--label", "fixture")
+
+
+def release_pin(workspace: Path, tag: str = "1.1.2", remote: str = "origin") -> str:
+    return "compfuzor/pin/" + hashlib.sha256(str(workspace.resolve()).encode()).hexdigest() + "/" + hashlib.sha256(f"{remote}\0{tag}".encode()).hexdigest()
+
+
+def assert_release(workspace: Path, target: str, *, tag: str = "1.1.2", remote: str = "origin") -> None:
+    assert run("jj", "log", "-G", "-r", "@", "-T",
+               'empty ++ "\\t" ++ conflict ++ "\\t" ++ parents.map(|c| c.commit_id()).join(",")',
+               cwd=workspace) == f"true\tfalse\t{target}"
+    assert run("jj", "log", "-G", "-r", f'bookmarks(exact:"{release_pin(workspace, tag, remote)}")',
+               "-T", "commit_id", cwd=workspace) == target
+
+
+def tag_failure(tmp: Path, args: tuple[str, ...], message: str, env: dict[str, str] | None = None) -> None:
+    result = subprocess.run(("node", str(ROOT / "archive/src/repo-jj-archive.ts"), *args),
+                            cwd=tmp, capture_output=True, text=True, env=env)
+    assert result.returncode and result.stdout == "" and message in result.stderr, result
+
+
+@pytest.mark.parametrize("annotated,existing,depth,update", [
+    (False, False, False, True), (True, False, True, True),
+    (False, True, False, True), (True, False, False, False),
+])
+def test_tag_deploy_creation_and_noop(annotated: bool, existing: bool, depth: bool, update: bool) -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed, target = release_remote(tmp, annotated=annotated)
+        archive, workspace = tmp / "archive", tmp / "deployment" / "repo"
+        if existing:
+            render(archive, remote)
+        args = tag_deploy_args(archive, workspace, remote)
+        extra = (*( ["--depth", "1"] if depth else []), "--update", str(update).lower())
+        first = json.loads(toolkit(*args, *extra, cwd=tmp))
+        assert first["changed"] and any(n["kind"] == "tag-pin" for n in first["notices"])
+        assert all("message" in n for n in first["notices"])
+        assert (workspace / ".git").is_file() and (archive / ".git").is_dir()
+        assert_release(workspace, target)
+        assert "1.1.2" not in names(workspace)
+        archive_at = run("jj", "--ignore-working-copy", "log", "-G", "-r", "@", "-T", "commit_id", cwd=archive)
+        (archive / "unsnapshotted").write_text("archive main stays alone\n")
+        advance(seed)
+        assert json.loads(toolkit(*args, cwd=tmp)) == NOOP
+        assert_release(workspace, target)
+        assert run("jj", "--ignore-working-copy", "log", "-G", "-r", "@", "-T", "commit_id", cwd=archive) == archive_at
+
+
+@pytest.mark.parametrize("annotated", [False, True])
+def test_tag_moves_follow_with_recovery_even_after_shared_fetch(annotated: bool) -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed, old = release_remote(tmp, annotated=annotated)
+        archive, workspace = tmp / "archive", tmp / "workspace"
+        args = tag_deploy_args(archive, workspace, remote)
+        toolkit(*args, cwd=tmp)
+        new = run("git", "rev-parse", "HEAD", cwd=seed)
+        run("git", "tag", "-f", *(["-a", "-m", "moved release"] if annotated else []), "1.1.2", cwd=seed)
+        run("git", "push", "--force", "origin", "refs/tags/1.1.2", cwd=seed)
+        # A different workspace can fetch first; the retained binding still detects movement.
+        run("jj", "git", "fetch", "--remote", "origin", "--tag", "*", cwd=archive)
+        result = json.loads(toolkit(*args, cwd=tmp))
+        moved = next(n for n in result["notices"] if n["kind"] == "tag-pin-moved")
+        assert old in moved["message"] and new in moved["message"]
+        saved = next(n for n in result["notices"] if n["kind"] == "bookmark-created")
+        assert saved["target"] == old and saved["name"].startswith("compfuzor/save/tag-")
+        assert run("jj", "log", "-G", "-r", saved["name"], "-T", "commit_id", cwd=workspace) == old
+        assert_release(workspace, new)
+        assert json.loads(toolkit(*args, cwd=tmp)) == NOOP
+
+
+def test_tag_reannotation_is_not_a_content_move() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed, target = release_remote(tmp, annotated=True)
+        archive, workspace = tmp / "archive", tmp / "workspace"
+        args = tag_deploy_args(archive, workspace, remote)
+        toolkit(*args, cwd=tmp)
+        run("git", "tag", "-f", "-a", "1.1.2", target, "-m", "different annotation", cwd=seed)
+        run("git", "push", "--force", "origin", "refs/tags/1.1.2", cwd=seed)
+        assert json.loads(toolkit(*args, cwd=tmp)) == NOOP
+        assert_release(workspace, target)
+
+
+def test_tag_missing_and_update_disabled_use_retained_binding() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed, target = release_remote(tmp)
+        archive, workspace = tmp / "archive", tmp / "workspace"
+        args = tag_deploy_args(archive, workspace, remote)
+        toolkit(*args, cwd=tmp)
+        run("git", "push", "origin", ":refs/tags/1.1.2", cwd=seed)
+        run("jj", "git", "fetch", "--remote", "origin", "--tag", "exact:1.1.2", cwd=workspace)
+        assert "1.1.2" in run("jj", "tag", "list", "--all-remotes", cwd=workspace)
+        tag_failure(tmp, args, "tag-pin-missing")
+        # Both Git's network probe and jj fetch must be absent on cached-only reruns.
+        networkless = intercept_jj(tmp, "if 'fetch' in args:\n    sys.exit(92)\n")
+        fake_git = tmp / "bin" / "git"
+        actual_git = shutil.which("git")
+        fake_git.write_text("#!/usr/bin/env python3\nimport os, sys\n"
+                            "if 'ls-remote' in sys.argv: sys.exit(93)\n"
+                            f"os.execv({actual_git!r}, [{actual_git!r}, *sys.argv[1:]])\n")
+        fake_git.chmod(0o755)
+        assert json.loads(run("node", str(ROOT / "archive/src/repo-jj-archive.ts"), *args, "--update", "false", cwd=tmp, env=networkless)) == NOOP
+        assert_release(workspace, target)
+        other = tag_deploy_args(archive, workspace, remote, "other")
+        tag_failure(tmp, (*other, "--update", "false"), "tag-pin-unbound")
+
+
+def test_tag_remote_scoping_literal_names_and_switching() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed, origin_target = release_remote(tmp)
+        peer = tmp / "peer.git"
+        run("git", "clone", "--bare", str(remote), str(peer), cwd=tmp)
+        peer_target = run("git", "rev-parse", "HEAD", cwd=seed)
+        run("git", "--git-dir", str(peer), "update-ref", "refs/tags/1.1.2", peer_target, cwd=tmp)
+        literal = 'release/@peer-"quoted"|root()'
+        run("git", "tag", literal, origin_target, cwd=seed)
+        run("git", "push", "origin", f"refs/tags/{literal}", cwd=seed)
+        archive, workspace = tmp / "archive", tmp / "workspace"
+        args = tag_deploy_args(archive, workspace, remote)
+        extra = ("--remotes", json.dumps({"peer": str(peer)}), "--remote", "peer")
+        toolkit(*args, *extra, cwd=tmp)
+        assert_release(workspace, peer_target, remote="peer")
+        # Fetching origin's local tag cannot override the selected peer remote tag.
+        run("jj", "git", "fetch", "--remote", "origin", "--tag", "*", cwd=workspace)
+        assert json.loads(toolkit(*args, *extra, cwd=tmp)) == NOOP
+        literal_args = tag_deploy_args(archive, workspace, remote, literal)
+        toolkit(*literal_args, "--remotes", json.dumps({"peer": str(peer)}), cwd=tmp)
+        assert_release(workspace, origin_target, tag=literal)
+        assert json.loads(toolkit(*literal_args, "--remotes", json.dumps({"peer": str(peer)}), cwd=tmp)) == NOOP
+
+
+@pytest.mark.parametrize("extra,message", [
+    (("--branch", "main"), "mutually exclusive"),
+    (("--fetch-scope", "all"), "requires --fetch-scope selected"),
+    (("--untrack", "all"), "requires --fetch-scope selected"),
+    (("--remote", "absent"), "not declared"),
+])
+def test_tag_selection_validation_precedes_mutation(extra: tuple[str, ...], message: str) -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        args = tag_deploy_args(tmp / "archive", tmp / "workspace", tmp / "absent.git")
+        tag_failure(tmp, (*args, *extra), message)
+        assert not (tmp / "archive").exists() and not (tmp / "workspace").exists()
+
+
+@pytest.mark.parametrize("tag", ["", "bad..tag", "bad*tag", "refs/../bad", "bad:tag"])
+def test_invalid_tag_names_precede_mutation(tag: str) -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        tag_failure(tmp, tag_deploy_args(tmp / "archive", tmp / "workspace", tmp / "absent.git", tag), "tag name")
+        assert not (tmp / "archive").exists()
+
+
+@pytest.mark.parametrize("state", ["dirty", "commit", "empty-on-local", "merge"])
+def test_tag_refuses_local_work_without_discard(state: str) -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed, target = release_remote(tmp)
+        archive, workspace = tmp / "archive", tmp / "workspace"
+        args = tag_deploy_args(archive, workspace, remote)
+        toolkit(*args, cwd=tmp)
+        if state == "merge":
+            # Construct a conflict-free merge of two distinct side commits.
+            run("jj", "git", "fetch", "--remote", "origin", "--branch", "main", cwd=workspace)
+            run("jj", "new", "@", "main@origin", cwd=workspace)
+        else:
+            (workspace / "local-note").write_text("retain me\n")
+            if state in ("commit", "empty-on-local"):
+                run("jj", "describe", "-m", "local commit", cwd=workspace)
+            if state == "empty-on-local":
+                run("jj", "new", "@", cwd=workspace)
+        run("git", "tag", "-f", "1.1.2", cwd=seed)
+        run("git", "push", "--force", "origin", "refs/tags/1.1.2", cwd=seed)
+        tag_failure(tmp, args, "tag-pin-local-work")
+        if state != "merge":
+            assert (workspace / "local-note").read_text() == "retain me\n"
+        assert run("jj", "log", "-G", "-r", release_pin(workspace), "-T", "commit_id", cwd=workspace) == target
+
+
+def test_tag_refresh_and_archive_alias_missing_preflight() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, _, target = release_remote(tmp)
+        checkout = tmp / "checkout"
+        args = ("refresh", "--json", "--dest", str(checkout), "--repo", str(remote), "--tag", "1.1.2", "--label", "fixture")
+        toolkit(*args, cwd=tmp)
+        assert_release(checkout, target)
+        assert json.loads(toolkit(*args, cwd=tmp)) == NOOP
+        workspace = tmp / "workspace"
+        workspace.symlink_to(checkout)
+        inode = workspace.lstat().st_ino
+        tag_failure(tmp, tag_deploy_args(checkout, workspace, remote, "absent"), "tag-pin-missing")
+        assert workspace.is_symlink() and workspace.lstat().st_ino == inode
+
+
+def test_tag_fetch_race_and_dirty_apply_boundary_do_not_switch() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed, old = release_remote(tmp)
+        archive, workspace = tmp / "archive", tmp / "workspace"
+        args = tag_deploy_args(archive, workspace, remote)
+        toolkit(*args, cwd=tmp)
+        new = run("git", "rev-parse", "HEAD", cwd=seed)
+        environment = intercept_jj(tmp, f"""if 'fetch' in args:
+    import subprocess
+    subprocess.run(['git', '--git-dir', {str(remote)!r}, 'update-ref', 'refs/tags/1.1.2', {new!r}], check=True)
+""")
+        tag_failure(tmp, args, "tag-pin-raced", environment)
+        assert_release(workspace, old)
+        wrapper = tmp / "bin" / "jj"
+        actual = installed_jj()
+        wrapper.write_text("#!/usr/bin/env python3\nimport os,sys\nfrom pathlib import Path\n"
+                           f"if 'fetch' in sys.argv: Path({str(workspace / 'late-local')!r}).write_text('concurrent edit')\n"
+                           f"os.execv({actual!r}, [{actual!r}, *sys.argv[1:]])\n")
+        wrapper.chmod(0o755)
+        tag_failure(tmp, args, "tag-pin-local-work", environment)
+        assert (workspace / "late-local").read_text() == "concurrent edit"
+        assert run("jj", "log", "-G", "-r", release_pin(workspace), "-T", "commit_id", cwd=workspace) == old
+
+
+def test_tag_transport_failure_is_not_missing() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, _, target = release_remote(tmp)
+        archive, workspace = tmp / "archive", tmp / "workspace"
+        args = tag_deploy_args(archive, workspace, remote)
+        toolkit(*args, cwd=tmp)
+        remote.rename(tmp / "offline.git")
+        tag_failure(tmp, args, "tag-pin-transport")
+        assert_release(workspace, target)
+
+
+def test_tag_noncommit_target_is_not_deployed() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed = create_remote(tmp)
+        tree = run("git", "rev-parse", "HEAD^{tree}", cwd=seed)
+        run("git", "tag", "tree-release", tree, cwd=seed)
+        run("git", "push", "origin", "refs/tags/tree-release", cwd=seed)
+        tag_failure(tmp, tag_deploy_args(tmp / "archive", tmp / "workspace", remote, "tree-release"), "tag-pin-invalid")
+        assert not (tmp / "workspace").exists()
+
+
+def test_tag_bundle_creation_move_and_retry() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed, target = release_remote(tmp)
+        archive, workspace = tmp / "archive", tmp / "workspace"
+        copied = tmp / "copied-runner.ts"
+        shutil.copyfile(ROOT / "archive/repo-jj-archive.ts", copied)
+        args = tag_deploy_args(archive, workspace, remote)
+        assert json.loads(run("node", str(copied), *args, cwd=tmp))["changed"]
+        assert_release(workspace, target)
+        run("git", "tag", "-f", "1.1.2", cwd=seed)
+        run("git", "push", "--force", "origin", "refs/tags/1.1.2", cwd=seed)
+        changed = json.loads(run("node", str(copied), *args, cwd=tmp))
+        assert any(n["kind"] == "tag-pin-moved" for n in changed["notices"])
+        assert json.loads(run("node", str(copied), *args, cwd=tmp)) == NOOP
+
+
+def test_tag_pin_cannot_track_remote() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed, target = release_remote(tmp)
+        archive, workspace = tmp / "archive", tmp / "workspace"
+        args = tag_deploy_args(archive, workspace, remote)
+        toolkit(*args, cwd=tmp)
+        pin = release_pin(workspace)
+        run("git", "push", "origin", f"{target}:refs/heads/{pin}", cwd=seed)
+        run("jj", "git", "fetch", "--remote", "origin", "--branch", f"exact:{pin}", cwd=workspace)
+        run("jj", "bookmark", "track", pin, "--remote", "origin", cwd=workspace)
+        tag_failure(tmp, args, "must not track a remote")
+        assert_release(workspace, target)
+
+
+def test_tag_conflicted_pin_and_partial_binding_are_inspectable() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed, target = release_remote(tmp)
+        archive, workspace = tmp / "archive", tmp / "workspace"
+        args = tag_deploy_args(archive, workspace, remote)
+        actual = installed_jj()
+        environment = intercept_jj(tmp, f"""if 'bookmark' in args and 'create' in args and args[-1].startswith('compfuzor/pin/'):
+    import subprocess
+    subprocess.run([{actual!r}, *args], check=True)
+    print('fixture failure after pin creation', file=sys.stderr)
+    sys.exit(74)
+""")
+        tag_failure(tmp, args, "fixture failure after pin creation", environment)
+        assert_release(workspace, target)
+        assert json.loads(toolkit(*args, cwd=tmp)) == NOOP
+        tree = run("git", "rev-parse", "HEAD^{tree}", cwd=seed)
+        x = run("git", "commit-tree", tree, "-p", target, "-m", "side X", cwd=seed)
+        y = run("git", "commit-tree", tree, "-p", target, "-m", "side Y", cwd=seed)
+        run("git", "push", "origin", f"{x}:refs/heads/side-x", f"{y}:refs/heads/side-y", cwd=seed)
+        run("jj", "git", "fetch", "--remote", "origin", "--branch", "*", cwd=workspace)
+        base_op = run("jj", "op", "log", "--limit", "1", "--no-graph", "-T", "id", cwd=workspace)
+        pin = release_pin(workspace)
+        run("jj", "bookmark", "set", "-B", "-r", x, pin, cwd=workspace)
+        run("jj", "--at-op", base_op, "bookmark", "set", "-B", "-r", y, pin, cwd=workspace)
+        run("jj", "status", cwd=workspace)
+        assert pin in run("jj", "bookmark", "list", "--conflicted", cwd=workspace)
+        tag_failure(tmp, args, "pin bookmark")
+        assert run("jj", "log", "-G", "-r", "@-", "-T", "commit_id", cwd=workspace) == target
+
+
+@pytest.mark.parametrize("archive_lane,conflict", [(True, False), (True, True), (False, False), (False, True)])
+def test_ansible_git_tag_primary_selection_and_exclusion(archive_lane: bool, conflict: bool) -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed, target = release_remote(tmp)
+        archive, workspace = tmp / "archive", tmp / "deployment" / "repo"
+        if archive_lane and not conflict:
+            # The tag lane must not be blocked by the Ansible bookmark-only preflight.
+            render(archive, remote)
+            run("jj", "new", "main", cwd=archive)
+            (archive / "local").write_text("local main progress\n")
+            run("jj", "bookmark", "set", "main", "-r", "@", cwd=archive)
+            advance(seed)
+            toolkit("refresh", "--dest", str(archive), "--repo", str(remote), "--label", "fixture", "--no-save-displaced", cwd=tmp, check=False)
+            assert "conflicted" in run("jj", "bookmark", "list", "--conflicted", cwd=archive)
+        (tmp / "deployment").mkdir(exist_ok=True)
+        playbook = tmp / "tag-render.pb"
+        task = "repo_jj_archive.tasks" if archive_lane else "repo_git.tasks"
+        playbook.write_text(f"""---
+- hosts: all
+  gather_facts: false
+  vars:
+    NAME: fixture
+    DIR: {str(tmp / 'deployment')!r}
+    REPO_DIR: {str(workspace)!r}
+    GIT_DIR: {str(workspace)!r}
+    REPO: {str(remote)!r}
+    ARCHIVE_SRC: {str(archive)!r}
+    ARCHIVE_DOWNLOAD: {str(archive_lane).lower()}
+    GIT_TAG: '1.1.2'
+    {"GIT_VERSION: main" if conflict else "GIT_VERSION: HEAD"}
+    OWNER: {os.getuid()}
+    GROUP: {os.getgid()}
+    COMPFUZOR_REPO_JJ_RUNNER: {str(RUNNER)!r}
+  tasks:
+    - import_role:
+        name: compfuzor_repo_notices
+    - import_tasks: {str(ROOT / ('tasks/compfuzor/' + task))!r}
+    - debug:
+        msg: end-of-tag-play
+""")
+        env = os.environ | {"ANSIBLE_CONFIG": str(ROOT / "ansible.cfg"), "ANSIBLE_ROLES_PATH": str(ROOT / "roles")}
+        command = ("ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook))
+        if conflict:
+            result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
+            assert result.returncode and "remove one" in result.stdout
+            assert not workspace.exists()
+        else:
+            output = run(*command, cwd=ROOT, env=env)
+            assert (workspace / "tracked").read_text() == "original\n"
+            if archive_lane:
+                assert_release(workspace, target)
+                assert output.index("end-of-tag-play") < output.index("pinned 1.1.2@origin")
+                run("git", "tag", "-f", "1.1.2", cwd=seed)
+                run("git", "push", "--force", "origin", "refs/tags/1.1.2", cwd=seed)
+                output = run(*command, cwd=ROOT, env=env)
+                new = run("git", "rev-parse", "HEAD", cwd=seed)
+                assert f"{target} -> {new}" in output
+                assert_release(workspace, new)
+            else:
+                assert run("git", "rev-parse", "HEAD", cwd=workspace) == target
 
 
 def test_archive_fast_forward_and_noop() -> None:
@@ -955,11 +1364,15 @@ def test_ansible_accumulates_bookmark_notices_at_play_end() -> None:
                                               cwd=ROOT, env=environment)
 
 
-def test_full_includes_route_primary_to_archive_workspace() -> None:
+@pytest.mark.parametrize("tagged", [False, True])
+def test_full_includes_route_primary_to_archive_workspace(tagged: bool) -> None:
     SCRATCH.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
         tmp = Path(directory)
-        remote, _ = create_remote(tmp)
+        remote, seed = create_remote(tmp)
+        if tagged:
+            run("git", "tag", "1.1.2", cwd=seed)
+            run("git", "push", "origin", "refs/tags/1.1.2", cwd=seed)
         # Auxiliary REPOS are independent deployment-local Git clones even
         # when the primary REPO uses the jj archive lane.
         aux_dir = tmp / "auxiliary"
@@ -985,6 +1398,7 @@ def test_full_includes_route_primary_to_archive_workspace() -> None:
     REPO: {str(remote)!r}
     REPOS: {{aux: {str(auxiliary)!r}}}
     ARCHIVE_DOWNLOAD: true
+    {"GIT_TAG: '1.1.2'" if tagged else "GIT_VERSION: HEAD"}
     COMPFUZOR_REPO_JJ_RUNNER: {str(RUNNER)!r}
     PKGS_BYPASS: true
     APT_BYPASS: true
@@ -1005,7 +1419,7 @@ def test_full_includes_route_primary_to_archive_workspace() -> None:
         assert (archive / ".jj").is_dir() and (deployed / "repo" / ".jj").is_dir(), output
         assert not (deployed / "repo").is_symlink() and (deployed / "repo" / ".git").is_file()
         assert (deployed / "aux" / ".git").is_dir() and not (deployed / "aux" / ".jj").exists()
-        assert "BOOKMARK CREATED  main ->" in output
+        assert ("pinned 1.1.2@origin" if tagged else "BOOKMARK CREATED  main ->") in output
         git_task = output.split("TASK [Compfuzor: fetch git repositories]", 1)[1].split("TASK [", 1)[0]
         assert str(deployed / "aux") in git_task and str(archive) not in git_task
 

@@ -27,6 +27,8 @@ import {
 } from "./jj.ts";
 import { declaredRemotes, mismatchError, reconcile, remoteDiff } from "./remotes.ts";
 import { snapshot } from "./snapshot.ts";
+import { tagSelection } from "./selection.ts";
+import { refreshTag, validateTagName } from "./tag-pin.ts";
 
 export type RefreshOptions = {
   dest: string;
@@ -35,6 +37,7 @@ export type RefreshOptions = {
   label: string;
   remote?: string;
   version?: string;
+  tag?: string;
   depth?: string;
   submodules?: boolean;
   update?: string;
@@ -76,6 +79,11 @@ export async function refreshArchive(
 ): Promise<RefreshResult> {
   const { dest, repo, remotes: remotesArg, label, reconcileRemotes } = options;
   validateRefreshOptions(options);
+  const selectedTag = tagSelection(options);
+  if (selectedTag) {
+    await validateTagName(selectedTag.name, execution);
+    return refreshTag(options, execution);
+  }
   const update = options.update ?? "true";
   const fetchScope: string = options.fetchScope ?? "all";
   const untrack: string = options.untrack ?? "none";

@@ -20,10 +20,20 @@ export const deploy: AnyCommand = Command.make(
     label: labelFlag,
     remote: Flag.String("remote").pipe(Flag.withDefault("origin")),
     branch: Flag.String("branch").pipe(Flag.withDefault("HEAD")),
+    tag: Flag.optional(
+      Flag.String("tag").pipe(
+        Flag.withDescription(
+          "Release tag on --remote; mutually exclusive with a non-HEAD --branch",
+        ),
+      ),
+    ),
     update: Flag.String("update").pipe(Flag.withDefault("true")),
-    "fetch-scope": Flag.String("fetch-scope").pipe(
-      Flag.withDefault("all"),
-      Flag.withDescription("Fetch all declared branches or only the selected branch: all|selected"),
+    "fetch-scope": Flag.optional(
+      Flag.String("fetch-scope").pipe(
+        Flag.withDescription(
+          "all|selected; defaults to all for branches, selected for tags (tags require selected)",
+        ),
+      ),
     ),
     untrack: Flag.String("untrack").pipe(
       Flag.withDefault("none"),
@@ -49,8 +59,12 @@ export const deploy: AnyCommand = Command.make(
           label: input.label,
           remote: input.remote,
           version: input.branch,
+          tag: Option.getOrElse(input.tag, () => undefined),
           update: input.update,
-          fetchScope: input["fetch-scope"] as "all" | "selected",
+          fetchScope: Option.getOrElse(input["fetch-scope"], () => undefined) as
+            | "all"
+            | "selected"
+            | undefined,
           untrack: input.untrack as "none" | "selected" | "all",
           saveDisplaced: !input["no-save-displaced"],
           depth: Option.getOrElse(input.depth, () => undefined),

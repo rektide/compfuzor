@@ -189,6 +189,34 @@ export async function refs(
   return result;
 }
 
+export type TagRef = { name: string; remote: string; target: string; tracked: boolean };
+
+/** Native tags are a separate namespace; JSON names preserve literal punctuation. */
+export async function tagRefs(
+  dest: string,
+  options?: JjOptions,
+  execution?: ExecutionOptions,
+): Promise<Map<string, TagRef>> {
+  const template =
+    'json(name) ++ "\\t" ++ if(remote,json(remote),"null") ++ "\\t" ++ ' +
+    'if(normal_target,normal_target.commit_id(),"conflict") ++ "\\t" ++ tracked ++ "\\n"';
+  const result = new Map<string, TagRef>();
+  for (const line of lines(
+    await jj(["tag", "list", "--all-remotes", "-T", template], dest, options, execution),
+  )) {
+    const parts = line.split("\t");
+    if (parts.length !== 4) throw new Error(`malformed tag line: ${line}`);
+    const name: unknown = JSON.parse(parts[0]);
+    const remote: unknown = JSON.parse(parts[1]);
+    if (typeof name !== "string" || (remote !== null && typeof remote !== "string")) {
+      throw new Error(`malformed tag identity: ${line}`);
+    }
+    const ref = { name, remote: remote ?? "-", target: parts[2], tracked: parts[3] === "true" };
+    result.set(refKey(ref.name, ref.remote), ref);
+  }
+  return result;
+}
+
 export type Revision = { commit: string; empty: boolean; parents: string[]; conflict: boolean };
 
 export async function revision(

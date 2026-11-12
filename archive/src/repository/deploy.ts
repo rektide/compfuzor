@@ -20,6 +20,8 @@ import { safeLabel } from "../recovery/harvest.ts";
 import { commitRev, refKey, refs, jj, type ExecutionOptions } from "./jj.ts";
 import { preflight } from "./health.ts";
 import { declaredRemotes, mismatchError, remoteDiff } from "./remotes.ts";
+import { tagSelection } from "./selection.ts";
+import { applyTagPin, prepareTagPin, tagWork, validateTagName } from "./tag-pin.ts";
 import {
   refreshArchive,
   validateRefreshOptions,
@@ -84,6 +86,11 @@ export async function deployWorkspace(
   options: DeployOptions,
   execution?: ExecutionOptions,
 ): Promise<RefreshResult> {
+  const selectedTag = tagSelection(options);
+  if (selectedTag) {
+    validateRefreshOptions(options);
+    await validateTagName(selectedTag.name, execution);
+  }
   const archive = resolve(options.archive);
   const workspace = resolve(options.workspace);
   const archiveEntry = await archiveEntryAt(archive);
@@ -158,10 +165,10 @@ export async function deployWorkspace(
   }
 
   let createdArchive: RefreshResult = { changed: false, notices: [] };
-  if (!archiveEntry) {
+  if (!archiveEntry && !selectedTag) {
     // The workspace admission check happens before any clone or fetch.
     createdArchive = await refreshArchive({ ...options, dest: archive }, execution);
-  } else if (!options.reconcileRemotes) {
+  } else if (archiveEntry && !options.reconcileRemotes) {
     const differences = await remoteDiff(
       archive,
       declaredRemotes(options.repo, options.remotes),
@@ -172,6 +179,15 @@ export async function deployWorkspace(
       throw mismatchError(archive, differences, options.repo, options.remotes);
     }
   }
+  if (selectedTag && existing) await tagWork(workspace, execution);
+  const preparedTag = selectedTag
+    ? await prepareTagPin(
+        { ...options, dest: existing ? workspace : archive },
+        actualWorkspace,
+        !existing,
+        execution,
+      )
+    : undefined;
   if (addGitWorktree) {
     await jj(["git", "colocation", "enable"], workspace, undefined, execution);
     if (!(await gitWorktreeBelongsTo(archive, workspace))) {
@@ -179,31 +195,37 @@ export async function deployWorkspace(
     }
   }
   if (!existing) {
-    const urls = declaredRemotes(options.repo, options.remotes);
-    let remote = options.remote ?? "origin";
-    let branch = options.version ?? "HEAD";
-    const at = branch.lastIndexOf("@");
-    if (at !== -1 && urls.has(branch.slice(at + 1))) {
-      remote = branch.slice(at + 1);
-      branch = branch.slice(0, at);
-    }
-    if (!urls.has(remote)) throw new Error(`selected remote '${remote}' is not declared`);
-    const available = await refs(archive, { readOnly: true }, execution);
-    if (branch === "HEAD") {
-      branch = ["main", "master"].find((name) => available.has(refKey(name, remote))) ?? "";
-    }
-    if (!branch || !available.has(refKey(branch, remote))) {
-      throw new Error(
-        `${branch || "HEAD"}@${remote} is unavailable in ${archive}; fetch it before creating ${workspace}`,
-      );
-    }
-    if (available.get(refKey(branch, remote))?.target === "conflict") {
-      throw new Error(`${branch}@${remote} is conflicted; resolve it before creating ${workspace}`);
-    }
-    if (archiveAlias && available.get(refKey(branch, "-"))?.target === "conflict") {
-      throw new Error(
-        `local bookmark ${branch} is conflicted; resolve it before creating ${workspace}`,
-      );
+    let target = preparedTag === undefined ? undefined : commitRev(preparedTag.commit);
+    if (target === undefined) {
+      const urls = declaredRemotes(options.repo, options.remotes);
+      let remote = options.remote ?? "origin";
+      let branch = options.version ?? "HEAD";
+      const at = branch.lastIndexOf("@");
+      if (at !== -1 && urls.has(branch.slice(at + 1))) {
+        remote = branch.slice(at + 1);
+        branch = branch.slice(0, at);
+      }
+      if (!urls.has(remote)) throw new Error(`selected remote '${remote}' is not declared`);
+      const available = await refs(archive, { readOnly: true }, execution);
+      if (branch === "HEAD") {
+        branch = ["main", "master"].find((name) => available.has(refKey(name, remote))) ?? "";
+      }
+      if (!branch || !available.has(refKey(branch, remote))) {
+        throw new Error(
+          `${branch || "HEAD"}@${remote} is unavailable in ${archive}; fetch it before creating ${workspace}`,
+        );
+      }
+      if (available.get(refKey(branch, remote))?.target === "conflict") {
+        throw new Error(
+          `${branch}@${remote} is conflicted; resolve it before creating ${workspace}`,
+        );
+      }
+      if (archiveAlias && available.get(refKey(branch, "-"))?.target === "conflict") {
+        throw new Error(
+          `local bookmark ${branch} is conflicted; resolve it before creating ${workspace}`,
+        );
+      }
+      target = commitRev(available.get(refKey(branch, remote))!.target);
     }
     await mkdir(dirname(workspace), { recursive: true });
     const workspaceName = `compfuzor-${safeLabel(options.label)}-${createHash("sha256").update(workspace).digest("hex").slice(0, 12)}`;
@@ -234,7 +256,7 @@ export async function deployWorkspace(
           "--name",
           workspaceName,
           "--revision",
-          commitRev(available.get(refKey(branch, remote))!.target),
+          target,
           workspace,
         ],
         archive,
@@ -258,7 +280,10 @@ export async function deployWorkspace(
       throw error;
     }
   }
-  const result = await refreshArchive({ ...options, dest: workspace }, execution);
+  const result =
+    preparedTag === undefined
+      ? await refreshArchive({ ...options, dest: workspace }, execution)
+      : await applyTagPin(workspace, preparedTag, execution);
   return {
     changed: createdArchive.changed || !existing || addGitWorktree || result.changed,
     notices: [

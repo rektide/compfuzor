@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { preflight } from "../repository/health.ts";
 import {
   HEAD_TEMPLATE,
+  commitRev,
   jj,
   lines,
   revision,
@@ -32,7 +33,7 @@ export async function saveDisplacedTip(
   execution?: ExecutionOptions,
 ): Promise<Notice> {
   const name = `compfuzor/save/${safeLabel(branch)}-${stamp()}-${randomUUID().replaceAll("-", "").slice(0, 8)}`;
-  await jj(["bookmark", "create", name, "-r", target], dest, undefined, execution);
+  await jj(["bookmark", "create", name, "-r", commitRev(target)], dest, undefined, execution);
   return { kind: "bookmark-created", name, target };
 }
 

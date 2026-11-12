@@ -27,14 +27,22 @@ export const refresh: AnyCommand = Command.make(
       Flag.withDefault("HEAD"),
       Flag.withDescription("Branch or branch@remote; HEAD chooses main then master"),
     ),
+    tag: Flag.optional(
+      Flag.String("tag").pipe(
+        Flag.withDescription(
+          "Release tag on --remote; mutually exclusive with a non-HEAD --branch",
+        ),
+      ),
+    ),
     update: Flag.String("update").pipe(
       Flag.withDefault("true"),
       Flag.withDescription("Fetch/reconcile: true or false"),
     ),
-    "fetch-scope": Flag.String("fetch-scope").pipe(
-      Flag.withDefault("all"),
-      Flag.withDescription(
-        "Fetch all declared branches, or only the selected branch: all|selected",
+    "fetch-scope": Flag.optional(
+      Flag.String("fetch-scope").pipe(
+        Flag.withDescription(
+          "all|selected; defaults to all for branches, selected for tags (tags require selected)",
+        ),
       ),
     ),
     untrack: Flag.String("untrack").pipe(
@@ -71,8 +79,12 @@ export const refresh: AnyCommand = Command.make(
           label: input.label,
           remote: input.remote,
           version: input.branch,
+          tag: Option.getOrElse(input.tag, () => undefined),
           update: input.update,
-          fetchScope: input["fetch-scope"] as "all" | "selected",
+          fetchScope: Option.getOrElse(input["fetch-scope"], () => undefined) as
+            | "all"
+            | "selected"
+            | undefined,
           untrack: input.untrack as "none" | "selected" | "all",
           saveDisplaced: !input["no-save-displaced"],
           depth: Option.getOrElse(input.depth, () => undefined),

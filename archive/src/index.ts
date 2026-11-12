@@ -21,10 +21,11 @@ export {
   HEAD_TEMPLATE,
   refKey,
   refs,
+  tagRefs,
   revision,
   ancestor,
 } from "./repository/jj.ts";
-export type { BookmarkRef, Revision, JjOptions } from "./repository/jj.ts";
+export type { BookmarkRef, TagRef, Revision, JjOptions } from "./repository/jj.ts";
 
 // repository/health.ts — ghost-head preflight and conflicted-bookmark report.
 export { preflight } from "./repository/health.ts";
@@ -49,6 +50,7 @@ export type { RefreshOptions, RefreshResult } from "./repository/refresh.ts";
 // repository/deploy.ts — dedicated colocated deployment workspaces.
 export { deployWorkspace } from "./repository/deploy.ts";
 export type { DeployOptions } from "./repository/deploy.ts";
+export { TagPinError } from "./repository/tag-pin.ts";
 
 // repository/self.ts — standard compfuzor archive checkout detection.
 export { locateCompfuzor } from "./repository/self.ts";

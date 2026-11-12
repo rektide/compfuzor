@@ -8,6 +8,21 @@
 #   GIT_REMOTE: explicit selected remote for an ordinary GIT_VERSION
 # The selected remote drives clone/update/checkout. Supplemental remotes are
 # configured and fetched after the selected Git checkout.
+# GIT_TAG selects only the primary REPO; auxiliary REPOS retain their own versions.
+- name: "Compfuzor: validate exclusive primary git branch or tag selection"
+  ansible.builtin.assert:
+    that:
+      - GIT_TAG is undefined or GIT_VERSION|default('HEAD')|string == 'HEAD'
+      - GIT_TAG is undefined or GIT_TAG|string|length > 0
+    fail_msg: "GIT_TAG must be nonempty and cannot be combined with non-default GIT_VERSION; remove one."
+  when: ARCHIVE_DOWNLOAD is deffalsy and REPO is deftruthy
+
+- name: "Compfuzor: validate primary git tag name"
+  ansible.builtin.command:
+    argv: [git, check-ref-format, "refs/tags/{{ GIT_TAG }}"]
+  changed_when: false
+  when: ARCHIVE_DOWNLOAD is deffalsy and REPO is deftruthy and GIT_TAG is defined
+
 - name: "Compfuzor: precreate deployment dir for auxiliary repositories"
   file:
     path: "{{ DIR }}"
@@ -48,6 +63,9 @@
       {%-   if version_parts | length == 2 and version_parts[1] in remotes -%}
       {%-     set selected_version = version_parts[0] -%}
       {%-     set selected_remote = version_parts[1] -%}
+      {%-   endif -%}
+      {%-   if GIT_TAG is defined -%}
+      {%-     set selected_version = 'refs/tags/' ~ (GIT_TAG | string) -%}
       {%-   endif -%}
       {%-   set selected_repo = remotes[selected_remote] if selected_remote in remotes else REPO -%}
       {%-   if selected_remote not in remotes -%}
