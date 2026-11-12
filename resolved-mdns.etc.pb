@@ -65,6 +65,11 @@
         run: "{{ INSTALL_RUN_BYPASS is not deftruthy and SYSTEMD_INSTALL_BYPASS is not deftruthy and LINKS_BYPASS is not deftruthy }}"
         content: |
           set -euo pipefail
+          # No sudo when already root (same rationale as the apt lane): the
+          # image's sudoers secure_path lacks /usr/local/bin, so a sudo'd
+          # block-in-file (shebang #!/usr/bin/env node) loses the node bind
+          # entirely; provisioning runs as root and never needs the hop.
+          SUDO_CMD="sudo"; [ "$(id -u)" = "0" ] && SUDO_CMD=""
           bif=$(command -v "${CONFIG_BLOCK_IN_FILE:-block-in-file}")
           # Validate prerequisites before changing system policy. --adopt must
           # be supported by the receiver's block-in-file (provisioned first).
@@ -75,14 +80,14 @@
             test -f /run/systemd/network/{{ link.network_file | quote }} || \
             test -f /usr/lib/systemd/network/{{ link.network_file | quote }}
           {% endfor %}
-          sudo install -D -m 0644 {{ (ETC ~ '/80-compfuzor-mdns.conf') | quote }} \
+          $SUDO_CMD install -D -m 0644 {{ (ETC ~ '/80-compfuzor-mdns.conf') | quote }} \
             /etc/systemd/resolved.conf.d/80-compfuzor-mdns.conf
           {% for link in MDNS_LINKS %}
-          sudo install -D -m 0644 {{ (ETC ~ '/80-compfuzor-mdns-link.conf') | quote }} \
+          $SUDO_CMD install -D -m 0644 {{ (ETC ~ '/80-compfuzor-mdns-link.conf') | quote }} \
             /etc/systemd/network/{{ link.network_file }}.d/80-compfuzor-mdns.conf
           {% endfor %}
           python3 {{ (ETC ~ '/nss-hosts.py') | quote }} /etc/nsswitch.conf | \
-            sudo "$bif" --name resolved-mdns-hosts --adopt '^[ \t]*hosts[ \t]*:' \
+            $SUDO_CMD "$bif" --name resolved-mdns-hosts --adopt '^[ \t]*hosts[ \t]*:' \
               --comment '#' --input - --output /etc/nsswitch.conf
       - name: apply-policy.sh
         run: "{{ INSTALL_RUN_BYPASS is not deftruthy and SYSTEMD_INSTALL_BYPASS is not deftruthy and LINKS_BYPASS is not deftruthy and SYSTEMD_THUNK_BYPASS is not deftruthy }}"
