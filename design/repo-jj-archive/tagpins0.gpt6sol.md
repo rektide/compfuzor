@@ -23,6 +23,14 @@ sources:
     title: Source comparison, static libraries, OPT resolution and clean workspace evidence
   - resource: /.test-agent/tagpins/verify-podofo.py
     title: Read-only source and artifact verification, excluding Gitlink recursion
+  - resource: /.test-agent/tagpins/integration-final.log
+    title: Final complete archive integration rerun, 96 passing tests
+  - resource: /.test-agent/tagpins/podofo-smoke.sh
+    title: Installed static-library consumer link and one-page PDF smoke command
+  - resource: /.test-agent/tagpins/podofo-smoke.cpp
+    title: Public API smoke consumer for the installed PoDoFo release
+  - resource: /doc/archive-toolkit/custody.md
+    title: Custody verification and non-guarantees, distinct from deployment release pins
   - resource: /tasks/compfuzor/repo_jj_archive.tasks
     title: Runner invocation and notice collection
   - resource: /tasks/compfuzor/repo_git.tasks
@@ -312,6 +320,12 @@ tag-to-branch mapping are needed. Existing bookmark creation and recovery names
 already have distinct ownership
 ([`harvest.ts:23–36,75–77`](/archive/src/recovery/harvest.ts)); keep pins outside
 both recovery namespaces.
+
+Do not conflate release selection with custody: the
+[custody receipt/vault contract](/doc/archive-toolkit/custody.md#receipt-vault-and-non-guarantees)
+checks object closure, manifests, bundle checksum and a fresh restore
+(`custody.md:164–182`). A deployment pin plus saved former commits is not that
+independent backup/restore proof; it selects source for a checkout.
 
 The pin is maintained by the toolkit, not tamper-proof: an operator can
 inspect/change a local bookmark. A conflicting pin, or tracking of this reserved
@@ -655,7 +669,8 @@ python3 -m pytest --import-mode=importlib -q \
   tests/integration/archive_library.test.py \
   tests/integration/archive_cli_contract.test.py \
   tests/integration/archive_custody_cli.test.py
-# 94 passed
+# Initial run: 94 passed
+# Final complete rerun after the last added cases: 96 passed
 
 # Final added cases / local-stack guard and final rebuilt copied bundle:
 python3 -m pytest --import-mode=importlib -q tests/integration/repo_jj_archive.test.py \
@@ -753,3 +768,19 @@ The existing `/usr/local/src/calibre-git/env` still declares
 `PODOFO_INC_DIR=/opt/podofo-1.1.2/include/podofo` and
 `PODOFO_LIB_DIR=/opt/podofo-1.1.2/lib`; both resolve. Calibre itself was not rebuilt
 by this task. No occupied-path or destructive-action question remained blocked.
+
+An installed-library consumer smoke additionally compiled a C++17 program using
+`PdfMemDocument`, created an A4 page and saved it through the public API:
+
+```sh
+sh .test-agent/tagpins/podofo-smoke.sh
+# .test-agent/tagpins/podofo-smoke.pdf: PDF document, version 1.4, 1 page(s)
+ldd .test-agent/tagpins/podofo-smoke
+# No libpodofo shared object; system crypto/font/image libraries remain shared.
+```
+
+The script uses `PKG_CONFIG_PATH=/opt/podofo-1.1.2/lib/pkgconfig` and
+`pkg-config --cflags --libs --static libpodofo` to link the installed PoDoFo
+archives. This is a static-PoDoFo consumer check, not a fully static executable
+or a full calibre build. The migration is committed as `68e3a2ed`; the final
+96-test integration receipt and this smoke result complete its verification.
