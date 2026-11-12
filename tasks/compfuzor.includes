@@ -64,6 +64,9 @@
 - import_tasks: compfuzor/gen_sysusers.tasks
   when: SYSUSERS is defined or SYSTEMD_SYSUSER is defined
   tags: ['vars', 'always']
+- import_tasks: compfuzor/gen_udev.tasks
+  when: UDEV_RULES is defined or UDEV_TRIGGERS is defined
+  tags: ['vars', 'always']
 - import_tasks: compfuzor/gen_apt.tasks
   when: PKGS is defined or PKGSET is defined or PKGSETS is defined
   tags: ['vars', 'always']

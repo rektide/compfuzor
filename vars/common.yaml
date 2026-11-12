@@ -12,6 +12,7 @@ ETCS_DIR: /etc/opt
 REPOS_DIR: /etc/opt
 VARS_DIR: /var/lib
 SYSUSERSDIR: /etc/sysusers.d
+UDEV_RULES_DIR: /etc/udev/rules.d
 LOGS_DIR: /var/log
 SPOOLS_DIR: /var/spool
 CACHES_DIR: /var/cache
@@ -482,6 +483,15 @@ SUBSYSTEM:
         }) }}
       TOOL_VERSIONS:
         bun: true
+
+  # Native udev rules retain deliberately numbered names. Task-scoped
+  # compilation; LINKS publication and explicit reload/retrigger are separate.
+  udev:
+    requested: "{{ UDEV_RULES is defined or UDEV_TRIGGERS is defined }}"
+    contrib:
+      ETC_FILES: "{{ (_UDEV_COMPILED | default({})).files | default([]) }}"
+      LINKS: "{{ (_UDEV_COMPILED | default({})).links | default([]) }}"
+      BINS: "{{ (_UDEV_COMPILED | default({})).bins | default([]) }}"
 
   # Unified npm subsystem.
   # Default mode: global install — pnpm install -g for each package in NPM.

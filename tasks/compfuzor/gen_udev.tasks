@@ -1,0 +1,12 @@
+---
+- name: "Compfuzor: compile udev rules and explicit device triggers"
+  set_fact:
+    _UDEV_COMPILED: "{{ lookup('template_value', UDEV_RULES | default([])) | udev_compile(lookup('template_value', UDEV_TRIGGERS | default([])), ETC, UDEV_RULES_DIR) }}"
+  when: lookup('subsys', id='udev', get='active', default=false) | bool
+
+- name: "Compfuzor: synthesize udev subsystem artifacts"
+  set_fact:
+    ETC_FILES: "{{ lookup('merge_subsys', id='udev', contrib='ETC_FILES') }}"
+    LINKS: "{{ lookup('merge_subsys', id='udev', contrib='LINKS') }}"
+    BINS: "{{ lookup('merge_subsys', id='udev', contrib='BINS') }}"
+  when: lookup('subsys', id='udev', get='active', default=false) | bool

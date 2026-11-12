@@ -4,8 +4,10 @@ title: Compfuzor Toolkit
 description: Toolkit entry point and reading map for host-configuration playbooks and subsystems.
 resource: /README.md
 status: active
-modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-06}
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-12}
 sources:
+  - resource: opencode://ses_e2eb0b352ffeh5g3ypwt7l0PC1
+    title: swift-wizard — add the standard udev subsystem to the hardware reading map
   - resource: opencode://ses_ea4f8ada0ffewNWIOJfvKurc66
     title: tidy-tiger — publish term-preserver and settle its /opt rust deployment
   - resource: opencode://ses_eaf8225bdffePtIv2dlUZgAGb3
@@ -33,6 +35,9 @@ filesystems, services, packages, and kernel state.
 
 ## Hardware examples
 
+- [Declarative udev rules](/doc/udev/README.md): standard rule staging,
+  managed system publication, and explicit reload with scoped retriggers;
+  used by Sensel Morph, kfreestyle2d, and Surface Dial.
 - [Kinesis / Kanata examples](/kinesis/README.md): opt-in alternatives for
   keyboard-controlled BlueTurn layers and SmartSet-backed modifier keys, with
   [an example-based guide](/doc/kinesis/kanata.md). Current root playbooks remain

@@ -4,8 +4,10 @@ title: Subsystem architecture
 description: Subsystem contribution, helper, guard and action composition contracts.
 resource: /doc/subsys.md
 status: active
-modified: {at: '2026-11-05', by: 'model:openai/gpt-6.1-sol#high'}
+modified: {at: '2026-11-12', by: 'model:openai/gpt-6.1-sol#high'}
 sources:
+  - resource: opencode://ses_e2eb0b352ffeh5g3ypwt7l0PC1
+    title: swift-wizard — document udev as a standard subsystem with separate publication and activation
   - resource: opencode://ses_e61f4a277ffedFDNqffaqdzpDe
     title: Link the opt-in shared Node helper and target-side runtime pinning without changing existing subsystem guidance
 ---
@@ -110,6 +112,16 @@ BUN_COMMENT:
 
 No custom `BINS` entry is needed. The shared build/install run and bypass flags
 still control these subsystem scripts. See [`motel.src.pb`](../motel.src.pb).
+
+## udev rules
+
+`UDEV_RULES` declares named native rule files (`content` or `src`), staged at
+`ETC/<name>` with mode `0644` and published through system-scoped LINKS by
+`install-udev.sh`. `UDEV_TRIGGERS` selects device events for the separate
+`apply-udev.sh` reload/retrigger leaf. Neither runs during rendering;
+publication joins `install.sh`, activation joins `apply.sh`. `UDEV_BYPASS`
+suppresses the subsystem. See the [udev contract](/doc/udev/README.md) for
+selectors, runtime guards, uaccess ordering, and adopted examples.
 
 ## Typed status providers
 

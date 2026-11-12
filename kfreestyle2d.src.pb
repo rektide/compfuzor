@@ -53,17 +53,15 @@
         run: true
         exec: |
           ln -sfv "$(pwd)/kfreestyle2d" "$GLOBAL_BINS_DIR/kfreestyle2d"
-      - name: apply-udev.sh
-        content: |
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --subsystem-match=hidraw --action=add
-    ETC_FILES:
+    UDEV_TRIGGERS:
+      - subsystem: hidraw
+        action: add
+    UDEV_RULES:
       # Numbered 71- not upstream's 99-: the uaccess builtin that
       # consumes TAG+="uaccess" runs from 73-seat-late.rules, so a
       # 99- file tagging uaccess would never take effect. This rule
       # only matches sysfs attrs, so it has no ordering needs before 71.
       - name: 71-kfreestyle2d.rules
-        mode: "0644"
         content: |
           # Kinesis Freestyle 2 (058f:9410): interface 01 is the
           # Fn/multimedia collection. Adapted from upstream's
@@ -76,11 +74,6 @@
           # kanata package's 50-kanata-uinput.rules; static_node keeps
           # the node present from early boot).
           KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"
-    LINKS:
-      - src: "{{ETC}}/71-kfreestyle2d.rules"
-        dest: /etc/udev/rules.d/71-kfreestyle2d.rules
-        scope: system
-        policy: replace
     # user-scope units, activated by device appearance rather than boot
     SYSTEMD_SCOPE: user
     SYSTEMD_INSTALL: user
