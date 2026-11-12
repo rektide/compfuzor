@@ -6,6 +6,8 @@ resource: /doc/btrfs/README.md
 status: draft
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-06}
 sources:
+  - resource: opencode://ses_e32716cfaffe6v8rL74zNWqxKK
+    title: Linked the commissioned USB deployment and incremental APT replication trial
   - resource: opencode://ses_e5f71206effeDzieTUO8ZOUuzg
     title: Build slot/image tools with independent reviews, then adopt a native btrfs build profile separate from richer deployment workflows
   - resource: /mkosi.src.pb
@@ -35,6 +37,10 @@ separate operations that can compose into a deployment flow.
 This guide records the toolkit's purpose and boundaries. Command-level usage
 lives with the [repart kit](/repart.opt.pb) and [mkosi playbook](/mkosi.src.pb).
 Work in this build run is not evidence that an installed slot boots on hardware.
+
+The [workstation USB deployment receipt](/doc/btrfs/usb-deployment.md) records
+the subsequent real-device installation and incremental APT snapshot trial,
+with explicit distinctions between completed transfer and boot verification.
 
 ## The pieces
 
