@@ -49,6 +49,16 @@
       - name: status-usage.sh
         helpers: False
         basedir: False
+      - name: status-proxy.sh
+        # two-sided status report: proxy side (unit/handover, health, router
+        # gauges+counters, source failures, 15-min reconnect cadence with
+        # reason breakdown, discovery contribution ownership and watcher
+        # mode) and origin side (unit, identity, eligibility chain against
+        # the forwarded /api/info, endpoint markup, client topology with
+        # direct stragglers, event-feed overflow), then a verdict.
+        # Exit 0 healthy / 1 issues / 2 incomplete, as status-usage.sh.
+        helpers: False
+        basedir: False
       - name: verify-discovery.sh
         # read-only post-cutover verification: health, record contact and
         # retained origin identity, forwarded /api/info parity, controlled
@@ -292,6 +302,34 @@
       TMUX); other tmux servers may be unavailable. Exit 0 means all
       clients use the proxy (or none exist), 1 means non-proxy clients,
       2 means incomplete inspection.
+
+      Two-sided status in one report — proxy side, origin side, verdict:
+
+          {{DIR}}/bin/status-proxy.sh
+
+      Proxy side: unit state/pid/uptime and handover drop-in presence,
+      `/_bus/health`, router gauges (subscriptions active/legacy/controlled/
+      pending, backlog frames+bytes) and counters (publications, admissions,
+      queue_overflows, subscriptions created/closed, epochs started/ended,
+      source failures from `/_bus/metrics`), the upstream reconnect cadence
+      over 15 minutes with an eof/connection/http_status reason breakdown
+      (more than 5 in 15 minutes reports degraded — an origin-side
+      condition), and the discovery contribution: service file+mode read
+      from the unit's rendered env (discovery off is a valid state, not an
+      error), record ownership by pid, and the watcher mode from the
+      journal. Origin side: unit state, version identity, the eligibility
+      chain clients verify (record url == proxy listener; record pid and
+      version == the /api/info served through the proxy), discovery
+      endpoint markup, client topology and direct stragglers on the
+      primary port via status-usage.sh, controlled-subscription adoption,
+      and the origin event-feed subscriber-overflow count since unit start
+      (the origin-side kill-loop early warning; the origin journals its own
+      subprocess command lines, so spawn-log echo is excluded from that
+      count). Ports can be overridden through OPENCODE_BUS_PROXY_PORT /
+      OPENCODE_PRIMARY_PORT for rehearsal against another stack — or a
+      wrong port, to exercise the degraded verdict. Credentials ride a
+      curl config fd, never argv; record tokens are never printed.
+      Exit 0 healthy, 1 issues found, 2 incomplete inspection.
 
       New build: `jj -R ~/src/opencode-bus-proxy bookmark set main -r <rev>`
       then rerun this playbook (it builds; installs are operator-run, the
