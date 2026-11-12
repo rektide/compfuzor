@@ -26,10 +26,13 @@ sources:
 
 The operator authorized recreating the empty USB layout, installing the prepared
 mkosi workstation tree, boot testing, and preserving snapshots for an incremental
-`apt-get update` delivery trial. Provisioning and boot verification are in progress;
-this checkpoint records completed source-side work, not a boot success claim.
+`apt-get update` delivery trial. Partitioning, baseline reception, root-slot
+installation and ESP preparation are complete. QEMU boot verification is running;
+this checkpoint is not yet a boot success claim.
 
-Target: S-Talent ST3U64SPS, serial **P604230-SA12-120A07E**, 64,023,257,088 bytes.
+Target: S-Talent ST3U64SPS, serial **P604230-SA12-120A07E**, **63,989,685,760 bytes**
+for its writable main LUN, as verified with `blockdev` and byte-sized `lsblk`.
+The initial assessment's 64,023,257,088-byte figure was 32 MiB larger.
 Its stable whole-device path is
 `/dev/disk/by-id/usb-S-Talent_ST3U64SPS_P604230-SA12-120A07E-0:0`.
 It appeared as `/dev/sdc` during assessment; that transient name is not its identity.
@@ -45,8 +48,41 @@ Recreation changes sizing, rather than correcting an obsolete Btrfs feature set.
 The provisioned source is
 `/usr/local/src/mkosi-git/var/output/debos-desktop-tree`, built November 11.
 Its UKI is `boot/EFI/Linux/debian-7.2.15+deb14-amd64.efi`, **250,805,760 bytes**.
-The tree's `/efi` is empty, so the old proposal's ESP-copy step cannot be used.
+**Correction:** the tree's `/efi` is populated, and `boot/loader/entries.srel`
+exists. Unprivileged directory walking silently skipped permission-protected
+contents, producing a false empty-directory finding. Privileged inspection
+confirmed the staged systemd-boot binary and marker. Deployment installed the
+image's bootloader with `bootctl` and copied the UKI onto the ESP.
 `ssh.socket` is already enabled. The source build is not modified by this trial.
+
+## Installed USB state
+
+| Partition | Bytes | PARTUUID |
+| --- | ---: | --- |
+| ESP | 1,073,741,824 | `ef5d14d6-02c7-4d69-b95b-df3596c5f23a` |
+| Swap | 6,442,450,944 | `f5429a8e-3a5b-4b0e-9975-03065f1bc3c4` |
+| Btrfs root | 56,472,427,520 | `3b30cc46-9b04-4043-81ba-0f2bcdc346e4` |
+
+Btrfs filesystem UUID: `72962d7a-a296-4797-a89d-abab7f690e71`. Baseline slot:
+`root/superbfowle/amd64/20261112`, subvolume ID **257**, installed through the
+native toolkit's snapshot method with a completed installation record. Full-send
+transport was **20,628,783,355 bytes**; compression leaves approximately **12 GiB
+used / 41 GiB free** on Btrfs. ESP usage is approximately 240 MiB.
+
+Hostname is `superbfowle-usb`. The clone's machine ID, SSH host keys, random seed
+and journal were reset for first boot; user authentication and enabled SSH socket
+were preserved. No separate home mount was created.
+
+The initial deployment used generic `PARTLABEL=root` and `PARTLABEL=esp` fstab
+entries. Before rehearsal, replaced those with the exact PARTUUIDs above to avoid
+ambiguity with other disks. Root options are `compress=zstd:3,ssd,noatime,lazytime`,
+without a fixed subvolume. ESP uses `umask=0077,x-systemd.automount`; swap is left
+to GPT auto-discovery. EFI variables on the host were not written.
+
+Normal boot uses the discovered type-2 UKI. A separate `debian-serial-test.conf`
+type-1 entry references the same UKI using `uki` and adds `console=ttyS0,115200`.
+The rehearsal temporarily selects that entry and its own writable root snapshot,
+then restores the normal loader configuration and intended deployment root.
 
 Retained source-side snapshots live **outside mkosi's replaceable output**:
 
@@ -119,7 +155,7 @@ physical firmware and hardware graphics remain separate observations.
 - [Btrfs image delivery and root slots](/doc/btrfs/README.md): this run exercises
   the previously unverified real send/receive and slot-activation boundary.
 - [Earlier Path A proposal](/design/mkosi-usb/draft0.glm53m.md): useful procedure
-  structure; its ESP staging, SSH enablement, image sizes and partition sizing
+  structure; its SSH enablement, image sizes and partition sizing
   are superseded by the measured artifacts and operator choices here.
 - [Mounted slot toolkit](/files/repart/README.md): writable snapshots can be
   installed with its completion records; successful transfer alone is not boot
