@@ -6,6 +6,8 @@ resource: /doc/mkosi/qemu.md
 status: draft
 generated: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-12}
 sources:
+  - resource: "opencode://ses_e32716cfaffe6v8rL74zNWqxKK"
+    title: Reviewed process and serial evidence handling, installed the kit tools, and exercised the launcher on the workstation USB
   - resource: "opencode://ses_e32711da0ffe2hI63QAWTtlCZH"
     title: This session — launcher/status implementation on the USB deploy line, plus the test suite
   - resource: /files/mkosi/qemu.sh
@@ -136,3 +138,11 @@ state-dir defaults (installed kit vs checkout), pid-reuse staleness, all
 five probe-verdict states, the unreadable-log evidence rule, and a real
 OVMF/TCG smoke launch against a tiny empty disk (skipped when qemu/OVMF are
 absent). No test touches a real USB device.
+
+### Deployment evidence
+
+The [workstation USB deployment receipt](/doc/btrfs/usb-deployment.md) records
+the separate real-device rehearsal and incremental-image trial that motivated
+these tools, including named-run status and guest-probe outcomes. Its deployment
+layer selects a writable rehearsal snapshot and restores the previous root/loader
+selection after the foreground launcher returns.

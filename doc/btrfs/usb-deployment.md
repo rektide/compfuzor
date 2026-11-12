@@ -3,7 +3,7 @@ type: Report
 title: Workstation USB deployment and incremental image trial
 description: Deployment receipt for the S-Talent workstation stick, retained Btrfs replication parents, an APT metadata delta, and UEFI boot verification.
 resource: /doc/btrfs/usb-deployment.md
-status: in-progress
+status: active
 generated: { by: 'model:openai/gpt-6-astra#high', at: '2026-11-12' }
 sources:
   - resource: opencode://ses_e32716cfaffe6v8rL74zNWqxKK
@@ -20,6 +20,8 @@ sources:
     title: Separation of build, replication, configuration, boot preparation and activation
   - resource: /files/mkosi/identity.sh
     title: First-boot reset corrected to use the documented uninitialized machine-id marker
+  - resource: /doc/mkosi/qemu.md
+    title: Promoted QEMU launcher and on-demand status contract used for the updated-slot rehearsal
 ---
 
 # Workstation USB deployment and incremental image trial
@@ -29,9 +31,10 @@ sources:
 The operator authorized recreating the empty USB layout, installing the prepared
 mkosi workstation tree, boot testing, and preserving snapshots for an incremental
 `apt-get update` delivery trial. Partitioning, baseline reception, root-slot
-installation and ESP preparation are complete. The baseline boot reached the
-SDDM greeter in QEMU, and the incremental APT image was received and verified.
-Follow-up verification covers the first-boot identity correction described below.
+installation, ESP preparation, incremental receive and QEMU verification are
+complete. The final updated-slot rehearsal passed every probe check with zero
+failed system units. The updated slot is selected for normal boot, and the USB
+has been synced and unmounted for physical use.
 
 Target: S-Talent ST3U64SPS, serial **P604230-SA12-120A07E**, **63,989,685,760 bytes**
 for its writable main LUN, as verified with `blockdev` and byte-sized `lsblk`.
@@ -117,6 +120,13 @@ A later mkosi replacement does not destroy these separately retained snapshots.
 Full rebuilds may rewrite much of the tree and make a Btrfs delta substantially
 larger. The useful transfer prerequisite is an unchanged parent available on both
 sides; the present clone-based APT trial deliberately preserves that relationship.
+
+This trial prepares the stick's first physical deployment, so both writable
+candidates are initialized as fresh machines. Once a deployed slot has real
+machine identity, SSH host keys and user changes, a subsequent image update needs
+an explicit policy to carry that target state into the next slot. The current
+image-receive experiment preserves old slots; it does not implement a merge of
+live `/root`, `/home`, or other mutable state into a newly received OS image.
 
 ## APT trial: source side verified
 
@@ -211,6 +221,86 @@ Set `LANG=C.UTF-8` with `systemd-firstboot --locale=C.UTF-8 --force` on both
 deployment slots. The source's locale file contained only a generated-file comment,
 and enabling true first-boot semantics would otherwise invite a locale prompt.
 The existing UTC timezone and existing root password hash were preserved.
+
+### Updated-slot rehearsal
+
+The named `usb-apt-updated-20261112` run exited normally on November 12 at
+04:47:22 UTC. It verified root selection/compression, the physical swap partition,
+fresh host-key generation, SSH service/socket startup, DHCP and a default route,
+network-online completion, chrony synchronization, and the SDDM greeter. Its
+remaining probe failure was the ESP string assertion; the log shows the vfat
+filesystem mounted and its EFI files readable. Replaced that assertion with an
+explicit `findmnt --types vfat --mountpoint /efi` success check.
+
+The sole failed system unit was `xfs_healer@-.service`: its XFS-specific
+`ExecCondition` returned 255 (`Inappropriate ioctl for device`) on the Btrfs root.
+Masked that root-only instance in both writable deployment slots. Other XFS
+instances remain available for actual XFS mounts. The final named run,
+`usb-apt-final-20261112`, verifies the corrected ESP check and zero failed units.
+
+## Maintained QEMU launcher and status
+
+The operator requested promotion of the ad-hoc rehearsal launcher and an explicit
+status step after a transfer finished without the parent continuing promptly.
+The resulting [QEMU tooling](/doc/mkosi/qemu.md) is wired into `mkosi.src.pb` and
+installed at `/usr/local/src/mkosi-git/bin/{qemu.sh,status-qemu.sh,qemu-lib.sh}`.
+It owns named run receipts, serial/QEMU logs, private OVMF variables, QMP status,
+process identity and final exit records. Device preparation and root-slot
+selection remain explicit deployment operations.
+
+The updated-slot run is `usb-apt-updated-20261112`, under
+`/usr/local/src/mkosi-git/var/qemu/`. Initial live observation reported
+`state: live` and QMP `vm status: running`. Inspect it with:
+
+```sh
+sudo /usr/local/src/mkosi-git/bin/status-qemu.sh --name usb-apt-updated-20261112
+```
+
+The implementation passed 24 focused tests after review corrections to process
+start-time field parsing, CRLF serial verdicts, signal joining before exit
+receipts, and mounted multi-device Btrfs membership detection. Live, exited, and
+guest checks passed are separate reports; an emulator exit code alone is not a
+boot verdict.
+
+## Final result and activation
+
+`usb-apt-final-20261112` completed at **2026-11-12 04:51:28 UTC**, QEMU exit code
+**0**, with **`USB_BOOT_CHECK_FAILURES=0`** and zero failed system units. Verified
+the UEFI/UKI boot path through the emulated USB, selected Btrfs root, writable
+compressed root, ESP automount/vfat mount, physical swap partition, generated
+machine identity and SSH keys, SSH listener, wired DHCP/default route, and time
+synchronization. SDDM started its Xorg greeter. The probe runs during graphical
+target startup, so its `is-system-running` observation of `starting` is expected;
+it requests shutdown after collecting evidence.
+
+Final selected root is **`root/superbfowle-apt-update/amd64/20261112`**, subvolume
+ID **260**, selected with the native `btrfs-default` command. The baseline root
+`root/superbfowle/amd64/20261112` remains as a fallback. Both received images and
+their host-side source parents remain read-only. A final device-configured
+read-only checkpoint is **`/snapshots/ready-apt-20261112`**, ID **265**, UUID
+`6a5ab6a0-6cb4-e848-adb9-7f82fc4089e7`.
+
+The selected root contains no probe service and still has the `uninitialized`
+machine-ID marker for its first real boot. The ordinary loader configuration
+(`timeout 5`, normal discovered UKI) was restored; no test-only root is selected.
+Guest writes from all QEMU rehearsals were ephemeral, so those rehearsals did not
+consume the real deployment's first-boot identity setup.
+
+Final Btrfs usage: **11.40 GiB used, 40.12 GiB available**, data single,
+metadata/system DUP. All five device error counters remained zero. Synced and
+unmounted `/mnt/usb-esp` and `/mnt/usb-top`; `lsblk` confirmed no mounted main-LUN
+partitions. The stick is ready to unplug and try on physical UEFI hardware.
+
+Final status/receipt command:
+
+```sh
+sudo /usr/local/src/mkosi-git/bin/status-qemu.sh --name usb-apt-final-20261112
+```
+
+Hardware firmware, desktop login and physical graphics have not been exercised
+by this emulated rehearsal. Existing authentication was preserved; the deployment
+did not choose a replacement root password. `bootctl` remains absent inside the
+guest even though its bootloader and `kernel-install` are present.
 
 ## Connections
 
