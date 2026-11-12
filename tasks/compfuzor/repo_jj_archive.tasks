@@ -10,6 +10,28 @@
 # worktree reset; a missing checkout is a clean no-op). Mismatched declared
 # remote URLs fail by default; GIT_REMOTE_FIX=true opts into refresh's
 # deliberate remote reconcile before any fetch.
+- name: "Compfuzor: preflight deployment repo bookmark conflicts"
+  # repo-jj-archive fails mid-deploy (and only after substantial prior work)
+  # when a tracked bookmark is conflicted after fetch — local and remote
+  # targets genuinely diverged. Surface that before any task runs, with the
+  # remediation, instead of a raw error from the refresh command.
+  # 2026-11-11: opencode-git's `working` (compose line, deployed source)
+  # vs working@rektide (fork-line export) blocked the bus-proxy cutover
+  # render at task 102.
+  ansible.builtin.shell: |
+    set -o pipefail
+    ws="{{ GIT_DIR|default(REPO_DIR|default(DIR)) }}"
+    [ -d "$ws/.jj" ] || exit 0
+    conflicted=$(jj -R "$ws" bookmark list 2>/dev/null | grep '(conflicted)' || true)
+    [ -z "$conflicted" ] && exit 0
+    echo "Deployment repo bookmarks are conflicted in $ws:"
+    echo "$conflicted"
+    echo "Resolve deliberately — e.g. jj -R '$ws' bookmark set <name> -r <rev> (then push/pull as you decide),"
+    echo "or rerender with -e JJ_BYPASS=true to deploy the workspace's CURRENT source unchanged."
+    exit 1
+  register: compfuzor_jj_preflight
+  changed_when: false
+  when: JJ_BYPASS is deffalsy
 - name: "Compfuzor: opt-in freshen of the host compfuzor checkout"
   ansible.builtin.command:
     argv: >-
