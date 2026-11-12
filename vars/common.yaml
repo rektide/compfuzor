@@ -122,6 +122,10 @@ PYTHON_VERSION: 3
 YARN_VERSION: 4
 BAZEL_VERSION: 8
 FLATC_VERSION: 25
+# Loose major pin (NODEJS_VERSION et al style); the mise core java backend
+# resolves it to the latest matching JDK. Vendor prefix required: bare majors
+# resolve to an arbitrary vendor's build. JAVA: True subsystems route here.
+JAVA_VERSION: temurin-25
 
 DIRSET:
   - opt
@@ -483,6 +487,21 @@ SUBSYSTEM:
         }) }}
       TOOL_VERSIONS:
         bun: true
+
+  # JAVA: True -- JVM runtimes resolve through mise, not apt. Contrib routes
+  # into MISE_VERSIONS (mise.toml), never TOOL_VERSIONS: the mise core java
+  # backend (core:java) is the only wired lane and its versions are vendor-
+  # prefixed (temurin-25). The version spec resolves through JAVA_VERSION
+  # like NODEJS_VERSION et al; `true` means "the house pin". No build bin:
+  # build-mise.sh installs the JDK, and consumers reach `java` through mise
+  # (shims in the run lane; `mise x --` from wrappers, cwd-pinned by the
+  # deployment's mise.toml). A playbook-level MISE_VERSIONS entry for java
+  # overrides the contrib pin; JAVA_BYPASS disarms the routing.
+  java:
+    requested: "{{ JAVA is deftruthy }}"
+    contrib:
+      MISE_VERSIONS:
+        java: true
 
   # Native udev rules retain deliberately numbered names. Task-scoped
   # compilation; LINKS publication and explicit reload/retrigger are separate.

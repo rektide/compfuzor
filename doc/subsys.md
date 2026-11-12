@@ -752,6 +752,29 @@ Each entry creates a `global: true` bin pointing at `.venv/bin/<name>`, linked
 into `GLOBAL_BINS_DIR` with `force: true` (so the link may be dangling until
 build creates the venv).
 
+## Java subsystem
+
+`JAVA: true` (or any truthy `JAVA`) requests a JVM through mise. The contrib
+routes into `MISE_VERSIONS` — never `TOOL_VERSIONS` — because the mise core
+java backend (`core:java`) is the only wired lane and its versions are
+vendor-prefixed:
+
+```yaml
+JAVA: true                       # mise.toml gains: java = "temurin-25"
+JAVA_VERSION: temurin-21         # or override the house pin per-play
+```
+
+There is no build bin: `build-mise.sh` performs the install, and consumers
+launch their JVM entry points through mise (shims in the run lane;
+`mise x --` from wrappers, whose cwd pin is the deployment's `mise.toml`).
+A playbook-level `MISE_VERSIONS: {java: ...}` entry overrides the contrib
+pin. `JAVA_BYPASS` disarms the routing.
+
+`processing-java.opt.pb` is the worked example: it prunes the Processing
+distribution's bundled runtimes and drives both the app CLI and sketch
+compilation with the mise JDK (`Platform.getJavaHome()` falls through to the
+running JVM's `java.home` once `resources/jdk` is absent).
+
 ## Go subsystem extensions
 
 Beyond the stock single-binary shape (`GO_BIN`/`GO_TARGET` env knobs):
@@ -924,6 +947,7 @@ Common bin fields:
 | [`tasks/compfuzor/gen_bins.tasks`](../tasks/compfuzor/gen_bins.tasks) | Bin action compositor synthesis |
 | [`tasks/compfuzor/gen_tool_versions.tasks`](../tasks/compfuzor/gen_tool_versions.tasks) | Build-mise bin synthesis; pins written at build time |
 | [`tasks/compfuzor/gen_python.tasks`](../tasks/compfuzor/gen_python.tasks) | Python subsystem + console scripts |
+| [`tasks/compfuzor/gen_java.tasks`](../tasks/compfuzor/gen_java.tasks) | Java subsystem (MISE_VERSIONS pin routing) |
 | [`tasks/compfuzor/gen_kernel.tasks`](../tasks/compfuzor/gen_kernel.tasks) | Kernel validation and multi-child merging |
 | [`files/_bin`](../files/_bin) | Bin template: resolves helpers, emits prologues/epilogues, then body |
 | [`files/_helpers/`](../files/_helpers) | Per-helper bodies (`env`, `setopts`, `loud`, `report`, `guard`) |

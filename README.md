@@ -212,6 +212,18 @@ renderer also adds an early `mise install` hook to generated `install.sh`.
 Console scripts are linked with `force: true` so they may be dangling until
 `build.sh` creates the venv.
 
+## Java subsystem
+
+| Variable | Purpose |
+|---|---|
+| `JAVA: true` | Route a mise-pinned JDK into the deployment (`mise.toml`, `java = JAVA_VERSION`) |
+
+The java subsystem contributes only the version pin — no build bin, no apt
+packages: `build-mise.sh` installs the JDK, and wrappers reach it through
+`mise x --` (cwd-pinned by the deployment's `mise.toml`). Versions are
+vendor-prefixed (`JAVA_VERSION: temurin-25` is the house default); `JAVA_BYPASS`
+disarms the routing. First consumer: `processing-java.opt.pb`.
+
 ## Test suite
 
 ```sh

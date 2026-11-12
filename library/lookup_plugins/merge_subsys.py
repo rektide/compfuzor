@@ -149,6 +149,10 @@ ARTIFACT_DEFAULTS = {
         "preset": "tool_versions_overlay",
         "order": "incoming-first",
     },
+    "MISE_VERSIONS": {
+        "preset": "tool_versions_overlay",
+        "order": "incoming-first",
+    },
 }
 
 _VALID_ORDERS = {"current-first", "incoming-first"}

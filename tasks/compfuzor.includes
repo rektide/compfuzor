@@ -112,6 +112,9 @@
 - import_tasks: compfuzor/gen_bazel.tasks
   when: BAZEL is deftruthy
   tags: ['vars', 'always']
+- import_tasks: compfuzor/gen_java.tasks
+  when: JAVA is deftruthy
+  tags: ['vars', 'always']
 - import_tasks: compfuzor/gen_tool_versions.tasks
   tags: ['vars', 'always']
 - import_tasks: compfuzor/gen_readme.tasks
