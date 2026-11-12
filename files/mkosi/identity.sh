@@ -2,13 +2,13 @@
 # identity.sh — (re)provision a Linux system/disk identity, for clone-ready images.
 #
 # Derived from pivot-bdr.srv.pb's clone-reset.sh (the in-repo origin of the
-# machine-id "truncate-don't-delete" gotcha and the dbus-id/ssh-key clearing).
+# machine-id inode preservation and the dbus-id/ssh-key clearing).
 # This is the canonical, maintained version; clone-reset.sh is the ancestor.
 # See pivot-bdr.srv.pb:230 for the original.
 #
 # WHY this exists: a cloned system shares machine-id, ssh host keys, entropy
 # seed, and (for dd'd disks) every filesystem/partition UUID. Two clones on one
-# kernel collide. mkosi images should ship BLANK and self-provision on first
+# kernel collide. mkosi images should ship UNINITIALIZED and self-provision on first
 # boot; this tool either marks them for that (--first-boot, default) or builds a
 # fresh identity outright (--generate), including block UUIDs for cloned disks.
 #
@@ -16,7 +16,7 @@
 #   identity.sh [MODE] [IDENTITY OPTS] [BLOCK OPTS]
 #
 # MODE (mutually exclusive):
-#   --first-boot   (default) Blank userspace identity so the next boot regenerates
+#   --first-boot   (default) Reset userspace identity so the next boot regenerates
 #                  it via systemd-firstboot / ConditionFirstBoot. Non-destructive
 #                  to block UUIDs. Mirrors + extends clone-reset.sh.
 #   --generate     Generate fresh identity NOW (write a new machine-id, generate
@@ -91,8 +91,10 @@ resolve_new() {
 # --- userspace identity -----------------------------------------------------
 do_first_boot() {
   local r="$ROOT"
-  note "first-boot: blanking userspace identity under $r"
-  : > "$r/etc/machine-id"                    # empty -> systemd regenerates (NOT delete; see header)
+  note "first-boot: marking userspace identity uninitialized under $r"
+  # machine-id(5): empty generates an ID but does NOT satisfy ConditionFirstBoot.
+  # Preserve the inode while arming first-boot units (including sshd-keygen).
+  printf 'uninitialized\n' > "$r/etc/machine-id"
   rm -f "$r/var/lib/dbus/machine-id"         # dbus id (symlink on modern systems)
   rm -f "$r"/etc/ssh/ssh_host_*              # regenerate host keys on first sshd start
   rm -f "$r/var/lib/systemd/random-seed" "$r/var/lib/systemd/credential.secret" 2>/dev/null || true
