@@ -192,6 +192,20 @@
         content: |
           # Offline: decode/inspect captured pressure payloads (no device).
           exec "$DIR/.venv/bin/sensel_decode_pressure" "$@"
+      # node module marker for bin/ (apt-srctools comment): without it every
+      # sensel-watch.ts run pays a MODULE_TYPELESS_PACKAGE_JSON warning and a
+      # re-parse; with it the ESM imports resolve cleanly. Not a command.
+      - name: package.json
+        raw: True
+        mode: "0644"
+      # Dependency-free TS bridge dumper (node --strip-types, parseArgs):
+      # `osc` binds a UDP OSC receiver (bundles, i/f/s/b/h typetags, blob
+      # summaries), `ws` is a WebSocket client (JSON text plus decoded SMPR
+      # raster headers). --host/--port/--filter/--limit. Raw bin from
+      # files/sensel-morph-liberation/ (apt-srctools precedent).
+      - name: sensel-watch.ts
+        raw: True
+        global: True
     README: |
       # Sensel Morph Liberation
 
@@ -270,6 +284,43 @@
       Pressure calibration (fixed per-device noise): run the Processing
       calibrator app or see python/README.md; calibration files are matched
       against the connected device serial.
+
+      ## Watch
+
+      Dump either bridge live (dependency-free TS; node --strip-types):
+
+          sensel-watch.ts osc --limit 20        # bind the OSC receiver :1560
+          sensel-watch.ts ws --filter status    # WS client :1561, status only
+          systemctl --user start sensel-morph-osc   # a bridge to watch
+
+      ## Calibration
+
+      Per-device, per-pixel fixed-noise compensation (dark offset + gain
+      across the 185x105 raster) -- purely software-side; the abandoned
+      official SDK exposes no register-level equivalent, and captures stay
+      raw by design. The only producer is the Processing calibrator
+      (processing/sensel_morph_osc_calibrator, Processing 4.5.5, needs a
+      display):
+
+      1. Stop bridges (one exclusive port): `systemctl --user stop
+         sensel-morph-osc sensel-morph-ws`, then feed the calibrator:
+         `sensel_morph_osc --pressure --pressure-res high --pressure-type
+         uint16`.
+      2. Open the calibrator sketch; confirm the HUD shows this device's
+         serial (2042B83D4E33) -- it refuses calibration_unknown.json.
+      3. `0` = 10s no-touch dark capture; `1`-`9` = nine brush-pass slots
+         (broad, varied directions; space clears a slot); Return computes
+         gain and writes calibration_<serial>.json under the sketch's
+         calibrations/<timestamp>/.
+      4. Copy that JSON into {{DIR}}/calibrations/ and verify:
+         `sensel_morph_osc --pressure --calibration {{DIR}}/calibrations`.
+         Make it permanent with a `systemctl --user edit` ExecStart override
+         appending the flag. Both bridges consume calibration (WS status
+         reports "calibrated": true).
+
+      Serial matching is strict (file device_serial AND filename serial must
+      equal the connected device), so a shared calibrations/ dir safely
+      serves multiple Morphs; the wrong file fails loud, never silently.
 
       ## Render / iterate
 
