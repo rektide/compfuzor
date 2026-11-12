@@ -148,9 +148,9 @@
 
       | bin | what |
       |---|---|
-      | `bdr-preflight.sh` | source is btrfs? single-device? repart >= 261? toolkit present? |
+      | `bdr-preflight.sh` | source is btrfs? single-device? repart >= 261? HARD-FAILS an active source swapfile (replace dies ETXTBSY) and source/target overlap; inventories remaining old-medium holders |
       | `bdr-format.sh <disk\|image>` | draft + write canonical offline format |
-      | `bdr-migrate.sh [disk]` | draft + confirmed online migration + set default subvol |
+      | `bdr-migrate.sh [disk]` | draft + confirmed online migration + set default subvol + best-effort release pass, reporting moved/releasable/boot-ready |
       | `bdr-grub.sh [disk]` | `grub-install` BIOS/GPT into the bios_grub partition |
       | `clone-reset.sh` | `identity.sh --first-boot` (de-identify a clone) |
 
@@ -187,12 +187,23 @@
           # /boot; bootctl/kernel-install from the new root)
           reboot                                  # then remove the removable medium
 
-      "Unmount the root" is not a step, and that is the point: the replace
-      swaps the device-id under the live mount, so the moment it commits, the
-      running filesystem IS the internal disk and the removable medium is
-      redundant — you reboot off it rather than unmount. A flat root (no
-      dated subvols) skips set-default harmlessly. The systemd >= 261 gate
-      depends on the image's suite; preflight answers it definitively.
+      "Dropping the file handles" turns out to be mostly automatic: after
+      the replace commits, the root mount and every ordinary open file
+      handle live on the internal disk — they never pinned the old medium
+      (kernel-level inventory:
+      [`.design/pivot-bdr/handles0.gpt61s.md`](.design/pivot-bdr/handles0.gpt61s.md)).
+      What does pin it: an active swapfile on the source (this HARD-FAILS
+      preflight — the replace itself would die ETXTBSY), source-partition
+      swap, source-backed mounts like the ESP, loop/dm stacks, and raw fds
+      on the source device nodes. `bdr-migrate.sh` handles these: preflight
+      inventories them up front, and a best-effort post-write release pass
+      activates the fresh target swap, drains source swap, unmounts
+      source-backed filesystems, and then reports **moved / releasable /
+      boot-ready** separately — holders that survive are reported, never
+      force-stopped. Reboot afterwards switches the boot medium; it is not
+      needed to release handles. A flat root (no dated subvols) skips
+      set-default harmlessly. The systemd >= 261 gate depends on the
+      image's suite; preflight answers it definitively.
 
   tasks:
     - import_tasks: tasks/compfuzor.includes

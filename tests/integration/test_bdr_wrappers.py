@@ -49,7 +49,28 @@ def test_migrate_calls_the_flat_surface() -> None:
     assert 'pivot "$DISK" --source "$SRC"' in body
     assert 'write "$DRAFT" --confirm "$DISK"' in body
     assert 'btrfs-default "$SRC"' in body
+    assert 'bdr-preflight.sh" "$DISK"' in body  # target passed for overlap check
     assert "readlink -f" in body  # preflight resolved beside the script, not via BINS_DIR
+
+
+def test_preflight_gates_and_inventory() -> None:
+    body = (ROOT / "files/pivot-bdr/bin/bdr-preflight.sh").read_text()
+    # Hard gates: source swapfile (replace fails ETXTBSY) and source/target
+    # overlap via the parent-disk lookup.
+    assert "/proc/swaps" in body
+    assert "ETXTBSY" in body
+    assert "PKNAME" in body
+    # Advisory inventory: raw-fd scan and loop backing file.
+    assert "-lname" in body
+    assert "BACK-FILE" in body
+
+
+def test_migrate_runs_release_pass() -> None:
+    body = (ROOT / "files/pivot-bdr/bin/bdr-migrate.sh").read_text()
+    assert "swapon" in body and "swapoff" in body
+    assert 'umount "$mnt"' in body
+    assert "moved:" in body and "releasable:" in body and "boot-ready:" in body
+    assert "handles0.gpt61s.md" in body  # depth pointer, present or not
 
 
 def test_format_calls_the_flat_surface() -> None:
