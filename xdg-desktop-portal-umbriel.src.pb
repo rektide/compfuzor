@@ -145,7 +145,11 @@
               /usr/local/share/xdg-desktop-portal/umbriel-portals.conf \
               /usr/local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.umbriel.service \
               /usr/local/lib/systemd/user/xdg-desktop-portal-umbriel.service
-          systemctl --user daemon-reload
+          # Reload only when a user session exists: in image provisioning
+          # (nspawn direct-exec) there is no user manager, and the units
+          # load on first login anyway (same guard as umbriel's lane).
+          systemctl --user daemon-reload 2>/dev/null \
+              || echo "install-umbriel-portal: no user session; units load on first login"
       - name: status.sh
         compose: false
         content: |
