@@ -68,6 +68,14 @@ wait $!
 
 SLEEP_STUB = "#!/bin/bash\nexec sleep 60\n"
 
+# stub that takes ~3s to die after TERM (bash defers the trap until the
+# current sleep finishes, then runs its own sleep before exiting)
+DELAYED_TERM_STUB = (
+    "#!/bin/bash\n"
+    "trap 'sleep 3; exit 143' TERM\n"
+    "while :; do sleep 1; done\n"
+)
+
 
 @pytest.fixture
 def kit(tmp_path: Path) -> Path:
@@ -137,6 +145,24 @@ def test_syntax_clean() -> None:
         assert probe.returncode == 0, (script, probe.stderr)
 
 
+def test_proc_starttime_matches_independent_parse() -> None:
+    # "$20" once parsed as "${2}0" (ppid with a zero appended): compare the
+    # helper against an INDEPENDENT parse of field 22, not against itself.
+    out = subprocess.run(
+        ["bash", "-c",
+         f'. "{LIB}"; echo "pid=$$"; cat /proc/$$/stat; qemu_proc_starttime $$'],
+        capture_output=True, text=True, check=True,
+    )
+    lines = out.stdout.splitlines()
+    stat = lines[1]
+    helper = lines[2]
+    # after "pid (comm) ", remaining fields start at overall field 3;
+    # starttime is field 22 -> index 19
+    tail = stat[stat.rindex(")") + 2:].split()
+    assert int(helper) == int(tail[19]), (helper, tail[19])
+    assert int(helper) > 0
+
+
 # --- state-dir rules ---------------------------------------------------------
 
 def test_source_checkout_without_var_requires_state_dir(tmp_path: Path) -> None:
@@ -171,6 +197,61 @@ def test_mounted_root_device_refused(kit: Path, tmp_path: Path) -> None:
     out = run_sh(LAUNCH, env, "--state-dir", str(kit), "--target", dev, "--name", "m")
     assert out.returncode != 0
     assert "is mounted at" in out.stderr
+
+
+def _majmin(dev: str) -> str:
+    return subprocess.run(
+        ["lsblk", "-nrpo", "MAJ:MIN", dev], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+@pytest.mark.skipif(
+    not Path("/dev/sdb").exists(), reason="needs a spare unmounted block device"
+)
+def test_multi_device_btrfs_second_member_refused(tmp_path: Path) -> None:
+    # a mount's SOURCE names only ONE member: fake a btrfs mount of the root
+    # fs member while targeting a DIFFERENT "member" of the same fake fsid,
+    # resolved through a synthetic /sys/fs/btrfs tree (QEMU_BTRFS_SYSFS).
+    first = subprocess.run(
+        ["findmnt", "-nro", "SOURCE", "/"], capture_output=True, text=True, check=True
+    ).stdout.strip().split("[")[0]
+    second = "/dev/sdb"
+    mock = tmp_path / "mock-bin"
+    mock.mkdir()
+    stub_findmnt = mock / "findmnt"
+    stub_findmnt.write_text(
+        "#!/bin/bash\n"
+        f'printf \'%s\\n\' "{first} /mnt/fake btrfs"\n',
+        encoding="utf-8",
+    )
+    stub_findmnt.chmod(0o755)
+    fsid = "11111111-2222-3333-4444-555555555555"
+    fsys = tmp_path / "sysfs-btrfs" / fsid / "devices"
+    (fsys / "m1").mkdir(parents=True)
+    (fsys / "m2").mkdir()
+    (fsys / "m1" / "dev").write_text(_majmin(first) + "\n")
+    (fsys / "m2" / "dev").write_text(_majmin(second) + "\n")
+
+    def quiesce(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", "-c", f'. "{LIB}"; qemu_assert_device_quiescent {second}'],
+            env=env, text=True, capture_output=True, check=False,
+        )
+
+    fake = os.environ.copy()
+    fake["PATH"] = f"{mock}:{fake['PATH']}"
+    fake["QEMU_BTRFS_SYSFS"] = str(tmp_path / "sysfs-btrfs")
+    out = quiesce(fake)
+    assert out.returncode == 1
+    assert "member of a mounted multi-device btrfs" in out.stderr
+
+    # control: same fake mount table, REAL sysfs root — sdb belongs to no
+    # mounted filesystem, so the refusal must disappear (proves it came from
+    # the membership pass, not the direct-match pass)
+    control = fake.copy()
+    control.pop("QEMU_BTRFS_SYSFS")
+    out = quiesce(control)
+    assert out.returncode == 0, out.stderr
 
 
 def test_nonempty_run_dir_refused(kit: Path, tmp_path: Path) -> None:
@@ -236,6 +317,13 @@ def test_status_live_then_exited_via_signal(kit: Path, tmp_path: Path) -> None:
     try:
         assert wait_for(kit / "live" / "pid"), "stub never launched"
         time.sleep(1.0)  # QMP server bind + first conversation ready
+        # recorded pid_starttime must match an INDEPENDENT parse of field 22
+        qpid = int((kit / "live" / "pid").read_text().strip())
+        stat = Path(f"/proc/{qpid}/stat").read_text()
+        tail = stat[stat.rindex(")") + 2:].split()
+        rec = [l for l in (kit / "live" / "run.env").read_text().splitlines()
+               if l.startswith("pid_starttime=")][0]
+        assert int(rec.split("=", 1)[1]) == int(tail[19])
         out = run_sh(STATUS, env, "--state-dir", str(kit), "--name", "live", "--check")
         assert out.returncode == 0, out.stderr
         assert "state: live" in out.stdout
@@ -269,6 +357,32 @@ def test_status_no_run(kit: Path) -> None:
     assert "state: no-run" in out.stdout
 
 
+def test_receipt_waits_for_dying_child(kit: Path, tmp_path: Path) -> None:
+    # an interrupted wait can return while the child is still dying; the
+    # exit receipt must not exist until the owned process is truly gone
+    _, env = write_stub(tmp_path, DELAYED_TERM_STUB)
+    code, vars_ = dummy_firmware(tmp_path)
+    img = tiny_image(tmp_path)
+    proc = subprocess.Popen(
+        ["bash", str(LAUNCH), "--state-dir", str(kit), "--target", str(img),
+         "--name", "dying", "--firmware-code", str(code),
+         "--firmware-vars", str(vars_)],
+        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    try:
+        assert wait_for(kit / "dying" / "pid"), "stub never launched"
+        proc.send_signal(signal.SIGTERM)
+        time.sleep(1.0)  # inside the stub's >=3s delayed exit window
+        assert not (kit / "dying" / "exit.status").exists(), \
+            "receipt written while the owned child was still alive"
+    finally:
+        assert proc.wait(timeout=20) == 143
+    assert (kit / "dying" / "exit.status").exists()
+    out = run_sh(STATUS, env, "--state-dir", str(kit), "--name", "dying", "--check")
+    assert out.returncode == 4
+    assert "state: exited" in out.stdout
+
+
 # --- probe verdict states ----------------------------------------------------
 
 def _exited_run(kit: Path, name: str, serial: str) -> Path:
@@ -288,6 +402,13 @@ def _exited_run(kit: Path, name: str, serial: str) -> Path:
      "FAILED (failures=2)"),  # real-world: greeter reached, probe failed
     ("USB_BOOT_PROBE_BEGIN\n", "started, no end marker"),
     ("plain console noise\n", "no markers"),
+    # real guest serial is CRLF; the verdict line carries a trailing \r that
+    # a '$'-anchored parse would reject (actual receipts reported UNKNOWN)
+    ("USB_BOOT_PROBE_BEGIN\r\nUSB_BOOT_CHECK_FAILURES=0\r\nUSB_BOOT_PROBE_END\r\n",
+     "PASSED"),
+    ("USB_BOOT_PROBE_BEGIN\r\nUSB_BOOT_CHECK_FAILURES=2\r\nUSB_BOOT_PROBE_END\r\n",
+     "FAILED (failures=2)"),
+    ("USB_BOOT_PROBE_END\r\n", "VERDICT UNKNOWN"),
 ])
 def test_probe_verdict_states(kit: Path, serial: str, expected: str) -> None:
     _exited_run(kit, "probe", serial)

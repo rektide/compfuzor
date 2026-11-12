@@ -203,7 +203,37 @@ qemu_finish() {
   qemu_note "run '$NAME' ended: code=$rc — see status-qemu.sh"
 }
 trap 'qemu_finish' EXIT
-trap 'kill -TERM "$QPID" 2>/dev/null || true' TERM INT
+# A forwarded signal must JOIN the child before any receipt is written: an
+# interrupted wait can return while QEMU (or the timeout(1) wrapper) still
+# runs, and status-qemu.sh must never be able to say "exited" while the
+# owned process lives. Block until it exits (KILL after a 30s grace period,
+# mirroring timeout(1) --kill-after), then reap it.
+qemu_signal() {
+  local deadline raw state
+  if [ -z "${QPID:-}" ]; then
+    qemu_note "signal before launch — aborting run"
+    exit 143  # EXIT trap writes the receipt
+  fi
+  kill -TERM "$QPID" 2>/dev/null || true
+  deadline=$(( $(date +%s) + 30 ))
+  while :; do
+    raw=$(cat "/proc/$QPID/stat" 2>/dev/null) || break  # gone (reaped)
+    [ -n "$raw" ] || break
+    raw=${raw#*) }
+    set -- $raw
+    [ "$#" -ge 1 ] || break
+    state=$1
+    [ "$state" = Z ] && break  # exited; wait reaps instantly
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      qemu_note "child ignored TERM for 30s — SIGKILL"
+      kill -KILL "$QPID" 2>/dev/null || true
+      break
+    fi
+    sleep 0.2
+  done
+  wait "$QPID" 2>/dev/null || true
+}
+trap 'qemu_signal' TERM INT
 
 "$@" >"$RUN/qemu.log" 2>&1 &
 QPID=$!

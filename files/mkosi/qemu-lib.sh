@@ -52,13 +52,19 @@ qemu_stat_majmin() { # $1 = path
   printf '%d:%d\n' "$((16#$maj))" "$((16#$min))"
 }
 
-# Refuse a device target that has ANY mount among itself or its descendants,
-# matched by device number so btrfs member aliases and /dev/disk/by-* paths
-# cannot hide a mount behind a different name. Also refuses active swap on
-# any target node. Prints each offending mount/swap to stderr; exits 1.
+# Refuse a device target that has ANY mount among itself or its descendants.
+# Two passes, because btrfs lies by omission:
+#   1. direct matches: mounts whose SOURCE (device-number compared, so
+#      /dev/sdX and by-id aliases are the same thing) is a target node;
+#   2. multi-device btrfs membership: a mount's SOURCE names only ONE
+#      member, so resolve each mounted btrfs through
+#      /sys/fs/btrfs/<fsid>/devices/*/dev and refuse EVERY member of a
+#      mounted filesystem (QEMU_BTRFS_SYSFS overrides the sysfs root for
+#      tests). Also refuses active swap on any target node.
+# Prints each offending mount/swap/membership to stderr; exits 1.
 qemu_assert_device_quiescent() { # $1 = resolved device path
-  local dev=$1 line node devno src tgt fs sw bad=0
-  local -A want=()
+  local dev=$1 node devno src tgt fs sw bad=0 d fsid member
+  local -A want=() flagged=() btrfs_member_fsid=() mounted_members=()
   while read -r node devno; do
     [ -n "$devno" ] || continue
     want[$devno]=$node
@@ -66,8 +72,7 @@ qemu_assert_device_quiescent() { # $1 = resolved device path
   if [ ${#want[@]} -eq 0 ]; then
     qemu_die "cannot enumerate block nodes for $dev"
   fi
-  # mounts: strip btrfs [/subvol] suffixes from findmnt sources, then match
-  # by device number (works for /dev/sdX and alias paths alike)
+  # pass 1: direct mounts (strip btrfs [/subvol] suffixes from sources)
   while read -r src tgt fs; do
     src=${src%%\[*}
     [ -e "$src" ] || continue
@@ -75,7 +80,7 @@ qemu_assert_device_quiescent() { # $1 = resolved device path
     if [ -n "${want[$devno]:-}" ]; then
       printf 'qemu: error: %s is mounted at %s (%s); unmount before rehearsal\n' \
         "${want[$devno]}" "$tgt" "$fs" >&2
-      bad=1
+      flagged[$devno]=1; bad=1
     fi
   done < <(findmnt -rn -o SOURCE,TARGET,FSTYPE)
   while read -r sw _type _size _used _prio; do
@@ -83,9 +88,42 @@ qemu_assert_device_quiescent() { # $1 = resolved device path
     devno=$(qemu_stat_majmin "$sw") || continue
     if [ -n "${want[$devno]:-}" ]; then
       printf 'qemu: error: %s is active swap; swapoff before rehearsal\n' "${want[$devno]}" >&2
-      bad=1
+      flagged[$devno]=1; bad=1
     fi
   done < <(tail -n +2 /proc/swaps)
+  # pass 2: membership of mounted multi-device btrfs filesystems
+  local sysfs_root=${QEMU_BTRFS_SYSFS:-/sys/fs/btrfs}
+  for d in "$sysfs_root"/*/devices/*/dev; do
+    [ -r "$d" ] || continue
+    member=$(cat "$d" 2>/dev/null) || continue
+    [ -n "$member" ] || continue
+    # layout: <sysfs_root>/<fsid>/devices/<name>/dev — first path component
+    # after the root is the fsid (dirname-nesting is off-by-one prone)
+    fsid=${d#"$sysfs_root"/}
+    fsid=${fsid%%/*}
+    btrfs_member_fsid[$member]=$fsid
+  done
+  while read -r src tgt fs; do
+    [ "$fs" = btrfs ] || continue
+    src=${src%%\[*}
+    [ -e "$src" ] || continue
+    devno=$(qemu_stat_majmin "$src") || continue
+    fsid=${btrfs_member_fsid[$devno]:-}
+    [ -n "$fsid" ] || continue
+    for d in "$sysfs_root"/"$fsid"/devices/*/dev; do
+      [ -r "$d" ] || continue
+      member=$(cat "$d" 2>/dev/null) || continue
+      [ -n "$member" ] || continue
+      mounted_members[$member]=$tgt
+    done
+  done < <(findmnt -rn -o SOURCE,TARGET,FSTYPE)
+  for devno in "${!want[@]}"; do
+    if [ -z "${flagged[$devno]:-}" ] && [ -n "${mounted_members[$devno]:-}" ]; then
+      printf 'qemu: error: %s is a member of a mounted multi-device btrfs (filesystem also mounted via %s); unmount before rehearsal\n' \
+        "${want[$devno]}" "${mounted_members[$devno]}" >&2
+      bad=1
+    fi
+  done
   [ "$bad" -eq 0 ] || exit 1
 }
 
@@ -130,13 +168,15 @@ qemu_find_firmware() {
 
 # Process start time (jiffies since boot) for pid identity; field 22 of
 # /proc/PID/stat, counted after stripping "pid (comm) ". Returns 1 if gone.
+# NOTE: after `set -- $raw`, positional 20 needs braces: "$20" parses as
+# "${2}0" and silently yields ppid-with-a-zero instead of the start time.
 qemu_proc_starttime() { # $1 = pid
   local raw
   raw=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
   raw=${raw#*) }
   set -- $raw
   [ "$#" -ge 20 ] || return 1
-  printf '%s\n' "$20"
+  printf '%s\n' "${20}"
 }
 
 # QMP query-status over the run's unix socket (python3 stdlib only; skips
@@ -171,8 +211,10 @@ for cmd in ("qmp_capabilities", "query-status"):
 PY
 }
 
-# Guest boot-probe summary from a serial log. Recognized convention (written
-# by the deployment layer's in-guest probe, never by this kit):
+# Guest boot-probe summary from a serial log. Real guest serial arrives with
+# CRLF line endings, so all matching below is CR-tolerant. Recognized
+# convention (written by the deployment layer's in-guest probe, never by
+# this kit):
 #   USB_BOOT_PROBE_BEGIN
 #   USB_BOOT_CHECK_FAILURES=<n>
 #   USB_BOOT_PROBE_END
@@ -191,7 +233,7 @@ qemu_probe_summary() { # $1 = serial log path
     return 0
   fi
   if grep -q '^USB_BOOT_PROBE_END' "$log"; then
-    f=$(sed -n 's/^USB_BOOT_CHECK_FAILURES=\([0-9][0-9]*\)$/\1/p' "$log" | tail -n 1)
+    f=$(tr -d '\r' < "$log" | sed -n 's/^USB_BOOT_CHECK_FAILURES=\([0-9][0-9]*\)$/\1/p' | tail -n 1)
     if [ -z "$f" ]; then
       echo "guest boot probe: VERDICT UNKNOWN (end marker but no USB_BOOT_CHECK_FAILURES line)"
     elif [ "$f" = 0 ]; then

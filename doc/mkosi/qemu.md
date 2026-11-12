@@ -58,9 +58,13 @@ full option set (`--memory/--cpu/--smp/--machine/--timeout/--no-network/--extra`
 ## Safety model
 
 - A device target (any path: `/dev/sdX`, `/dev/disk/by-id/…`) is refused if
-  **it or any descendant partition** is mounted, or is active swap. Matches
-  are made on device numbers, so btrfs member aliases and by-id paths cannot
-  hide a mount behind a different name. Offending mounts/swaps are listed.
+  **it or any descendant partition** is mounted, or is active swap. Direct
+  matches are made on device numbers, so by-id/alias paths cannot hide a
+  mount behind a different name. Because a btrfs mount's SOURCE names only
+  one member, **multi-device btrfs membership is resolved separately** via
+  `/sys/fs/btrfs/<fsid>/devices/*/dev`: every member of a *mounted*
+  filesystem refuses, even when the mount names a different member.
+  Offending mounts/swaps/memberships are listed.
 - An image file is refused when it is loop-backed and the loop device (or
   its partitions) is mounted or active swap — **when losetup(8) exists**;
   otherwise the launcher says so and continues (QEMU's own image locking
@@ -79,7 +83,11 @@ accel, start time, `pid_starttime`), `pid`, `exit.status` (final `code=`,
 `timed_out=yes` when the wrapper timeout fired, `ended=`), `ovmf-vars.fd`,
 `serial.log`, `qemu.log`, `qmp.sock`. `pid` is QEMU's own, or the
 `timeout(1)` wrapper's when `--timeout` wraps it — both carry the run's
-`qmp.sock` path in argv, which the status check verifies.
+`qmp.sock` path in argv, which the status check verifies. `exit.status` is
+written only after the QEMU/timeout child is truly gone: a forwarded
+TERM/INT joins the child (escalating to KILL after a 30s grace period,
+mirroring `timeout --kill-after`), so a run can never be recorded `exited`
+while the owned process still lives.
 
 ## Status states
 
