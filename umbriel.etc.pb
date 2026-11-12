@@ -228,7 +228,11 @@
       ## Files
 
       - `etc/config.toml` -- root include-chain template (baseline first,
-        keybinding insertion area, optional personal fragments last)
+        keybinding insertion area, optional personal fragments last) plus
+        pinned monitor placement: DP-3 (4K Acer) at the origin, DP-2
+        (christmann, 2560 logical wide) on its LEFT at x = -2560 — unpinned
+        outputs auto-place left-to-right, which put the extra monitor on the
+        right against the physical desk
       - `etc/keybinds-workspace-nav.toml` -- niri home-row workspace cluster
         (Mod+U/I focus, +Ctrl send window, +Shift reorder)
       - `etc/keybinds-wheel-workspace.toml` -- wheel workspace switching

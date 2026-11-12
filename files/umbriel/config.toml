@@ -36,3 +36,21 @@ files = [
   # compfuzor-keybindings-end
 ]
 optional = { files = ["keybinds-workspace-nav.toml", "keybinds-wheel-workspace.toml", "keybinds-column-homeend.toml", "keybinds-center.toml", "keybinds-window-cycling.toml", "keybinds-session-keys.toml", "keybinds-local.toml", "animation.toml"] }
+
+# Physical monitor placement (workhorse desk). Position is the top-left in
+# LOGICAL coordinates; outputs without a rule auto-place left-to-right, which
+# put the occasional extra monitor on the RIGHT even though it sits LEFT of
+# the main screen. Pin both so reconnects stay deterministic:
+#   DP-3  Acer XV275K 4K, 3840x2160, scale 1 -> 3840 logical wide, at the
+#         origin (anchor, rightmost)
+#   DP-2  christmann 2560x1440@60, scale 1 -> 2560 logical wide, pinned to
+#         DP-3's LEFT edge (x = -2560); touching edges keep pointer crossing
+#         working. DP-3's DisplayPort link drops periodically; without pins
+#         each reconnect re-auto-places outputs in connection order.
+# A later [output.<name>] section replaces an earlier one, so these override
+# anything from the includes above.
+[output.DP-3]
+position = [0, 0]
+
+[output.DP-2]
+position = [-2560, 0]
