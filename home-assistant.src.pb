@@ -3,6 +3,12 @@
   vars:
     TYPE: home-assistant
     REPO: https://github.com/home-assistant/core
+    # Anchor the deployment workspace on dev (trunk), explicitly: the
+    # runner's default branch resolution prefers main, then master, from
+    # the remote's refs -- home-assistant has no main, and its master is
+    # the RELEASE branch (2026.11.x), which would silently pin deploys
+    # to the release line against the trunk-riding decision.
+    GIT_VERSION: dev
 
     # Home Assistant Core, source lane: the archive-backed checkout at
     # {{REPO_DIR}} (DIR/repo -> ~/archive/home-assistant/core, jj
