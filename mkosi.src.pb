@@ -452,6 +452,10 @@
           # follows mise.opt.pb: node/rust are mise declarations, not image
           # packages (nodejs/npm dropped from WORKSTATION, nodejs/
           # node-corepack dropped from ZIM_HOST_PREREQS).
+          # 2026-11-12: noctalia-greeter.src.pb closes the desktop stack --
+          # greetd + the Noctalia greeter under /usr (see doc/noctalia).
+          # Install only: display-manager cutover stays a deliberate
+          # deploy-time decision, never provisioning automation.
           mise.opt.pb
           mise-languages.etc.pb
           mise-pnpm.etc.pb
@@ -471,6 +475,7 @@
           xdg-desktop-portal-umbriel.src.pb
           umbriel.etc.pb
           vicinae.src.pb
+          noctalia-greeter.src.pb
           resolved-mdns.etc.pb
           ssh-key.etc.pb
       # Tree-model twin of the above: identical playbook chain, addressed
@@ -497,6 +502,7 @@
           xdg-desktop-portal-umbriel.src.pb
           umbriel.etc.pb
           vicinae.src.pb
+          noctalia-greeter.src.pb
           resolved-mdns.etc.pb
           ssh-key.etc.pb
       # desktop: KDE Plasma 6 / Wayland tier - console base + modern KDE
