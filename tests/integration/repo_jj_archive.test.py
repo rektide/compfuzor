@@ -204,6 +204,46 @@ def test_deploy_uses_colocated_workspace_without_moving_archive_main() -> None:
         assert (archive / "operator-note").read_text() == "unsnapshotted archive work\n"
 
 
+def test_deploy_bookmark_wins_over_same_named_tag() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed = create_remote(tmp)
+        run("git", "tag", "release", cwd=seed)
+        run("git", "push", "origin", "refs/tags/release", cwd=seed)
+        tip = advance(seed, "branch release\n")
+        run("git", "branch", "release", cwd=seed)
+        run("git", "push", "origin", "refs/heads/release", cwd=seed)
+        archive, workspace = tmp / "archive", tmp / "workspace"
+        args = ("deploy", "--json", "--archive", str(archive), "--workspace", str(workspace),
+                "--repo", str(remote), "--branch", "release@origin", "--label", "fixture")
+        assert json.loads(toolkit(*args, cwd=tmp))["changed"]
+        assert run("jj", "log", "-G", "-r", "@-", "-T", "commit_id", cwd=workspace) == tip
+        assert (workspace / "tracked").read_text() == "branch release\n"
+        assert json.loads(toolkit(*args, cwd=tmp)) == NOOP
+
+
+def test_refresh_merge_uses_bookmark_not_same_named_tag() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        remote, seed = create_remote(tmp)
+        run("git", "tag", "release", cwd=seed)
+        run("git", "push", "origin", "refs/tags/release", cwd=seed)
+        advance(seed, "branch release\n")
+        run("git", "branch", "release", cwd=seed)
+        run("git", "push", "origin", "refs/heads/release", cwd=seed)
+        archive = tmp / "archive"
+        render(archive, remote, version="release")
+        # A local fork off the tag must merge the selected branch, not the tag.
+        run("jj", "new", 'tags(exact:"release")', cwd=archive)
+        (archive / "local-note").write_text("preserve local work\n")
+        result = render(archive, remote, version="release")
+        assert result["changed"]
+        assert (archive / "tracked").read_text() == "branch release\n"
+        assert (archive / "local-note").read_text() == "preserve local work\n"
+
+
 def test_deploy_replaces_selected_archive_alias_with_dedicated_workspace() -> None:
     SCRATCH.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:

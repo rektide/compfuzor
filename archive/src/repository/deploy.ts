@@ -17,7 +17,7 @@ import {
 import { createHash } from "node:crypto";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { safeLabel } from "../recovery/harvest.ts";
-import { refKey, refs, jj, type ExecutionOptions } from "./jj.ts";
+import { commitRev, refKey, refs, jj, type ExecutionOptions } from "./jj.ts";
 import { preflight } from "./health.ts";
 import { declaredRemotes, mismatchError, remoteDiff } from "./remotes.ts";
 import {
@@ -234,7 +234,7 @@ export async function deployWorkspace(
           "--name",
           workspaceName,
           "--revision",
-          `${branch}@${remote}`,
+          commitRev(available.get(refKey(branch, remote))!.target),
           workspace,
         ],
         archive,

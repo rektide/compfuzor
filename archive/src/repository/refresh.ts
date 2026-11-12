@@ -15,6 +15,7 @@ import {
 } from "../recovery/harvest.ts";
 import {
   ancestor,
+  bookmarkRev,
   exists,
   isDirectory,
   jj,
@@ -344,7 +345,7 @@ export async function refreshArchive(
       current.parents.join(",") === oldBase &&
       (await ancestor(dest, oldBase, upstream, execution))
     ) {
-      await jj(["rebase", "-r", "@", "-d", base], dest, undefined, execution);
+      await jj(["rebase", "-r", "@", "-d", bookmarkRev(base)], dest, undefined, execution);
     } else {
       // Never rewrite a bookmarked dirty @: jj moves bookmarks with a
       // rewritten change. A merge keeps the exact pre-fetch worktree as
@@ -352,7 +353,7 @@ export async function refreshArchive(
       if (empty && current.commit !== work) {
         await harvest("head", work);
       }
-      await jj(["new", "@", base], dest, undefined, execution);
+      await jj(["new", "@", bookmarkRev(base)], dest, undefined, execution);
     }
     changed = true;
     notices.push({ kind: "notice", message: `merged local checkout with ${base}@${selected}` });

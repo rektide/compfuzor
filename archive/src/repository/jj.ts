@@ -164,6 +164,10 @@ export const HEAD_TEMPLATE = 'commit_id ++ "\\n"';
 export type BookmarkRef = { name: string; remote: string; target: string; tracked: boolean };
 export const refKey = (name: string, remote: string): string => `${name}\t${remote}`;
 
+/** Force kind selection: jj resolves tag symbols before same-named bookmarks. */
+export const commitRev = (id: string): string => `commit_id(${JSON.stringify(id)})`;
+export const bookmarkRev = (name: string): string => `bookmarks(exact:${JSON.stringify(name)})`;
+
 export async function refs(
   dest: string,
   options?: JjOptions,
