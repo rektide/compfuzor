@@ -45,6 +45,9 @@
       - qt6-base-dev
       - qt6-base-private-dev
       - qt6-declarative-dev
+      # 2026-11-11: src/server needs the Qt6Multimedia config (glaze/vicinae
+      # server build); the image bakes only the runtime lib.
+      - qt6-multimedia-dev
       - qt6-shadertools-dev
       - qt6-svg-dev
       - qt6-tools-dev
