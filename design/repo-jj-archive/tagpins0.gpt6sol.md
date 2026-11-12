@@ -1,13 +1,22 @@
 ---
 type: Design
 title: Explicit release-tag pins for jj archive deployments
-description: Measured jj 0.45.1 tag behavior and a deployment design using native remote tags, exact commit targets, and retained workspace pins.
+description: Measured jj 0.45.1 behavior and the operator-selected GIT_TAG deployment contract, following moved releases with retained recovery tips.
 resource: /design/repo-jj-archive/tagpins0.gpt6sol.md
 status: draft
 generated: { by: model:gpt6sol, at: 2026-11-12 }
+updated: { by: model:gpt6sol, at: 2026-11-12 }
 sources:
   - resource: opencode://ses_e2e7a0f5affey2JwnudAU7v203
-    title: Tag experiments, alternatives, and implementation design; no implementation commissioned
+    title: Tag experiments, original design, and commissioned implementation of the operator-selected contract
+  - resource: opencode://ses_e2e9cc31bffenS73dI1VANB4TT
+    title: Operator decisions on GIT_TAG syntax, follow-with-recovery policy, primary Git parity, and PoDoFo migration, conveyed through the parent
+  - resource: /archive/src/repository/tag-pin.ts
+    title: Live advertisements, native resolution, working-copy admission and pin/recovery application
+  - resource: /archive/src/repository/selection.ts
+    title: Independent GIT_TAG selection and early option validation
+  - resource: /archive/test/repository/tag-pin.test.ts
+    title: Selection, advertisement, environment and cancellation unit checks
   - resource: /tasks/compfuzor/repo_jj_archive.tasks
     title: Runner invocation and notice collection
   - resource: /tasks/compfuzor/repo_git.tasks
@@ -66,12 +75,42 @@ sources:
 
 ## Situation and scope
 
-**Recommendation:** opt in with `GIT_VERSION: "tag:1.1.2"`, resolve the
+**Operator-selected contract:** opt in with `GIT_TAG: "1.1.2"`, resolve the
 selected **remote tag** through jj's native tag inventory, and materialize an
 empty deployment working-copy commit on its exact peeled commit ID. Retain a
-workspace-specific bookmark binding that selection to its first accepted
-commit. Updating validates the live tag; it does not silently follow a moved
-release. This document proposes implementation, not acceptance or landed code.
+workspace-specific bookmark recording the current release. Updating validates
+the live tag and **follows moved tags with an old→new notice and a retained
+recovery bookmark**, never silently abandoning the old target. The original
+wave recommended refusal and a `tag:` prefix; those alternatives were not
+accepted. Empirical findings below remain the original wave's evidence.
+
+### Operator decisions (2026-11-12)
+
+The operator decided in session `ses_e2e9cc31bffenS73dI1VANB4TT`, conveyed through
+the parent, and commissioned implementation in this session:
+
+1. **Separate `GIT_TAG`, not `tag:`.** `GIT_VERSION` retains its existing branch
+   grammar, `HEAD` default and declared `@remote` split. A tag uses `GIT_REMOTE`
+   (default origin), without splitting its literal name. A non-default branch
+   plus tag is an actionable hard error. Deploy and refresh gain `--tag`.
+2. **Follow moved releases with notice and recovery.** Update-enabled runs
+   advance clean empty workspaces and the pin to the live peeled commit;
+   `tag-pin-moved` carries old/new full IDs. Preserve the old target under a
+   dated recovery bookmark before moving the pin. Local work is still refused.
+3. **Include the collision fix and light primary Git parity.** Explicit bookmark
+   identity fixes same-name branch/tag collisions. Only the primary non-archive
+   `REPO` receives `GIT_TAG` as Ansible Git's version; auxiliary `REPOS` shapes
+   are unchanged. Both-set validation applies on both primary lanes.
+4. **Migrate PoDoFo as the first tag consumer after tests pass.** Keep
+   `INSTANCE: "1.1.2"` and static/lib-only/PIC CMake flags; use the repository
+   checkout and an out-of-tree `DIR/build` so artifacts do not enter snapshots.
+   Retire GET_URLS/extraction, retain the bypy checksum as provenance, and
+   preserve `/opt/podofo-1.1.2` plus calibre's environment paths. A later switch
+   to `GIT_VERSION: master` would drop `GIT_TAG`; it is not part of this rollout.
+
+The following situation/code citations describe the **original design baseline
+at commit `380d8905`**, not current post-implementation line offsets. The updated
+contract and implementation map below supersede the original recommendations.
 
 PoDoFo is the motivating consumer. Its header records the bookmark-only
 limitation and the bypy tarball SHA-256
@@ -80,7 +119,7 @@ the actual declaration uses `GET_URLS` and builds an extracted `DIR/src`
 ([`podofo.src.pb:16–33,58–73`](/podofo.src.pb)). The checksum in that header is
 not a claim that this playbook currently verifies it.
 
-Current selection crosses two distinct layers:
+At that baseline, selection crossed two distinct layers:
 
 - Ansible passes `GIT_VERSION` unchanged as `deploy --branch …`, defaulting to
   `HEAD`, alongside `--update`; successful JSON notices are accumulated for
@@ -204,10 +243,11 @@ tag support, or guarantees for future jj versions.
 |---|---|---|
 | Bookmark first, then tag fallback for bare `1.1.2` | Most Git-like convenience; no new spelling for an unambiguous release. | A future branch can silently change the meaning of a previously working release declaration; a branch removed later can silently become a tag. Already unsafe to let jj choose symbol precedence. |
 | Explicit `refs/tags/1.1.2` | Familiar Git spelling; suitable for Ansible Git's `version`. | Reserves a spelling that could itself be an existing branch name; archive still needs typed parsing and remote scoping. Useful Git-lane normalized output, not the public selector here. |
-| **Explicit `tag:1.1.2`** | Clear pin intent; `:` is not valid in Git branch/tag names, so it does not steal an ordinary existing bookmark name. Easy to reject empty/invalid tag names. | Non-archive lane needs a small normalization for the same public spelling. Bare release-looking strings remain branches. **Selected.** |
+| Explicit `tag:1.1.2` | Clear pin intent; `:` is not valid in Git branch/tag names, so it does not steal an ordinary existing bookmark name. Easy to reject empty/invalid tag names. | Initially recommended, **superseded by operator-selected separate `GIT_TAG`**. No prefix parser was implemented. |
 | Treat `GIT_VERSION` as an arbitrary jj revset | Powerful and apparently small. | Loses remote/kind certainty, changes the declaration's trust boundary, and introduces expression/multiple-target ambiguity. Not needed for release tags. |
 | Convert a tag into a shared local branch and reuse branch refresh | Reuses more existing reconciliation. | Turns an immutable release selection into a mutable/ahead/merge policy; same-tag deployments can interfere through that shared branch. |
-| Follow changed tags on `--update true`, with a warning | Closest to “update means follow the remote”; no retained binding needed. | A rerender can replace a release's bytes without changing its declaration or deployment `INSTANCE`. Rejected for dependency releases. |
+| Follow changed tags on `--update true`, with a warning | “Update means follow the remote.” | Initially rejected over unchanged release declarations; **operator selected follow with a retained pin, mandatory displaced-tip recovery and old/new notice**. |
+| **Separate `GIT_TAG`** | Leaves branch syntax intact and makes the branch/tag choice explicit. | New var/CLI flag and primary Git-task handling. **Selected by the operator.** |
 
 ## Recommended contract
 
@@ -216,22 +256,21 @@ tag support, or guarantees for future jj versions.
 ```yaml
 REPO: https://github.com/podofo/podofo
 INSTANCE: "1.1.2"
-GIT_VERSION: "tag:1.1.2"
-# GIT_VERSION: "tag:1.1.2@release"  # when release is declared in GIT_REMOTES
+GIT_TAG: "1.1.2"
+# GIT_REMOTE: release  # when release is declared in GIT_REMOTES
 ```
 
-Keep `--branch` as the CLI flag; extend its help to describe a **selector**, not
-rename it or add `--ref`/`--version` aliases in this change. Keep library
-`version` and Ansible `GIT_VERSION`. Keep the current final-`@` split: split
-only if its suffix is a declared remote; otherwise `@` remains part of the tag
-or branch name. Then recognize `tag:` and validate the remaining name as an
-exact Git tag ref. `GIT_REMOTE` remains the default selected remote. An unknown
-explicit `--remote` still fails. Tags whose names end in `@<declared-remote>`
-have the same representational limitation as today's branch shorthand; do not
-introduce an escape grammar in this slice.
+Keep `--branch`, library `version`, and Ansible `GIT_VERSION` unchanged. Add
+`--tag`, library `tag`, and Ansible `GIT_TAG`. Non-default branch plus tag is
+refused before side effects (`HEAD` is the permitted default). Only branches
+retain the current final-`@` declared-remote split. A tag name is literal,
+including any `@`, quotes or revset-looking punctuation; select its remote with
+`GIT_REMOTE`/`--remote`. Validate an exact `refs/tags/<name>` with
+`git check-ref-format` before mutation. There is no `tag:` prefix, semver-only
+restriction or arbitrary revset input. An unknown selected remote still fails.
 
-Bare names, including `1.1.2`, remain **bookmark-only**; missing bookmarks may
-offer a “use tag:…” hint, never fallback. `HEAD` remains the existing
+`GIT_VERSION` names, including `1.1.2`, remain **bookmark-only** in the archive
+lane, with no tag fallback. `HEAD` remains the existing
 main-then-master rule. Thus Hex's `dev`, Mole's `linux` plus `INSTANCE: linux`,
 and zx's `store-pnpm@rektide` retain their intended meanings
 ([`hex.src.pb:25–28`](/hex.src.pb),
@@ -258,16 +297,17 @@ compfuzor/pin/<sha256(canonical-workspace-path)>/<sha256(remote + NUL + tag-name
 ```
 
 Use full digests; readable tag text belongs in notices, not a lossy `safeLabel`
-identity. The bookmark is a retained first-use binding and reachability root,
-not a branch to advance, publish, or track. It is workspace-specific so two
-deployments can independently bind a release. `INSTANCE` is deployment naming,
+identity. The bookmark is the retained current release binding and reachability
+root, not a branch to publish or track. Move it only after saving its old target
+when following an updated release. It is workspace-specific so two deployments
+can independently follow a release. `INSTANCE` is deployment naming,
 not pin identity. No automatically pruned refs, new state files, or global
 tag-to-branch mapping are needed. Existing bookmark creation and recovery names
 already have distinct ownership
 ([`harvest.ts:23–36,75–77`](/archive/src/recovery/harvest.ts)); keep pins outside
 both recovery namespaces.
 
-The pin is immutable **by toolkit policy**, not tamper-proof: an operator can
+The pin is maintained by the toolkit, not tamper-proof: an operator can
 inspect/change a local bookmark. A conflicting pin, or tracking of this reserved
 pin name on a real remote (not jj's colocated `@git` mirror), is an error, not
 permission to overwrite.
@@ -306,7 +346,7 @@ Tag mode is a deliberately narrow deployment path:
   and `untrack!=none` for tag mode in this first slice; do not silently ignore
   them. Broad archive/bookmark maintenance remains a separate branch refresh.
   Branch mode retains its current all/none defaults and reconciliation.
-- Do **not** pass `tag:…` to clone's `--branch`. A missing archive is bootstrapped
+- Do **not** pass a tag to clone's `--branch`. A missing archive is bootstrapped
   with `jj git clone --colocate --remote <remote> --tag exact:<tag>` and optional
   depth, without branch reconciliation or pinning archive main. This can begin
   as a release-only archive; later archive maintenance can fetch its branches.
@@ -323,27 +363,28 @@ Tag mode is a deliberately narrow deployment path:
   Distinguish exit 2/no exact ref from transport failure. A stale jj cache or
   local tag must not satisfy missing upstream existence. Use the declared URL
   after the existing remote-URL admission/reconciliation decision.
-- Compare its advertised peeled commit to the retained binding **before fetch**.
-  A moved target refuses deployment; even an ancestor/fast-forward tag movement
-  is still a changed release. If unchanged or unbound, fetch, query native jj
-  remote tags, and check live advertisement again. Require the before/after
-  advertisement tuples to agree and jj's single commit target to match. A
-  racing change fails for retry; these observations are not a server lock.
+- Load the retained binding **before fetch**; do not infer the old release from
+  jj's shared cache, which another workspace may already have refreshed. Fetch,
+  query native jj remote tags, and check live advertisement again. Require the
+  before/after advertisement tuples to agree and jj's single commit target to
+  match. A racing change fails for retry; these observations are not a server
+  lock. A changed target, including a fast-forward or rewind, is a release move.
 - Reject non-commit tags, missing/conflicted native remote tags, incomplete
   fetches, and malformed/ambiguous advertisements. For annotated tags the
   deployment comparison is the **peeled commit**, not the tag-object OID.
   Reannotation at the same commit is permitted and does not move the deployment;
   annotation/signature identity is explicitly outside this content-pin tier.
 
-After a successful first binding, `--update true` is therefore normally a
-validated no-op. A force-moved tag is not an invitation to run `jj new`:
-retain old pin and workspace, fail loudly, and name old/new full commit IDs.
-For deliberate acceptance the operator first preserves the old tip under a
-chosen recovery bookmark, then explicitly sets the named pin to the reviewed
-new commit and reruns. The diagnostic must explain this and prefer a new
-version/`INSTANCE` when appropriate. No automatic accept-movement flag in this
-first implementation. Fetch/ref updates completed before a racing failure can
-remain; never advertise repository-wide transactional rollback.
+After initial binding, unchanged `--update true` is a validated no-op. For a
+changed live peeled target, first retain the old pin's exact commit under a
+dated `compfuzor/save/tag-<remote>-<name>-…` bookmark. Create a new empty child
+at the new commit, move the pin there, and emit `tag-pin-moved` with old→new
+full IDs and the recovery name. Recovery is mandatory even with the branch-only
+`--no-save-displaced` control. Dirty/nonempty/merge/conflicted work is still
+refused; a release is never merged over local work. The earlier fail-closed
+policy remains an option considered, not the commissioned behavior. Partial
+fetch/ref/recovery state after a failure is retained for investigation; do not
+advertise repository-wide transactional rollback or automatically prune it.
 
 ### Notices, failures, and integrity tier
 
@@ -356,11 +397,11 @@ fallback already prints message-bearing kinds
 | Kind | Proposed meaning / fields |
 |---|---|
 | `tag-pin` | Newly established/activated binding: `name` = tag, `target` = full peeled commit, plus `message` containing selected remote, workspace and pin bookmark. Emit only for binding creation or real selector activation, not on every no-op. |
-| `tag-pin-moved` | Refused update: `name`, `target` = newly advertised commit, and `message` with previous commit and retained pin. |
-| `tag-pin-missing` | Refused selection: `name` and `message` naming remote, workspace and whether an old pin/cache exists. Do not substitute another remote/local tag. |
-| `tag-pin-local-work` | Refusal to materialize a release over nonempty/conflicted/merge work, with current revision and remediation. |
+| `tag-pin-moved` | Successful followed update: `name`, `target` = new full peeled commit, and `message` with old→new full IDs and the saved recovery bookmark. |
+| `tag-pin-missing` | Refused selection: an error notice's `message` names the selected remote/tag and explains that cached tags cannot prove existence. Do not substitute another remote/local tag. |
+| `tag-pin-local-work` | Error notice refusing nonempty/conflicted/merge work or an empty child on an unrecognized local base, with an actionable `message`. |
 
-The last three are **error diagnostics**, not successful results. Attach the
+The last two are **error diagnostics**, not successful results. Attach the
 notice-shaped data to a typed library error and format its kind/message on
 stderr. Preserve nonzero exit and empty stdout; do not return `changed:false`
 as though a refused deployment succeeded. The current failure boundary requires
@@ -380,38 +421,37 @@ does not. Count native selected-tag ref/target changes made by this run even
 when deployment content stays fixed; do not claim to account for tag annotation
 metadata-only changes in this first content tier.
 
-**Hash verification is deferred, explicitly.** A first-use tag binding detects
-later commit drift, not a compromised first fetch or a replacement pin bookmark.
-An optional future `GIT_VERSION_HASH` should mean a full **peeled Git commit
-OID**, verified on initial and subsequent resolution, not the bypy tarball
+**Hash verification is deferred, explicitly.** A retained tag binding records
+and reports later commit movement; it does not reject it, verify the first
+fetch, or authenticate a replacement pin bookmark.
+An optional future expected-commit knob (for example `GIT_TAG_COMMIT`) should
+mean a full **peeled Git commit OID**, verified on every resolution, not the bypy tarball
 SHA-256. Annotation-object identity, signed-tag trust, archive-byte checksums,
 and a source-tree SHA-256 are different contracts. Do not copy PoDoFo's tarball
 digest into a commit-ID option or describe this tier as equivalent verification.
 
 ## Implementation sketch
 
-Keep selection policy in the library and shell execution argv-only. The sketch
-below is a coherent destination, not instructions to modify files in this wave.
+Keep selection policy in the library and shell execution argv-only. This is the
+commissioned implementation map; exact verification results are recorded below.
 
-1. **Typed selection helper** in a small new `repository/selection.ts`:
-   `parseSelection(version, remote, declaredRemotes)` returns either
-   `{kind:"bookmark", name:"HEAD"|string, remote, explicitRemote}` or
-   `{kind:"tag", name, remote}`. Preserve today's declared-suffix rule exactly;
-   validate `tag:` before side effects, including nonempty/legal Git ref name.
-   Use `git check-ref-format refs/tags/<name>` as an argv-only local validator,
-   not ad hoc semver validation: tags need not resemble version numbers.
-   Use exact patterns and properly quoted jj string literals, never splice a
-   tag name into a revset expression. No generic revset input.
+1. **Typed selection helper** in `repository/selection.ts`: `tagSelection`
+   returns undefined for branch-only inputs without parsing or changing them.
+   With `tag` present it validates mutual exclusion, selected remote and narrow
+   scope options, returning `{kind:"tag", name, remote, url}`. `validateTagName`
+   in `tag-pin.ts` runs argv-only `git check-ref-format refs/tags/<name>` before
+   mutation. Tag names need not resemble version numbers. Exact jj patterns
+   quote string literals; the tag itself is never interpolated as a revset.
 
 2. **`repository/jj.ts`:** add `tagRefs(dest, queryOptions?, execution?)`, using
-   `jj tag list --all-remotes -T REF_TEMPLATE`, a separate `TagRef` map keyed
-   by `refKey(name,remote)`, and the same strict row checks as `refs()`. Keep
+   `jj tag list --all-remotes` with JSON-encoded name/remote template columns,
+   a separate `TagRef` map keyed by `refKey(name,remote)`, and strict row checks.
+   JSON identity preserves tags with quotes and expression punctuation. Keep
    `refs()` bookmark-only so existing recovery/custody users do not see tags as
    branches. Select a normal target by exact key; reject absent/conflicted
-   targets; then query the full commit ID with `revision()`. Add an optional
-   query-options argument without breaking existing callers if pinned revision
-   queries are needed: current `revision()` always invokes mutating-load mode
-   ([`jj.ts:190–200`](/archive/src/repository/jj.ts)). Never use raw
+   targets and require agreement with the live peeled commit. `tagRefs` queries
+   are pinned/read-only; `revision()` remains unchanged for explicit working-copy
+   observation after snapshot. Never use raw
    `tag@remote` resolution. Use explicit `bookmarks(exact:…)`/resolved commit
    targets for the narrow branch/tag collision fix described above.
 
@@ -455,38 +495,34 @@ below is a coherent destination, not instructions to modify files in this wave.
    that case the caller explicitly owns selection of that checkout, unlike
    deploy's backing archive. `applyTagPin` snapshots/rechecks clean single-parent
    state immediately before any `jj new`, compares pin to the prepared commit,
-   creates a missing pin without overwriting, and verifies the final invariant.
+   saves displaced release tips before moving an existing pin (or creates an
+   absent pin), and verifies the final invariant.
    Keep existing branch harvest, ahead-base preservation, tracking and merge
    ordering intact. Never pass a tag into `ancestor()` to decide whether its
    movement is acceptable. For update-disabled existing deployments use only
    the binding, with no fetch, live check, or selector switch. Preserve partial
    state and errors; no automatic deletion or restore of fetched refs.
 
-6. **CLI deploy/refresh definitions:** retain `--branch`; add selector help and
+6. **CLI deploy/refresh definitions:** retain `--branch`; add `--tag` and help and
    make `fetch-scope` optional at the CLI boundary rather than eagerly defaulting
    it to `all`. Let the library select all for bookmarks, selected for tags;
-   reject explicit all for tags. Today both commands impose all before calling
-   the library
-   ([`cli/commands/deploy.ts:22–27,51–54`](/archive/src/cli/commands/deploy.ts),
-   [`cli/commands/refresh.ts:26–39,73–76`](/archive/src/cli/commands/refresh.ts)).
+   reject explicit all for tags. The former eager CLI default was removed in
+   both command definitions; the branch library's default remains all.
    Preserve success/error output; render the new error kinds through their
    messages. Export intentional public helpers/types only if they really need
    to be library API, rather than publishing every internal pin primitive.
 
 7. **Ansible and guide:** `repo_jj_archive.tasks` continues passing `--branch`
-   and `--update` exactly as now; add comments/examples for `tag:` and let the
+   and `--update`; add `--tag` only when `GIT_TAG` is defined and let the
    existing optional `JJ_FETCH_SCOPE` pass-through trigger the tag-specific
-   validation. Its bookmark-conflict preflight is currently broad
-   ([`repo_jj_archive.tasks:13–34`](/tasks/compfuzor/repo_jj_archive.tasks));
-   skip that bookmark-only check for explicit tag mode so an unrelated branch
+   validation. Skip its broad bookmark-only preflight for explicit tag mode so an unrelated branch
    conflict cannot block a valid release pin. Do not skip archive health or
    selected-tag/pin checks in the runner. In `archive/README.md`, add a release
    tag subsection near Compfuzor integration, amend command/help examples,
    explain live versus update-disabled cached checks, retained pin names,
-   explicit movement acceptance, rejected scope controls, and the content-only
+   followed movement and recovery, rejected scope controls, and the content-only
    integrity tier. Add an explained link from the inquiry index when the
-   operator commissions the next writing/implementation stage; this wave does
-   not edit that existing file.
+   implementation is reviewed; this slice leaves that existing index unchanged.
 
 ### Parity and PoDoFo migration
 
@@ -500,26 +536,24 @@ passes normalized `item.version` straight to Ansible's Git module
 ([`repo_git.tasks:130–142`](/tasks/compfuzor/repo_git.tasks)); its ordinary Git
 tag selection is already available. It does not traverse the jj bookmark check.
 
-For public selector parity, commission a small companion Git-task change:
-after building each `git_repos` record, normalize **only explicit `tag:` values**
-to `refs/tags/<name>`, applying the declared-remote suffix rule for those new
-tag selectors and selecting that remote's URL. Cover primary, mapping/list
-auxiliaries, and per-item version overrides; reject malformed tag selectors.
-Leave ordinary Git versions and their existing normalization untouched. Current
-primary remote splitting is at
-[`repo_git.tasks:43–63`](/tasks/compfuzor/repo_git.tasks); supplemental forms are
-assembled separately at lines 65–79. Do not accidentally add `tag:` support
-only to one shape. This supplies **selection syntax parity**, not a claim that
-Ansible's Git module implements the jj lane's retained-binding/refusal policy.
+For **primary-REPO-only** parity, `repo_git.tasks` asserts non-default branch/tag
+exclusion and validates the tag ref before directory creation. In the primary
+normalization block only, `GIT_TAG` becomes `refs/tags/<name>` passed to Ansible
+Git's existing `version` field. The selected remote remains `GIT_REMOTE`.
+Ordinary Git versions and **all auxiliary `REPOS` forms are unchanged**; do not
+generalize their selector machinery. This is selection parity, not a claim that
+Ansible Git implements jj's retained-pin and displaced-release recovery policy.
 
-Once the feature and its tests land, **offer PoDoFo migration, do not include it
-automatically**. Keep `INSTANCE: "1.1.2"`; replace GET_URLS with `REPO` plus
-`GIT_VERSION: "tag:1.1.2"`, point CMake at the deployment `REPO_DIR`, and remove
-the extraction-only build steps. Its present header/extraction contract is at
-[`podofo.src.pb:16–33,58–73`](/podofo.src.pb). First verify source-tree/build
-equivalence to the bypy artifact and decide how to replace its independent
-tarball integrity reference. Retain the tarball lane if that artifact contract
-is itself desired; tag support removes a blocker, not an obligation to migrate.
+PoDoFo migration **is commissioned** after passing implementation checks.
+Keep `INSTANCE: "1.1.2"`; replace GET_URLS with `REPO` plus `GIT_TAG: "1.1.2"`,
+use `cmake -S "$REPO_DIR" -B "$DIR/build"`, and retain static/lib-only/PIC
+flags and install prefix. The out-of-workspace build prevents compiled outputs
+from becoming local source work on the next tag refresh. Preserve the bypy
+tarball checksum as provenance, not a Git content-verification claim. Inspect
+occupied paths before the local render and deliberately rehome retired tarball
+sources/scripts without discarding unfamiliar work. The OPT link and calibre's
+PODOFO paths must continue resolving. A later master-branch experiment would
+remove GIT_TAG and set GIT_VERSION: master; it is not this tag-first migration.
 
 ## Verification plan for the commissioned implementation
 
@@ -539,15 +573,16 @@ Required cases:
    retained pin, and no release-named deployment branch.
 2. Repeated update=true validates live source and returns exact no-op JSON;
    advancing a branch does not change deployed release content. Non-default
-   declared remotes and `tag:name@remote` select the right origin/fork target.
+   declared remotes and separate `--tag`/`--remote` select the right fork target.
 3. Bare branch and tag with the same name but different commits: bare selects
    branch, explicit tag selects tag; no implicit fallback. Include names with
    punctuation/`@`, malformed tags, exact matching rather than wildcard or
    revset injection, unknown remotes, and unchanged HEAD main/master cases.
-4. Force-moved lightweight and annotated tags: refuse with old/new IDs, retain
-   pin/checkout, no stdout JSON. Detect movement even when another workspace
-   fetched it earlier. Same-commit reannotation is allowed without content
-   movement. Conflicting/local/peer tag state cannot substitute for origin.
+4. Force-moved lightweight and annotated tags: follow to a new empty child,
+   update the pin, emit old→new IDs, and retain the old target under a recovery
+   bookmark. Detect movement even when another workspace fetched it earlier.
+   Same-commit reannotation is a no-op. Peer/local tags cannot substitute for
+   the selected remote tag.
 5. Deleted remote tag with deliberately stale cached native tag: missing error
    despite successful no-op jj fetch. Distinguish authentication/network failure
    from absent ref. Intercept live/fetch boundary to simulate racing movement;
@@ -569,8 +604,8 @@ Required cases:
    unrelated bookmark conflict. Error output remains actionable rather than a
    JSON parse failure. Existing handler/failure harness precedents are at
    [`repo_jj_archive.test.py:880–915,1039–1057`](/tests/integration/repo_jj_archive.test.py).
-10. Full includes exercise tag syntax through both lanes and all auxiliary Git
-    record shapes. Preserve the current branch-only fixtures without updating
+10. Full includes exercise GIT_TAG through both primary lanes, both-set errors,
+    and unchanged auxiliary Git behavior. Preserve branch-only fixtures without updating
     expected output just to accommodate a refactor; full-lane routing precedents
     are at [`repo_jj_archive.test.py:918–1002`](/tests/integration/repo_jj_archive.test.py).
     Add unit tests for selection parsing, pin identity, advertisement decoding,
@@ -578,24 +613,82 @@ Required cases:
 
 Run the repository's source tests/checks and integration tests, then rebuild
 and commit the distribution with implementation, as the development guide
-requires ([`archive/README.md:485–498`](/archive/README.md)). This design wave
-ran only the described scratch experiments and Markdown verification; it makes
-no implementation-test pass claim.
+requires ([`archive/README.md:485–498`](/archive/README.md), original baseline
+coordinates). The initial design wave ran scratch experiments and Markdown
+verification only; commissioned implementation receipts are distinct evidence.
 
-## Operator decisions still open
+## Remaining boundaries, not reopened decisions
 
-1. **Sharpest choice:** accept fail-closed release immutability with a retained
-   first-use binding, or intentionally follow force-moved tags? This design
-   recommends refusal, with explicit operator rebinding after preserving the
-   old tip. The choice changes what rerendering a dependency is allowed to do.
-2. Is a first-use content pin sufficient, or must production dependency releases
-   require an independently reviewed commit OID from day one? If the latter,
-   commission the expected-commit knob with this feature rather than presenting
-   tarball SHA-256 as transferable trust.
-3. Is the narrow selected-tag-only fetch policy acceptable for the first slice,
-   with all-scope/untrack overrides refused? Broad bookmark maintenance can be
-   added only with the existing displaced-tip safety policy deliberately carried
-   over; it should not arise accidentally from a release selection.
-4. Approve the narrow branch/tag collision correctness exception to byte-identical
-   compatibility, and decide separately whether PoDoFo should actually migrate
-   from its artifact-based build after source equivalence is verified.
+The operator settled syntax, following moved tags, the collision fix, narrow
+fetch scope, primary-only Git parity and PoDoFo migration. Do not ask those
+questions again as though they were unresolved. Independent expected-commit or
+signature verification, broad tag-mode archive maintenance, pin relocation,
+auxiliary Git selector support and a later PoDoFo master experiment remain
+separate future work. If local occupied-path inspection reveals unfamiliar work
+that cannot safely be rehomed, stop that deployment thread for an operator
+decision rather than overriding the admission checks.
+
+## Implementation receipts (2026-11-12)
+
+- `c7aab710` — bookmark/tag collision fix and its two focused tests.
+- `c74eb112` — GIT_TAG library/CLI/Ansible core, primary Git parity, native tag
+  inventory, moved-tip recovery, unit/integration tests, and rebuilt distribution.
+  Entry points are `tagSelection`, `prepareTagPin`, `applyTagPin`, `refreshTag`,
+  `deployWorkspace`, and `tagRefs` in the files named in the implementation map.
+- The release guide is [archive/README.md — Release tags](/archive/README.md#release-tags).
+
+Exact check receipts:
+
+```sh
+python3 -m pytest --import-mode=importlib -q tests/integration/repo_jj_archive.test.py \
+  -k 'bookmark_wins or merge_uses_bookmark'
+# 2 passed, 41 deselected
+
+python3 -m pytest --import-mode=importlib -q \
+  tests/integration/repo_jj_archive.test.py \
+  tests/integration/archive_library.test.py \
+  tests/integration/archive_cli_contract.test.py \
+  tests/integration/archive_custody_cli.test.py
+# 94 passed
+
+# Final added cases / local-stack guard and final rebuilt copied bundle:
+python3 -m pytest --import-mode=importlib -q tests/integration/repo_jj_archive.test.py \
+  -k 'tag_bundle_creation or conflicted_pin_and_partial or tag_noncommit or tag_refuses_local_work'
+# 7 passed, 70 deselected
+
+node --test 'archive/test/**/*.test.ts'
+# tests 131; pass 131; fail 0
+
+pnpm exec vp fmt archive/src script/repo-jj-archive.ts --check
+# All matched files use the correct format. (58 files)
+pnpm exec vp lint archive/src script/repo-jj-archive.ts
+# exit 0
+pnpm check:type
+# tsgo --noEmit; exit 0
+pnpm check:fuzings
+pnpm check:sidepkg
+pnpm check:mcp
+# each exit 0
+pnpm build
+# Build complete; archive/repo-jj-archive.ts regenerated and committed
+```
+
+`pnpm check` **does not pass repository-wide**: after its initial formatting and
+lint steps pass, `check:registry` stops on formatting in untouched
+`runtime/registry/README.md` (`Format issues found in above 1 files`, exit 1).
+That unrelated file was not edited. The direct checks above verify the owned
+archive source and type surface without pretending the repository-wide gate
+is green. An early focused tag run was interrupted after fixture PATH injection
+made the installed mise shim recurse; `installed_jj()` now selects the real
+binary for interception. The completed suite and final focused checks replace
+that incomplete run; it is not counted as a pass.
+
+Markdown/OKF verification uses:
+
+```sh
+cargo run --quiet --manifest-path ~/src/rekon/tool/rust/Cargo.toml -- \
+  check --okf design/repo-jj-archive/tagpins0.gpt6sol.md archive/README.md
+```
+
+PoDoFo's live deployment/build verification belongs to the following migration
+stage; no local rollout result is asserted by this implementation checkpoint.

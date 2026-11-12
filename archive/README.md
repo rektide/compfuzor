@@ -1,3 +1,19 @@
+---
+type: Guide
+title: Archive toolkit
+description: Operator and development guide for archive maintenance, deployment workspaces and checkout custody.
+resource: /archive/README.md
+status: draft
+updated: { by: model:openai/gpt-6.1-sol, at: 2026-11-12 }
+sources:
+  - resource: opencode://ses_e2e7a0f5affey2JwnudAU7v203
+    title: GIT_TAG deployment guide, live checks, moved-release recovery and primary Git parity
+  - resource: /design/repo-jj-archive/tagpins0.gpt6sol.md
+    title: Measured tag behavior and operator-selected deployment contract
+  - resource: /archive/src/repository/tag-pin.ts
+    title: Tag resolution, admission and release pin policy
+---
+
 # Archive toolkit
 
 **Keep source checkouts useful without treating local work as disposable.**
@@ -382,7 +398,7 @@ name is not a substitute for understanding its mutation boundary.
 | `harvest --dest DIR --label NAME [--kind TYPE] [--target REV] [--copy]` | Pin a revision under a unique recovery bookmark; `--copy` duplicates mutable work before pinning. |
 | `remotes --dest DIR --repo URL [--remotes JSON] [--reconcile]` | Compare declared URLs; only `--reconcile` authorizes adding or changing them. |
 | `fetch --dest DIR --label NAME [--remote NAME]` | Snapshot and fetch one remote without reconciliation. `--branch` limits fetched refs; `--untrack none\|selected\|all` is explicit. |
-| `refresh --dest DIR --repo URL --label NAME` | Compose maintenance. Options include `--branch HEAD\|branch\|branch@remote`, `--remote`, `--remotes`, `--fetch-scope all\|selected`, `--untrack none\|selected\|all`, `--no-save-displaced`, `--update true\|false`, `--depth`, `--json`, and `--reconcile-remotes`. |
+| `refresh --dest DIR --repo URL --label NAME` | Compose maintenance. Options include `--branch HEAD\|branch\|branch@remote` or `--tag TAG`, `--remote`, `--remotes`, `--fetch-scope all\|selected`, `--untrack none\|selected\|all`, `--no-save-displaced`, `--update true\|false`, `--depth`, `--json`, and `--reconcile-remotes`. |
 | `deploy --archive DIR --workspace DIR --repo URL --label NAME` | Create or refresh a deployment jj workspace with a colocated Git worktree; accepts the same fetch, tracking and save controls as `refresh`. |
 | `adopt --legacy DIR --dest DIR --repo URL --label NAME` | Produce a custody plan; add `--apply` to transfer. Also accepts `--branch`, `--generation`, `--exclude-from`, `--dispositions`, `--path-review`, and `--json`. |
 | `verify-adoption --dest DIR --receipt REF [--legacy DIR] [--json]` | Check installed custody, optionally comparing the old source too. |
@@ -429,6 +445,60 @@ the exact original link is restored and the failure is still reported. Any
 partial destination or repository registration is left intact for investigation,
 not automatically cleaned up. Keep paths stable during deployment: these checks
 are safeguards, not an atomic filesystem transaction.
+
+### Release tags
+
+Use a separate tag declaration; `GIT_VERSION` remains branch-only in the archive
+lane, including its `HEAD` (main, then master) and `branch@remote` behavior:
+
+```yaml
+REPO: https://github.com/podofo/podofo
+INSTANCE: "1.1.2"
+GIT_TAG: "1.1.2"
+# GIT_REMOTE: origin  # also supports another declared GIT_REMOTES entry
+```
+
+The equivalent runner command uses `deploy --tag 1.1.2` (or explicit
+`refresh --dest … --tag 1.1.2`). A tag name is literal: no `tag:` prefix,
+revsets, or `@remote` splitting. Use `GIT_REMOTE`/`--remote` to select its remote.
+Combining a tag with a non-default `GIT_VERSION`/`--branch` is an error; remove
+one. A same-named bookmark cannot substitute for a tag, or vice versa.
+
+The toolkit resolves native **remote tags** to peeled commits and creates an
+empty, conflict-free, single-parent working copy on that commit. A retained
+local bookmark at
+`compfuzor/pin/<sha256(canonical-workspace-path)>/<sha256(remote + NUL + tag)>`
+records each workspace's current release binding. It is not tracked or pushed.
+Do not edit this bookmark casually; path relocation creates another pin identity.
+
+`--update true` checks the selected tag's live advertisement before and after
+an exact tag fetch. A deleted upstream tag fails even when jj retains a stale
+cached tag. A force-moved lightweight or annotated tag **is followed**, but first
+the old full commit is saved under a dated `compfuzor/save/tag-…` bookmark.
+The `tag-pin-moved` notice includes old/new full IDs and the recovery name.
+Reannotation at the same peeled commit does not move the deployment. Stopping
+other writers is still required; these checks are not a remote transaction.
+
+Existing `--update false` deployments use their retained binding with no network
+or source switch; an unbound existing workspace requires an update-enabled run.
+Initial deployment still resolves/fetches even with updates disabled. Dirty,
+nonempty, conflicted or multi-parent working copies are snapshotted and refused
+with `tag-pin-local-work`, not merged into a release or discarded.
+
+Tag mode defaults to selected-tag-only fetch. Explicit `JJ_FETCH_SCOPE: all`
+and `JJ_UNTRACK` other than `none` are refused; maintain unrelated branches with
+a separate branch refresh. Displaced release tips are always retained, even
+with the branch-only `--no-save-displaced` control. Unchanged runs return no
+notices and do not report change merely for checking a live release.
+
+`GIT_TAG` also selects the **primary** non-archive `REPO` through Ansible Git's
+`version` field. It does not alter auxiliary `REPOS` mappings/lists or promise
+the jj lane's recovery/pin policy there. Neither a retained pin nor a Git commit
+ID verifies a release-tarball SHA-256 or a tag signature; independent expected
+commit verification remains deferred. Design and measured jj behavior:
+[tag-pin design](/design/repo-jj-archive/tagpins0.gpt6sol.md).
+
+### Runner selection and output
 
 The host's canonical Compfuzor checkout is preferred when its launcher is
 executable. The executing playbook's launcher is the fallback.
