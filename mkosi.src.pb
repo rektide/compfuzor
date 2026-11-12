@@ -453,9 +453,11 @@
           # packages (nodejs/npm dropped from WORKSTATION, nodejs/
           # node-corepack dropped from ZIM_HOST_PREREQS).
           # 2026-11-12: noctalia-greeter.src.pb closes the desktop stack --
-          # greetd + the Noctalia greeter under /usr (see doc/noctalia).
-          # Install only: display-manager cutover stays a deliberate
-          # deploy-time decision, never provisioning automation.
+          # greetd + the Noctalia greeter under /usr (see doc/noctalia) --
+          # and noctalia-greeter-dm.etc.pb wires greetd as THE display
+          # manager (sddm inert via the display-manager.service alias).
+          # The image boots the greeter; the cutover automation lives in a
+          # named playbook, not the greeter installer.
           mise.opt.pb
           mise-languages.etc.pb
           mise-pnpm.etc.pb
@@ -476,6 +478,7 @@
           umbriel.etc.pb
           vicinae.src.pb
           noctalia-greeter.src.pb
+          noctalia-greeter-dm.etc.pb
           resolved-mdns.etc.pb
           ssh-key.etc.pb
       # Tree-model twin of the above: identical playbook chain, addressed
@@ -503,6 +506,7 @@
           umbriel.etc.pb
           vicinae.src.pb
           noctalia-greeter.src.pb
+          noctalia-greeter-dm.etc.pb
           resolved-mdns.etc.pb
           ssh-key.etc.pb
       # desktop: KDE Plasma 6 / Wayland tier - console base + modern KDE
@@ -808,6 +812,17 @@
         src: qemu-lib.sh
         raw: true
         mode: "0755"
+      - name: target-sync.sh
+        # Ongoing flip-forward delivery of the built desktop tree to a
+        # target btrfs: RO snapshot chain (transport baselines, incremental
+        # send -p previous tip) + one writable <datestamp>-active slot per
+        # sync as the live system (device config from the current default,
+        # identity.sh --first-boot, default-subvol flip). --seed adopts an
+        # existing host/target RO pair as chain tip. No prune, no
+        # overwrite; ssh transport future. See README "target-sync".
+        src: target-sync.sh
+        raw: true
+        mode: "0755"
     README: |
       # mkosi-git
 
@@ -839,6 +854,30 @@
       | `machine-install.ts` + `machine-install-image` / `machine-install-provision` | **multi-call machine bin** — image: btrfs-native machined install (subvolume snapshot O(1) or reflink copy); provision: compfuzor user-mode playbooks inside the machine; bare `machine-install` composes both. `--link` creates the mode symlinks; see below |
       | `qemu.sh` | **UEFI rehearsal launcher** — boots a raw image or a physical device under OVMF, foreground QEMU, ephemeral writes (snapshot overlay), private OVMF vars, serial+QEMU logs, QMP socket, pid and final exit status in a durable named run dir. Refuses mounted/swap-active targets. `doc/mkosi/qemu.md` |
       | `status-qemu.sh` | on-demand report for one run: live (pid identity + QMP `query-status`) vs exited vs stale vs broken, log tails, guest verdict only from `USB_BOOT_CHECK_FAILURES` |
+      | `target-sync.sh` | **flip-forward target delivery** — ongoing sync of the built desktop tree to a mounted btrfs target: retained RO snapshot chain (incremental `send -p` previous tip) + a writable `root/<family>/<arch>/<datestamp>-active` slot per sync (device config from the current default, fresh identity, default-subvol flip). Old actives stay as rollback points |
+
+      ## target-sync (ongoing flip-forward delivery)
+
+      The desktop line's delivery model (2026-11-12): the built tree on the
+      host is the living source; each sync advances a READ-ONLY snapshot
+      chain that is the transport baseline, and the target boots a writable
+      `<datestamp>-active` slot snapshotted from the latest receive:
+
+          bin/target-sync.sh --name superbfowle-usb --seed greeter-updated   # first adoption (marker only)
+          bin/target-sync.sh --name superbfowle-usb --target /mnt/usb-top   # each later sync
+
+      Per sync: RO snapshot `var/replication/<name>/<date>` of the tree →
+      incremental `btrfs send -p <previous tip>` → receive on the target
+      (`replication/<date>`, RO, retained) → RW snapshot
+      `root/superbfowle/amd64/<date>-active` → device config (fstab,
+      hostname, hosts, locale.conf, systemd-network dropins) copied from the
+      CURRENT default subvol → `identity.sh --first-boot` → default subvol
+      flipped to the new active (the ESP is untouched; boot follows the
+      default subvol). The host-side marker (`var/replication/<name>/
+      .tree-sync.last`) pins the chain tip and the target fs UUID. Nothing
+      is pruned or overwritten: pick a new `--date` for same-day re-syncs,
+      flip back to a prior `-active` for rollback. Local mounted targets
+      only for now.
 
       ## config-driven multi-build (`etc/mkosi.conf` + `etc/mkosi.images/`)
 
