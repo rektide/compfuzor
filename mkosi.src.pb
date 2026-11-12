@@ -774,6 +774,34 @@
         src: machine-install.ts
         raw: true
         mode: "0755"
+      - name: qemu.sh
+        # UEFI rehearsal launcher: raw image or physical device under OVMF,
+        # FOREGROUND QEMU with ephemeral writes (snapshot overlay), private
+        # per-run OVMF vars, serial/QEMU logs + QMP socket + pid + final
+        # exit status in a durable named run dir. Refuses targets with any
+        # mount (matched by device number, btrfs-alias proof) or active
+        # swap. No mount/unmount/slot/probe logic — deployment layer owns
+        # that. See doc/mkosi/qemu.md.
+        src: qemu.sh
+        raw: true
+        mode: "0755"
+      - name: status-qemu.sh
+        # On-demand report for one qemu.sh run: live (pid starttime+argv
+        # identity, QMP query-status) vs exited vs stale (pid reused/dead)
+        # vs broken; log tails; guest verdict ONLY from the deployment
+        # layer's USB_BOOT_CHECK_FAILURES marker (end marker is not a pass;
+        # QEMU exit is not guest boot). Unreadable receipts are named, not
+        # treated as absent. --check maps states to exit codes.
+        src: status-qemu.sh
+        raw: true
+        mode: "0755"
+      - name: qemu-lib.sh
+        # Shared runtime sourced by qemu.sh and status-qemu.sh — must ship
+        # with them (state-dir resolution, quiescence checks, pid identity,
+        # QMP client, probe summary).
+        src: qemu-lib.sh
+        raw: true
+        mode: "0755"
     README: |
       # mkosi-git
 
@@ -803,6 +831,8 @@
       | `identity.sh` | (re)provision system/disk identity for clone-ready images — see below |
       | `debian-pkgs.sh essential\|recommends\|suggests\|all [pkgs…]` | screen Debian package tiers to stdout for review |
       | `machine-install.ts` + `machine-install-image` / `machine-install-provision` | **multi-call machine bin** — image: btrfs-native machined install (subvolume snapshot O(1) or reflink copy); provision: compfuzor user-mode playbooks inside the machine; bare `machine-install` composes both. `--link` creates the mode symlinks; see below |
+      | `qemu.sh` | **UEFI rehearsal launcher** — boots a raw image or a physical device under OVMF, foreground QEMU, ephemeral writes (snapshot overlay), private OVMF vars, serial+QEMU logs, QMP socket, pid and final exit status in a durable named run dir. Refuses mounted/swap-active targets. `doc/mkosi/qemu.md` |
+      | `status-qemu.sh` | on-demand report for one run: live (pid identity + QMP `query-status`) vs exited vs stale vs broken, log tails, guest verdict only from `USB_BOOT_CHECK_FAILURES` |
 
       ## config-driven multi-build (`etc/mkosi.conf` + `etc/mkosi.images/`)
 

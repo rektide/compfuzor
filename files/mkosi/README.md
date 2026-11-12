@@ -13,6 +13,7 @@ into the disk image via `mkosi.extra/` so they land on `/usr/local/bin/`.
 | [`networkd-static.sh`](networkd-static.sh) | on the image / a build host | generate systemd-networkd `.network` files. Three modes: **render** (from `--file` profile / env), **gather** (`--gather`, snapshot a live iface), **from-interfaces** (`--from-interfaces [PATH]`, parse Debian `/etc/network/interfaces`, detect dhcp vs static per iface, emit one `.network` each). IPv4 + IPv6. |
 | [`initrd-rewrite.sh`](initrd-rewrite.sh) | on the VPS (host) | crack open a cpio initrd, inject files / run edits, reseal — same compression. Used to specialize a generic initrd with per-host data (e.g. a generated networkd config) on the box, the way `update-initramfs` does. |
 | [`debian-pkgs.sh`](debian-pkgs.sh) | build host | screen Debian package tiers (`essential` / `recommends` / `suggests`) to stdout for reviewing what an image build pulls in. |
+| [`qemu.sh`](qemu.sh) / [`status-qemu.sh`](status-qemu.sh) (+ shared [`qemu-lib.sh`](qemu-lib.sh)) | build host | UEFI rehearsal: boot a raw image or physical device under OVMF with ephemeral writes (snapshot overlay), durable per-run state (logs, QMP socket, pid, exit status), quiescence refusals, and on-demand live/exited/stale reporting with guest probe verdicts. `doc/mkosi/qemu.md` owns the contract. |
 
 ## the VPS "specialize a generic initrd" flow
 
