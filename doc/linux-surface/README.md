@@ -174,7 +174,8 @@ chosen toolchain. Deployment of debplus still does not run either recipe.
 Run the shared helper regression suite without compiling Linux:
 
 ```sh
-node --test files/linux-config-debplus/tests/tools/kernel.test.ts
+pnpm check:surface
+pnpm test:surface
 ```
 
 It uses tiny local Git, patch and Make fixtures: immutable revisions, donor
@@ -182,3 +183,24 @@ preservation, patch ordering/failure, Kconfig request loss, tampering guards,
 compressed configs, toolchain and explicit package arguments. Surface integration
 and isolated deployment tests are under `tests/linux-surface/`. These checks
 are **not a real Surface kernel build or laptop hardware test**.
+
+Verified in the implementation session on 2026-11-13:
+
+- All three playbooks pass Ansible syntax checking; the real source play fetches
+  `ea852b4eff5ed641571e13766bda5bd9cf121983` into an isolated deployment.
+- Nine Node fixture tests pass; the seven shared-helper tests also pass from
+  a deployed debplus copy launched outside the compfuzor checkout.
+- The real Ansible integration test passes with a local Git remote: pinned
+  checkout and `repo/` exposure, byte-identical shared helpers, idempotent source
+  rerender, scoped APT payload, shell syntax, and pre-effect package rejection.
+- Formatting, type-aware lint and scoped TypeScript checking pass.
+- The existing debplus config-diff fixtures and 25 pinned `MAKE.ts` guard checks
+  pass. Its full staged-bundle verifier passes declared bytes/modes, stored
+  artifact hashes and links. The old recipe's behavior was not changed.
+- Knowledge-document links and session provenance pass `rkt check --okf`.
+
+No package install, real Linux compilation, full upstream patch applicability
+test, boot, device-daemon activation, firmware extraction, or laptop hardware
+verification was performed. The local Linux donor does not contain the selected
+v7.3.4 revision; fetching/building that large tree and choosing target-machine
+policy remain explicit follow-up work, not an inferred deployment side effect.

@@ -24,7 +24,7 @@ SUBLEVEL = 4
 EXTRAVERSION =
 .PHONY: olddefconfig bindeb-pkg
 olddefconfig:
-\tsed -i 's/CONFIG_DROP=m/# CONFIG_DROP is not set/' "$(O)/.config"
+\tsed -i -e 's/CONFIG_DROP=m/# CONFIG_DROP is not set/' -e '/CONFIG_OPTIONAL/d' "$(O)/.config"
 bindeb-pkg:
 \tprintf '%s\\n' '$(LOCALVERSION)' '$(KDEB_PKGVERSION)' '$(LLVM)' '$(SOURCE_DATE_EPOCH)' > "$(O)/built.txt"
 `,
@@ -131,6 +131,17 @@ void test("Kconfig dropping a required fragment blocks package building", async 
   await assert.rejects(prepareKernel(f.options), /unfulfilled/);
   assert.match(await readFile(join(f.options.output, "unfulfilled.diff"), "utf8"), /DROP: m -> n/);
   await assert.rejects(buildKernel(f.options.output, "1", "-surface", "7.3.4-1"), /blocked/);
+});
+
+void test("omitted disabled symbols satisfy =n but missing enabled symbols block", async () => {
+  const f = await fixture();
+  await writeFile(f.fragment, "# CONFIG_OPTIONAL is not set\n");
+  await prepareKernel(f.options);
+  assert.equal(await readFile(join(f.options.output, "unfulfilled.diff"), "utf8"), "");
+  await writeFile(f.fragment, "CONFIG_OPTIONAL=m\n");
+  const output = join(f.root, "enabled");
+  await assert.rejects(prepareKernel({ ...f.options, output }), /unfulfilled/);
+  assert.match(await readFile(join(output, "unfulfilled.diff"), "utf8"), /OPTIONAL: m -> <absent>/);
 });
 
 void test("config and input tampering, invalid build jobs and identities refuse", async () => {
