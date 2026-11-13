@@ -34,16 +34,23 @@ sources:
 
 ## Outcome and boundary
 
-**Two of the four devices need only an ACPI-ID match addition against existing
-mainline Linux drivers. One needs a genuinely new small IIO driver. The GNSS
-receiver needs real transport/firmware work with no mainline counterpart.**
+**Existing mainline drivers make two of the four devices — the SX9310
+proximity pair and the K2HH accelerometer — promising candidates for small
+ACPI-ID-match first experiments. The ambient light sensor needs a genuinely
+new small IIO driver. The GNSS receiver needs transport/firmware work with no
+mainline counterpart. None of this is established support for donor until a
+Linux boot validates identity, resources, and behavior on this board.**
 
 All observations here come from Windows-side, read-only inventory (PnP
 identity, driver INFs and binaries, retained ACPI tables) plus source study of
 a local Linux 7.3 checkout. **No sensor was activated, no register was written,
-no GNSS location was requested, and no Linux boot has happened on donor**; the
-Linux claims below are about source support and match tables, never about
-donor's running kernel. Kernel source references are bound to
+no GNSS location was requested, and no Linux boot has been observed by these
+investigations**; the Linux claims below are about source support and match
+tables, never about donor's running kernel. A note on what a "first
+experiment" means: a driver probe is itself an activation step — after its
+early WHO_AM_I read, `sx9310`/`st_accel` write default configuration registers
+and enable the chip, so loading a module is a gated experiment, never a
+read-only observation. Kernel source references are bound to
 `/usr/local/src/linux` at Git HEAD
 `c03c1a14507dfaf8b856c2608f9ac216021fc222` (self-identifies as 7.3.0), with no
 unstaged changes in the inspected files. The DSDT is the retained export whose
@@ -60,10 +67,10 @@ time stamps in receipts are local −05:00.
 
 | Device | Windows identity (observed) | Bus/address/resources (DSDT) | Linux chip driver, 7.3 | Donor ACPI match | Smallest coherent addition |
 | --- | --- | --- | --- | --- | --- |
-| `SAM0203` ×2 (SAR1, SAR2) | "SX9310 Proximity", Samsung `SX9310GRIP.dll` v1.0.0.2 | I2C5 `0x28` + GpioInt (GSI 68); I2C0 `0x28` + GpioInt (GSI 67); 400 kHz | Yes — `drivers/iio/proximity/sx9310.c` (IIO proximity) | **No** — ACPI table has only `STH9310`/`STH9311` | Add `SAM0203` to `sx9310_acpi_match` (sx9310.c:994–997); WHO_AM_I probe then self-validates |
-| `SAM0201` (ACC1) | "K2HH Accelerometer", Samsung `K2HHAcc.dll` v1.0.0.2 | I2C5 `0x1D`, 400 kHz, no IRQ; `ROTM` orientation + `PRIM` methods | Yes for the register-compatible part — `st_accel` supports `lis2hh12` | **No** — ACPI table has only `SMO8840`/`SMO8A90` | Add `{"SAM0201", LIS2HH12_ACCEL_DEV_NAME}` to `st_accel_acpi_match` (st_accel_i2c.c:105–108); decide orientation wiring |
-| `SAM0204` (ALS1) | "BH1733 Ambient Light Sensor", `BH1733Als.dll` v1.0.0.3, ROHM-copyrighted INF | I2C5 `0x29`, 400 kHz, no IRQ; vendor `_DSM` carries ALS calibration data | **None in tree** (only a ChromeOS EC enum mentions BH1730) | None | Genuinely new IIO light driver for the BH1730FVC/BH1733 register family, matching `SAM0202`/`SAM0204` |
-| `SSE4752` (GPS0) | "Broadcom GNSS Bus Driver - 4752", `BcmGnssBus.sys` v20.24.8864.18 + `glgps` UMDF stack | UART on `\_SB.PCI0.UA00` (PCI 8086:9d66), ACPI default 115200, Windows HAL runs 921600; GpioInt (GSI 62) | GNSS core present; **no Broadcom driver** (`drivers/gnss` has MediaTek/SiRF/u-blox serial + one USB id) | None | Not an ID-add: needs transport + RAM-patch bring-up; nearest path is userspace on the existing LPSS UART tty (Yoga Book precedent) |
+| `SAM0203` ×2 (SAR1, SAR2) | "SX9310 Proximity", Samsung `SX9310GRIP.dll` v1.0.0.2 | I2C5 `0x28` + GpioInt pin `0x02000014`; I2C0 `0x28` + GpioInt pin `0x02000013`; 400 kHz | Yes — `drivers/iio/proximity/sx9310.c` (IIO proximity) | **No** — ACPI table has only `STH9310`/`STH9311` | Add `SAM0203` to `sx9310_acpi_match` (sx9310.c:994–999); probe opens with a WHO_AM_I read that cleanly rejects a mismatch |
+| `SAM0201` (ACC1) | "K2HH Accelerometer", Samsung `K2HHAcc.dll` v1.0.0.2 | I2C5 `0x1D`, 400 kHz, no IRQ; `ROTM` orientation + `PRIM` methods | Yes for the register-compatible part — `st_accel` supports `lis2hh12` | **No** — ACPI table has only `SMO8840`/`SMO8A90` | Add `{"SAM0201", LIS2HH12_ACCEL_DEV_NAME}` to `st_accel_acpi_match` (st_accel_i2c.c:132–137); decide orientation wiring |
+| `SAM0204` (ALS1) | "BH1733 Ambient Light Sensor", `BH1733Als.dll` v1.0.0.3, ROHM-copyrighted INF | I2C5 `0x29`, 400 kHz, no IRQ; vendor `_DSM` carries ALS calibration data | **None in tree** (only a ChromeOS EC enum mentions BH1730) | None | Genuinely new IIO light driver for the BH1730FVC/BH1733 register family, gated on exact-part corroboration (see §SAM0204) |
+| `SSE4752` (GPS0) | "Broadcom GNSS Bus Driver - 4752", `BcmGnssBus.sys` v20.24.8864.18 + `glgps` UMDF stack | UART on `\_SB.PCI0.UA00` (PCI 8086:9d66), ACPI default 115200, Windows HAL runs 921600; GpioInt pin `0x0202000E` | GNSS core present; **no Broadcom driver** (`drivers/gnss` has MediaTek/SiRF/u-blox serial + one USB id) | None | Not an ID-add: needs transport + RAM-patch bring-up; nearest path is userspace on the existing LPSS UART tty (Yoga Book precedent) |
 
 ## Platform plumbing these devices sit on
 
@@ -105,13 +112,17 @@ Kaby Lake platform generation. The DSDT declares:
 
 - `\_SB.PCI0.I2C0.SAR2` — `_HID "SAM0203"`, `_UID 0x02` (DSDT.dsl:27332–27336);
   `_CRS` I2C address `BADR = 0x28` (27365), speed `SPED = 0x00061A80` (400 kHz,
-  27366), GpioInt `INT1 = GNUM (0x02000013)` on `\_SB.PCI0.GPI0` (27367) → GSI
-  67 by the `GNUM` formula (11814–11819: number + group×0x18). `_STA` returns
-  present only when `SMOD` (27340–27346) is nonzero — `SMOD` is a byte in
-  Samsung's global platform-state region (28657) whose meaning the table does
-  not document.
+  27366), GpioInt `INT1 = GNUM (0x02000013)` on `\_SB.PCI0.GPI0` (27367) — GPIO
+  controller pin `0x02000013` in Samsung's `GNUM` numbering (11814–11819:
+  number + group×0x18). These are pin descriptors, **not** x86 global system
+  interrupts or Linux IRQ numbers; the IRQ a driver actually receives is
+  produced by the GPIO driver's ACPI translation at Linux boot. SAR2's `_STA`
+  returns present only when `SMOD` (27340–27346) is nonzero — `SMOD` is a byte
+  in Samsung's global platform-state region (28657) whose meaning the table
+  does not document.
 - `\_SB.PCI0.I2C5.SAR1` — same HID, `_UID 1` (27568–27571), address `0x28`
-  (27596), GpioInt `GNUM (0x02000014)` → GSI 68 (27597), `_STA` unconditional.
+  (27596), GpioInt pin `0x02000014` (27597) under the same caveat, `_STA`
+  unconditional.
 
 Both carry a `_DSM` under UUID `7681541e-8827-4239-8d9d-36be7fe12542`
 (SAR2 at 27372 ff): function 0 returns bitmap `0x3F`, function 1 returns a
@@ -141,7 +152,10 @@ SX9310/SX9311 with triggered buffers and proximity events, built on
 `semtech,sx9310/9311`; the optional `semtech,*` properties (sx9310.c:792–868)
 have in-driver defaults, so an ACPI node with no properties still configures
 the chip. WHO_AM_I is register `0x42` expecting `0x01`/`0x02`
-(sx9310.c:125–127, 882–905) — probe self-validates the chip identity. **No
+(sx9310.c:125–127, 882–905) — the probe's first chip check reads it; a
+mismatch fails cleanly at probe, and a match proceeds into the driver's
+default-register writes (sx9310.c:709 ff.), i.e. configuration, not just
+identification. **No
 `SAM0203` exists anywhere in the tree**, so today the devices do not bind.
 
 Notable cross-reference: the same `7681541e…` GUID is already in the tree as
@@ -155,11 +169,22 @@ is Samsung-specific and unhandled.
 One ACPI-ID row `{"SAM0203", &sx9310_info}` (plus `SAM0203` thinking for both
 UIDs — Linux i2c-core instantiates both I2C devices distinctly; the driver
 matches per-device). The GpioInt resources map to `client->irq` through the
-ACPI GPIO layer once `INT344B` pinctrl is running. Risks in words: WHO_AM_I
-could disagree (instant, harmless failure); `SMOD` may keep SAR2 absent at
-boot; Linux defaults tune different electrodes than Samsung's DSM blob, so
-*detection works* but sensitivity parity is unverified until someone chooses
-to consume the DSM config — a follow-up, not part of the minimal match.
+ACPI GPIO layer once `INT344B` pinctrl is running. Risks in words: a WHO_AM_I
+mismatch fails cleanly, but a match leads the probe into its default-register
+writes and compensation enablement — module load is the first activation step
+and should be gated as such, not treated as a read-only identity check.
+`SMOD` may keep SAR2 absent at boot. Linux defaults tune different electrodes
+than Samsung's DSM blob, and whether the resulting detection thresholds behave
+usefully on this enclosure is untested.
+
+**Sensing is not the Windows feature.** An IIO proximity device provides
+*detection* only. The Windows stack's apparent purpose is SAR-driven LTE
+transmit-power back-off around the XMM726x modem — a compliance-relevant radio
+policy. The Linux driver's defaults are not established as safe or equivalent
+for any radio-power decision, and nothing proposed here wires proximity events
+into WWAN power policy. A future consumer that wants that integration must
+first validate tuning against the ACPI DSM configuration; until then treat the
+device as a generic proximity sensor with unknown board tuning.
 
 ## SAM0201 — ST K2HH accelerometer (LIS2HH12 register model)
 
@@ -181,16 +206,18 @@ The register model is pinned by Samsung's own Android kernel driver
 `0x30` on CTRL4, ODR mask `0x70` on CTRL1 (10–800 Hz), sensitivities 61/122/244
 at ±2/4/8 g. That is exactly the LIS2HH12 settings block in Linux
 `st_accel_core.c:1079–1130` (`.wai = 0x41`, ODR addr `0x20` mask `0x70`, FS
-addr `0x23` mask `0x30`, gains 61/122/244). K2HH is therefore
-register-compatible with LIS2HH12 per Samsung's own code; nothing was probed
+addr `0x23` mask `0x30`, gains 61/122/244). That is exactly the LIS2HH12
+settings block in Linux `st_accel` (`.wai = 0x41` at st_accel_core.c:1080).
+K2HH is therefore register-compatible with LIS2HH12 per Samsung's own code;
+nothing was probed
 on donor to confirm this chip answers `0x41`.
 
 ### Linux coverage and gap
 
 `st_accel` (`st_accel_core` + `st_accel_i2c`) fully supports `lis2hh12` by I2C
 name, OF compatible `st,lis2hh12`, and — the pattern to copy — ACPI IDs
-`SMO8840` → `LIS2DH12` and `SMO8A90` → `LNG2DM` (st_accel_i2c.c:105–108).
-`SAM0201` is absent from the tree. Orientation: `st_accel` publishes an IIO
+`SMO8840` → `LIS2DH12` and `SMO8A90` → `LNG2DM` (`st_accel_acpi_match`,
+st_accel_i2c.c:132–137). `SAM0201` is absent from the tree. Orientation: `st_accel` publishes an IIO
 mount matrix, filled from firmware `mount-matrix` property or ST's `_ONT`
 method (`apply_acpi_orientation`, st_accel_core.c:1414–1545) — Samsung's
 `ROTM` is a different convention and is **not** consumed by anything in the
@@ -199,7 +226,9 @@ tree.
 ### Smallest coherent addition
 
 Add `{"SAM0201", (kernel_ulong_t)LIS2HH12_ACCEL_DEV_NAME}` to
-`st_accel_acpi_match`. WHO_AM_I (`0x41`) then self-validates at probe. Two
+`st_accel_acpi_match`. A WHO_AM_I read of `0x41` at probe would confirm the
+identity mapping; as with any driver probe, confirmation is followed by
+configuration writes, so the load itself is the gated experiment. Two
 follow-up decisions, not blockers: orientation (the `ROTM` matrix above needs
 either a tiny board glue translating it, a quirk table entry, or userspace
 rotation for screen-auto-rotate consumers), and the absent IRQ (polling or
@@ -218,12 +247,13 @@ matches `ACPI\VEN_SAM&DEV_0202`, a second ALS id not present on donor). DSDT:
 `\_SB.PCI0.I2C5.ALS1`, `_HID "SAM0204"`, `_UID 1` (27879–27883), address
 `0x29` (27901), 400 kHz, no IRQ.
 
-Two independent corroborations of the BH1730 relationship: the Windows
-driver's device class is literally named `Bh1730AlsDevice`, and Kernel
-Bugzilla 206167 (title/summary quoted from the search snippet; the page itself
-was not retrievable) describes this exact machine's `SAM0204` as "device
-BH1733 … derivate from BH1730". Address `0x29` also matches ROHM's documented
-BH1730FVC bus address. A `_DSM` under UUID
+Two independent corroborations of a BH1730-family relationship (a strong
+lead, not proof that every register, formula, or the calibration layout
+matches): the Windows driver's device class is literally named
+`Bh1730AlsDevice`, and Kernel Bugzilla 206167 (title/summary quoted from the
+search snippet; the page itself was not retrievable) describes this exact
+machine's `SAM0204` as "device BH1733 … derivate from BH1730". Address `0x29`
+also matches ROHM's documented BH1730FVC bus address. A `_DSM` under UUID
 `518808e9-2eb8-42d3-b5e3-b135f94343c9` (27906 ff) returns, at function 1, an
 0xEC-byte blob: an apparent register header (`0x80←0x13, 0x81←0xD3,
 0x82–0x87←0x00`), ten (value, counts) pairs that read like an ALS response
@@ -243,15 +273,18 @@ new driver.
 
 ### Smallest coherent addition
 
-A new small IIO `light` driver for the BH1730FVC/BH1733 register family
-(written against ROHM's public BH1730FVC datasheet, with the Windows DLL
-available as an offline cross-check), matching ACPI `SAM0202` and `SAM0204`,
-exposing `in_illuminance_*`. Whether to consume the `_DSM` calibration blob
-(and how to decode it exactly) is a deliberate follow-up; a first driver can
-report raw/calculated lux from datasheet formulas. Risks in words: moderate —
-the register map must be confirmed against the datasheet and the retained
-binary; the part is simple (no IRQ, polled ADC), so the risk is interpretation
-of gain/it parameters rather than plumbing.
+A new small IIO `light` driver for the BH1730FVC/BH1733 register family,
+matching donor's `SAM0204` only (the INF also lists `SAM0202`, a variant not
+present on this machine — its appearance in an INF is not grounds to widen a
+match). The driver's behavior must be gated on exact-part corroboration:
+confirm the register map against ROHM's public BH1730FVC datasheet *and* the
+retained `BH1733Als.dll` before trusting any read, and let a Linux-boot
+identity/part-register read precede enabling measurement. Whether to consume
+the `_DSM` calibration blob (and how to decode it exactly) is a deliberate
+follow-up; a first driver can report raw/calculated values from datasheet
+formulas. Risks in words: moderate — the BH1733↔BH1730 relationship is a
+strong lead rather than proof, so the register map and gain/it interpretation
+are the actual risk, not I2C plumbing (no IRQ, polled ADC).
 
 ## SSE4752 — Broadcom BCM4752 GNSS
 
@@ -270,7 +303,9 @@ Retained evidence).
 DSDT: `\_SB.GPS0`, `_HID "SSE4752"`, `_HRV 0x0A00` (28161–28164). `_CRS`
 (28165–28192) is a **UART serial-bus connection to `\_SB.PCI0.UA00`** — the
 LPSS UART0 that Windows runs as PCI `8086:9d66` — plus a GpioInt
-(`RPIN = GNUM(0x0202000E)` → GSI 62, purpose unobserved; the presence of
+(`RPIN = GNUM(0x0202000E)` — GPIO controller pin descriptor in Samsung's
+numbering, not an IRQ number; its Linux IRQ, like its purpose, is unobserved;
+the presence of
 `BcmGnssGpioAcpi.dll` in the stack suggests the Windows HAL does use ACPI GPIO
 around the receiver). The declared default baud in `_CRS` is 115200
 (offset-0x0C dword `0x0001C200`); an unused variant buffer for `UA01` exists
@@ -288,15 +323,17 @@ clocking.
 ### Linux coverage and gap
 
 The GNSS subsystem (`drivers/gnss/`) supports MediaTek, SiRFstar and u-blox
-serdev receivers plus one USB id (Sierra XM1210, drivers/gnss/usb.c:26–28);
+serdev receivers plus one USB id (Sierra XM1210, drivers/gnss/usb.c:18–21);
 there is **no Broadcom driver** and no `SSE4752` anywhere in the tree. The
 Linux UART side is ready (8250_dw on PCI 9d66 or ACPI INT3448), and the gnss
 core would accept a new serdev driver — but the chip is not a
-NMEA-on-power-up receiver.
+NMEA-on-power-up receiver — with the crucial qualification that this
+characterization comes from the precedent board below, not from any donor
+runtime observation. Donor's own power-on behavior is untested.
 
 The `mbicz/bcm4752-init` project (independent MIT reimplementation from
 black-box UART analysis on the Lenovo Yoga Book YB1-X90F, same receiver)
-documents what bring-up actually takes: rfkill(GPS) power-cycling, 921600 8N1
+documents what bring-up took on that board: rfkill(GPS) power-cycling, 921600 8N1
 with CRTSCTS, a SEC/BRI boot handshake, upload of a **RAM patch that is
 licensed Broadcom firmware** (extracted by the user from their own vendor
 binary — no redistribution grant exists, cf. linux-firmware/WHENCE), then a
@@ -310,23 +347,35 @@ SSDTs), and a Windows- rather than Android-flavoured vendor binary
 ### Implementation options, honestly ranked
 
 1. **Userspace bring-up on the plain tty** (no new kernel code): port the
-   bcm4752-init method — open the UA00 tty, attempt init with a patch
-   extracted from donor's own `BcmGnss.dll`, then consume GLME/NMEA
-   (gpsd once NMEA flows). Firmware licensing keeps this personal-use; the
-   extraction needs offline static analysis of the retained binary (load the
-   reverse-engineering skill for that slice).
+   bcm4752-init method — open the UA00 tty, attempt vendor-style init, then
+   consume GLME/NMEA (gpsd once NMEA flows). Donor's retained `BcmGnss.dll` is
+   a *candidate* RAM-patch source, but this investigation has not established
+   that it contains a patch record table, nor that any such patch matches
+   donor's receiver configuration; presence and compatibility must be settled
+   by offline static analysis first (load the reverse-engineering skill for
+   that slice). The patch's license status is likewise not established by this
+   evidence, and nothing seen authorizes redistribution — which constrains
+   what may be distributed, and is a separate question from what an owner runs
+   on their own machine.
 2. **Mainline `gnss-bcm4752` serdev driver**: clean for the transport
-   (ACPI `SSE4752`, baud, optional wake GPIO), but it cannot ship the
-   firmware patch, so mainline would land a driver that only helps after a
-   user-supplied patch mechanism — a consequential design fork to discuss
-   with upstream, not a quick win.
-3. Doing nothing kernel-side remains reasonable: the receiver is unusable
-   without the patch either way, unlike the three sensors.
+   (ACPI `SSE4752`, baud, optional wake GPIO). A driver that loads its patch
+   via `request_firmware()` from a separately supplied file is a normal
+   upstream pattern — firmware distribution and licensing are concerns of the
+   firmware artifact, not technical blocks to the driver's design. The real
+   open questions are protocol reimplementation completeness (SEC/BRI
+   handshake, GLME-vs-NMEA framing in-kernel), the wake GPIO's role, and the
+   unverified power path — a consequential design discussion with upstream,
+   not a quick win.
+3. Doing nothing kernel-side remains reasonable: on the precedent board the
+   receiver produced nothing usable before the patch, and nothing observed on
+   donor contradicts that expectation — but that expectation itself is
+   borrowed from another board until a passive Linux listen happens.
 
-Risk in words: highest of the four — power state unverified (empty ACPI
-stubs), protocol handshake + firmware handling, and licensing constraints on
-the only known patch source. No GNSS experiment was performed here; **location
-data was never requested or recorded**.
+Risk in words: highest of the four — donor's power state is unverified (empty
+ACPI stubs), the protocol/firmware requirements were established on a
+different board rather than this one, and the candidate patch source's
+presence and license status are both unestablished. No GNSS experiment was
+performed here; **location data was never requested or recorded**.
 
 ## Safe next Linux inventory and validation gates
 
@@ -337,13 +386,17 @@ data was never requested or recorded**.
    `i2c_designware*`, `8250_dw`, `pinctrl_sunrisepoint`, `int3472`.
 2. Gate 1 — controllers: all four I2C adapters and both UARTs enumerated,
    I2C5 at 400 kHz; SAR2's presence may depend on `SMOD` state.
-3. Gate 2 — with out-of-tree ID-add builds first (sx9310 `SAM0203`; st_accel
-   `SAM0201`), check probe logs for WHO_AM_I success (SX9310 `0x42←0x01`,
-   K2HH `0x0F←0x41`), IIO device creation, GpioInt→IRQ mapping, and only then
-   read `/sys/bus/iio/…/in_proximity_*` / `accel_*` sysfs attributes.
+3. Gate 2 — out-of-tree ID-add builds (sx9310 `SAM0203`; st_accel `SAM0201`)
+   come first, and **module load is itself the activation experiment**: gate it
+   explicitly rather than treating the sequence as sysfs-read-only. Expected
+   probe-log reads: WHO_AM_I register `0x42` reads `0x01` (SX9310), and WHO_AM_I
+   register `0x0F` reads `0x41` (K2HH); IIO device creation; GPIO-sourced IRQ
+   assignment. Only after a probe is accepted are measurement sysfs attributes
+   (`in_proximity_*`, `accel_*`) reads, and enabling buffers or events is a
+   further, separately-acknowledged activation step.
 4. Gate 3 — BH1733 driver development against the ROHM datasheet, validated
-   first by identity reads (part-ID register) on Linux, before illuminance
-   reporting.
+   first by an identity/part-register read on Linux, before enabling any
+   measurement or reporting illuminance.
 5. Gate 4 — GNSS: confirm UA00 tty exists and idles; check for unsolicited
    NMEA (passive read only); only after that, evaluate the patch-extraction
    fork with the RE skill and a deliberate go/no-go.
@@ -352,13 +405,18 @@ data was never requested or recorded**.
 
 ## Scoped uncertainty
 
-- Linux has never booted on donor; every "will bind/work" claim above is
+- No Linux boot has been observed by these investigations, so donor's earlier
+  history with Linux is unknown; every "will bind/work" claim above is
   source analysis, not observation. The tree inspected is one checkout
   (7.3.0, revision bound above), not a claim about distributions or later
   kernels.
+- `GNUM` values are GPIO pin descriptors in Samsung's table numbering; the
+  actual IRQ numbers Linux would see are unobserved until boot.
 - Register-compatibility claims (K2HH↔LIS2HH12, BH1733↔BH1730 family) rest on
   Samsung's/ROHM's own code and naming, not on probing donor's chips; WHO_AM_I
-  checks at probe are the built-in falsifier.
+  and part-register reads at probe are the built-in falsifier. The BH1733
+  relationship in particular is a strong lead, not proof of full
+  register/formula/calibration parity.
 - The `_DSM` blob decodes (SX9310 register pairs; ALS curve) are informed
   interpretation of byte layouts, explicitly labeled as such.
 - 7 of 8 SSDTs are unexported (registry ACPI mirror shows SSD1–SSD7 + SSDT;
