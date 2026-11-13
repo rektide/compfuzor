@@ -7,7 +7,7 @@ status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: '2026-11-13'}
 sources:
   - resource: opencode://ses_e29a0493dffekfhCufSld0L9Ds
-    title: Static Unity/Mono updater analysis, passive donor enumeration, package/cache survey and gated recovery assessment
+    title: Static Unity/Mono updater analysis, passive donor enumeration, package/cache survey and gated recovery assessment; connect retention and human-reported 0.7.79 follow-up revising package-first priority
   - resource: /.test-agent/sensel-morph/Assembly-CSharp.dll
     title: Selected Windows app's managed implementation; SHA-256 756b6e81f45c9388f6acb29038e99063be270472b290e7fa167a9267a618cc81
   - resource: /.test-agent/sensel-morph/inventory.txt
@@ -35,6 +35,13 @@ sources:
 # Sensel Morph firmware recovery
 
 ## Outcome and boundary
+
+**Follow-up:** [retention and readback-first recovery](/doc/hardware/sensel-morph-retention-readback0.gpt61s.md)
+audits the download-array lifecycle and human-reported firmware **0.7.79**.
+It revises the package-first priority below: ordinary exited-app owners are
+unlikely to have automatic leftover payload files; device readback is the
+preferred long-term investigation, with normal-mode safety still unestablished.
+The original acquisition and static evidence below are preserved.
 
 **An offline replacement for this updater is technically plausible. A safe
 owner-to-owner firmware extraction tool is not yet established.** There is a
