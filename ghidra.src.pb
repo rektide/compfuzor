@@ -17,15 +17,22 @@
       for d in ghidra_*/; do [ "$d" != "$latest" ] && rm -rf "$d"; done
       rm -f *.zip
     BINS:
+      # Dist discovery: the glob must stay OUTSIDE quotes (a quoted glob
+      # never expands, and nullglob turns the miss silent), and a missing
+      # dist fails loud instead of exec'ing a relative path.
       - name: ghidraRun
         global: True
         deployment_rooted: True
         content: |
-          exec mise x -- "$(ls -d "$DIR/repo/build/dist/ghidra_*/" | head -1)ghidraRun" "$@"
+          dist="$(echo "$DIR"/repo/build/dist/ghidra_*/)"
+          [ -d "$dist" ] || { echo "ghidraRun: no single ghidra_* dist in $DIR/repo/build/dist (run bin/build.sh)" >&2; exit 1; }
+          exec mise x -- "${dist}ghidraRun" "$@"
       - name: analyzeHeadless
         global: True
         deployment_rooted: True
         content: |
-          exec mise x -- "$(ls -d "$DIR/repo/build/dist/ghidra_*/" | head -1)support/analyzeHeadless" "$@"
+          dist="$(echo "$DIR"/repo/build/dist/ghidra_*/)"
+          [ -d "$dist" ] || { echo "analyzeHeadless: no single ghidra_* dist in $DIR/repo/build/dist (run bin/build.sh)" >&2; exit 1; }
+          exec mise x -- "${dist}support/analyzeHeadless" "$@"
   tasks:
     - import_tasks: tasks/compfuzor.includes
