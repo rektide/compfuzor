@@ -5,9 +5,12 @@ description: Windows driver identity, verified reverse-engineering setup, static
 resource: /doc/audio/donor.md
 status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
+updated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
 sources:
   - resource: opencode://ses_e2cc28655ffeG4VH3o6rSZ2Ppt
     title: Inventory donor over SSH, verify debugging tools and direct Ghidra 12.2 on both hosts, preserve the analyzed project, and distinguish candidate fixes from tested behavior
+  - resource: opencode://ses_e29f7e142ffe5lfGLRhsvYDFC1
+    title: Clarify amplifier targets, identify the stock-kernel userspace test interface, and map a prospective donor fixup into Realtek initialization and playback lifecycle hooks
   - resource: https://github.com/morluto/rea/issues/3626
     title: Proposed driver-aware REA analysis, not an implemented prerequisite
   - resource: https://github.com/svnscha/mcp-windbg
@@ -20,6 +23,14 @@ sources:
     title: Related board's captured amplifier trace and acoustic validation, not validation of donor
   - resource: file:///usr/local/src/linux/sound/hda/codecs/realtek/alc269.c
     title: Local Linux 7.3 source Samsung amplifier implementations and subsystem table
+  - resource: file:///usr/local/src/linux/sound/hda/codecs/realtek/realtek.c
+    title: Realtek initialization applies INIT fixups; suspend invokes shutdown and power hooks
+  - resource: file:///usr/local/src/linux/sound/hda/common/hda_local.h
+    title: Distinction between PCI-subsystem and codec-subsystem quirk matching
+  - resource: file:///usr/local/src/linux/sound/hda/common/hwdep.c
+    title: Existing HDA raw-verb ioctl and CAP_SYS_RAWIO requirement
+  - resource: file:///usr/local/src/linux/sound/hda/common/Kconfig
+    title: SND_HDA_HWDEP enables out-of-band codec debugging
 ---
 
 # Donor audio investigation
@@ -198,6 +209,87 @@ it is not permission to weaken its hardware guards or proof that donor is fixed.
 
 No runnable amplifier-write script is supplied yet. The next useful missing
 input is donor's Linux baseline, not another general-purpose tool installation.
+
+## Addendum — Linux experiment and eventual kernel landing point (2026-11-13)
+
+The original handoff identified the missing subsystem quirk and the source file,
+but did not map the userspace experiment or the registration/lifecycle hooks for
+an eventual fix. The following is a source-grounded plan, **not implemented or
+tested donor support**. Source locations refer to the Linux 7.3 revision named
+above; the inspected files had no unstaged changes when checked for this addendum.
+
+### What the amplifier targets mean
+
+`0x31` and `0x34` are amplifier selector/address values used by the Windows
+driver through the ALC298's vendor-specific transport. They are not ALSA card
+numbers or HDA node IDs, and are not established as directly accessible Linux
+I2C addresses. Their exact physical channel mapping remains unverified.
+The recovered path is HDA commands to the Realtek codec, then indirect amplifier
+register transactions; see [E3's transport reconstruction](./donor-evidence.md#e3--transport-is-more-than-four-blind-coefficient-writes).
+
+### Testing without a custom kernel
+
+A stock kernel can potentially support the one-shot experiment through
+`hda-verb`, or a userspace helper using the same raw-verb ioctl. First confirm
+`CONFIG_SND_HDA_HWDEP=y`, identify the actual HDA codec device under
+`/dev/snd/hwC*D*`, and verify raw-I/O access. The inspected implementation requires
+`CAP_SYS_RAWIO` (normally obtained by running as root). Not every hwdep device is
+an HDA codec, and availability through donor's selected Linux driver is still
+unverified. Start with an identity query, not vendor-register writes.
+
+The eventual helper must preserve transaction ordering, bounded polling, delays,
+and masks, rather than execute a bare register table. This tests donor only when
+run on donor's hardware; another laptop can check tooling, not amplifier values.
+It does not solve driver coordination or resume integration. The baseline and
+safety gates in [Next Linux session](#next-linux-session) still apply; no runnable
+amplifier-write tool or automatic boot service is authorized by this addendum.
+
+### Prospective Realtek fixup
+
+If the missing amplifier setup is confirmed, the likely home is
+`sound/hda/codecs/realtek/alc269.c`, not PipeWire or the Intel controller driver.
+That file handles ALC298 as well as ALC269. In the inspected revision:
+
+| Location in `alc269.c` | Proposed change |
+| --- | --- |
+| Samsung amplifier functions, around line 1843 | Add a board-specific transport/setup implementation for donor's validated sequence |
+| Fixup enum, around line 4243 | Add an ID such as `ALC298_FIXUP_SAMSUNG_GALAXY_BOOK_12` |
+| `alc269_fixups[]`, around line 6058 | Register an `HDA_FIXUP_FUNC` entry pointing to the new fixup |
+| Samsung rows in `alc269_fixup_tbl[]`, around line 8006 | Match `144d:c14f` to that fixup |
+
+For example, a **proposed registration shape**, not an applied patch:
+
+```c
+HDA_CODEC_QUIRK(0x144d, 0xc14f, "Samsung Galaxy Book 12",
+               ALC298_FIXUP_SAMSUNG_GALAXY_BOOK_12),
+```
+
+`HDA_CODEC_QUIRK` explicitly matches the codec subsystem; `SND_PCI_QUIRK` matches
+the controller's PCI subsystem primarily. Confirm both on Linux before selecting
+the final match and any additional codec/DMI guards. Do not broaden the match to
+all Samsung machines or assign donor the existing Samsung amplifier fixup:
+its targets, initialization values, and trigger differ from donor's evidence.
+
+### Lifecycle decisions still requiring hardware evidence
+
+- **Initialization and resume:** `HDA_FIXUP_ACT_INIT` is a candidate for setup
+  that must be repeated after power loss. `realtek.c:765–784` applies it from
+  `alc_init`; `alc269.c:990` resumes through `snd_hda_codec_init`. Determine
+  the necessary timing relative to codec clocks and routing before choosing it.
+- **Playback:** `alc298_samsung_v2_playback_hook` at `alc269.c:1946` demonstrates
+  enable/disable on PCM open/close, registered through
+  `spec->gen.pcm_playback_hook`. This is structural precedent, not proof that
+  those events or register sequences are right for donor. Headphone routing and
+  speaker protection still need explicit treatment.
+- **Shutdown and suspend:** `alc_shutup` and `alc_suspend` in `realtek.c:788–814`
+  expose `spec->shutup` and `spec->power_hook` for necessary shutdown behavior.
+  Determine donor's requirements and preserve other installed hooks.
+
+The older Samsung fixup runs on `INIT`, while the inspected v2 fixups initialize
+on `PROBE`; do not copy either lifecycle blindly. A successful userspace replay
+would establish a candidate sequence, not complete cold-boot, power-management,
+or playback integration. Older kernel trees keep this family of code in
+`sound/pci/hda/patch_realtek.c` instead of the split Realtek directory.
 
 ## Related discovery
 
