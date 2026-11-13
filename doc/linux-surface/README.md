@@ -76,12 +76,46 @@ furniture; override `ETCS_DIR` too. Neither playbook creates kernel boot argumen
 or runs its generated bins by default. No new general kernel subsystem was
 introduced just for this hardware family.
 
+### Run locally without packages
+
+Not every use needs a `.deb`. The same pinned sources also build as run-in-place
+binaries — no package, no dpkg, no install — via the `local` lane:
+
+```sh
+bash /usr/local/src/linux-surface-git/bin/local-userspace.sh
+# or directly:
+node /usr/local/src/linux-surface-git/tools/userspace.ts local \
+  --component surface-control --jobs 2 --output "$HOME/surface-local-1"
+```
+
+- `surface-control` → `<out>/surface-control/src/target/release/surface`, a plain
+  CLI: `.../surface status`, `surface profile`, `surface --help`.
+- `iptsd` → `<out>/iptsd/src/build/src/iptsd` plus check-device/calibrate/dump/perf.
+  Local run needs root and the touchscreen's hidraw node
+  (`sudo .../iptsd /dev/hidrawN`); it keeps running only while you leave it
+  running.
+- `surface-dtx-daemon` → `surface-dtx-daemon` and `surface-dtx-userd` binaries;
+  diagnostic-only outside their D-Bus/udev/service environment.
+
+The lane uses whatever `cargo`/`rustc`, `meson`/`ninja`, and C++ compiler are on
+`PATH`; `--external-rust` does not apply here. For iptsd it prefers
+`clang`/`clang++` (matching upstream; GCC 14 + fmt 12 under LTO trips a
+`-Werror=stringop-overflow` false positive) and otherwise disables LTO/werror,
+recording the choice in `local-receipt.json`. The iptsd configuration drops the
+plot/show visualization tools and service/udev install pieces and force-fetches
+meson wraps, so **no `libcairomm-1.0-dev` or SDL dev packages are needed** — this
+lane works on machines where the `.deb` lane is still dependency-blocked. As
+everywhere: fresh output directory, committed donor bytes only, hashes in the
+receipt, nothing installed or activated.
+
 ## Build our userspace packages
 
 No kernel is built by this workflow. Source declarations and defaults live in
 [vars/linux-surface-userspace.yaml](/vars/linux-surface-userspace.yaml).
 All three source repositories are fetched; default builds select `iptsd` and
 `surface-control`. Add `surface-dtx-daemon` only when needed for the target Book.
+A run-in-place `local` lane (no `.deb`) is documented in the deployed bundle's
+[local-run guide](/files/linux-surface/README.md#run-locally-without-packages).
 
 ```sh
 ansible-playbook -i 'localhost,' -c local linux-surface.src.pb
@@ -324,6 +358,19 @@ The same session subsequently verified the new source workflow:
   **blocked by missing `libcairomm-1.0-dev` on this host**. Dependency checking
   correctly stops before compilation; no success receipt is claimed. The failed
   attempt is retained at `.test-agent/linux-surface/iptsd-build/`.
++- A `local` run-in-place lane was added after that: `userspace.ts local` exports
++  the same pinned sources and builds native binaries (cargo for the Rust tools,
++  meson/ninja for iptsd with visualization tools and service/udev install pieces
++  disabled) with no `.deb` and no dpkg involvement. Real local builds of all
++  three components were run; their outputs and `local-receipt.json` files are
++  under `.test-agent/linux-surface/local-*/`. This lane needs no
++  `libcairomm-1.0-dev`, so iptsd builds locally on this machine even while its
++  Debian packaging lane stays dependency-blocked. The first iptsd local attempt
++  (`local-iptsd/`) recorded a real GCC 14 + fmt 12 + LTO
++  `-Werror=stringop-overflow` failure; the lane now prefers clang like
++  upstream's own build, and the clang attempt (`local-iptsd-clang/`) is the
++  current verification. Binaries were smoke-run with `--help` only; no daemon
++  was started and no hidraw device was touched.
 - Extracted `surface` and `surface-dtx-daemon` binaries both pass `--help`
   without package installation or starting a daemon. All three upstream donor
   checkouts remain clean. The refreshed full debplus staged-bundle verifier

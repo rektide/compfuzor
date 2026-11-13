@@ -67,6 +67,19 @@
             --component {{component | quote}}{% if not loop.last %} \
           {% endif %}
           {% endfor %}
+      # Run-in-place lane: native cargo/meson binaries, no .deb and no dpkg.
+      # Deliberately not named build-*: it never joins the build compositor.
+      - name: local-userspace.sh
+        basedir: False
+        content: |
+          exec node "$DIR/tools/userspace.ts" local \
+            --sources "$DIR/sources" \
+            --output "${SURFACE_LOCAL_OUTPUT:-$DIR/local-userspace}" \
+            --jobs {{SURFACE_BUILD_JOBS | quote}} \
+          {% for component in SURFACE_COMPONENTS %}
+            --component {{component | quote}}{% if not loop.last %} \
+          {% endif %}
+          {% endfor %}
     # A native CONFIG file offer exposes declarative patch data. It does not
     # register itself, deliver into debplus, or apply/build anything.
     CONFIG_OFFERS:

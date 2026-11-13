@@ -28,6 +28,51 @@ Node **22.18+** (native TypeScript stripping), Git, tar, patch, bash and make;
 use xz for compressed configs. No npm install or generated JS is needed.
 The source play stages build-dependency scripts without installing them.
 
+## Run locally without packages
+
+The same pinned sources also build as run-in-place binaries — no `.deb`, no
+dpkg, no root install. From this deployed bundle:
+
+```sh
+bash bin/local-userspace.sh
+```
+
+Direct invocation with the same knobs as the package lane (`--output` must again
+be a fresh directory; default `local-userspace/`):
+
+```sh
+node tools/userspace.ts local --component surface-control --jobs 2 \
+  --output "$HOME/surface-local-1"
+```
+
+What each component produces, and how to run it afterwards:
+
+| Component | Binary | Local run |
+|---|---|---|
+| surface-control | `<out>/surface-control/src/target/release/surface` | `.../surface status`, `surface profile`, `surface --help` — plain CLI, no daemon |
+| iptsd | `<out>/iptsd/src/build/src/iptsd` (+ check-device/calibrate/dump/perf) | `sudo .../iptsd /dev/hidrawN` — needs root and the touchscreen's hidraw node |
+| surface-dtx-daemon | `<out>/surface-dtx-daemon/src/target/release/surface-dtx-{daemon,userd}` | Diagnostic only: the daemons expect their D-Bus policy, udev rule, and service files |
+
+The local lane uses whatever `cargo`/`rustc`, `meson`/`ninja`, and C++ compiler
+are on `PATH` — the `--external-rust` knob is Debian-profile machinery and does
+not apply. For iptsd it prefers `clang`/`clang++`, matching upstream's own build:
+GCC 14 with fmt 12 under LTO trips a `-Werror=stringop-overflow` false positive.
+Without clang it retries with LTO and warnings-as-errors disabled, and the
+receipt records which compiler was used. iptsd builds with
+`--wrap-mode=forcefallback` and the plot/show visualization tools plus
+service/udev install pieces disabled, so `libcairomm-1.0-dev` and SDL
+development packages are **not** needed — this is the lane that works on a
+machine where the `.deb` build is still blocked by that missing package. Meson
+wraps (CLI11, eigen, fmt, inih, gsl, spdlog) and Cargo crates are downloaded
+during the explicit build. Each component's `local-receipt.json` records the
+produced binaries and their hashes; the carried packaging patches are applied
+(the `debian/` hunks are simply inert here, while the iptsd CPU-baseline fix
+still matters for older laptops).
+
+Running a local binary exercises only your current user/session: nothing is
+installed, no udev rule or systemd unit appears, and iptsd keeps running only
+while you leave it running.
+
 ## Build userspace packages, not a kernel
 
 From this deployed bundle's root:
