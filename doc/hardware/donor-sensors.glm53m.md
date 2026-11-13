@@ -449,6 +449,9 @@ cargo run --quiet --manifest-path /home/rektide/src/rekon/tool/rust/Cargo.toml \
 
 ## Related investigations
 
+- [Proposals](/doc/hardware/donor-sensors-proposals.glm53m.md): the
+  proposal-focused companion built on this evidence — unlock potential, first
+  patch shapes, support layers, and sequencing alternatives.
 - [Battery](/doc/power/donor-battery.md): same-machine WMI/EC control path.
 - [Pen](/doc/input/donor-pen.md): HID feature evidence and its Windows filter.
 - [Audio](/doc/audio/donor.md): machine identity table and amplifier gap.
