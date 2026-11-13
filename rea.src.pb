@@ -15,6 +15,19 @@
       - rea
       - mcp
     BINS:
+      # The pnpm-global shim lives in ~/.local/share/pnpm/bin — NOT on every
+      # MCP consumer's PATH: the opencode serve process runs with a minimal
+      # PATH (mise shims, the legacy pnpm shim root, /usr/local/bin) and
+      # `ChildProcess.spawn [rea, mcp]` ENOENTs on the bare record command.
+      # Link the shim into GLOBAL_BINS_DIR (/usr/local/bin) so `rea` resolves
+      # in every consumer. postRun: the shim exists only after install-npm.sh.
+      # The shim is the stable target — it embeds its own store path and only
+      # needs `node` from PATH (mise shims cover that everywhere here).
+      - name: link-rea
+        src: "{{HOMEDIR}}/.local/share/pnpm/bin/rea"
+        dest: rea
+        global: True
+        delay: postRun
       # Opt-in: copy the bundled agent skill into ~/.agents/skills (where the
       # ad-hoc `rea setup` had put it). Deliberate, not run with the playbook.
       - name: install-skill.sh
@@ -41,7 +54,9 @@
 
       - CLI: `rea <command>` — inspect/decompile/capture across native,
         managed, JS/Electron, Android, firmware targets; `rea doctor` checks
-        readiness. Needs node >=26 (engines).
+        readiness. Needs node >=26 (engines). /usr/local/bin/rea links the
+        pnpm-global shim so the bare record command resolves in minimal-PATH
+        consumers (the opencode serve process).
       - MCP: portable record at `etc/mcp.json` (`rea mcp`). Register it with a
         CONFIG receiver; the OpenCode receiver keeps registrations visible but
         disconnected — connect through `/mcps`.
