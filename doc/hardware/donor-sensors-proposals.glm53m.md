@@ -5,7 +5,10 @@ description: Approachable proposal companion to the donor-sensors evidence repor
 resource: /doc/hardware/donor-sensors-proposals.glm53m.md
 status: draft
 generated: {by: 'model:zai-coding-plan/glm-5.3#max', at: '2026-11-13'}
+updated: {by: 'model:openai/gpt-6.1-sol#high', at: '2026-11-13'}
 sources:
+  - resource: opencode://ses_e29f7e142ffe5lfGLRhsvYDFC1
+    title: Integration review — qualify pre-validation data claims, serial-open effects and location privacy, and the scope of a negative firmware search
   - resource: opencode://ses_e29b2e0bbffeLnr8AlReExhwuf
     title: This session's continuation — review-driven calibration of the evidence report, then this proposal companion with first-patch shapes, layer model, and sequencing
   - resource: /doc/hardware/donor-sensors.glm53m.md
@@ -107,8 +110,8 @@ invasiveness:
 3. Board glue that evaluates `ROTM` — the most general and the most design
    discussion; only worth it if more Samsung boards should benefit.
 
-None of these block step 1–2 of the ladder: data is valid immediately, just
-axis-rotated until orientation is wired.
+None of these necessarily block the initial ladder: if identity and reading
+checks pass, useful data can precede correct user-facing orientation.
 
 **What would kill it:** WHO_AM_I disagrees (identity chain wrong), or readings
 are noise (address/wiring wrong). Both are cheap to discover.
@@ -150,8 +153,8 @@ needs deliberately validated tuning first and its own decision; the report's
 labeled.
 
 **Tuning follow-up (optional, after sensing validates):** a board-glue could
-translate the `_DSM` register pairs into driver settings for parity. Only
-worth doing if default detection proves inadequate in practice.
+translate the `_DSM` register pairs into driver settings for parity. Raw
+detection responding does not itself establish board-calibration parity.
 
 ## Proposal C — ambient light (SAM0204 / BH1733): the new-driver item
 
@@ -188,7 +191,7 @@ parks.
 ## Proposal D — GNSS (SSE4752 / BCM4752): the expedition
 
 **Claim strength:** transport identity is solid (UART on LPSS UART0, ACPI
-baud 115200, Windows HAL at 921600, wake-style GpioInt, Broadcom's own INF
+baud 115200, Windows HAL at 921600, GpioInt with unverified purpose, Broadcom's own INF
 says "GNSS UART Bus driver"). Everything about *behavior* is borrowed from
 the Yoga Book precedent (different board): it needed rfkill power-cycling,
 the Broadcom SEC/BRI handshake, a **RAM patch**, and then spoke GLME frames —
@@ -202,26 +205,31 @@ supplied file).
 
 **Phased proposal — each phase is independently stoppable:**
 
-- **D0 — passive listen (cheap, honest):** on the first Linux boot, confirm
-  the UA00 tty exists, open it, and just listen for unsolicited NMEA at both
-  plausible bauds. Silence matches the borrowed expectation; chatter would be
-  a pleasant surprise that changes the plan.
+- **D0 — receive-only serial experiment:** first confirm whether UA00 is
+  exposed as a usable tty and how its control lines behave. Opening/configuring
+  a tty can change control lines or power state; it is not automatically a
+  zero-impact observation. With explicit approval for possible location capture,
+  listen without sending initialization commands at the two plausible bauds.
+  Silence is inconclusive; unsolicited NMEA would change the bring-up plan.
 - **D1 — patch-presence analysis (offline, no device):** static analysis of
   donor's own `BcmGnss.dll` for a Broadcom GL patch record table, and a
   compatibility read of the RF configuration (`GL_RF_4752_BRCM_EXT_LNA`,
-  26 MHz — facts donor's config XML already states). This decides whether D2
-  is even possible.
-- **D2 — userspace bring-up:** port the bcm4752-init method (handshake, patch
-  upload, mode switch) to donor's tty, likely without the rfkill power
-  cycling (donor has no GPS rfkill in ACPI). Then GLME/NMEA consumption and
-  gpsd.
+  26 MHz — facts donor's config XML already states). This checks for a
+  compatible firmware candidate in this particular binary.
+- **D2 — userspace bring-up:** after establishing donor's power/wake behavior
+  and a compatible firmware candidate, assess porting the bcm4752-init method
+  (handshake, patch upload, mode switch) to its serial interface. Empty ACPI
+  power methods do not prove power sequencing can be omitted. Then assess
+  GLME/NMEA consumption and gpsd.
 - **D3 — optional mainline `gnss-bcm4752`:** serdev driver +
   `request_firmware()`; a real design conversation with upstream about GLME
   framing, the wake pin, and power. Only worth starting after D2 proves the
   receiver alive.
 
 **The fork to flag:** none of A–C depends on D. D can be parked at any phase
-at zero cost to the rest — and if D1 finds no patch, D parks permanently.
+without blocking the rest. If D1 finds no patch in that DLL, seek another
+legitimately available compatible artifact or park D; that bounded negative
+does not establish permanent impossibility.
 
 ## Recommended sequence — and three legitimate alternatives
 
@@ -244,10 +252,10 @@ D's risk profile deserves its own decision.
   quickly; GNSS's firmware story makes it a poor first upstream battle.
   Payoff: lasting mainline support for this hardware family, not just donor.
 - **De-risk-first (D0+D1 early, alongside A):** GNSS carries the set's
-  largest unknown; its two cheapest probes (a passive listen and a binary
-  analysis) can settle the big question before any emotional investment.
-  Payoff: early certainty — either a second workstream opens or D is closed
-  cleanly and attention concentrates on the sensors.
+  largest unknown; an approved receive-only serial experiment and offline
+  binary analysis can narrow it before deeper implementation work.
+  Payoff: earlier evidence about whether to open another workstream or park D
+  while attention concentrates on the sensors.
 
 ## Testing without a full custom kernel
 
@@ -257,8 +265,9 @@ affected modules (`st_accel` I2C binding; `sx9310` + `sx_common`; the new
 light driver) against matching headers — no custom kernel image needed. If
 the environment enforces signed modules, use the distribution's supported
 module-signing path or test from an environment whose kernel accepts the
-module. **Do not change Secure Boot settings for this.** D0–D2 need no kernel
-code at all — only the existing UART device and userspace.
+module. **Do not change Secure Boot settings for this.** D0–D2 may be
+userspace-only if Linux exposes a suitable serial interface and the necessary
+power/wake controls; that availability still needs validation.
 
 ## Standing safety notes (unchanged from the report)
 
