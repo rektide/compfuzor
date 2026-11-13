@@ -1,22 +1,24 @@
 ---
 type: Guide
-title: Portable Surface hardware layer for debplus
-description: Deployed tools, explicit custom-kernel preparation, and laptop package-route pointers.
+title: Surface userspace source builds and debplus patch offers
+description: Portable userspace Debian package builds and declarative kernel-patch inputs, without building or installing a kernel.
 resource: /files/linux-surface/README.md
 status: active
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
 sources:
   - resource: opencode://ses_e29ea7a8bffeXbpW67JklWns6i
-    title: Implement Surface deployment and portable debplus kernel preparation
+    title: Implement userspace source builds and CONFIG patch offers; retain Surface/debplus deployment history
   - resource: https://github.com/linux-surface/linux-surface/tree/ea852b4eff5ed641571e13766bda5bd9cf121983
     title: Inspected Surface patches, BASE, configs, Debian metadata, and diagnostic script
 ---
 
-# Surface hardware layer for debplus
+# Surface userspace and debplus inputs
 
 This is an **optional hardware layer**, not the workstation's debplus policy.
-Deploying it fetches Surface patches/configs/tools into `repo/` and copies
-portable helpers. It never touches the running kernel or `/usr/local/src/linux`.
+Deploying it fetches Surface patches/configs/tools into `repo/` (exposed from
+`upstream/`), userspace projects into `sources/`, and copies portable helpers.
+The auto-detected deployment is `/usr/local/src/linux-surface-git`.
+It never touches the running kernel or `/usr/local/src/linux`.
 No laptop needs the AMD power hotfix, native-CPU workstation tuning, or another
 debplus deployment just to use these tools.
 
@@ -24,69 +26,79 @@ The kernel helpers in `tools/debplus/` are copied from compfuzor's canonical
 `files/linux-config-debplus/tools/`, not separately maintained forks. Run with
 Node **22.18+** (native TypeScript stripping), Git, tar, patch, bash and make;
 use xz for compressed configs. No npm install or generated JS is needed.
-Kernel configuration additionally needs the selected source's build dependencies.
+The source play stages build-dependency scripts without installing them.
 
-## Custom kernel, explicit steps
+## Build userspace packages, not a kernel
 
-Use a complete **local stable Linux Git repository** and a full immutable commit
-ID. This bundle does not download that large tree. The pinned Surface snapshot
-is recorded in [upstream.json](upstream.json): its 7.3 patches say **v7.3.4** in
-`patches/7.3/BASE`, despite Debian packaging metadata still saying 7.3.3.
-Preparation follows BASE and refuses another source version, notably debplus's
-older 7.3-rc5 pin. This is not evidence that an arbitrary 7.3 patch stack fits.
-
-From this bundle's root (replace the source/config paths with laptop inputs):
+From this deployed bundle's root:
 
 ```sh
-linux="$HOME/src/linux-stable"
-revision=$(git -C "$linux" rev-parse 'v7.3.4^{commit}')
-node tools/surface.ts prepare --source "$linux" --revision "$revision" \
-  --config "/boot/config-$(uname -r)" --output "$HOME/surface-work-7.3.4"
+# Review this script: installs build dependencies, NOT built Surface packages.
+sudo bash bin/install.sh
+# Explicitly build the default iptsd + surface-control userspace packages:
+bash bin/build.sh
 ```
 
-`--surface-repo /path/to/linux-surface` supports a local checkout instead of
-`repo/`. `--surface-revision FULL-SHA` explicitly selects newer inputs; their
-own BASE and matching config must exist. Working-tree edits in either donor
-are **not** used: only committed bytes are exported. No fetch or ref switch
-happens during preparation.
+All three projects are source-pinned in the rendered `userspace.json`. The
+Book-specific `surface-dtx-daemon` is available but not built by default.
+`SURFACE_COMPONENTS`, `SURFACE_BUILD_JOBS`, and `SURFACE_EXTERNAL_RUST` select the
+generated build command when rendering. Build jobs default to one for laptops.
+`SURFACE_BUILD_OUTPUT` overrides its output at runtime; the destination must not
+exist (default `build-userspace/`). Never rerun into a failed/partial output.
 
-Preparation requires a **nonexistent output** and leaves failed attempts intact:
-
-1. Export pinned Surface inputs under `surface/` and Linux under `kernel/src/`.
-2. Apply every numbered patch in lexical order with no fuzz, to the export only.
-3. Merge the chosen base, explicit `--fragment FILE` policies, and Surface's
-   fragment **last**. No machine-specific debplus overrides are imported.
-4. Evaluate Kconfig in `kernel/build/`; record `config.diff`, `unfulfilled.diff`,
-   input hashes and source identity in `kernel/receipt.json`.
-
-Any unfulfilled fragment request blocks building. Review dependency changes,
-choose appropriate input policies, then use a new output. No automatic removal
-or retry in a possibly half-patched tree. Absence of a receipt means preparation
-did not finish. `source.tar` files are intentionally retained as export evidence
-and consume additional disk space.
-
-GCC is the default. Pass `--llvm` to select LLVM consistently for preparation
-and later building. Optional debplus fragments are explicit policy decisions;
-the workstation's native-CPU, Rust, debug, and signing assumptions may not suit
-the laptop. An exported Debian config may also need reviewed standalone signing
-settings; none are silently disabled here.
-
-Inspect the diff and receipt, then explicitly build with a **distinct** local
-and Debian package identity. One job is the laptop-safe default:
+Direct invocation for a selected component, including rustup/mise support:
 
 ```sh
-node tools/debplus/kernel.ts build --work "$HOME/surface-work-7.3.4/kernel" \
-  --localversion=-debplus-surface.1 --package-version=7.3.4-1+debplus.surface.1 \
-  --jobs 2
+node tools/userspace.ts build --component surface-control --external-rust \
+  --jobs 2 --output "$HOME/surface-userspace-1"
 ```
 
-The builder checks the recorded config and input hashes and source version.
-The receipt is provenance, **not a signature or integrity proof for every
-exported source file**; subsequent source edits are not audited. Keep the
-workspace private. Building produces packages but never installs them. This
-workflow does not reuse the workstation-pinned `MAKE.ts` recipe or its AMD
-hotfix allowance. Signing, key enrollment, boot entries, initramfs, package
-installation and reboot remain separate operator decisions.
+The builder exports **committed** donor bytes, applies hashed packaging patches
+under `packaging/`, and runs upstream debhelper rules with
+`dpkg-buildpackage -b -us -uc`. It never runs upstream CI environment setup,
+installation, signing or release scripts. Cargo/Meson may download dependencies
+at this explicit build step. `--external-rust` uses a selective build profile
+for the existing toolchain; all other Debian build dependencies remain checked.
+
+Packages receive `+compfuzor.<commit12>` versions. Each component's output keeps
+`src/`, `.deb` files, build metadata, `inputs.json`, and successful `receipt.json`
+with source/patch/artifact hashes. Partial results survive. No receipt means
+that component did not finish; nothing retries, cleans, or installs automatically.
+
+Carried adaptations use current Clang names, generated runtime dependencies
+instead of obsolete `libgcc1`, the actual D-Bus development dependency, and an
+x86-64 baseline for IPTSD so older laptops are not forced to support x86-64-v3.
+The upstream service/udev/config payload is preserved, including surface-control's
+RAPL resume service. **Installing packages can activate hardware policy.** Review
+and transfer/install chosen `.deb` files separately on a matching amd64 distro.
+
+## Declarative patches for debplus
+
+The source play emits `etc/debplus/linux-surface.patchset.json`, advertised by
+the passive CONFIG offer `linux-surface.patches` (`debplus.kernel.patchset/v1`).
+It lists a source directory/repository/full revision, expected kernel version,
+ordered patches, and config fragments. Rendering neither registers the offer nor
+delivers/applies it. Debplus keeps overall configuration/build ownership.
+
+Export the selected committed inputs only, **without configuring or building a
+kernel**, using the canonical debplus tool (or its identical bundled copy):
+
+```sh
+node tools/debplus/kernel.ts patches \
+  --manifest etc/debplus/linux-surface.patchset.json \
+  --output "$HOME/surface-patches-1"
+```
+
+Optional registration: `bin/register-file-provider-linux-surface.patches.sh`.
+An eventual debplus `prepare --patchset FILE` can consume that same declaration;
+it enforces the target version and audits requested config values. No automatic
+registry collector or fictional CONFIG receiver is added. The inspected Surface
+snapshot in [upstream.json](upstream.json) targets **v7.3.4**, despite package
+metadata saying 7.3.3; do not combine it silently with debplus's older rc pin.
+The older explicit `tools/surface.ts prepare` adapter remains available, but is
+not a userspace build step. Receipts record provenance, not signed integrity of
+every subsequently edited export. Kernel signing/installation/boot stay with
+debplus and the operator, not this userspace workflow.
 
 ## Laptop tools without building a kernel
 
@@ -104,8 +116,8 @@ Diagnostics can contain serial numbers, DMI, device identifiers, and logs.
 Review/redact before sharing. Diagnostics run on the **target laptop**, not a
 builder standing in for it.
 
-For `iptsd`, the `surface` control CLI, detachment, or the prebuilt kernel,
-use the independent `linux-surface.repo.pb` package route. The maintained
+The independent `linux-surface.repo.pb` remains an optional **prebuilt** route;
+it is not required to build our userspace packages. The maintained
 [compfuzor guide](https://github.com/rektide/compfuzor/blob/main/doc/linux-surface/README.md)
 maps components, activation boundaries, encrypted-root and Secure Boot cautions.
 This is unrelated to the Bluetooth Surface Dial playbook.

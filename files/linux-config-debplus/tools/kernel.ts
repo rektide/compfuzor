@@ -17,9 +17,14 @@ export async function command(
   bin: string,
   args: string[],
   env: NodeJS.ProcessEnv = process.env,
+  cwd?: string,
 ): Promise<void> {
   await new Promise<void>((accept, reject) => {
-    const child = spawn(bin, args, { stdio: "inherit", env });
+    const child = spawn(bin, args, {
+      stdio: "inherit",
+      env: cwd ? { ...env, PWD: cwd } : env,
+      cwd,
+    });
     child.once("error", reject);
     child.once("exit", (code, signal) =>
       code === 0 ? accept() : reject(new Error(`${bin} failed (${signal ?? code})`)),
@@ -93,6 +98,87 @@ export interface PrepareOptions {
   patches: string[]; // ordered by caller, not globbed here
   llvm: boolean;
   provenance?: Record<string, unknown>;
+  patchsets?: string[];
+}
+
+export interface Patchset {
+  schema: "debplus.kernel.patchset/v1";
+  id: string;
+  source: { directory: string; repository: string; revision: string };
+  kernelVersion: string;
+  patches: string[];
+  fragments: string[];
+}
+
+export async function readPatchset(path: string): Promise<{
+  declaration: Patchset;
+  patches: Buffer[];
+  fragments: Buffer[];
+}> {
+  const declaration: Patchset = JSON.parse(await readFile(path, "utf8"));
+  if (
+    declaration.schema !== "debplus.kernel.patchset/v1" ||
+    !/^[a-z0-9][a-z0-9.-]*$/.test(declaration.id) ||
+    !/^[0-9]+\.[0-9]+\.[0-9]+(?:-rc[0-9]+)?$/.test(declaration.kernelVersion) ||
+    typeof declaration.source?.directory !== "string" ||
+    typeof declaration.source?.repository !== "string" ||
+    !Array.isArray(declaration.patches) ||
+    !declaration.patches.length ||
+    !Array.isArray(declaration.fragments)
+  )
+    throw new Error("invalid debplus patchset declaration");
+  const paths = [...declaration.patches, ...declaration.fragments];
+  if (
+    paths.some(
+      (name) =>
+        typeof name !== "string" ||
+        !/^[A-Za-z0-9_./+-]+$/.test(name) ||
+        name.startsWith("/") ||
+        name.split("/").some((part) => part === ".." || part === "." || !part),
+    ) ||
+    new Set(paths).size !== paths.length
+  )
+    throw new Error("unsafe or duplicate patchset paths");
+  const source = declaration.source;
+  const repo = resolve(dirname(resolve(path)), source.directory);
+  await gitCommit(repo, source.revision);
+  // Only committed text is consumed; dirty worktree edits are never inputs.
+  const bytes = await Promise.all(
+    paths.map(async (name) => Buffer.from(await gitText(repo, source.revision, name))),
+  );
+  return {
+    declaration,
+    patches: bytes.slice(0, declaration.patches.length),
+    fragments: bytes.slice(declaration.patches.length),
+  };
+}
+
+export async function exportPatchset(path: string, output: string): Promise<void> {
+  const set = await readPatchset(path);
+  const repo = resolve(dirname(resolve(path)), set.declaration.source.directory);
+  const root = await outsideRepo(repo, output);
+  await mkdir(root);
+  for (const [index, bytes] of set.patches.entries()) {
+    await writeFile(join(root, `patch-${String(index).padStart(4, "0")}.patch`), bytes);
+  }
+  for (const [index, bytes] of set.fragments.entries()) {
+    await writeFile(join(root, `fragment-${index}.config`), bytes);
+  }
+  await writeFile(
+    join(root, "patchset.json"),
+    JSON.stringify(
+      {
+        ...set.declaration,
+        patchSha256: set.patches.map(sha256),
+        fragmentSha256: set.fragments.map(sha256),
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  console.log(
+    `Exported declared patchset to ${root}; no patches applied and no kernel configured or built.`,
+  );
 }
 
 interface InputReceipt {
@@ -116,8 +202,21 @@ export async function prepareKernel(options: PrepareOptions): Promise<void> {
   await gitCommit(source, revision);
   const version = kernelVersion(await gitText(source, revision, "Makefile"));
   // Read all external inputs before creating the output; .xz configs supported.
-  const configs = [options.config, ...options.fragments].map((path) => configBytes(resolve(path)));
-  const patches = await Promise.all(options.patches.map((path) => readFile(path)));
+  const sets = await Promise.all((options.patchsets ?? []).map(readPatchset));
+  for (const set of sets) {
+    if (set.declaration.kernelVersion !== version)
+      throw new Error(
+        `patchset ${set.declaration.id} requires kernel ${set.declaration.kernelVersion}, not ${version}`,
+      );
+  }
+  const configs = [
+    ...[options.config, ...options.fragments].map((path) => configBytes(resolve(path))),
+    ...sets.flatMap((set) => set.fragments),
+  ];
+  const patches = [
+    ...(await Promise.all(options.patches.map((path) => readFile(path)))),
+    ...sets.flatMap((set) => set.patches),
+  ];
   const epoch = (
     await exec("git", ["-C", source, "show", "-s", "--format=%ct", revision])
   ).stdout.trim();
@@ -190,7 +289,7 @@ export async function prepareKernel(options: PrepareOptions): Promise<void> {
     configSha256: sha256(normalized),
     inputs,
     unfulfilled,
-    provenance: options.provenance ?? {},
+    provenance: { ...options.provenance, patchsets: sets.map((set) => set.declaration) },
   };
   await writeFile(join(output, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n");
   if (unfulfilled.length)
@@ -270,20 +369,25 @@ export async function main(argv: string[]): Promise<void> {
       jobs: { type: "string", default: "1" },
       localversion: { type: "string" },
       "package-version": { type: "string" },
+      patchset: { type: "string", multiple: true },
+      manifest: { type: "string" },
     },
   });
   if (values.help) {
     console.log(`debplus kernel tooling (Node >=22.18, git, tar, patch, bash, make; xz for .xz inputs)
 prepare --source GIT-ROOT --revision FULL-SHA --output NEW-DIR --config CONFIG
-        [--fragment FILE ...] [--patch FILE ...] [--llvm]
+        [--fragment FILE ...] [--patch FILE ...] [--patchset MANIFEST ...] [--llvm]
   Exports committed source, applies ordered patches, merges and evaluates config.
   Does not import machine-specific debplus policy. Unfulfilled fragments fail closed.
+patches --manifest PATCHSET-JSON --output NEW-DIR
+  Export only the exact declared patches/fragments from their pinned Git source.
+  No source modification, kernel configuration, or build. No registry auto-discovery.
 build --work PREPARED-DIR --localversion -FLAVOR --package-version VERSION [--jobs N]
   Explicitly compiles Debian packages; defaults to one job for laptop use.
   Never installs packages, modifies the donor, signs, enrolls keys, or reboots.`);
     return;
   }
-  if (positionals.length !== 1) throw new Error("expected prepare or build; see --help");
+  if (positionals.length !== 1) throw new Error("expected patches, prepare or build; see --help");
   const required = (key: keyof typeof values): string => {
     const value = values[key];
     if (typeof value !== "string" || !value) throw new Error(`--${key} is required`);
@@ -298,6 +402,7 @@ build --work PREPARED-DIR --localversion -FLAVOR --package-version VERSION [--jo
       fragments: values.fragment ?? [],
       patches: values.patch ?? [],
       llvm: values.llvm ?? false,
+      patchsets: values.patchset ?? [],
     });
   } else if (positionals[0] === "build") {
     await buildKernel(
@@ -306,7 +411,9 @@ build --work PREPARED-DIR --localversion -FLAVOR --package-version VERSION [--jo
       required("localversion"),
       required("package-version"),
     );
-  } else throw new Error("expected prepare or build; see --help");
+  } else if (positionals[0] === "patches") {
+    await exportPatchset(required("manifest"), required("output"));
+  } else throw new Error("expected patches, prepare or build; see --help");
 }
 
 realpath(process.argv[1] ?? "").then(

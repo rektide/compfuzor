@@ -7,7 +7,7 @@ status: active
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
 sources:
   - resource: opencode://ses_e29ea7a8bffeXbpW67JklWns6i
-    title: Add the optional Linux Surface hardware layer and shared debplus kernel tooling reading map
+    title: Add Surface userspace source-package builds and CONFIG patch offers for debplus to the hardware reading map
   - resource: opencode://ses_e2eb0b352ffeh5g3ypwt7l0PC1
     title: swift-wizard — add the standard udev subsystem to the hardware reading map
   - resource: opencode://ses_ea4f8ada0ffewNWIOJfvKurc66
@@ -38,8 +38,8 @@ filesystems, services, packages, and kernel state.
 ## Hardware examples
 
 - [Linux Surface / debplus](/doc/linux-surface/README.md): optional per-laptop
-  kernel hardware layer, shared portable kernel preparation, scoped upstream
-  packages, and model-specific userspace/firmware activation boundaries.
+  userspace source-package builds, declarative kernel-patch offers consumed by
+  debplus, optional prebuilt packages, and device-specific activation boundaries.
 - [Declarative udev rules](/doc/udev/README.md): standard rule staging,
   managed system publication, and explicit reload with scoped retriggers;
   used by Sensel Morph, kfreestyle2d, and Surface Dial.

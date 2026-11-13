@@ -1,0 +1,23 @@
+---
+# Independent upstream projects, not binary packages from the Surface APT repo.
+# Updating a pin is a deliberate source/package policy change.
+SURFACE_USERSPACE:
+  iptsd:
+    repository: https://github.com/linux-surface/iptsd
+    revision: 9c7a55462f2bcf3268689e314dfcaaef884e16e6
+    packaging: debian
+    patches: [iptsd.patch]
+  surface-control:
+    repository: https://github.com/linux-surface/surface-control
+    revision: 95b8059910d31c111ef8f2bec6b0878c141fa16f
+    packaging: pkg/deb/debian
+    patches: [surface-control.patch]
+  surface-dtx-daemon:
+    repository: https://github.com/linux-surface/surface-dtx-daemon
+    revision: d285aef672dce347856921c323594111c8fbe46b
+    packaging: pkg/deb/debian
+    patches: [surface-dtx-daemon.patch]
+# Book-specific detachment support is available but not a default build.
+SURFACE_COMPONENTS: [iptsd, surface-control]
+SURFACE_BUILD_JOBS: 1
+SURFACE_EXTERNAL_RUST: False

@@ -1,13 +1,19 @@
 ---
 type: Guide
 title: Linux Surface as an optional debplus hardware layer
-description: Source and package playbooks, shared kernel tooling, per-laptop components, and activation boundaries.
+description: Userspace source-package builds, CONFIG patch offers for debplus, per-laptop components, and activation boundaries.
 resource: /doc/linux-surface/README.md
 status: active
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
 sources:
   - resource: opencode://ses_e29ea7a8bffeXbpW67JklWns6i
-    title: Research upstream components and implement source/package routes with shared debplus tooling
+    title: Implement userspace source-package builds, inferred playbook identity, and CONFIG patch offers consumed by debplus; retain original deployment research
+  - resource: https://github.com/linux-surface/iptsd/tree/9c7a55462f2bcf3268689e314dfcaaef884e16e6
+    title: Inspected Debian metadata/rules, Meson dependencies and CPU baseline
+  - resource: https://github.com/linux-surface/surface-control/tree/95b8059910d31c111ef8f2bec6b0878c141fa16f
+    title: Inspected upstream Debian packaging, locked Cargo build, and RAPL service payload
+  - resource: https://github.com/linux-surface/surface-dtx-daemon/tree/d285aef672dce347856921c323594111c8fbe46b
+    title: Inspected workspace, Debian packaging, D-Bus dependency, and service/udev payload
   - resource: https://github.com/linux-surface/linux-surface/tree/ea852b4eff5ed641571e13766bda5bd9cf121983
     title: Inspected patches/7.3/BASE, Surface config, package version, key, contrib and diagnostics
   - resource: https://github.com/linux-surface/linux-surface/wiki/Installation-and-Setup
@@ -34,26 +40,31 @@ machine-specific module, firmware, initramfs, or camera policy is guessed.
 
 | Entry | What rendering does | Explicit next action |
 |---|---|---|
-| [linux-surface.src.pb](/linux-surface.src.pb) | Fetch pinned patch/config/tool repo, deploy portable helpers | Prepare a new kernel export, review, then build |
+| [linux-surface.src.pb](/linux-surface.src.pb) | Fetch pinned Surface and userspace sources, stage userspace build/dependency scripts and a patch offer | Explicitly build userspace `.deb` packages |
 | [linux-surface.repo.pb](/linux-surface.repo.pb) | Stage scoped APT source and selected package install scripts | Publish repository / install chosen packages |
 | [linux-config-debplus.src.pb](/linux-config-debplus.src.pb) | Preserve existing workstation material plus reusable helpers | Existing pinned recipe, or new generic preparation |
 
 There is no umbrella play that silently runs all three. The custom and prebuilt
-kernel routes are alternatives; userspace packages can accompany either.
+kernel routes are alternatives; locally built userspace packages can accompany either.
 The source play fetches **linux-surface**, not the multi-gigabyte Linux kernel.
 
 ```sh
 ansible-playbook -i 'localhost,' -c local linux-surface.src.pb
 ```
 
-Default source bundle: `/usr/local/src/linux-surface`; upstream checkout via
+The playbooks declare no `NAME`, `TYPE` or `INSTANCE`: source auto-detects
+`linux-surface-git`, while the optional repository play auto-detects
+`linux-surface-main`. Default source bundle: `/usr/local/src/linux-surface-git`;
+upstream checkout via
 the standard deployment-local Git lane appears at `repo/`. This play selects
 that lane because the archive/jj lane accepts branches/tags, not this immutable
-commit ID; it does not change the global repository defaults. The
+commit ID; it does not change the global repository defaults. Userspace projects
+are independently pinned under `sources/`. The
 [portable bundle guide](/files/linux-surface/README.md) has full source/config,
 prepare, audit, build and diagnostic commands. For staging with no fetch:
 
 ```sh
+mkdir -p "$PWD/.test-agent/linux-surface/source/upstream"
 ansible-playbook -i 'localhost,' -c local linux-surface.src.pb \
   -e REPO_BYPASS=True -e DIR="$PWD/.test-agent/linux-surface/source" \
   -e ETCS_DIR="$PWD/.test-agent/linux-surface/etc"
@@ -65,6 +76,86 @@ furniture; override `ETCS_DIR` too. Neither playbook creates kernel boot argumen
 or runs its generated bins by default. No new general kernel subsystem was
 introduced just for this hardware family.
 
+## Build our userspace packages
+
+No kernel is built by this workflow. Source declarations and defaults live in
+[vars/linux-surface-userspace.yaml](/vars/linux-surface-userspace.yaml).
+All three source repositories are fetched; default builds select `iptsd` and
+`surface-control`. Add `surface-dtx-daemon` only when needed for the target Book.
+
+```sh
+ansible-playbook -i 'localhost,' -c local linux-surface.src.pb
+bundle=/usr/local/src/linux-surface-git
+# Review first: install.sh installs build dependencies, NOT our produced .debs.
+sudo bash "$bundle/bin/install.sh"
+# Explicit unsigned userspace package build; one job by default:
+bash "$bundle/bin/build.sh"
+```
+
+`SURFACE_COMPONENTS`, `SURFACE_BUILD_JOBS`, and `SURFACE_EXTERNAL_RUST` are render
+knobs. `SURFACE_BUILD_OUTPUT` selects a **new** output at runtime (default
+`$bundle/build-userspace`); failed/completed work is never cleaned or overwritten.
+For an existing rustup/mise toolchain without Debian `cargo`/`rustc` packages,
+pass `--external-rust` to the tool or render `SURFACE_EXTERNAL_RUST=True`. This
+selects a carried Debian build profile that excludes **only** those two package
+identities; it still probes both tools and checks all other build dependencies.
+
+Direct invocation, also useful on the laptop or a separate amd64 builder:
+
+```sh
+node "$bundle/tools/userspace.ts" build --component surface-control \
+  --external-rust --jobs 2 --output "$HOME/surface-userspace-build-1"
+```
+
+Each component is exported from its full commit pin, ignoring dirty donor files.
+Upstream `debian/` (or `pkg/deb/debian`) is used with reviewed, hashed
+[packaging patches](/files/linux-surface/packaging): current Clang command names,
+`shlibs`-generated dependencies instead of obsolete `libgcc1`, the actual D-Bus
+development dependency, and an x86-64 IPTSD baseline instead of x86-64-v3 for
+older Surface CPUs. No daemon logic is replaced by an ad-hoc installer.
+
+The builder uses `dpkg-buildpackage -b -us -uc`, never the CI scripts that edit
+APT configuration, sign, publish or install. Rust's locked dependencies and
+Meson wraps may be downloaded during this explicit build. Packages use a local
+`+compfuzor.<commit12>` version suffix; `.deb` hashes and source/packaging inputs
+are recorded in each component's `receipt.json`. No receipt means that component
+did not complete. Partial multi-component results remain inspectable.
+
+**Nothing installs the produced packages.** Review their contents/dependencies
+and explicitly transfer/install chosen `.deb` files on a matching target distro.
+In particular, upstream `surface-control` includes a RAPL resume service and
+wants links; IPTSD/DTX include udev and daemon configuration. Those payloads can
+affect a laptop after installation/boot even though a source build activates none
+of them. Build on the target distro (or a matching builder), not a newer host and
+assume glibc dependencies will work on an older laptop.
+
+## Declare patches for debplus, without building a kernel
+
+The source play emits `etc/debplus/linux-surface.patchset.json` and a native
+`CONFIG_OFFERS` descriptor named `linux-surface.patches`, with contract
+`debplus.kernel.patchset/v1`. This uses
+[CONFIG's existing file-offer mechanism](/doc/config/file-contracts.md), not a new
+patching subsystem or automatic collector. The manifest lists the exact pinned
+repository, expected kernel version, ordered patch paths, and config fragments.
+
+Debplus owns consumption. Its generic helper can export **only those declared
+committed bytes**, without applying patches or configuring/building Linux:
+
+```sh
+node /usr/local/src/linux-config-debplus/tools/kernel.ts patches \
+  --manifest "$bundle/etc/debplus/linux-surface.patchset.json" \
+  --output "$HOME/surface-patches-1"
+```
+
+Optional passive registration is explicit:
+`$bundle/bin/register-file-provider-linux-surface.patches.sh`. Rendering does not
+register, discover other deployments, deliver into debplus, or mutate a Linux
+tree. There is no invented CONFIG receiver for a command that consumes a file:
+the explicit manifest path is the current integration. Later, an intentional
+debplus `prepare --patchset FILE` consumes the same contract and refuses a
+different kernel version. No such real kernel preparation/build is performed
+for the userspace work here.
+
 ## What belongs on the laptop?
 
 Consult the upstream [device/feature matrix](https://github.com/linux-surface/linux-surface/wiki/Supported-Devices-and-Features)
@@ -74,9 +165,9 @@ and that model's page, rather than treating “Surface” as one hardware target
 |---|---|---|
 | Kernel patches + Surface fragment | SAM, keyboard/battery/thermal devices, IPTS/ITHC, camera drivers, model fixes | Pinned source checkout and explicit custom preparation |
 | `linux-surface` | Upstream prebuilt Debian kernel metapackage | Opt-in package route, not needed for custom debplus packages |
-| `iptsd` | Userspace capacitive touch/pen processing for supported IPTS/ITHC devices; not all Go/older models need it | Opt-in package route; package udev integration starts instances |
-| `surface-control` (`surface`) | Query/control platform profile, supported dGPU and detach interfaces | Opt-in package route; `surface status` / `surface --help` on laptop |
-| `surface-dtx-daemon` | Detachment coordination and user notifications; upstream guide documents Book 2 | Opt-in package, only after checking actual model support |
+| `iptsd` | Userspace capacitive touch/pen processing for supported IPTS/ITHC devices; not all Go/older models need it | Default source package build; installation is separate |
+| `surface-control` (`surface`) | Query/control platform profile, supported dGPU and detach interfaces | Default source package build; `surface status` / `surface --help` on laptop |
+| `surface-dtx-daemon` | Detachment coordination and user notifications; upstream guide documents Book 2 | Selectable source package build, only after checking actual model support |
 | `libwacom-surface` | Patched device identification / desktop rotation integration | **Excluded**: upstream warns of desktop removal on Ubuntu 26.04 and Debian testing/sid ([#2076](https://github.com/linux-surface/linux-surface/issues/2076)) |
 | `linux-surface-secureboot-mok` | Enroll upstream prebuilt kernel's signing key | Separately opt-in; not a signing solution for custom debplus |
 | Camera userspace / firmware | Model-dependent libcamera/IPU processing, sensor calibration/firmware | Guidance only; no blanket firmware extraction or camera installation |
@@ -104,7 +195,7 @@ Choose an allowlisted package list on the target laptop, for example:
 ansible-playbook -i 'localhost,' -c local linux-surface.repo.pb \
   -e '{"SURFACE_PACKAGES":["iptsd","surface-control"]}'
 # Review before running; package hooks may immediately start device daemons:
-sudo bash /etc/opt/linux-surface-packages/bin/install.sh
+sudo bash /etc/opt/linux-surface-main/bin/install.sh
 ```
 
 To use upstream's prebuilt kernel instead of a custom debplus package, explicitly

@@ -7,7 +7,13 @@ import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { buildKernel, gitCommit, prepareKernel } from "../../tools/kernel.ts";
+import {
+  buildKernel,
+  exportPatchset,
+  gitCommit,
+  prepareKernel,
+  readPatchset,
+} from "../../tools/kernel.ts";
 
 const exec = promisify(execFile);
 
@@ -174,4 +180,55 @@ void test("compressed base config and explicit GCC selection", async () => {
     await readFile(join(f.options.output, "build/built.txt"), "utf8"),
     /^-surface\n7.3.4-1\n\n/,
   );
+});
+
+void test("declared patchsets export committed inputs without applying or configuring", async () => {
+  const f = await fixture();
+  await mkdir(join(f.source, "patches"));
+  for (const [index, path] of f.options.patches.entries()) {
+    await writeFile(join(f.source, "patches", `${index}.patch`), await readFile(path));
+  }
+  await writeFile(join(f.source, "surface.config"), "CONFIG_SURFACE=m\n");
+  await f.git("add", ".");
+  await f.git(
+    "-c",
+    "user.name=Fixture",
+    "-c",
+    "user.email=fixture@example.invalid",
+    "commit",
+    "-qm",
+    "patchset",
+  );
+  const revision = await f.git("rev-parse", "HEAD");
+  const declaration = {
+    schema: "debplus.kernel.patchset/v1",
+    id: "surface",
+    kernelVersion: "7.3.4",
+    source: { directory: f.source, repository: "fixture", revision },
+    patches: ["patches/0.patch", "patches/1.patch"],
+    fragments: ["surface.config"],
+  };
+  const path = join(f.root, "patchset.json");
+  await writeFile(path, JSON.stringify(declaration));
+  // A dirty producer file must not change the declared inputs.
+  await writeFile(join(f.source, "patches/0.patch"), "dirty ignored\n");
+  const output = join(f.root, "patch-export");
+  await exportPatchset(path, output);
+  assert.equal(
+    await readFile(join(output, "patch-0000.patch"), "utf8"),
+    await readFile(f.options.patches[0], "utf8"),
+  );
+  await assert.rejects(readFile(join(output, "build/.config")));
+  assert.equal(await readFile(join(f.source, "driver"), "utf8"), "old\n");
+  await prepareKernel({ ...f.options, patches: [], fragments: [], patchsets: [path] });
+  assert.equal(await readFile(join(f.options.output, "src/driver"), "utf8"), "new\n");
+  const receipt = JSON.parse(await readFile(join(f.options.output, "receipt.json"), "utf8"));
+  assert.equal(receipt.provenance.patchsets[0].source.revision, revision);
+  await writeFile(path, JSON.stringify({ ...declaration, kernelVersion: "7.4.0" }));
+  await assert.rejects(
+    prepareKernel({ ...f.options, output: join(f.root, "wrong-version"), patchsets: [path] }),
+    /requires kernel/,
+  );
+  await writeFile(path, JSON.stringify({ ...declaration, patches: ["../bad.patch"] }));
+  await assert.rejects(readPatchset(path), /unsafe/);
 });

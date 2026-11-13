@@ -7,6 +7,8 @@ status: active
 modified: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-06}
 updated: {by: 'model:openai/gpt-6.1-sol#xhigh', at: 2026-11-06}
 sources:
+  - resource: opencode://ses_e29ea7a8bffeXbpW67JklWns6i
+    title: Add the Surface ordered patchset offer as a CONFIG file-contract consumer of existing machinery
   - resource: opencode://ses_e4de9d927ffedw8vc1SKBCwW9o
     title: Connect operator-selected native shell history policy and workhorse Atuin slowdown evidence
   - resource: opencode://ses_e509da877ffeYq3fM5EX3ClEXo
@@ -74,6 +76,9 @@ configuration for a selected consumer context.
 - [Declared file offers and receivers](/doc/config/file-contracts.md) — exact
   CONFIG input and emitted-file ownership, adopted by both tmux managers and both
   persistence producers; passive registry publication, not automatic delivery.
+- [Surface patchsets for debplus](/doc/linux-surface/README.md#declare-patches-for-debplus-without-building-a-kernel) —
+  an exact CONFIG file offer for pinned, ordered patches and fragments; debplus
+  explicitly consumes the manifest, with no automatic delivery or kernel build.
 - [Kanata native keymap receiver](/doc/input/kanata.md#composable-native-keymaps) —
   the main daemon owns structural assembly and parser validation; independent
   Caps/dial playbooks explicitly register mappings and extra forms without

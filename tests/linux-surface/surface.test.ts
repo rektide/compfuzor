@@ -121,6 +121,8 @@ void test("source and key pins agree; source bundle has one canonical helper sou
   const packages = await readFile(join(repo, "linux-surface.repo.pb"), "utf8");
   assert.match(source, new RegExp(`GIT_VERSION: ${pin.revision}`));
   assert.ok(packages.includes(`/${pin.revision}/pkg/keys/surface.asc`));
+  assert.doesNotMatch(source, /^\s+(TYPE|NAME|INSTANCE):/m);
+  assert.doesNotMatch(packages, /^\s+(TYPE|NAME|INSTANCE):/m);
   for (const name of ["kernel.ts", "diff-configs.ts"]) {
     assert.ok(source.includes(`src: "{{playbook_dir}}/files/linux-config-debplus/tools/${name}"`));
   }

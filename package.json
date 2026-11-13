@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check:surface": "vp fmt files/linux-config-debplus/tools/kernel.ts files/linux-config-debplus/tests/tools/kernel.test.ts files/linux-surface/tools/surface.ts tests/linux-surface --check && vp lint files/linux-config-debplus/tools/kernel.ts files/linux-config-debplus/tests/tools/kernel.test.ts files/linux-surface/tools/surface.ts tests/linux-surface/surface.test.ts && tsgo --project tests/linux-surface/tsconfig.json",
-    "test:surface": "node --test files/linux-config-debplus/tests/tools/kernel.test.ts tests/linux-surface/surface.test.ts && python3 tests/linux-surface/deployment.py",
+    "check:surface": "vp fmt files/linux-config-debplus/tools/kernel.ts files/linux-config-debplus/tests/tools/kernel.test.ts files/linux-surface/tools/surface.ts files/linux-surface/tools/userspace.ts tests/linux-surface --check && vp lint files/linux-config-debplus/tools/kernel.ts files/linux-config-debplus/tests/tools/kernel.test.ts files/linux-surface/tools/surface.ts files/linux-surface/tools/userspace.ts tests/linux-surface/*.test.ts && tsgo --project tests/linux-surface/tsconfig.json",
+    "test:surface": "node --test files/linux-config-debplus/tests/tools/kernel.test.ts tests/linux-surface/*.test.ts && python3 tests/linux-surface/deployment.py",
     "check:fclones": "vp fmt files/fclones tests/fclones --check && vp lint files/fclones tests/fclones",
     "test:fclones": "node --test tests/fclones/*.test.ts && python3 tests/integration/fclones.test.py",
     "check:grub": "vp fmt files/grub tests/grub --check && vp lint files/grub tests/grub",

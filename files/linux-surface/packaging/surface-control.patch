@@ -1,0 +1,14 @@
+--- a/debian/control
++++ b/debian/control
+@@ -2,9 +2,9 @@
+ Section: misc
+ Priority: optional
+ Maintainer: Maximilian Luz <luzmaximilian@gmail.com>
+-Build-Depends: build-essential, debhelper (>= 10), cargo, rustc (>= 1.34.0), libudev-dev
++Build-Depends: build-essential, debhelper (>= 10), cargo <!pkg.surface-control.local-rust>, rustc (>= 1.34.0) <!pkg.surface-control.local-rust>, libudev-dev
+ 
+ Package: surface-control
+ Architecture: amd64
+-Depends: libc6 (>= 2.19), libgcc1 (>= 1:4.9.2), libudev1
++Depends: ${shlibs:Depends}, ${misc:Depends}
+ Description: Control various aspects of Microsoft Surface devices on Linux from the Command-Line

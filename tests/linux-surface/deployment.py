@@ -25,6 +25,14 @@ def test_render():
         run(["git", "-C", str(remote), "-c", "user.name=Fixture", "-c",
              "user.email=fixture@example.invalid", "commit", "-qm", "fixture"])
         revision = run(["git", "-C", str(remote), "rev-parse", "HEAD"]).stdout.strip()
+        userspace_repos = []
+        for name in ("iptsd", "surface-control", "surface-dtx-daemon"):
+            # The standard REPOS list lane selects independent commit pins.
+            donor = root / name
+            run(["git", "clone", "-q", str(remote), str(donor)])
+            userspace_repos.append({"repo": str(donor), "version": revision})
+        source_vars = {"REPO": str(remote), "GIT_VERSION": revision,
+                       "REPOS": userspace_repos}
 
         def render(playbook, directory, extra=None, expected=0):
             values = {"DIR": str(directory), "ETCS_DIR": str(root / "etc"),
@@ -35,7 +43,7 @@ def test_render():
 
         source = root / "source"
         result = render("linux-surface.src.pb", source,
-                        {"REPO": str(remote), "GIT_VERSION": revision})
+                        source_vars)
         assert "failed=0" in result.stdout
         assert (source / "repo").is_symlink()
         assert run(["git", "-C", str(source / "repo"), "rev-parse", "HEAD"]).stdout.strip() == revision
@@ -46,14 +54,29 @@ def test_render():
         assert (source / "tools/surface.ts").read_bytes() == (ROOT / "files/linux-surface/tools/surface.ts").read_bytes()
         run(["node", str(source / "tools/surface.ts"), "--help"])
         run(["node", str(source / "tools/debplus/kernel.ts"), "--help"])
+        run(["node", str(source / "tools/userspace.ts"), "--help"])
+        for name in ("iptsd", "surface-control", "surface-dtx-daemon"):
+            assert run(["git", "-C", str(source / "sources" / name), "rev-parse", "HEAD"]).stdout.strip() == revision
+        patchset = root / "etc/linux-surface-git/debplus/linux-surface.patchset.json"
+        declaration = json.loads(patchset.read_text())
+        assert declaration["source"]["revision"] == revision
+        assert declaration["source"]["directory"] == str(source / "upstream")
+        assert len(declaration["patches"]) == 15
+        offer = root / "etc/linux-surface-git/configs/files/providers/user/linux-surface.patches.json"
+        assert json.loads(offer.read_text())["contract"] == "debplus.kernel.patchset/v1"
+        build = (source / "bin/build-userspace.sh").read_text()
+        assert "userspace.ts" in build and "surface-dtx-daemon" not in build
+        for script in (source / "bin").glob("*.sh"):
+            if "node" not in script.read_text().splitlines()[0]:
+                run(["bash", "-n", str(script)])
         result = render("linux-surface.src.pb", source,
-                        {"REPO": str(remote), "GIT_VERSION": revision})
+                        source_vars)
         assert "changed=0" in result.stdout, result.stdout
 
         packages = root / "packages"
         render("linux-surface.repo.pb", packages,
                {"SURFACE_PACKAGES": ["iptsd", "surface-control"]})
-        sources = root / "etc/linux-surface-packages/linux-surface-packages.sources"
+        sources = root / "etc/linux-surface-main/linux-surface-main.sources"
         text = sources.read_text()
         for declaration in ("Architectures: amd64", "Signed-By: /usr/share/keyrings/linux-surface.asc",
                             "URIs: https://pkg.surfacelinux.com/debian", "Suites: release"):

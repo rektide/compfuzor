@@ -1,6 +1,8 @@
 - name: "Compfuzor: set repos variables"
   set_fact: "{{var_name}}={{DIR if ARCHIVE_DOWNLOAD is deftruthy and REPO is deftruthy else REPO_DIR}}/{{item}}"
-  with_items: "{{(REPOS|default({})).keys()}}"
+  # List-form REPOS carries per-repository revisions; only mapping form has
+  # named keys to expose as facts. repo_git.tasks handles both forms.
+  with_items: "{{REPOS.keys() if REPOS is mapping else []}}"
   when: "REPOS is defined and not lookup('deftruthy', var_name)"
   vars:
     var_name: "{{item|upper|replace('-', '_')}}_DIR"

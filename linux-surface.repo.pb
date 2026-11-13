@@ -6,8 +6,6 @@
 - hosts: all
   gather_facts: False
   vars:
-    TYPE: linux-surface
-    NAME: linux-surface-packages
     # Deliberately empty: choose per-device packages, not a global workstation
     # dependency. Do not add libwacom-surface on testing/sid (upstream #2076).
     SURFACE_PACKAGES: []

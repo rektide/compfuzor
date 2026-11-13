@@ -7,7 +7,7 @@ status: active
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
 sources:
   - resource: opencode://ses_e29ea7a8bffeXbpW67JklWns6i
-    title: Add portable kernel preparation shared with the optional Surface hardware layer; retain prior workstation account
+    title: Add generic pinned patchset export/consumption and shared userspace export support; retain workstation recipe and Surface integration history
 ---
 
 # Linux Debian-plus configuration
@@ -164,6 +164,26 @@ this machine's default config or pinned `MAKE.ts`. No AMD hotfix, native-CPU
 tuning, or workstation compiler policy is imported automatically on laptops.
 The inspected Surface 7.3 stack targets stable v7.3.4, not this bundle's older
 7.3-rc5 pin; they must not be silently combined.
+
+Surface now owns source builds of its **userspace** packages, not the overall
+kernel build. It exposes an exact CONFIG file offer with contract
+`debplus.kernel.patchset/v1`. Debplus's generic helper can inspect/export those
+committed patch/config inputs without configuring or compiling any kernel:
+
+```sh
+node tools/kernel.ts patches \
+  --manifest /usr/local/src/linux-surface-git/etc/debplus/linux-surface.patchset.json \
+  --output "$HOME/surface-patches-1"
+```
+
+The manifest carries `id`, `source.directory`, `source.repository`, a full
+`source.revision`, `kernelVersion`, ordered `patches`, and `fragments`. Only safe
+repository-relative paths are accepted; dirty producer files are not consumed.
+No registry scan, fetch, patch application, Kconfig run, or build happens during
+this export. A later, explicit `prepare --patchset FILE` can use the same contract
+alongside an independently selected base config and matching pinned Linux source.
+It preserves declaration provenance in the receipt and fails before effects on
+a mismatched target. It does not import the workstation's AMD hotfix or policy.
 
 The maintenance tools travel with the bundle as TypeScript and run directly
 executable directly (`./<tool>.ts` via its Node shebang; `node <tool>.ts`
