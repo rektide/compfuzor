@@ -1,0 +1,190 @@
+---
+type: Investigation
+title: Donor Galaxy Book audio — amplifier investigation and tool handoff
+description: Windows driver identity, verified reverse-engineering setup, static amplifier evidence, and the remaining Linux validation boundary for SM-W727.
+resource: /doc/audio/donor.md
+status: draft
+generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
+sources:
+  - resource: opencode://ses_e2cc28655ffeG4VH3o6rSZ2Ppt
+    title: Inventory donor over SSH, install and verify debugging tools, decompile the exact audio driver with Ghidra 12.2, and distinguish candidate fixes from tested behavior
+  - resource: https://github.com/morluto/rea/issues/3626
+    title: Proposed driver-aware REA analysis, not an implemented prerequisite
+  - resource: https://github.com/svnscha/mcp-windbg
+    title: WinDbg MCP installation and kernel-versus-user-mode debugger capabilities
+  - resource: https://github.com/morluto/rea/blob/main/docs/windows-ghidra-p0.md
+    title: REA version and target-role admission boundaries
+  - resource: https://github.com/infernix/samsung_tabpro_s/pull/10
+    title: Related SM-W700 amplifier workaround with different subsystem identity
+  - resource: https://github.com/FaixWoof/samsung_tabpro_s/blob/b96a0a7d78722700de1d93192519ece5850deda9/audio/RESEARCH.md
+    title: Related board's captured amplifier trace and acoustic validation, not validation of donor
+  - resource: file:///usr/local/src/linux/sound/hda/codecs/realtek/alc269.c
+    title: Local Linux 7.3 source Samsung amplifier implementations and subsystem table
+---
+
+# Donor audio investigation
+
+## Outcome and boundary
+
+**The leading diagnosis is missing board-specific amplifier initialization.**
+Donor's exact Windows driver contains a `c14f` board branch selecting two
+external amplifier targets, `0x31` and `0x34`. The corresponding Realtek driver
+also contains explicit amplifier enable/disable and initialization routines.
+These are different targets from Linux's existing Samsung amplifier quirks.
+
+This is **static driver evidence, not a tested Linux repair**. Donor was running
+Windows throughout this investigation. We have not observed its Linux routing,
+codec state, current kernel, or acoustic output, and have not established that
+Windows playback is audible. Windows PnP status `OK` is not an acoustic test.
+No codec writes, driver replacements, boot-debug changes, or reboots were made.
+
+## Exact target
+
+| Item | Observed value |
+| --- | --- |
+| SSH target | `donor` |
+| Computer model | Samsung Galaxy Book 12 LTE |
+| Baseboard | `SM-W727VZKBVZW` |
+| OS during collection | Windows 10 Home x64, `10.0.19045` |
+| Audio controller | Intel SST, `8086:9d71`, subsystem `144d:c14f` |
+| Codec | Realtek ALC298, `10ec:0298`, subsystem `144d:c14f`, revision `1001` |
+| Codec instance | `INTELAUDIO\FUNC_01&VEN_10EC&DEV_0298&SUBSYS_144DC14F&REV_1001` |
+| Realtek driver | `RTKVHD64.sys`, version `6.0.1.8261`, service `IntcAzAudAddService` |
+| Realtek INF | `oem7.inf`, original `hdxsstsamsung.inf` |
+| Bus driver | `IntcAudioBus.sys`, `9.21.0.2307`, `oem15.inf` |
+| OED driver | `IntcOED.sys`, `9.21.2307.2`, `oem22.inf` |
+
+`hdxsstsamsung.inf:83` maps this exact codec/subsystem to
+`IntcAzAudModelMaxim`. Its install section at lines 1933–1948 includes
+`CusEffectSettingsMaxim.AddReg`. The live device registry independently reports
+`InfSection=IntcAzAudModelMaxim` and the same matching device ID. That section
+also provisions `DSMCORE` DSP effect parameters; do not mistake DSP tuning data
+for a direct list of HDA verbs or blindly transplant Windows DSP firmware.
+
+The three installed driver packages were exported with `pnputil /export-driver`
+and a selected ZIP copied locally. Remote SHA-256 values were checked against
+all eight selected local files. Principal identities:
+
+```text
+RTKVHD64.sys
+03c6f7d21684d1026c0b106eddb798902cbda207ae0ccb4b350b5831592ef81a
+hdxsstsamsung.inf
+e646f7530f32845512eba42f437c1c1e377ccd6ccd693f85bd65c7fe5e15c01f
+RTAIODAT.DAT
+960fbbc807c1f2796abc4807605d3530ebee8fd95629ac77b9e5dda006683153
+```
+
+## Tool setup actually verified
+
+All added Windows software is contained under
+`C:\Users\rektide\audio-investigation`; existing Scoop installations were not
+replaced. No listening HTTP/debugger port or persistent tracing session was
+started.
+
+| Tool | Result |
+| --- | --- |
+| Existing Ghidra | `12.2`, Scoop path `C:\ProgramData\scoop\apps\ghidra\12.2-20261016`; headless launcher reaches usage with existing Temurin JDK 27 |
+| Local Ghidra | Same official `12.2` release downloaded for Linux analysis; driver import, auto-analysis, function queries, and decompilation succeeded with JDK 26 |
+| REA | Connected MCP server `6.7.0`; its provider check rejects Ghidra 12.2 as `unsupported_version`, so native analysis used Ghidra directly without modifying or downgrading either program |
+| Frida | Existing `frida 17.26.2`, `frida-tools 14.13.1`; version and local process enumeration work |
+| WinDbg engines | Official WinDbg `1.2611.4001.0` bundle unpacked privately; CDB/KD report `10.0.29680.1004`; x64 `cdb.exe`, `kd.exe`, and `dbgeng.dll` have valid Microsoft signatures |
+| WinDbg MCP | `mcp-windbg==1.6.0` in private Python venv; initialization, tool listing, and a harmless `list_dumps` request succeeded locally on Windows and through SSH from Linux |
+
+WinDbg bundle SHA-256:
+`158f6365f365a939429977f7bc4ca3d15f8c2a39bc3acd2b297fc36a31d69274`.
+This is the downloaded bundle identity, not an independently published checksum;
+the extracted engine signatures were separately validated.
+
+### Reuse the Windows MCP server
+
+The launcher already exists at
+`C:\Users\rektide\audio-investigation\start-windbg.ps1`
+([maintained launcher](/files/donor-audio/start-windbg.ps1)):
+
+```sh
+ssh -T donor powershell -NoProfile -NonInteractive -File 'C:\Users\rektide\audio-investigation\start-windbg.ps1'
+```
+
+That is an **MCP stdio command**, not an interactive debugger console. Configure
+a client to launch it if desired. The current agent's MCP registration was not
+edited; successful transport testing does not add tools to a running session.
+The launcher selects explicit x64 CDB/KD paths and a private Microsoft symbol
+cache. It starts no debug session until an MCP caller requests one.
+
+`windbg-smoke.py` in the same directory performs an initialize/list/read-only
+smoke test with the private venv's Python. Frida attaches to user-mode processes;
+it does not expose a kernel `.sys` driver's HDA transactions by itself. Similarly,
+installing KD/MCP does not enable Windows kernel debugging. Live driver tracing
+would need its own setup and recovery plan; do not casually enable boot debug,
+disable driver signing/Secure Boot, or reboot an unattended target.
+
+### Analysis receipts and resumption
+
+Local scratch: `/home/rektide/src/compfuzor/.test-agent/donor-audio/`.
+It contains inventories, hashes, driver exports, direct-Ghidra query script,
+tool/transport smoke outputs, and decompiled functions grouped by query.
+The retained Ghidra project is
+`/tmp/opencode/cosmic-comet-audio/projects/audio.gpr` (temporary, not a durable
+backup). Ghidra rejected a project path containing `.test-agent`; placing the
+project under `/tmp/opencode` fixed that without relocating evidence inputs.
+
+The downloaded Ghidra ZIP's verified official release checksum is
+`2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67`.
+The extracted installation is in scratch `tools/ghidra_12.2_PUBLIC/`.
+No proprietary driver binary is committed to this repository.
+
+## Evidence interpretation
+
+See the [address-bound driver evidence](./donor-evidence.md) for the recovered
+board flags, amplifier routines, and the remaining call-path questions.
+
+Linux source inspected at `/usr/local/src/linux` identifies itself as 7.3.0;
+Git HEAD was `c03c1a14507dfaf8b856c2608f9ac216021fc222`. In that checkout's
+`sound/hda/codecs/realtek/alc269.c`:
+
+- no `144d:c14f` subsystem quirk is present;
+- `alc298_fixup_samsung_amp` targets `0x3a` and `0x39` with trigger `0xb011`;
+- Samsung v2 variants target `0x38`, `0x39`, `0x3c`, `0x3d`;
+- donor's driver instead selects `0x31`, `0x34`.
+
+The absence is bounded to that source checkout and the separately read upstream
+file, not a claim about all distributions or every future kernel.
+
+Compfuzor's existing [audio doctor](/audio-doctor.etc.pb) addresses a different
+failure class: PipeWire graph stalls and local USB/DAC recovery. Its playback
+flow check can consume audio without proving a speaker responded, and its
+recovery lane contains machine-specific rebind targets. Do not run that recovery
+ladder as a substitute for diagnosing donor's amplifier path. The new collector
+does not play a tone or alter settings.
+
+The related SM-W700 fix in the linked PR uses the same two indirect addresses
+and reports measured speaker recovery after replay. But that machine is
+`8086:9d70/144d:c135`, not donor's `9d71/c14f`, and its initialization values
+cannot be assumed correct for donor. Its reported success motivates the method;
+it is not permission to weaken its hardware guards or proof that donor is fixed.
+
+## Next Linux session
+
+1. Boot donor into Linux when recovery and listening are available. Preserve a
+   cold-boot baseline rather than relying only on a Windows-to-Linux warm boot.
+2. Run the [read-only collector](/files/donor-audio/collect-linux.sh) as the
+   desktop user: `bash collect-linux.sh > donor-linux-audio.txt`. If dmesg is
+   restricted, collect its audio lines separately with appropriate privilege.
+   Check exact DMI/PCI/codec identity, selected driver (HDA/AVS/SOF), topology,
+   mixer mute state, headphone detection, and active speaker route first.
+3. Confirm whether headphones, speakers, HDMI, and microphone differ. Use direct
+   ALSA playback to distinguish hardware/driver behavior from PipeWire routing.
+   A successful PCM open or advancing meter does not establish audible sound.
+4. Finish the exact `c14f` initialization path and transport reconstruction
+   described in the evidence document. Preserve sequencing, polling, delays,
+   masks, and speaker protection; do not substitute a different board's dump.
+5. Only then review a tightly hardware-guarded, explicit one-shot experiment.
+   Start with low playback volume, a short test, a recovery path, and a real
+   acoustic observation. Microphone recording requires a deliberate privacy
+   decision; it was not performed in this session.
+6. Once working, characterize playback cleanup, cold boot, suspend/resume, and
+   headphones before proposing a `144d:c14f` kernel quirk. Do not turn an
+   unverified replay into an automatically enabled boot service.
+
+No runnable amplifier-write script is supplied yet. The next useful missing
+input is donor's Linux baseline, not another general-purpose tool installation.
