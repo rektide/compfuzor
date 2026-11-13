@@ -215,7 +215,12 @@ supplied file).
   donor's own `BcmGnss.dll` for a Broadcom GL patch record table, and a
   compatibility read of the RF configuration (`GL_RF_4752_BRCM_EXT_LNA`,
   26 MHz — facts donor's config XML already states). This checks for a
-  compatible firmware candidate in this particular binary.
+  compatible firmware candidate in this particular binary. The
+  [GNSS follow-up audit](/doc/hardware/donor-gnss-followup0.glm53m.md)
+  largely answers this phase: embedded patch record tables are present in
+  `BcmGnss.dll` in the precedent's record format, with table selection and
+  byte-compatibility still open — and with the GLME-engine gap that gates
+  *usable* GPS mapped explicitly.
 - **D2 — userspace bring-up:** after establishing donor's power/wake behavior
   and a compatible firmware candidate, assess porting the bcm4752-init method
   (handshake, patch upload, mode switch) to its serial interface. Empty ACPI
