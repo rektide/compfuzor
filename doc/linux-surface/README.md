@@ -275,7 +275,7 @@ compressed configs, toolchain and explicit package arguments. Surface integratio
 and isolated deployment tests are under `tests/linux-surface/`. These checks
 are **not a real Surface kernel build or laptop hardware test**.
 
-Verified in the implementation session on 2026-11-13:
+Initial deployment verification on 2026-11-13 (before the userspace extension):
 
 - All three playbooks pass Ansible syntax checking; the real source play fetches
   `ea852b4eff5ed641571e13766bda5bd9cf121983` into an isolated deployment.
@@ -295,3 +295,42 @@ test, boot, device-daemon activation, firmware extraction, or laptop hardware
 verification was performed. The local Linux donor does not contain the selected
 v7.3.4 revision; fetching/building that large tree and choosing target-machine
 policy remain explicit follow-up work, not an inferred deployment side effect.
+
+### Userspace source-build follow-up
+
+The same session subsequently verified the new source workflow:
+
+- Auto-detected `linux-surface-git` / `linux-surface-main` identities, independent
+  pinned supplemental repositories, CONFIG offer payload, and inert/idempotent
+  rendering pass the real Ansible integration test. One legacy `.keys()` loop
+  was corrected to admit the Git lane's existing list-form REPOS contract.
+- Eleven Node fixture tests pass, including declared patchset export/target
+  guards, a real fixture `.deb`, donor preservation, source-build arguments,
+  and propagation of the build directory as `PWD`. Formatting, lint and scoped
+  type checking pass.
+- The deployed debplus helper exports all 15 declared Surface patches and its
+  config fragment from the real pin, without applying patches, running Kconfig,
+  or building Linux.
+- A real unsigned `surface-control` **0.5.1-1+compfuzor.95b8059910d3** package and
+  matching debug-symbol package were built successfully with the local Rust
+  toolchain. Outputs/receipt are in
+  `.test-agent/linux-surface/control-build2/surface-control/`.
+- A real unsigned `surface-dtx-daemon` **0.3.12-1+compfuzor.d285aef672dc** package
+  and matching debug-symbol package were built successfully. The carried patch
+  also corrects upstream's historical `Arp` → `Apr` changelog typo, which current
+  debhelper rejects. Outputs/receipt are in
+  `.test-agent/linux-surface/dtx-build3/surface-dtx-daemon/`.
+- IPTSD's source/packaging patches apply, but its actual package build is
+  **blocked by missing `libcairomm-1.0-dev` on this host**. Dependency checking
+  correctly stops before compilation; no success receipt is claimed. The failed
+  attempt is retained at `.test-agent/linux-surface/iptsd-build/`.
+- Extracted `surface` and `surface-dtx-daemon` binaries both pass `--help`
+  without package installation or starting a daemon. All three upstream donor
+  checkouts remain clean. The refreshed full debplus staged-bundle verifier
+  also passes declared bytes/modes, stored hashes, and links.
+
+No build dependencies or produced packages were installed, no service/udev
+policy was activated, and **no real kernel was configured or built**. The
+workstation's pinned debplus `MAKE.ts`, restore identity, and saved config remain
+unchanged. Scratch package artifacts are verification outputs, not published
+releases or evidence of hardware functionality on a laptop.
