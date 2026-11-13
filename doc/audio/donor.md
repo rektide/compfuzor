@@ -7,7 +7,7 @@ status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
 sources:
   - resource: opencode://ses_e2cc28655ffeG4VH3o6rSZ2Ppt
-    title: Inventory donor over SSH, install and verify debugging tools, decompile the exact audio driver with Ghidra 12.2, and distinguish candidate fixes from tested behavior
+    title: Inventory donor over SSH, verify debugging tools and direct Ghidra 12.2 on both hosts, preserve the analyzed project, and distinguish candidate fixes from tested behavior
   - resource: https://github.com/morluto/rea/issues/3626
     title: Proposed driver-aware REA analysis, not an implemented prerequisite
   - resource: https://github.com/svnscha/mcp-windbg
@@ -83,7 +83,7 @@ started.
 
 | Tool | Result |
 | --- | --- |
-| Existing Ghidra | `12.2`, Scoop path `C:\ProgramData\scoop\apps\ghidra\12.2-20261016`; headless launcher reaches usage with existing Temurin JDK 27 |
+| Existing Ghidra | `12.2`, Scoop path `C:\ProgramData\scoop\apps\ghidra\12.2-20261016`; with existing Temurin JDK 27, opened the transferred analyzed project read-only and successfully exported `FUN_0004818c` pseudocode/assembly on Windows |
 | Local Ghidra | Same official `12.2` release downloaded for Linux analysis; driver import, auto-analysis, function queries, and decompilation succeeded with JDK 26 |
 | REA | Connected MCP server `6.7.0`; its provider check rejects Ghidra 12.2 as `unsupported_version`, so native analysis used Ghidra directly without modifying or downgrading either program |
 | Frida | Existing `frida 17.26.2`, `frida-tools 14.13.1`; version and local process enumeration work |
@@ -127,6 +127,16 @@ The retained Ghidra project is
 `/tmp/opencode/cosmic-comet-audio/projects/audio.gpr` (temporary, not a durable
 backup). Ghidra rejected a project path containing `.test-agent`; placing the
 project under `/tmp/opencode` fixed that without relocating evidence inputs.
+
+A closed-project backup is preserved as scratch `audio-ghidra-project.zip`
+and copied to donor. Its SHA-256 was checked on both hosts:
+`9b6ac18df5c3ac77b90cc02144178c34027ec031d61bd8dfe9565aef8d30d98b`.
+The backup was extracted on donor as
+`C:\Users\rektide\audio-investigation\ghidra-project\audio.gpr` and a
+read-only function query succeeded there. Open that **project** in the installed
+Ghidra GUI to continue without re-importing the driver. `AudioSeeds.java` is
+beside it in `audio-investigation`; the donor-side query output is
+`audio-investigation\ghidra-smoke\`.
 
 The downloaded Ghidra ZIP's verified official release checksum is
 `2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67`.
@@ -188,3 +198,10 @@ it is not permission to weaken its hardware guards or proof that donor is fixed.
 
 No runnable amplifier-write script is supplied yet. The next useful missing
 input is donor's Linux baseline, not another general-purpose tool installation.
+
+## Related discovery
+
+The [battery charge-cap handoff](/doc/power/battery-discovery0.glm53m.md) applies
+the same identity-first investigation to donor's persistent 85% setting. It
+follows Samsung UI/service/firmware transports rather than the audio codec and
+keeps protocol candidates separate from confirmed charge-control commands.
