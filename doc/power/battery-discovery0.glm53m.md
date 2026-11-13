@@ -1,7 +1,7 @@
 ---
 type: Investigation
 title: Donor Galaxy Book battery — charge-cap discovery and reverse-engineering handoff
-description: Windows software stack and SABI transport evidence for the SM-W727 battery charge cap, why Linux exposes no control, candidate commands, and safe next experiments.
+description: Windows software stack and SABI transport evidence for the SM-W727 battery charge cap, why source gates predict Linux exposes no control, candidate commands, and gated next experiments.
 resource: /doc/power/battery-discovery0.glm53m.md
 status: draft
 generated: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-13}
@@ -26,21 +26,25 @@ sources:
 
 The Windows "battery cap" on the donor (Samsung Galaxy Book 12 LTE,
 SM-W727VZKBVZW) is Samsung's **Battery Life Extender**, a Samsung Settings
-(GalaxySetting) feature that reaches the firmware through the **SAMSUNG SABI
-command protocol tunneled over WMI** on the standard ACPI WMI mapper device.
-The full Windows software chain is identified and the exact wire format of the
-transport is decoded from static binary evidence. The specific SABI command
-number this firmware uses for the charge cap is **not yet extracted** — it has
-two strong candidates (below) and a short list of experiments that would
-decide between them.
+(GalaxySetting) feature named in the installed software. The supporting
+software stack was **inventoried** (UI app, broker services, firmware service,
+kernel driver, ACPI device, WMI bridge), and the wsabi.dll → WMI
+`WmiAcpiMethod.CallSabiFunction` transport's request-buffer layout is
+**decoded from static binary evidence**. The battery-specific routing from UI
+through the broker to a leaf transport is *not* proven — it rests on strings
+co-presence in the staged binaries, not on traced calls — and the specific
+SABI command number this firmware uses for the charge cap is **not yet
+extracted**; it has two era-ranked candidates (below) and experiments that
+would decide between them.
 
 **No charge-cap state was changed, no firmware method was executed, and no SABI
 command (not even a read) was issued during this investigation.** Everything
 below is read-only inventory, file copying for static analysis, and source
-reading. The 85% question ("fixed 85% mode" vs "arbitrary limit") is answered
-provisionally: all named evidence points to a boolean firmware-baked mode, and
-the arbitrary-percentage path is documented as the newer-epoch feature this
-2017 machine predates.
+reading. The 85% question ("fixed 85% mode" vs "arbitrary limit") remains
+open with a lean: the feature name and its 2017-era binaries point toward a
+boolean mode, but the exact command and its argument semantics are unproven,
+and the arbitrary-percentage control documented in kernel source belongs to
+the newer epoch this machine likely predates.
 
 ## Observed facts (donor, this session)
 
@@ -80,9 +84,10 @@ inventory, `inventory.txt`–`inventory3.txt`):
 
 Registry `HKLM\SOFTWARE\Samsung` contains `PowerSetting`, `PowerSettingVZW`
 (only `Version` values), and `SamsungSettings\{PenOption,PenPressureTH,
-Performance}` — **no battery-cap value is stored in the registry**, consistent
-with firmware-side persistence. The GalaxySetting app keeps an 8 KB
-`settings.dat` hive (staged, not parsed).
+Performance}` — **no battery-cap value was found under the queried Samsung
+keys**, a bounded negative: the GalaxySetting app's 8 KB `settings.dat` hive
+was staged but not parsed, and unqueried hives were not examined. The finding
+is consistent with (but does not prove) firmware-side persistence.
 
 ## Static binary evidence (staged copies under `.test-agent/donor-battery/analysis/`)
 
@@ -99,23 +104,30 @@ is the native x64 library that executes SABI commands over WMI. Strings:
 `SELECT * FROM WmiAcpiMethod`, `SELECT * FROM WmiAcpiVersion`,
 `SELECT * FROM MSSmBios_RawSMBiosTables`, `Global\WmiAcpiInterfaceMutex`,
 debug traces `SABI In :` / `SABI Out:`. The call site at `0x180001ba3`–`0x180001be8`
-builds a **21-byte (0x15) request buffer**:
+builds a **21-byte (0x15) request buffer**. The instruction
+`66 c7 45 58 43 58` (`mov WORD PTR [rbp+0x58], 0x5843`) stores the little-endian
+value 0x5843, so the **wire bytes are `43 58`** (ASCII "CX" when read as bytes;
+the *value* 0x5843 reads "XC" only as a big-endian ASCII constant). The
+`0x58`-relative offsets below are **RBP-relative stack slots**; the normalized
+wire offset is the buffer position actually marshalled:
 
 ```
-offset 0x58: WORD 0x5843      ; SAFN signature ("XC"), same as SABI v3 main_function
-offset 0x5a: WORD sasb        ; command/feature selector, passed in by caller
-offset 0x5c: BYTE rflg        ; reply flag (not initialized on request)
-offset 0x5d: 16 bytes data    ; payload from caller
+stack slot    wire offset  size   content
+[rbp+0x58]    0x00         2      safn = 0x5843  (wire bytes 43 58; SABI v3 main_function value)
+[rbp+0x5a]    0x02         2      sasb (command/feature selector, passed in by caller)
+[rbp+0x5c]    0x04         1      rflg (reply flag; not initialized on request)
+[rbp+0x5d]    0x05         16     data payload from caller
 ```
 
 marshalled into WMI in-parameter `inData.DataBuffer` (uint8 array) with
 `Bytes`=0x15, executed as method **`CallSabiFunction`** (WmiMethodId 1) on
 `WmiAcpiMethod` instance `ACPI\PNP0C14\0_0`, result read from `outData`
-(`Size` + `DataBuffer`). This is the same SAFN 0x5843 signature and 0x15
-length used by the Linux `samsung-galaxybook` driver's `sawb` settings buffer
-(`GB_SAFN 0x5843`, `GB_SAWB_LEN_SETTINGS 0x15`) — the 2017 firmware already
-spoke the SAWB-lineage protocol, just tunneled through WMI instead of the
-newer direct `CSFI` ACPI method on `SCAI`.
+(`Size` + `DataBuffer`). The 21-byte length and the SAFN 0x5843 leading word
+match the Linux `samsung-galaxybook` driver's `sawb` settings buffer
+(`GB_SAFN 0x5843`, `GB_SAWB_LEN_SETTINGS 0x15`). That match establishes a
+**shared container layout** — it does not by itself establish that this
+firmware implements the same command set or descends from the same firmware
+lineage; which sasb selectors this firmware honors remains unverified.
 
 ### Feature identification (strings, observed)
 
@@ -136,19 +148,22 @@ newer direct `CSFI` ACPI method on `SCAI`.
   (`FastCharger`/`SlowCharger`/`InboxCharger`).
 - `SafiIPCLib.dll`: named-pipe IPC server/client used by the service stack.
 
-So the Windows control path is:
+So the *candidate* Windows control path, assembled from inventory and
+strings co-presence, is:
 
 ```
 GalaxySetting.exe (UWP UI, "Battery Life Extender" toggle)
   → Samsung System Agent / SafiService (named-pipe IPC)
     → either wsabi.dll → WMI root\wmi WmiAcpiMethod.CallSabiFunction (→ ACPI WMI mapper → firmware SMI)
       or DeviceIoControl(IOCTL_SAFIDRV_PROCESS_SABI_COMMAND) → SafiDrv.sys → ACPI\SAM0701
-        → EC / firmware NVRAM (charge cap state persists here)
+        → (inferred, unobserved terminal) EC / firmware NVRAM / other persistent state
 ```
 
-which of the two leaf transports SafiService itself uses for battery
-commands was not disassembled to completion; both terminate in the same
-SABI command space.
+The wsabi.dll leaf transport and its wire format are proven from disassembly;
+which of the two leaf transports SafiService itself uses for battery commands
+was not traced, and the battery-specific UI→broker→leaf routing is likewise
+unproven. The persistence medium at the terminal is inference (below), not
+an observation.
 
 ### What was *not* found (negative results, bounded)
 
@@ -177,17 +192,25 @@ SABI command space.
   `battery_life_extender` toggle and as the modern `charge_types` power-supply
   extension (`STANDARD`/`LONGLIFE`) — a **boolean**, no percentage.
 - Its DMI gate matches only chassis types 8/9/10/14 (Portable/Laptop/Notebook/
-  Sub-Notebook) or specific old boards. **The donor's chassis type 32 (Tablet)
-  does not match**, so the driver will not bind without `force=1` — and
-  binding still requires the legacy SABI memory interface (`SECLINUX` /
-  `SwSmi@`) to exist in this firmware, which the Windows stack's WMI tunnel
-  suggests may be superseded. Both points are why stock Linux looks read-only.
+  Sub-Notebook) or specific old boards; the donor's chassis type 32 (Tablet)
+  is outside that set. Additionally `samsung_init` (source lines 1667-1668)
+  returns `-ENODEV` immediately when `efi_enabled(EFI_BOOT)` — **before** the
+  force/DMI check — so on a UEFI-booted system the module refuses to load and
+  `force=1` cannot bypass it. Binding also still requires the legacy SABI
+  memory interface (`SECLINUX` / `SwSmi@`) to exist in this firmware, which
+  the Windows stack's WMI tunnel suggests may be superseded.
+- Together these source gates **predict** that stock Linux auto-binds neither
+  driver on this machine. This session ran Windows-only; donor Linux binding
+  behavior was not observed here, and the user's Linux boot mode (UEFI vs
+  legacy) is unmeasured — Windows on this 2018 AMI firmware is almost
+  certainly UEFI, but that does not measure how the donor's Linux is booted.
 
 `samsung-galaxybook.c` + its admin-guide doc — the 2019+ driver:
 
 - Binds only ACPI IDs `SAM0426`–`SAM0430`, `SAMB430` (SCAI device). The donor
-  has `SAM0701` instead → no binding (matches the user's report that Linux
-  sees no control).
+  has `SAM0701` instead → source predicts no binding, consistent with the
+  user's report that Linux sees no control (not an observation of this
+  session, which ran Windows-only).
 - Battery charge control via ACPI method `CSFI` with
   `SAFN 0x5843, SASB 0x7a (power management), GUNM 0x82,
   GUDS {0xe9, 0x90|0x91, value}` exposing
@@ -200,26 +223,33 @@ SABI command space.
 
 | Question | Answer | Status |
 |---|---|---|
-| What does Windows set? | A single "Battery Life Extender" mode; user reports it caps at **85%** | Observed (feature name in binaries; 85% from user report) |
-| Is the percentage selectable in the UI? | No evidence of any slider/preset strings in the staged 2017 binaries; the newer preset strings (50–90) belong to the post-2019 Galaxy Settings/SCAI era | Inferred from absence + era of the binaries |
-| Where does the value live? | Not in Windows registry; survives OS reinstall per user → EC/firmware NVRAM behind SABI | Inferred (registry absence observed; persistence reported by user) |
-| Arbitrary threshold possible on this machine? | Unknown; requires the SABI command's argument semantics. If it is the boolean 0x66 form, no. If the firmware already implements the SASB 0x7a/GUDS 0xe9 form (container format matches), possibly yes with byte values | Open — the decisive experiment is below |
+| What does Windows set? | The "Battery Life Extender" feature; user reports it caps at **85%** | Feature name observed in binaries; the 85% value and single-mode shape are user-reported, not artifact-derived |
+| Is the percentage selectable in the UI? | No slider/preset strings found in the staged 2017 binaries; the newer preset strings (50–90) belong to the post-2019 Galaxy Settings/SCAI era | Inferred lean (absence + era), not established; exact command semantics unproven |
+| Where does the value live? | Not found in the queried Samsung registry keys (bounded negative; app `settings.dat` unparsed); survives OS reinstall per user → firmware-side state (EC / UEFI variable / other) behind the SABI-family path | Inferred; medium unidentified |
+| Arbitrary threshold possible on this machine? | Unknown; requires the SABI command's argument semantics. If it is the boolean 0x66 form, no. If the firmware implements the SASB 0x7a/GUDS 0xe9 form, possibly yes with byte values | Open — the decisive experiments are below |
 
 ## Candidate SABI commands (for future, explicitly approved, work)
 
-Both go through the 21-byte buffer `{58 43 | sasb:u16 | rflg | data[16]}` on
-`WmiAcpiMethod.CallSabiFunction` (or the equivalent ACPI method once the WMI
-block's GUID/AML is identified from Linux):
+Both go through the 21-byte buffer whose wire bytes start `{43 58 | sasb:u16
+LE | rflg | data[16]}` on `WmiAcpiMethod.CallSabiFunction` (or the equivalent
+ACPI method once the WMI block's GUID/AML is identified from Linux):
 
 1. **Boolean extender (SABI v3, most likely for this era)** — sasb `0x65`
    (get) / `0x66` (set), data `0x81` on / `0x80` off. This is exactly
-   `samsung-laptop`'s `battery_life_extender`. A get first is the safe probe.
+   `samsung-laptop`'s `battery_life_extender`.
 2. **Threshold form (newer SCAI epoch)** — sasb `0x7a`, data
    `{0x82, 0xe9, 0x91|0x90, value}` (get/set, value 0 = 100). If this
-   firmware accepts it, the cap is arbitrarily settable; test **get (0x91)**
-   first.
+   firmware accepts it, the cap is arbitrarily settable.
 
-## Safe next experiments (ordered, cheapest evidence first)
+These are era-ranked guesses, not verified selectors: the firmware's command
+semantics are unknown, and issuing even a "get" with an era-guessed selector
+executes unvalidated firmware code — an SMI path could in principle have
+side effects regardless of the caller's intent. Before invoking either,
+validate the AML behind the WMI method (experiment 1) and obtain explicit
+approval; prefer whichever selector the AML or decompiled managed logic
+corroborates over either guess.
+
+## Next experiments (ordered, cheapest evidence first; 3–4 are gated)
 
 1. **Linux enumeration (pure reads, no firmware calls):**
    `ls -l /sys/bus/wmi/devices/*/` — find the method block whose
@@ -233,17 +263,24 @@ block's GUID/AML is identified from Linux):
    and a full-charge session's stop point) before/after toggling Battery Life
    Extender. If FCC drops to ≈85% of design when enabled, the cap is visible
    in the fuel gauge and Linux-side observability is trivial.
-3. **Read-only SABI GET via WMI (firmware method execution — get explicit
-   approval first):** from Linux, evaluate the identified WMI method (via
-   `acpidbg`, `acpi_call`, or a small module using `wmi_evaluate_method`)
-   with the 21-byte GET buffer for candidate 1, then candidate 2. Both are
-   reads; still, SMIs can have side effects, so treat as gated.
-4. **Only after 1–3:** a write experiment, ideally via the kernel's own
-   `charge_types` (`modprobe samsung-laptop force=1` then
-   `/sys/class/power_supply/BAT*/charge_type`) — but note `force=1` makes the
-   driver probe SABI memory and may run its init side effects (e.g. the
-   SECLINUX-era `set_linux` command; the SwSmi v3 config marks it 0xff/not
-   present, per source). Prefer the WMI route before force-loading.
+3. **SABI GET via WMI (firmware method execution — gated):** from Linux,
+   evaluate the identified WMI method (via `acpidbg`, `acpi_call`, or a small
+   module using `wmi_evaluate_method`) with a GET-form 21-byte buffer for the
+   corroborated candidate. This executes firmware code whose semantics are
+   only era-guessed, so it requires AML validation from experiment 1 plus
+   explicit approval first; "it is only a get" is not a safety argument.
+4. **Write experiments, only after 1–3:** prefer the kernel's standardized
+   surface or the identified WMI shim — a small dedicated driver/module that
+   evaluates the exact validated WMI method — over probing the legacy
+   `samsung-laptop` driver. In particular **do not reach for
+   `modprobe samsung-laptop force=1`**: `samsung_init` refuses to load outright
+   under `efi_enabled(EFI_BOOT)` (source lines 1667-1668, before the
+   force/DMI check), so on a UEFI boot `force=1` cannot work at all; on a
+   legacy boot it would still be an unvalidated probe with init side effects
+   (e.g. the SECLINUX-era `set_linux` command; the SwSmi v3 config marks it
+   0xff/not present, per source). Donor Linux boot mode is unmeasured, but
+   the principle stands either way: dedicated validated shim, not force
+   probing the legacy driver.
 5. **BIOS setup check (human, F2 at boot):** some Samsung BIOSes expose
    Battery Life Extender in Setup; would confirm firmware ownership and give
    a no-OS control path. Out of this session's scope (boot settings).
@@ -282,25 +319,33 @@ Samsung/oem EC features:
 
 ## Verification and confidence
 
-- Chain of evidence for the transport: strings (class/method names) →
-  disassembly (buffer layout, 0x5843, length 0x15) → live WMI schema
-  (method `CallSabiFunction`, WmiMethodId 1, instances on PNP0C14) → kernel
-  source cross-check (SAFN 0x5843, SAWB len 0x15, CSFI/GUDS semantics).
-  Agreement of four independent sources; **high confidence**.
+- Chain of evidence for the wsabi WMI transport: strings (class/method names)
+  → disassembly (buffer layout, SAFN value 0x5843 stored as wire bytes
+  `43 58`, length 0x15) → live WMI schema (method `CallSabiFunction`,
+  WmiMethodId 1, instances on PNP0C14) → kernel source cross-check (SAFN
+  0x5843, SAWB len 0x15 — a layout match, not proof of a shared command
+  set). Agreement of four independent sources; **high confidence in the
+  transport and its wire format**.
 - Feature name "Battery Life Extender": verbatim in `SamsungSystemManager.exe`
   strings; corroborated by the kernel driver's same-named SABI commands;
-  **high confidence** this is the Windows feature the user operates.
-- "Linux binds neither driver": chassis 32 observed vs DMI table in source
-  (samsung-laptop); SAM0701 observed vs ACPI ID table in source
-  (samsung-galaxybook); **high confidence** (binding itself was not tested
-  on a running Linux, but both gates are source-checked).
+  **high confidence** this names the Windows feature the user operates. The
+  UI shape (single toggle vs presets) and the 85% value are user-reported,
+  not artifact-derived.
+- "Linux binds neither driver": a **source-gate prediction** — chassis 32
+  observed vs DMI table (samsung-laptop), SAM0701 observed vs ACPI ID table
+  (samsung-galaxybook), plus the unconditional `efi_enabled(EFI_BOOT)`
+  refusal in `samsung_init`. Donor Linux was not booted or observed in this
+  Windows-only session; the prediction is consistent with the user's report.
+- Battery-specific UI→broker→leaf routing: **unproven**; rests on inventory
+  and strings co-presence, not traced calls.
 - Exact charge-cap SABI command for *this* firmware: **open**; the two
   candidates are era-ranked, not confirmed.
 - 85% as the baked-in cap value: from the user's report only; not yet
   corroborated by any artifact in this session.
-- Persistence medium (EC/firmware NVRAM vs UEFI variable): registry absence
-  observed, reinstall-survival user-reported; **medium confidence**, medium
-  remains unidentified.
+- Persistence medium (EC / UEFI variable / other firmware state): bounded
+  registry-negative observed (queried Samsung keys only; `settings.dat`
+  unparsed), reinstall-survival user-reported; **medium confidence that it
+  is firmware-side, medium unidentified**.
 
 ## Remaining blockers
 
@@ -313,3 +358,20 @@ Samsung/oem EC features:
   Linux sysfs.
 - Cap-state observability (does the fuel gauge reflect the cap?) needs the
   one-time Windows toggle differential.
+- Donor Linux boot mode (UEFI vs legacy) is unmeasured; it decides whether
+  `samsung-laptop`'s EFI_BOOT refusal even applies to the donor's own Linux,
+  though the dedicated-WMI-shim recommendation does not depend on it.
+
+## Cross-references
+
+- [`doc/audio/donor.md`](/doc/audio/donor.md) and
+  [`doc/audio/donor-evidence.md`](/doc/audio/donor-evidence.md) — the sibling
+  audio investigation on the same donor documents the tooling this battery
+  pass reused: the SSH `remote.py` EncodedCommand pattern (and its
+  command-line length limit this pass worked around with scp + `powershell
+  -File`), donor-side staging directories, and the Ghidra/debugger setup the
+  audio session established. Same machine identity (SM-W727VZKBVZW, BIOS
+  P04HAE) — its driver-inventory outputs corroborate this doc's platform
+  facts. The audio report owns amplifier evidence; this report owns
+  battery/power.
+
