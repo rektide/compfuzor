@@ -78,6 +78,12 @@
     - name: tools/diff-configs.ts
       copyDir: True
       mode: "0755"
+    - name: tools/kernel.ts
+      copyDir: True
+      mode: "0755"
+    - name: tests/tools/kernel.test.ts
+      copyDir: True
+      mode: "0755"
     - name: tests/bundle/verify.ts
       copyDir: True
       mode: "0755"

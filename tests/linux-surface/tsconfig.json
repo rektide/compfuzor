@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": [
+    "./*.ts",
+    "../../files/linux-surface/tools/**/*.ts",
+    "../../files/linux-config-debplus/tools/kernel.ts",
+    "../../files/linux-config-debplus/tests/tools/kernel.test.ts"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/linux-surface/linux-surface",
+  "revision": "ea852b4eff5ed641571e13766bda5bd9cf121983",
+  "series": "7.3",
+  "patchBase": "v7.3.4",
+  "debianPackageVersion": "7.3.3",
+  "note": "Patch BASE and Debian package version differ in this upstream snapshot. Source preparation follows patches/<series>/BASE, never the package version."
+}

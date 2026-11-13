@@ -1,3 +1,15 @@
+---
+type: Guide
+title: Linux Debian-plus configuration
+description: Workstation kernel policy, preserved configuration, package recipe, and reusable preparation tools.
+resource: /files/linux-config-debplus/README.md
+status: active
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
+sources:
+  - resource: opencode://ses_e29ea7a8bffeXbpW67JklWns6i
+    title: Add portable kernel preparation shared with the optional Surface hardware layer; retain prior workstation account
+---
+
 # Linux Debian-plus configuration
 
 This bundle restores this machine's custom kernel configuration, AMDGPU
@@ -135,6 +147,23 @@ signing key is included; its default-path automatic generation is explained
 in the 7.1 audit.
 
 ## Maintenance tools
+
+[tools/kernel.ts](tools/kernel.ts) is the reusable debplus kernel preparation
+and explicit Debian-package builder. It exports immutable Git source to a new
+directory, applies declared ordered patches, merges/evaluates config fragments,
+and blocks building when requested fragment values are unfulfilled. It reuses
+the existing config diff/parser tool, supports `.xz` seeds, requires explicit
+package identities, and defaults to one build job. Run `node tools/kernel.ts
+--help`; [tests/tools/kernel.test.ts](tests/tools/kernel.test.ts) exercises its
+guards with tiny Git/patch/Make fixtures, not a Linux build.
+
+The [optional Surface layer](https://github.com/rektide/compfuzor/blob/main/doc/linux-surface/README.md)
+uses these same helpers in a self-contained deployment. Debplus remains the
+overall kernel effort; Surface is per-device hardware policy, not a change to
+this machine's default config or pinned `MAKE.ts`. No AMD hotfix, native-CPU
+tuning, or workstation compiler policy is imported automatically on laptops.
+The inspected Surface 7.3 stack targets stable v7.3.4, not this bundle's older
+7.3-rc5 pin; they must not be silently combined.
 
 The maintenance tools travel with the bundle as TypeScript and run directly
 executable directly (`./<tool>.ts` via its Node shebang; `node <tool>.ts`
@@ -374,7 +403,7 @@ cross-checks that no longer apply warn instead of failing. For example,
 against a tree checked out at `v7.3`: `DEBPLUS_PIN=v7.3 MAKE.ts` derives
 `KDEB_PKGVERSION=7.3.0-1`.
 
-[Package-recipe guard tests](tests/package-recipe/make-sh-guards.sh) exercise
+[Package-recipe guard tests](tests/package-recipe/make-ts-guards.sh) exercise
 revision, source-root, marker, and expected-hotfix checks with recording
 Git/Make stubs. They do not compile a kernel.
 

@@ -1,0 +1,184 @@
+---
+type: Guide
+title: Linux Surface as an optional debplus hardware layer
+description: Source and package playbooks, shared kernel tooling, per-laptop components, and activation boundaries.
+resource: /doc/linux-surface/README.md
+status: active
+modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
+sources:
+  - resource: opencode://ses_e29ea7a8bffeXbpW67JklWns6i
+    title: Research upstream components and implement source/package routes with shared debplus tooling
+  - resource: https://github.com/linux-surface/linux-surface/tree/ea852b4eff5ed641571e13766bda5bd9cf121983
+    title: Inspected patches/7.3/BASE, Surface config, package version, key, contrib and diagnostics
+  - resource: https://github.com/linux-surface/linux-surface/wiki/Installation-and-Setup
+    title: Read package instructions, libwacom warning, device caveats and activation requirements
+  - resource: https://github.com/linux-surface/linux-surface/wiki/Compiling-the-Kernel-from-Source
+    title: Read patch ordering and base-plus-Surface-fragment workflow
+  - resource: https://github.com/linux-surface/linux-surface/wiki/Utilities-and-Packages
+    title: Read control, libwacom, and detachment component roles
+  - resource: https://github.com/linux-surface/iptsd
+    title: Read userspace touch processing and udev-triggered daemon lifecycle
+  - resource: https://github.com/linux-surface/surface-control
+    title: Read CLI operations and source-build prerequisites
+---
+
+# Linux Surface / debplus
+
+**Debplus owns the overall custom-kernel effort; Surface is an optional hardware
+layer for selected systems.** Stock distro kernels remain the first option.
+Neither Surface deployment imports the workstation's AMDGPU hotfix or tuning.
+The actual Surface models and distributions have not yet been selected, so no
+machine-specific module, firmware, initramfs, or camera policy is guessed.
+
+## Two independent playbooks
+
+| Entry | What rendering does | Explicit next action |
+|---|---|---|
+| [linux-surface.src.pb](/linux-surface.src.pb) | Fetch pinned patch/config/tool repo, deploy portable helpers | Prepare a new kernel export, review, then build |
+| [linux-surface.repo.pb](/linux-surface.repo.pb) | Stage scoped APT source and selected package install scripts | Publish repository / install chosen packages |
+| [linux-config-debplus.src.pb](/linux-config-debplus.src.pb) | Preserve existing workstation material plus reusable helpers | Existing pinned recipe, or new generic preparation |
+
+There is no umbrella play that silently runs all three. The custom and prebuilt
+kernel routes are alternatives; userspace packages can accompany either.
+The source play fetches **linux-surface**, not the multi-gigabyte Linux kernel.
+
+```sh
+ansible-playbook -i 'localhost,' -c local linux-surface.src.pb
+```
+
+Default source bundle: `/usr/local/src/linux-surface`; upstream checkout via
+the standard deployment-local Git lane appears at `repo/`. This play selects
+that lane because the archive/jj lane accepts branches/tags, not this immutable
+commit ID; it does not change the global repository defaults. The
+[portable bundle guide](/files/linux-surface/README.md) has full source/config,
+prepare, audit, build and diagnostic commands. For staging with no fetch:
+
+```sh
+ansible-playbook -i 'localhost,' -c local linux-surface.src.pb \
+  -e REPO_BYPASS=True -e DIR="$PWD/.test-agent/linux-surface/source" \
+  -e ETCS_DIR="$PWD/.test-agent/linux-surface/etc"
+```
+
+Without `REPO_BYPASS`, the normal repository lane may fetch/update the selected
+Surface checkout. `DIR` alone does not redirect the framework's `/etc/opt`
+furniture; override `ETCS_DIR` too. Neither playbook creates kernel boot arguments
+or runs its generated bins by default. No new general kernel subsystem was
+introduced just for this hardware family.
+
+## What belongs on the laptop?
+
+Consult the upstream [device/feature matrix](https://github.com/linux-surface/linux-surface/wiki/Supported-Devices-and-Features)
+and that model's page, rather than treating “Surface” as one hardware target.
+
+| Component | Role / applicability | Support in this change |
+|---|---|---|
+| Kernel patches + Surface fragment | SAM, keyboard/battery/thermal devices, IPTS/ITHC, camera drivers, model fixes | Pinned source checkout and explicit custom preparation |
+| `linux-surface` | Upstream prebuilt Debian kernel metapackage | Opt-in package route, not needed for custom debplus packages |
+| `iptsd` | Userspace capacitive touch/pen processing for supported IPTS/ITHC devices; not all Go/older models need it | Opt-in package route; package udev integration starts instances |
+| `surface-control` (`surface`) | Query/control platform profile, supported dGPU and detach interfaces | Opt-in package route; `surface status` / `surface --help` on laptop |
+| `surface-dtx-daemon` | Detachment coordination and user notifications; upstream guide documents Book 2 | Opt-in package, only after checking actual model support |
+| `libwacom-surface` | Patched device identification / desktop rotation integration | **Excluded**: upstream warns of desktop removal on Ubuntu 26.04 and Debian testing/sid ([#2076](https://github.com/linux-surface/linux-surface/issues/2076)) |
+| `linux-surface-secureboot-mok` | Enroll upstream prebuilt kernel's signing key | Separately opt-in; not a signing solution for custom debplus |
+| Camera userspace / firmware | Model-dependent libcamera/IPU processing, sensor calibration/firmware | Guidance only; no blanket firmware extraction or camera installation |
+| Diagnostic collector | DMI, ACPI, SAM, config and device probes | Available in source checkout; explicit laptop-side run |
+| `contrib/` tweaks | Model-specific thermald/udev/power configuration | Preserved upstream, not installed wholesale |
+
+The existing [libcamera.src.pb](/libcamera.src.pb) selects Raspberry Pi pipelines;
+it is **not** a ready-made Surface camera recipe. Read upstream's
+[camera guide](https://github.com/linux-surface/linux-surface/wiki/Camera-Support)
+before choosing IPU generation, firmware and userspace. This change also does
+not install obsolete external SAM/IPTS module trees over current kernel drivers.
+[surface-dial.src.pb](/surface-dial.src.pb) is an unrelated Bluetooth accessory.
+
+## Package route: explicit, system-wide, amd64
+
+For Debian / Ubuntu amd64 only. No Arch/Fedora package support is implied.
+The helpers themselves are portable, but the patch bundle is not a claim of
+ARM/Surface RT/Qualcomm support. Do not use `USERMODE` to pretend system packages
+or device daemons are per-user.
+
+By default `SURFACE_PACKAGES` is empty: rendering stages repository setup only.
+Choose an allowlisted package list on the target laptop, for example:
+
+```sh
+ansible-playbook -i 'localhost,' -c local linux-surface.repo.pb \
+  -e '{"SURFACE_PACKAGES":["iptsd","surface-control"]}'
+# Review before running; package hooks may immediately start device daemons:
+sudo bash /etc/opt/linux-surface-packages/bin/install.sh
+```
+
+To use upstream's prebuilt kernel instead of a custom debplus package, explicitly
+include `linux-surface`. Add `surface-dtx-daemon` only for an applicable Book.
+For upstream Secure Boot enrollment, separately render/install with
+`SURFACE_PACKAGES: [linux-surface-secureboot-mok]` after reviewing the firmware
+and bootloader setup. That package can prompt and requires interactive
+MokManager confirmation on reboot. Its key does not sign our custom builds.
+The allowlist prevents accidentally applying upstream's hazardous libwacom
+recommendation; it does not guarantee package availability/dependencies on every
+distribution release. Review APT's proposed transaction before accepting it.
+
+The source is `https://pkg.surfacelinux.com/debian`, suite `release`, component
+`main`, architecture `amd64`. It uses the standard deb822 source subsystem and
+an immutable key URL; **Signed-By scopes trust to this source**, not global
+`trusted.gpg.d`. The inspected primary key fingerprint is
+`87DEFA4AB94A99A4C8C3112556C464BAAC421453`. Key rotation requires a deliberate
+pin update; this is not an automatically refreshed trust bootstrap. The source
+provides rolling candidates; packages themselves are not content-pinned here.
+
+For offline staging, override `DIR` and `ETCS_DIR` as above; `APT_BYPASS`,
+`PKGS_BYPASS`, and `BINS_RUN_BYPASS` already default true in the package play.
+Installation later uses the staged script's system paths; **scratch rendering
+is not a sandbox for running install.sh**. No install script was executed during
+implementation verification.
+
+## Shared tooling and policy boundaries
+
+[debplus tools/kernel.ts](/files/linux-config-debplus/tools/kernel.ts) implements
+immutable-source export, ordered patching, config layering/evaluation, required
+fragment audit, receipts and explicit `bindeb-pkg` builds. It reuses the existing
+[config parser/diff library](/files/linux-config-debplus/tools/diff-configs.ts).
+Both deployment bundles receive exactly those maintained files through FILES;
+there are no cross-machine absolute import paths or npm dependencies.
+
+The [Surface adapter](/files/linux-surface/tools/surface.ts) only selects and
+exports the pinned Surface stack and adds its fragment last. It checks
+`patches/<series>/BASE`, **not** Debian package-version metadata: this inspected
+snapshot's BASE is v7.3.4 while its packaging metadata says 7.3.3. It refuses to
+apply that stack to the workstation's older 7.3-rc5 source. Same-version checks
+are necessary, not proof all hunks apply; actual sequential application is the
+next gate. No claimed build or boot verification follows from a clean render.
+
+The existing workstation `MAKE.ts` remains unchanged: its 7.3-rc5 pin, AMDGPU
+dirty-file allowance, package identity, LLVM and workstation settings are not
+generalized into laptop defaults. The generic builder requires an explicit
+package version and local flavor, defaults to one build job, and records the
+chosen toolchain. Deployment of debplus still does not run either recipe.
+
+## Before installing or booting
+
+- Preserve a known-good distro kernel, external keyboard, and recovery route.
+- For encrypted root, read upstream's [disk encryption guidance](https://github.com/linux-surface/linux-surface/wiki/Disk-Encryption):
+  the exact model's keyboard/SAM modules must be in the **target initramfs**,
+  not merely available after root mounts. No universal module list is guessed.
+- Keep Secure Boot / BitLocker recovery keys and understand firmware changes.
+  Custom packages need your own signing chain; no private key is copied here.
+- Check DKMS modules, microcode and device firmware against the selected kernel.
+- Review package maintainer hooks: installation may update initramfs, boot menus
+  and daemon state, even though these playbooks do not invoke reboot/update-grub.
+- After a deliberate boot, verify `uname -r`, keyboard at unlock, battery/AC,
+  touch/pen, suspend/resume, thermal control, Wi-Fi, and any camera/detach needs.
+  A generic laptop or this development host cannot establish those results.
+
+## Verification
+
+Run the shared helper regression suite without compiling Linux:
+
+```sh
+node --test files/linux-config-debplus/tests/tools/kernel.test.ts
+```
+
+It uses tiny local Git, patch and Make fixtures: immutable revisions, donor
+preservation, patch ordering/failure, Kconfig request loss, tampering guards,
+compressed configs, toolchain and explicit package arguments. Surface integration
+and isolated deployment tests are under `tests/linux-surface/`. These checks
+are **not a real Surface kernel build or laptop hardware test**.
