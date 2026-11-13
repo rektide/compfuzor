@@ -5,7 +5,10 @@ description: Source-level audit of mbicz/bcm4752-init against donor's known UART
 resource: /doc/hardware/donor-gnss-followup0.glm53m.md
 status: draft
 generated: {by: 'model:zai-coding-plan/glm-5.3#max', at: '2026-11-13'}
+updated: {by: 'model:openai/gpt-6.1-sol#high', at: '2026-11-13'}
 sources:
+  - resource: opencode://ses_e29f7e142ffe5lfGLRhsvYDFC1
+    title: Integration review — distinguish patch candidates and protocol hypotheses from compatibility proof, preserve multiple bring-up unknowns, and prioritize the missing positioning engine
   - resource: opencode://ses_e29b2e0bbffeLnr8AlReExhwuf
     title: This session's continuation — bcm4752-init source audit, bounded static patch-table scan of donor's Windows GNSS stack, companion-file inventory, sufficiency analysis and staged route
   - resource: /doc/hardware/donor-sensors.glm53m.md
@@ -41,9 +44,10 @@ analysis found strong evidence that donor's own `BcmGnss.dll` contains the
 other missing ingredient: embedded BCM4752 RAM-patch record tables in a
 recognizable format. The remaining hard gap is the GLME→position engine.
 
-**Conditional sufficiency:** `bcm4752-init` + a patch extracted from donor's
-own DLL + donor's UART enumerated + (unknown until a Linux boot) donor's
-receiver actually powered ⇒ a receiver that streams GLME. That is
+**Candidate bring-up recipe:** `bcm4752-init` + a compatible patch selected from
+donor's DLL + a usable, correctly configured UART + validated receiver power/
+wake state may yield GLME streaming if the borrowed protocol matches donor's
+ROM. These conditions are not yet validated. Even successful streaming is
 "the radio is on", not "GPS works". For fixes you additionally need one of:
 a compatible vendor engine run in a chroot/container, or a from-scratch GLME
 client — the latter is the firmware-protocol expedition the parent asked me to
@@ -133,9 +137,9 @@ extractor's validated record semantics; no disassembly, no firmware written).
   GetBlockCRC,GetBlockCheckSum,GetBlockSize,SetNextBlock,HasMoreBlockToSend}`,
   source path `..\..\glmeaseng\gldinectrl\controller_sm\glmesrd_asicinit_patchloader.cpp`,
   build tag `make-ESW:://depot/client/core/rel/v19.13/propri…`, plus
-  `"Patch CRC Received(0x%X, 0x%lX)"` — which is almost certainly what
-  SPEC.md's unexplained per-piece 4-byte acknowledgement values are (per-block
-  CRCs the *receiver* computes; SPEC logged them without decoding).
+   `"Patch CRC Received(0x%X, 0x%lX)"` — a lead suggesting SPEC.md's unexplained
+   per-piece 4-byte acknowledgement values may be block CRCs. The exact call
+   path, checksum algorithm and relation to those bytes remain unverified.
 - **BRI boot-stage functions**: `bri_wait4patchload`,
   `bri_wait4patchblockload`, `bri_wait4patchbankswitch` — the SEC/BRI
   handshake lives in this Windows stack too.
@@ -153,22 +157,22 @@ extractor's validated record semantics; no disassembly, no firmware written).
     — a fourth patch region the precedent board's daemon never sent;
   - a partial/duplicate at `0x72fec8`; record data blobs sit nearby in
     `.data` around file `0x72d2a0–0x733f80`.
-- **No external firmware files on donor**: the only Broadcom location data on
-  disk is `C:\ProgramData\Broadcom\Location\lto2.dat` (100 KB long-term-orbit
+- **No external firmware files in the inspected GNSS locations**: the observed
+  Broadcom location data includes `C:\ProgramData\Broadcom\Location\lto2.dat` (100 KB long-term-orbit
   *assistance* data) and `ntpp.txt` (time assistance); the driver-store
   package adds only a CP210x USB-bridge variant (`BcmGnssGpioCp210x.dll`,
   `CP210xRuntime.dll`) for the INF's "ACPI USB hybrid" flavor, not donor's
   UART wiring.
 
-**What this does and does not establish.** It establishes, with structure and
-strings rather than file names, that donor's Windows engine carries BCM4752
-RAM-patch content for B1/B2/B3 revisions and the loader that selects and
-transmits it — the patch is *not* missing from the machine we own. It does
-**not** establish: which table Windows selects for donor's particular
+**What this does and does not establish.** Structure and strings identify
+embedded patch-table candidates and patch-loader/revision vocabulary in donor's
+Windows engine. This is much stronger than a filename-based hope, but mapping
+each table to a chip revision and proving its use still need code-path analysis.
+It does **not** establish: which table Windows selects for donor's particular
 receiver revision (B2 with or without the `0x6000` record — only observed
 behavior or disassembly of the selection path can tell); that the bytes are
-compatible with donor's chip ROM (patch/ROM versioning is exactly what the
-per-block CRC handshake gates); or that the Android-build container format
+compatible with donor's chip ROM (a matching checksum can establish transfer
+integrity without proving ROM compatibility); or that the Android-build container format
 extractor can be pointed at these tables as-is (the Windows tables live at
 different offsets and select by VA, so an extractor variant is needed —
 bounded work reusing the same format). Nothing was extracted into a usable
@@ -177,8 +181,9 @@ firmware image in this session, and nothing here should be read as one.
 A well-grounded next static slice, if wanted before any boot: disassemble the
 table-selection path (references to the `@…4752_B2/B3` build tags or
 `GlMeSrdAsicInitPatchLoader::Init`) in Ghidra/REA to learn the selection rule
-and confirm which table donor's own Windows runs — function-level, one
-sitting of work, no new apparatus beyond the existing setup. The bounded
+and identify the static selection conditions. Which branch actually runs may
+still require device revision evidence. This is a bounded function-level slice
+using the existing setup. The bounded
 negative in *this* scan (no external patch files) does not preclude other
 artifacts elsewhere.
 
@@ -191,7 +196,7 @@ artifacts elsewhere.
 | Flow control / modem lines | framing integrity at 921600 | unverified; precedent used CRTSCTS; `--modem-lines` exists | boot experiment, gated |
 | Power / wake / reset control | receiver alive | **unknown** — donor DSDT power methods are empty stubs, which establishes nothing about actual power architecture; no GPS rfkill node known | boot: rfkill inventory, GPIO pin `0x0202000E` purpose |
 | RAM patch | booting the receiver | strong embedded-table evidence in donor's `BcmGnss.dll` (§3); selection + compatibility unestablished | this session; next slice §3 |
-| Init tool | handshake + patch + mode switch | bcm4752-init reusable as-is for the no-power case; extractor variant needed for the Windows binary | audited commit `6b81adb` |
+| Init tool | handshake + patch + mode switch | candidate for reuse; no-power mode exists, but donor protocol/flow-control compatibility is untested; extractor variant needed | audited commit `6b81adb` |
 | GLME engine (fixes → NMEA) | **usable GPS** | **missing on Linux** — the decisive gap; options in §2 | — |
 | gpsd/geoclue | consuming NMEA | trivially available once NMEA exists | — |
 | Antenna / sky view / testing consent | validation | unknown antenna quality (tablet internals); position capture is a deliberate privacy decision | human |
@@ -204,17 +209,18 @@ artifacts elsewhere.
   for unsolicited NMEA. Falsifier-free: silence is *expected* per §2 and
   proves nothing either way.
 - **Stage 1 — firmware candidate** (mostly done this session): embedded
-  tables confirmed; optionally add the bounded selection-rule disassembly
+  table candidates located; add the bounded selection-rule disassembly
   slice (§3). Output: a named table choice with its evidence.
 - **Stage 2 — first authorized active test**: extract the chosen table into
   the `BCM4752PATCH` container (extractor variant, reviewed), run
   `bcm4752-init --tty <UA00> --patch <container> --no-power --hold 2000`
   (or with power handling if Stage 0 revealed a control). **Success is
-  crisply defined**: autobaud echo, four per-piece acknowledgements, GLME
-  handshake frame. **Falsifiers**: total silence ⇒ power path; ack mismatch
-  ⇒ wrong table/revision; framing garbage ⇒ baud/flow-control. Code reuse is
-  high — the daemon itself likely runs unmodified; the new code is the
-  extractor variant and possibly a baud/CRTSCTS tweak.
+  crisply defined**: the expected autobaud echo, reviewed per-piece responses
+  for the selected layout, and GLME handshake frame. **Stop conditions**:
+  silence, unexpected acknowledgement or malformed framing. These do not each
+  identify a unique cause: check power/wake, port ownership, baud/flow control,
+  protocol and patch/ROM selection rather than diagnosing from one symptom.
+  Code reuse looks promising, but required donor adaptations remain untested.
 - **Stage 3 — the engine decision (the real fork)**: GLME frames in hand,
   choose between vendor-daemon-in-chroot evaluation, a GLME client
   expedition, or parking at "receiver proven alive". Until Stage 3 yields
@@ -223,11 +229,12 @@ artifacts elsewhere.
 - **Stage 4 — optional hardening**: packaging, a `gnss-bcm4752` mainline
   conversation, power/wake integration.
 
-**The one uncertainty that blocks source→first-test** is donor's receiver
-power state under Linux: everything else in Stage 2 can be prepared offline
-today. Complexity in words: Stage 2 is a small delta on an already-verified
-tool; Stage 3 is the dominant risk and effort, bounded only by the engine
-choice made there. No time estimates.
+**First-test blockers** include donor's power/wake state, usable UART and flow
+control, patch selection, and ROM/protocol compatibility. Some preparation can
+be done offline, but a source audit does not settle those hardware questions.
+The positioning engine is the dominant gap for the user's actual goal. An
+offline feasibility check of the engine options can precede Stage 2, avoiding
+firmware bring-up work that only reaches measurements with no path to fixes.
 
 ## Scoped uncertainty
 
