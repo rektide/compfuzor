@@ -5,7 +5,10 @@ description: Windows software stack and SABI transport evidence for the SM-W727 
 resource: /doc/power/battery-discovery0.glm53m.md
 status: draft
 generated: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-13}
+updated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
 sources:
+  - resource: opencode://ses_e29f7e142ffe5lfGLRhsvYDFC1
+    title: Link the subsequent manual Windows validation and observed extended setter, preserving the original read-only discovery as historical evidence
   - resource: opencode://ses_e2cb915c6ffeMmGBmMgypLiDXQ
     title: Read-only donor inventory of Samsung power software, staged-binary static analysis, kernel-source comparison, and this handoff
   - resource: file:///usr/local/src/linux/drivers/platform/x86/samsung-laptop.c
@@ -21,6 +24,17 @@ sources:
 ---
 
 # Donor battery charge-cap discovery
+
+## Follow-up — manual Windows validation
+
+The [current battery account](./donor-battery.md) supersedes this discovery's
+command guesses: manual 85%/100% toggles were observed at the WMI provider
+boundary, using selector `0x0065`, prefix `82 cc dd`, and value `55`/`00`.
+Donor's DSDT independently confirms the WMI-to-firmware route. The original
+read-only session below is preserved; its "no commands issued" and open-command
+statements describe that earlier session, not the subsequent human-driven tests.
+The related [pen investigation](../input/donor-pen.md) found a Windows software
+pressure filter rather than a firmware setting.
 
 ## Outcome and boundary
 
@@ -374,4 +388,3 @@ Samsung/oem EC features:
   P04HAE) — its driver-inventory outputs corroborate this doc's platform
   facts. The audio report owns amplifier evidence; this report owns
   battery/power.
-

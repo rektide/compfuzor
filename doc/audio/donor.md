@@ -10,7 +10,7 @@ sources:
   - resource: opencode://ses_e2cc28655ffeG4VH3o6rSZ2Ppt
     title: Inventory donor over SSH, verify debugging tools and direct Ghidra 12.2 on both hosts, preserve the analyzed project, and distinguish candidate fixes from tested behavior
   - resource: opencode://ses_e29f7e142ffe5lfGLRhsvYDFC1
-    title: Clarify amplifier targets, identify the stock-kernel userspace test interface, and map a prospective donor fixup into Realtek initialization and playback lifecycle hooks
+    title: Clarify amplifier targets and Linux fixup hooks, then connect the separate Windows battery/pen observation work without implying kernel HDA access
   - resource: https://github.com/morluto/rea/issues/3626
     title: Proposed driver-aware REA analysis, not an implemented prerequisite
   - resource: https://github.com/svnscha/mcp-windbg
@@ -293,7 +293,11 @@ or playback integration. Older kernel trees keep this family of code in
 
 ## Related discovery
 
-The [battery charge-cap handoff](/doc/power/battery-discovery0.glm53m.md) applies
-the same identity-first investigation to donor's persistent 85% setting. It
-follows Samsung UI/service/firmware transports rather than the audio codec and
-keeps protocol candidates separate from confirmed charge-control commands.
+The [current battery account](/doc/power/donor-battery.md) follows manual Windows
+85%/100% toggles through a captured WMI request and independently recovered ACPI
+route. The [earlier discovery](/doc/power/battery-discovery0.glm53m.md) preserves
+the initial unverified candidates. The [pen investigation](/doc/input/donor-pen.md)
+instead resolves sensitivity changes to a Windows pressure-remapping filter.
+The [shared observation tools](/files/donor-controls/README.md) advance targeted
+user-mode WMI/HID debugging; they do not provide kernel HDA access or change this
+audio investigation's untested Linux boundary.
