@@ -125,7 +125,7 @@ FLATC_VERSION: 25
 # Loose major pin (NODEJS_VERSION et al style); the mise core java backend
 # resolves it to the latest matching JDK. Vendor prefix required: bare majors
 # resolve to an arbitrary vendor's build. JAVA: True subsystems route here.
-JAVA_VERSION: temurin-25
+JAVA_VERSION: temurin-26
 
 DIRSET:
   - opt
@@ -491,17 +491,61 @@ SUBSYSTEM:
   # JAVA: True -- JVM runtimes resolve through mise, not apt. Contrib routes
   # into MISE_VERSIONS (mise.toml), never TOOL_VERSIONS: the mise core java
   # backend (core:java) is the only wired lane and its versions are vendor-
-  # prefixed (temurin-25). The version spec resolves through JAVA_VERSION
-  # like NODEJS_VERSION et al; `true` means "the house pin". No build bin:
-  # build-mise.sh installs the JDK, and consumers reach `java` through mise
-  # (shims in the run lane; `mise x --` from wrappers, cwd-pinned by the
-  # deployment's mise.toml). A playbook-level MISE_VERSIONS entry for java
-  # overrides the contrib pin; JAVA_BYPASS disarms the routing.
+  # prefixed (temurin-26). The version spec resolves through JAVA_VERSION
+  # like NODEJS_VERSION et al; `true` means "the house pin". build-mise.sh
+  # installs the JDK and links the deployment pin into the repo; build-java.sh
+  # then resolves JAVA_HOME from the repo cwd (gradle/maven wrappers prefer
+  # JAVA_HOME over PATH java, so an inherited JAVA_HOME would silently pick
+  # the wrong JDK) and runs the build: JAVA_BUILD_COMMAND supplies the whole
+  # body verbatim (PYTHON_BUILD_COMMAND-style); otherwise gradlew/mvnw/mvn
+  # auto-detect with JAVA_GRADLE_TASKS/JAVA_MAVEN_GOALS runtime knobs.
+  # Runtime wrappers stay `mise x --` (processing-java precedent), cwd-pinned
+  # by the deployment's mise.toml. A playbook-level MISE_VERSIONS entry for
+  # java overrides the contrib pin; JAVA_BYPASS disarms the routing.
   java:
     requested: "{{ JAVA is deftruthy }}"
     contrib:
       MISE_VERSIONS:
         java: true
+      BINS:
+        - name: build-java.sh
+          bypass: ["BUILD", "JAVA"]
+          run: "{{ BUILD_RUN_BYPASS is not deftruthy and BINS_RUN_BYPASS is not deftruthy }}"
+          basedir: repo
+          generated: |
+            {{ JAVA_COMMENT | join2(prefix='# ') }}
+            # The JDK is mise-pinned: build-mise.sh linked this deployment's
+            # mise.toml into the repo, so resolving from the repo cwd selects
+            # the pin, not whatever JAVA_HOME the caller carries. Install on
+            # demand so a standalone re-run of this bin is self-sufficient.
+            _cf_java_mise="$(command -v mise || true)"
+            [ -n "$_cf_java_mise" ] || _cf_java_mise="${HOME}/.local/bin/mise"
+            [ -x "$_cf_java_mise" ] || { echo "build-java: mise not found (JDK is mise-pinned; see mise.opt.pb)" >&2; exit 1; }
+            "$_cf_java_mise" where java >/dev/null 2>&1 || "$_cf_java_mise" install
+            JAVA_HOME="$("$_cf_java_mise" where java)"
+            export JAVA_HOME
+            export PATH="${JAVA_HOME}/bin:${PATH}"
+            {% if JAVA_BUILD_COMMAND is defined %}
+            {{ JAVA_BUILD_COMMAND }}
+            {% else %}
+            if [ -x ./gradlew ]; then
+                ./gradlew ${JAVA_GRADLE_ARGS:-} ${JAVA_GRADLE_TASKS:-assemble}
+            elif [ -x ./mvnw ]; then
+                ./mvnw ${JAVA_MAVEN_ARGS:-} ${JAVA_MAVEN_GOALS:-package}
+            elif [ -f pom.xml ] && command -v mvn >/dev/null 2>&1; then
+                mvn ${JAVA_MAVEN_ARGS:-} ${JAVA_MAVEN_GOALS:-package}
+            else
+                echo "build-java: no ./gradlew, ./mvnw, or pom.xml in $(pwd); declare JAVA_BUILD_COMMAND" >&2
+                exit 1
+            fi
+            {% endif %}
+      ENV: >-
+        {{ {} | combine_iff({
+          'JAVA_GRADLE_TASKS': JAVA_GRADLE_TASKS,
+          'JAVA_GRADLE_ARGS': JAVA_GRADLE_ARGS,
+          'JAVA_MAVEN_GOALS': JAVA_MAVEN_GOALS,
+          'JAVA_MAVEN_ARGS': JAVA_MAVEN_ARGS
+        }) }}
 
   # Native udev rules retain deliberately numbered names. Task-scoped
   # compilation; LINKS publication and explicit reload/retrigger are separate.

@@ -1,9 +1,11 @@
 ---
-# Mirrors gen_python.tasks: merge the java subsystem's MISE_VERSIONS contrib
-# into the global artifact before gen_tool_versions synthesizes build-mise.sh.
-# The contrib carries only the java pin (java: true -> JAVA_VERSION); the
-# subsystem has no bins of its own.
+# Mirrors gen_rust.tasks: merge the java subsystem's MISE_VERSIONS contrib
+# into the global artifact before gen_tool_versions synthesizes build-mise.sh,
+# and its BINS/ENV contribs before bins/env generation. build-java.sh is the
+# lane's build seat (JDK resolution + JAVA_BUILD_COMMAND/auto-detect).
 - name: "Compfuzor: synthesize java subsystem artifacts"
   set_fact:
     MISE_VERSIONS: "{{ lookup('merge_subsys', id='java', contrib='MISE_VERSIONS') }}"
+    BINS: "{{ lookup('merge_subsys', id='java', contrib='BINS') }}"
+    ENV: "{{ lookup('merge_subsys', id='java', contrib='ENV') }}"
   when: lookup('subsys', id='java', get='active', default=false) | bool
