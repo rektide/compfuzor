@@ -155,6 +155,10 @@ as receipts rather than being silently replaced.
 
 ## Related investigations
 
+- [Sensors and GNSS](../../doc/hardware/donor-sensors.glm53m.md): reuse of the
+  exported ACPI tables plus read-only Windows enumeration to scope Linux
+  support for the SX9310 proximity, K2HH accelerometer, BH1733 light sensor,
+  and BCM4752 GNSS.
 - [Battery](../../doc/power/donor-battery.md): firmware-facing setter observed,
   Linux implementation and a getter still pending.
 - [Pen](../../doc/input/donor-pen.md): feature report is consumed by a Windows
