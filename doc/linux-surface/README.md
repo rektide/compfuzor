@@ -354,19 +354,29 @@ The same session subsequently verified the new source workflow:
   also corrects upstream's historical `Arp` → `Apr` changelog typo, which current
   debhelper rejects. Outputs/receipt are in
   `.test-agent/linux-surface/dtx-build3/surface-dtx-daemon/`.
-- IPTSD's source/packaging patches apply, but its actual package build is
-  **blocked by missing `libcairomm-1.0-dev` on this host**. Dependency checking
-  correctly stops before compilation; no success receipt is claimed. The failed
-  attempt is retained at `.test-agent/linux-surface/iptsd-build/`.
+- IPTSD's source/packaging patches apply, but its actual package build was
+  initially **blocked by missing `libcairomm-1.0-dev` on this host**. Dependency
+  checking correctly stopped before compilation; no success receipt was claimed.
+  The failed attempt is retained at `.test-agent/linux-surface/iptsd-build/`.
+  Resolved 2026-11-16: `libcairomm-1.0-dev` (1.14.6-1) was installed locally —
+  it had been declared in the playbook's `SURFACE_BUILD_DEPENDENCIES` and the
+  staged `install-apt.sh` all along — and a fresh
+  **`iptsd_3.1.1-1+compfuzor.9c7a55462f2b_amd64.deb`** built successfully
+  (`.test-agent/linux-surface/iptsd-build2/iptsd/`). All three components now
+  have real source-built packages. The extracted package's `iptsd --help` runs
+  without installation; it also carries the full upstream payload (udev rules,
+  systemd units, plot/show tools). An interactive root aptitude session held the
+  apt lock during the first attempt; it was left untouched and was gone after
+  the restart.
 +- A `local` run-in-place lane was added after that: `userspace.ts local` exports
 +  the same pinned sources and builds native binaries (cargo for the Rust tools,
 +  meson/ninja for iptsd with visualization tools and service/udev install pieces
 +  disabled) with no `.deb` and no dpkg involvement. Real local builds of all
 +  three components were run; their outputs and `local-receipt.json` files are
-+  under `.test-agent/linux-surface/local-*/`. This lane needs no
-+  `libcairomm-1.0-dev`, so iptsd builds locally on this machine even while its
-+  Debian packaging lane stays dependency-blocked. The first iptsd local attempt
-+  (`local-iptsd/`) recorded a real GCC 14 + fmt 12 + LTO
++  under `.test-agent/linux-surface/local-*/`. This lane needed no
++  `libcairomm-1.0-dev`, so iptsd built locally even while its Debian packaging
++  lane was dependency-blocked (both lanes are unblocked now). The first iptsd
++  local attempt (`local-iptsd/`) recorded a real GCC 14 + fmt 12 + LTO
 +  `-Werror=stringop-overflow` failure; the lane now prefers clang like
 +  upstream's own build, and the clang attempt (`local-iptsd-clang/`) is the
 +  current verification. Binaries were smoke-run with `--help` only; no daemon

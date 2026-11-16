@@ -61,8 +61,8 @@ Without clang it retries with LTO and warnings-as-errors disabled, and the
 receipt records which compiler was used. iptsd builds with
 `--wrap-mode=forcefallback` and the plot/show visualization tools plus
 service/udev install pieces disabled, so `libcairomm-1.0-dev` and SDL
-development packages are **not** needed — this is the lane that works on a
-machine where the `.deb` build is still blocked by that missing package. Meson
+development packages are **not** needed for this lane (the `.deb` lane does
+declare and need `libcairomm-1.0-dev` for the packaged plot/show tools). Meson
 wraps (CLI11, eigen, fmt, inih, gsl, spdlog) and Cargo crates are downloaded
 during the explicit build. Each component's `local-receipt.json` records the
 produced binaries and their hashes; the carried packaging patches are applied
