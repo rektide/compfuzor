@@ -532,6 +532,11 @@ SUBSYSTEM:
                 ./gradlew ${JAVA_GRADLE_ARGS:-} ${JAVA_GRADLE_TASKS:-assemble}
             elif [ -x ./mvnw ]; then
                 ./mvnw ${JAVA_MAVEN_ARGS:-} ${JAVA_MAVEN_GOALS:-package}
+            elif [ -f build.gradle ] && command -v gradle >/dev/null 2>&1; then
+                # Wrapper-less gradle projects (e.g. Ghidra extensions): the
+                # JDK is already pinned above; gradle itself resolves through
+                # mise when the deployment pins it via MISE_VERSIONS.
+                gradle ${JAVA_GRADLE_ARGS:-} ${JAVA_GRADLE_TASKS:-assemble}
             elif [ -f pom.xml ] && command -v mvn >/dev/null 2>&1; then
                 mvn ${JAVA_MAVEN_ARGS:-} ${JAVA_MAVEN_GOALS:-package}
             else
