@@ -75,7 +75,7 @@ def test_shared_include_and_canonical_payloads(rendered):
     assert not list(extra.rglob("fstab.options.json"))
     assert not list(extra.rglob("*fstab-options.sh"))
     for tier in ("desktop", "desktop-tree"):
-        assert "compress-etc-fstab" not in (etc / f"provision/debos-{tier}").read_text()
+        assert "compress-etc-fstab" not in (etc / f"provision/mkosi-{tier}").read_text()
     desktop_root = (etc / "mkosi.images/desktop/mkosi.repart/50-root.conf").read_text()
     assert "CopyFiles=/:/" in desktop_root
     assert "Subvolumes=" not in desktop_root

@@ -52,7 +52,8 @@ Recreation changes sizing, rather than correcting an obsolete Btrfs feature set.
 ## Source artifacts and retained replication parents
 
 The provisioned source is
-`/usr/local/src/mkosi-git/var/output/debos-desktop-tree`, built November 11.
+`/usr/local/src/mkosi-git/var/output/mkosi-desktop-tree` (renamed from
+`debos-desktop-tree` 2026-11-16), built November 11.
 Its UKI is `boot/EFI/Linux/debian-7.2.15+deb14-amd64.efi`, **250,805,760 bytes**.
 **Correction:** the tree's `/efi` is populated, and `boot/loader/entries.srel`
 exists. Unprivileged directory walking silently skipped permission-protected

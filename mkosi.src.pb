@@ -26,7 +26,7 @@
     ENV:
       scratchsize: "{{scratchsize|default()}}"
       INSTANCE: git
-      hostname: "{{hostname|default('debos')}}"
+      hostname: "{{hostname|default('mkosi')}}"
       user: "{{user|default(ansible_user_id)}}"
       password: "{{password|default('CHANGE_OR_ELSE')}}"
     MKOSI_PKGS: []
@@ -92,7 +92,7 @@
       - WORKSTATION
     # Desktop tier: the console base plus modern KDE (g-maintained sets)
     # and Wayland. umbriel (wlroots compositor) + vicinae (launcher) are
-    # SOURCE builds provisioned in-machine via etc/provision/debos-desktop,
+    # SOURCE builds provisioned in-machine via etc/provision/mkosi-desktop,
     # not pkgsets. Rendered into mkosi.images/desktop.
     DESKTOP_PKGSETS:
       - BASE
@@ -368,7 +368,7 @@
         content: |
           [Output]
           Format=directory
-          Output=debos-console
+          Output=mkosi-console
           [Content]
           # Console login parity with the disk flavor (subimages don't see
           # main-config/CLI settings).
@@ -408,14 +408,14 @@
       - name: ansible-machines.ini
         content: |
           # Machines built by image.sh, installed via machine-install.
-          [debos-machines]
-          debos-console ansible_user=root
+          [mkosi-machines]
+          mkosi-console ansible_user=root
       # Data-driven provisioning: which playbooks each machine gets.
       # machine-install-provision reads etc/provision/<machine> (CLI args
       # still win; missing file falls back to historical defaults). One
       # playbook per line, # comments. Tiers declare their own provisioning
       # here instead of the bin carrying the knowledge.
-      - name: provision/debos-console
+      - name: provision/mkosi-console
         content: |
           # Provisioning for the console tier machine (mkosi.images/console).
           # mise-languages: node/rust as mise declarations (same model as
@@ -423,7 +423,7 @@
           mise.opt.pb
           mise-languages.etc.pb
           zim.opt.pb
-      - name: provision/debos-desktop
+      - name: provision/mkosi-desktop
         content: |
           # Provisioning for the desktop tier machine (mkosi.images/desktop):
           # house user setups + the Wayland source stack, built in-machine
@@ -484,7 +484,7 @@
       # Tree-model twin of the above: identical playbook chain, addressed
       # at the directory output (provision resolves var/output/<name>/ as
       # a directory target). Keep both lists in lockstep.
-      - name: provision/debos-desktop-tree
+      - name: provision/mkosi-desktop-tree
         content: |
           mise.opt.pb
           mise-languages.etc.pb
@@ -520,7 +520,7 @@
           Include=../../mkosi.toolkit
           [Output]
           Format=disk
-          Output=debos-desktop
+          Output=mkosi-desktop
           # Disk sizing: NO OutputSize -- repart accounts CopyFiles content
           # UNCOMPRESSED (the build tree is ~17G apparent even though the
           # host's compressed btrfs shows ~7G), so a pinned 12G disk can
@@ -623,7 +623,7 @@
           Include=../../mkosi.toolkit
           [Output]
           Format=directory
-          Output=debos-desktop-tree
+          Output=mkosi-desktop-tree
           [Content]
           Bootable=yes
           RootPassword={{ENV.password}}
@@ -1107,10 +1107,10 @@
       supplies the loader — Debian splits it out of the systemd package).
       Write the raw straight to a stick and boot it under UEFI:
 
-          sudo dd if=var/output/debos-desktop.raw of=/dev/sdX bs=4M conv=fsync status=progress
+          sudo dd if=var/output/mkosi-desktop.raw of=/dev/sdX bs=4M conv=fsync status=progress
 
       Sanity-check the ESP first if you like: `sudo systemd-dissect
-      --mount --mkdir var/output/debos-desktop.raw /mnt/x` then look for
+      --mount --mkdir var/output/mkosi-desktop.raw /mnt/x` then look for
       `EFI/Linux/*.efi` (UKIs) and `loader/` (systemd-boot). Root grows
       into the stick's leftover space on first boot only for the kit layout
       (`GrowFileSystem=yes`); the desktop tier's built-in defs size root to
@@ -1138,7 +1138,7 @@
 
       So the `console` subimage builds `Format=directory` (unprivileged — no
       repart/loops) and installs with
-      `sudo bin/machine-install.ts debos-console var/output/debos-console`;
+      `sudo bin/machine-install.ts mkosi-console var/output/mkosi-console`;
       scopes are progressive (subvolume + directory now; raw-gpt/oci/tar
       planned). Keep `disk` flavor only when bare metal (GPT/UKI/swap) is
       actually wanted — its contents can never donate extents to the host fs.

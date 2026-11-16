@@ -28,7 +28,7 @@
 #
 #   --name      per-target label under var/replication/ (host-side marker home)
 #   --target    mounted btrfs TOP LEVEL (subvolid=5) of the target fs
-#   --source    built tree (default: <kit>/var/output/debos-desktop-tree)
+#   --source    built tree (default: <kit>/var/output/mkosi-desktop-tree)
 #   --seed      adopt an existing same-named RO pair (host
 #               var/replication/<name>/<snapshot> + target
 #               replication/<snapshot>, received_uuid must match) as the
@@ -45,7 +45,7 @@ KIT=$(cd -- "$(dirname -- "$0")/.." && pwd)
 # repo checkout (files/mkosi/) vs installed kit (bin/)
 [ -d "$KIT/var" ] || KIT=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 
-NAME= TARGET= SOURCE=$KIT/var/output/debos-desktop-tree DATE= SEED= CONFIG_FROM= FLIP=1
+NAME= TARGET= SOURCE=$KIT/var/output/mkosi-desktop-tree DATE= SEED= CONFIG_FROM= FLIP=1
 while [ $# -gt 0 ]; do
   case $1 in
     --no-flip) FLIP=0; shift; continue ;;

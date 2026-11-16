@@ -97,7 +97,7 @@ R=/opt/repart-main/bin/repart
 sudo "$R" btrfs-prepare /mnt/target-top 20261105 --arch amd64
 # Populate that slot, or create it directly if preparation was skipped.
 sudo "$R" btrfs-install /mnt/target-top 20261105 --arch amd64 \
-  --from /usr/local/src/mkosi-git/var/output/debos-desktop-tree
+  --from /usr/local/src/mkosi-git/var/output/mkosi-desktop-tree
 "$R" btrfs-subvols /mnt/target-top --arch amd64
 ```
 

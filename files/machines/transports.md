@@ -1,8 +1,8 @@
 # transports — how we run ansible against machines
 
 One machine, three faces. Running example throughout: the machine image
-`debos-console`, petname `amber-axolotl`, record
-`machines.d/debos-console`.
+`mkosi-console`, petname `amber-axolotl`, record
+`machines.d/mkosi-console`.
 
 ## live: SSH by petname
 
@@ -11,7 +11,7 @@ One machine, three faces. Running example throughout: the machine image
 
 - The `[machines]` inventory group sets `ansible_host` to the MACHINED
   name; it resolves via nss-mymachines (nsswitch `mymachines`) only WHILE
-  the machine runs. `machinectl start debos-console` first.
+  the machine runs. `machinectl start mkosi-console` first.
 - This host has NO default ssh identities usable for machines: a naive
   `~/.ssh/*.pub` glob once grabbed an agent-guarded key. Always pass the
   key explicitly (`-e ansible_ssh_private_key_file=...`, or
@@ -32,7 +32,7 @@ One machine, three faces. Running example throughout: the machine image
 
 ## provisioning: machine-install-provision
 
-    bin/machine-install-provision debos-console [playbook.pb ...]
+    bin/machine-install-provision mkosi-console [playbook.pb ...]
 
 (from mkosi.src.pb's `bin/`, run in the mkosi-git dir.) nspawn
 direct-exec, no boot: the compfuzor checkout bind-mounts read-only at
@@ -67,12 +67,14 @@ Non-machined systems: hand-maintain
 `/opt/machines-main/etc/systems.conf` (one ansible inventory line each);
 render copies the lines verbatim into the `[systems]` group.
 
-## what is debos-console
+## what is mkosi-console (historically debos-console)
 
 The console-tier machine built by `mkosi.src.pb` (`bin/image.sh
 console`, `mkosi.images/console`): a headless mid tier — dev, container
 runtimes, cli media/audio; no graphical environment, no virt daemons, no
 database — 384 packages on forky/sid. Delivered btrfs-natively as a
-SUBVOLUME in `/var/lib/machines/debos-console` (`machine-install.ts`).
-The name is mkosi's Output naming: project/host `debos` + tier
-`console`.
+SUBVOLUME in `/var/lib/machines/mkosi-console` (`machine-install.ts`).
+The name is mkosi's Output naming: builder `mkosi` + tier `console`.
+Outputs were renamed debos-* → mkosi-* on 2026-11-16 (the debos name was
+carryover from this line's earlier debos-built era; a machine installed
+under the old name keeps it until deliberately recreated).
