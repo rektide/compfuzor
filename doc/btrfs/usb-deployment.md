@@ -313,3 +313,6 @@ guest even though its bootloader and `kernel-install` are present.
 - [Mounted slot toolkit](/files/repart/README.md): writable snapshots can be
   installed with its completion records; successful transfer alone is not boot
   evidence.
+- [Kernel/ESP coordination brief](/design/mkosi-kernel-sync/brief0.glm53m.md):
+  commissioned follow-up for pairing boot-artifact delivery with root-slot
+  flips — the gap this receipt's final state leaves open.
