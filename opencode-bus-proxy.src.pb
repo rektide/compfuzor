@@ -178,8 +178,9 @@
       service — but install-user.sh enables units with `--now`, so a
       STOPPED unit is started at install time.
 
-      Opt in to ordinary native discovery (not a shell wrapper) by running
-      this and opencode.src.pb with `-e OPENCODE_BUS_PROXY_DISCOVERY=true`.
+      Native discovery (not a shell wrapper) defaults on via
+      vars/opencode.yaml; render both playbooks bare, or opt out per
+      render with `-e OPENCODE_BUS_PROXY_DISCOVERY=false`.
       Only the configured OPENCODE_DISCOVERY_FILE is contributed; no file
       is written by the playbook. The account's own origin started with
       `--publish` creates its native record; no record-init command or separate

@@ -616,8 +616,9 @@
       metadata only. Each account's own server/proxy pair publishes into its
       own native discovery slot.
 
-      Native proxy discovery is opt-in: run both this playbook and
-      opencode-bus-proxy.src.pb with `-e OPENCODE_BUS_PROXY_DISCOVERY=true`.
+      Native discovery defaults on via vars/opencode.yaml; render both
+      playbooks bare (or opt out per render with
+      `-e OPENCODE_BUS_PROXY_DISCOVERY=false`).
       Selective event delivery is a separate client-side opt-in: render with
       `-e OPENCODE_BUS_PROXY_SESSION_STREAMING=true` to contribute
       `experimental.session_streaming: true` to the managed cli config

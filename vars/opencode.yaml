@@ -17,10 +17,12 @@ OPENCODE_PRIMARY_PORT: 49373
 OPENCODE_BUS_PROXY_PORT: 49372
 # Per-account source shared by the origin and proxy LoadCredential directives.
 OPENCODE_PRIMARY_PASSWORDS_DIR: "{{ansible_user_dir}}/.config/opencode/secrets"
-# Opt-in affects generated configuration only; neither playbook activates it.
+# Discovery defaults ON for this stack (bare renders keep the contribution
+# env; a bare render previously regressed a discovery-on deployment silently).
+# Opt out per render with `-e OPENCODE_BUS_PROXY_DISCOVERY=false`.
 # New server-reg publishers use OPENCODE_PROXY_URL natively. On an older
 # publisher explicitly select stomp to reapply proxy routing after each write.
-OPENCODE_BUS_PROXY_DISCOVERY: false
+OPENCODE_BUS_PROXY_DISCOVERY: true
 OPENCODE_BUS_PROXY_SERVICE_MODE: cooperate
 # Client-side selective delivery switch: contributes
 # experimental.session_streaming to the managed cli config (opencode.src.pb
