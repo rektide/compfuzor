@@ -29,7 +29,8 @@
     RUST: True
     RUST_ALL: True
     # atuin's Cargo.toml declares rust-version = "1.98.0"; pin to match so
-    # asdf/mise doesn't float below MSRV chasing the global RUST_VERSION: 1.
+    # asdf/mise doesn't float below MSRV chasing the global RUST_VERSION
+    # (nightly).
     TOOL_VERSIONS:
       rust: "1.98.0"
     # Daemon env, provided the compfuzor way: ENV keys land in {{DIR}}/env and

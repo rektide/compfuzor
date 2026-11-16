@@ -3,6 +3,9 @@
 # executed during the Ansible render. build-mise.sh handles them at build time.
 # The bin is first in the raw BINS run lane; phase: packages likewise puts it
 # ahead of main-phase build-nodejs/build-rust in the build.sh compositor.
+# mise.toml specs stringify before to_json: loose int stubs (NODEJS_VERSION: 26
+# style) would render bare TOML integers, which mise rejects ("expected tool
+# list"). The .tool-versions branch needs no quoting (asdf lines are bare).
 - name: "Compfuzor: synthesize version-manager build step"
   set_fact:
     BINS: "{{ [_build_mise_bin] | merge_list(BINS, preset='bins_generated', resolve=True) }}"
@@ -16,7 +19,7 @@
       {% if _mise_active %}
       [tools]
       {% for target, version in _mise_tools.items() %}
-      {{ target }} = {{ (version if version != True else (lookup('vars', target | upper + '_VERSION') | default('latest'))) | to_json }}
+      {{ target }} = {{ (version if version != True else (lookup('vars', target | upper + '_VERSION') | default('latest'))) | string | to_json }}
       {% endfor %}
       {% else %}
       {% for target, version in _tool_versions.items() %}

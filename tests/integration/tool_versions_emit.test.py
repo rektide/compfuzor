@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -72,6 +73,17 @@ def test_tool_versions_emit_build_step_only() -> None:
             assert "mise install" in payload["bins"][0]["generated"]
             build = next(bin for bin in payload["composers"] if bin["name"] == "build.sh")
             assert build["run_all"] == ["build-mise.sh", "build-nodejs.sh"]
+
+        # Loose int specs (NODEJS_VERSION: 26 style) must land in the mise.toml
+        # pin as quoted strings: bare TOML integers are a mise parse error
+        # ("invalid type: integer, expected tool list").
+        int_spec_case = tmp / "int-spec"
+        int_spec_case.mkdir()
+        payload = run_gen(int_spec_case, {"MISE_VERSIONS": {"nodejs": 26}})
+        script = payload["bins"][0]["generated"]
+        encoded = script.split("printf '%s' '", 1)[1].split("' | base64", 1)[0]
+        pin = base64.b64decode(encoded).decode()
+        assert 'nodejs = "26"' in pin
 
 
 if __name__ == "__main__":

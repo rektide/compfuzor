@@ -117,7 +117,7 @@ NODEJS_VERSION: 26
 PNPM_VERSION: 12
 BUN_VERSION: 1
 GO_VERSION: 1
-RUST_VERSION: 1
+RUST_VERSION: nightly # moving tag, not a loose major: the house builds rust on nightly
 PYTHON_VERSION: 3
 YARN_VERSION: 4
 BAZEL_VERSION: 8

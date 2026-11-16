@@ -30,12 +30,11 @@
 # (~/src/kubeless/work/schedule) — that sibling checkout must exist. The
 # tracked Cargo.lock gets --locked by build-rust.sh's default.
 #
-# MISE_VERSIONS pins rust explicitly: the rust contrib's `rust: true` resolves
-# through the house RUST_VERSION (a loose `1` major stub) and renders
-# `rust = 1` in mise.toml, which mise rejects as an integer. The overlay pin
-# matches the house nightly (2026-10-14 line) that builds zk; build-mise.sh
-# drops the excluded mise.toml symlink into the dev tree so cargo there and
-# the deployment share one toolchain.
+# Rust pin rides the moving nightly tag through the mise lane: MISE_VERSIONS
+# selects mise.toml (TOOL_VERSIONS alone renders the lower-precedence
+# .tool-versions branch, which a stale mise.toml would shadow). RUST_VERSION
+# is now `nightly` house-wide, and gen_tool_versions stringifies specs, so
+# `rust: nightly` here tracks the same resolution the house default gives.
 #
 # The play renders and builds; the install lane is deliberate (afk-dim /
 # gmellon flow): `sudo /usr/local/src/zooming-kittens-git/bin/install.sh`
@@ -57,6 +56,6 @@
     RUST_PKG: zooming-kittens
     RUST_BIN: zk
     MISE_VERSIONS:
-      rust: nightly-2026-10-14
+      rust: nightly
   tasks:
     - import_tasks: tasks/compfuzor.includes
