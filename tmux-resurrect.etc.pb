@@ -44,8 +44,9 @@
       # Structure-only restore: recreate every session/window/pane (layouts,
       # titles, working directories, full pane scrollback) without running
       # any programs. Restores from a munged snapshot copy with pane command
-      # fields blanked and @resurrect-processes forced false for the run,
-      # then returns the client to the session it ran from. --omit SESSION
+      # fields blanked and @resurrect-processes forced false for the run;
+      # grouped duplicate sessions are never restored (only base sessions).
+      # Returns the client to the session it ran from. --omit SESSION
       # (repeatable, comma lists) leaves sessions out; a bypassable guard
       # refuses from-scratch restores that would replace the running pane
       # (--force or RESTORE_STRUCTURE_BYPASS). Raw bin: node >= 23.6 (type

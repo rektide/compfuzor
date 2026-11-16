@@ -11,6 +11,12 @@
 // the restore launch anything. As a second guard, @resurrect-processes is
 // set to 'false' for the duration of the restore.
 //
+// Grouped duplicate sessions are never restored: `grouped_session` lines
+// are second/third/... views of a base session (largely accreted by
+// repeated restores' `_NAME-N` naming churn). Their content lives in the
+// base session's own pane/window lines, so dropping the lines loses
+// nothing; only the base session comes back.
+//
 // Usage (from inside a tmux session):
 //   restore-structure.ts [--dry-run] [--force] [--omit SESSION...] [SNAPSHOT]
 //     SNAPSHOT  a resurrect .txt file, or a directory holding `last`
@@ -124,9 +130,10 @@ if (!fs.existsSync(src)) die(`snapshot not found: ${src}`);
 src = fs.realpathSync(src);
 
 // ---- filter + munge ----
-// Omitted sessions drop their pane/window lines; state and grouped_session
-// lines referencing them are dropped too (they would switch-client into or
-// group onto sessions that no longer get restored).
+// Omitted sessions drop their pane/window lines; state lines referencing
+// them are dropped too (they would switch-client into sessions that no
+// longer get restored). Grouped duplicate sessions are dropped entirely
+// (see header).
 // Munge: blank pane_command (field 10) and pane_full_command (field 11).
 // ":" is resurrect's own "no command" marker for field 11; its process
 // restore only considers pane lines where field 11 differs from ":".
@@ -139,13 +146,17 @@ const snapshotSessions = new Set<string>();
 let windows = 0;
 let panes = 0;
 let suppressed = 0;
+let grouped = 0;
 
 const munged = lines.filter((line) => {
 	const f = line.split("\t");
 	if (f[0] === "pane" || f[0] === "window") snapshotSessions.add(f[1] ?? "");
 	if (f[0] === "pane" || f[0] === "window") return !inOmit(f[1]);
 	if (f[0] === "state") return !inOmit(f[1]) && !inOmit(f[2]);
-	if (f[0] === "grouped_session") return !inOmit(f[1]) && !inOmit(f[2]);
+	if (f[0] === "grouped_session") {
+		grouped += 1;
+		return false;
+	}
 	return true;
 }).map((line) => {
 	if (line.startsWith("window\t")) windows += 1;
@@ -177,6 +188,9 @@ if (omit.size > 0) {
 	console.log(`${PROG}: omitting ${omit.size} session(s): ${[...omit].join(", ")}`);
 }
 console.log(`${PROG}: suppressing ${suppressed} program relaunch(es)`);
+if (grouped > 0) {
+	console.log(`${PROG}: dropping ${grouped} grouped duplicate session(s)`);
+}
 
 // ---- destructive-restore guard ----
 // Mirrors resurrect's restore_from_scratch detection (single pane
