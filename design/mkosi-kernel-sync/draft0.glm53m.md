@@ -310,8 +310,12 @@ The operator answered the gating decisions:
    type-1 generation plus the ~240 MiB baseline (UKI + loader), 640 MiB
    holds roughly three to four generations. Partition starts stay 1 MiB
    aligned (sgdisk's default 2048-sector alignment; 640 MiB is exactly
-   aligned). Applying this to the physical stick is a repartition — a
-   hardware-write slice, deliberately separate from this design.
+   aligned), and the 1 MiB gap before the ESP remains: the protective MBR
+   occupies LBA 0 automatically (no allocation needed), while the gap
+   serves alignment and leaves room for legacy BIOS boot code that this
+   UEFI-only line does not use. Applying this to the physical stick is a
+   repartition — a hardware-write slice, deliberately separate from this
+   design.
 3. **XBOOTLDR: skipped.** With a 640 MiB ESP and bounded retention, a
    separate extended-boot partition (a second FAT partition, GPT type
    `bc13c2ff-…`, that gpt-auto mounts at `/boot` for kernel churn while
@@ -329,11 +333,21 @@ The operator answered the gating decisions:
 5. **Rescue entries: not wanted.** The pipeline excludes
    `51-dracut-rescue` output (mask or prune in the staged-`$BOOT` step).
 6. **Transport: `--proto 2 --compressed-data` on by default is the
-   direction, with compression-level knobs wanted.** Open question —
-   whether v2 offers any level control (expectation: no; encoded extents
-   carry their stored compression, and level lives in write policy) —
-   delegated to a commissioned Sol wave:
-   `design/mkosi-kernel-sync/transport0.gpt62sol.md` (in flight).
+   direction, with compression-level knobs wanted.** The commissioned Sol
+   wave ([transport0](/design/mkosi-kernel-sync/transport0.gpt62sol.md))
+   verified: no send-time level knob exists — encoded extents carry the
+   sender's stored compression (write policy, level included). Operator
+   follow-up reframed the decision correctly: for local delivery the wire
+   size is irrelevant; what matters is that **the transport mode governs
+   target storage writes** — encoded receive preserves the host's zstd:7
+   frames byte-for-byte (1,024/1,024 payload identity verified), while
+   plain v1 and every decode/rewrite fallback re-encode at the target's
+   own write policy (zstd:3 mount; 0/1,024 identity under forced decode).
+   Encoded default therefore also means fewer flash bytes written per
+   sync, no per-extent decompress/recompress CPU, and preserved payloads
+   reusable by later encoded sends. Adopt `--transport auto` (encoded v2
+   with preflight fallback to v1 only on missing support); no level knob;
+   see the wave's proposed interface.
 
 ## Operator decisions gating real-hardware application
 
