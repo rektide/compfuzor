@@ -358,6 +358,20 @@ The operator answered the gating decisions:
    exits, preflight guard, post-receive RO check), its installed copy
    under the kit's `bin/`, and the harness's replayed measurement sends.
 
+7. **Compression: zstd:7 across the line (operator ideal).** mkfs.btrfs
+   has no compression knob — the policy is mount/write-time only, set in
+   the receive-time mount (where the plain-proto-2 recompression
+   happens; the host pays the CPU) and the active slot's fstab (where
+   the deployed machine pays it — the original :3 choice was a
+   stick-CPU tradeoff, overruled). Existing extents are never
+   recompressed in place; old :3 extents ride until a fresh
+   repartition+reseed rebuilds at :7. mkfs features need no explicit
+   flags on this host: free-space-tree and block-group-tree are mkfs
+   defaults here (kernel 7.1 / btrfs-progs 7.1), both safely mountable
+   by the stick's 7.2 kernel. Sites to change at the repartition slice:
+   the deploy layout script's receive mount, the active-slot fstab
+   template, and the loop-harness `mount_stick`.
+
 ## Operator decisions gating real-hardware application
 
 1. **Per-generation ESP layout vs shared artifacts** (answered — see rulings): trialed flat type-1
