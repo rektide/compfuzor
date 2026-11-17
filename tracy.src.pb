@@ -70,12 +70,16 @@
       - libxkbcommon-dev
       - wayland-protocols
     # Launcher: upstream ships extra/desktop/tracy.desktop (Exec already
-    # `tracy-profiler %f`, matching the /usr/local/bin link). Icon=tracy is
-    # a theme name upstream leaves unresolved, so point it at the repo's
-    # icon.png (cameractrls precedent); no exec/path overrides needed.
+    # `tracy-profiler %f`, matching the /usr/local/bin link). theme_icon
+    # installs icon.png into the user hicolor theme so upstream's Icon=tracy
+    # resolves by name; the mime XML registers application/tracy with the
+    # *.tracy glob and magic so trace files open with the profiler.
     DESKTOP:
       - desktop_file: extra/desktop/tracy.desktop
-        icon: icon/icon.png
+        theme_icon:
+          src: icon/icon.png
+          name: tracy
+        mime: extra/desktop/application-tracy.xml
     ENV:
       # One shared CPM download cache across the seven cmake configs
       # (upstream CI does the same).

@@ -925,11 +925,16 @@ SUBSYSTEM:
         - name: install-desktop.sh
           generated: |
             {{ DESKTOP_COMMENT | join2(prefix='# ') }}
+            {# Post-loop database refreshes run once, only when some entry
+               contributed that artifact class. #}
+            {% set has_mime = DESKTOP | normalize(to='list') | selectattr('mime', 'defined') | list | length > 0 %}
             {% for entry in (DESKTOP | normalize(to='list')) %}
             {% set df = entry.desktop_file %}
             {% set exec_val = entry.exec | default('') %}
             {% set icon_val = entry.icon | default('') %}
             {% set set_path = entry.path | default(false) | bool %}
+            {% set mimes = entry.mime | default([]) | normalize(to='list') %}
+            {% set ti = entry.theme_icon | default(false) %}
             {# Flags compose into one command line: backslash continuations
                across optional {% if %} arms get glued by trim_blocks, and a
                glued `\ ` renders as a literal escaped-space argument that
@@ -940,8 +945,41 @@ SUBSYSTEM:
             {% if set_path %}{% set _ = flags.append('--set-key=Path --set-value="$REPO_DIR"') %}{% endif %}
             mkdir -p $HOME/.local/share/applications
             desktop-file-install {{ flags | join(' ') }} "$REPO_DIR/{{ df }}"
+            {% if ti is mapping %}
+            {# theme_icon installs a file into the user hicolor theme so the
+               .desktop's `Icon=<name>` resolves by theme name instead of an
+               absolute-path override (the `icon:` key). SVGs land in
+               scalable/apps; PNG size dirs derive at run time from `file`,
+               so the icon need not be pre-sized per theme dir. #}
+            _ic_src="$REPO_DIR/{{ ti.src }}"
+            _ic_name="{{ ti.name }}"
+            {% if ti.src is search('\\.svg$') %}
+            _ic_dir="$HOME/.local/share/icons/hicolor/scalable/apps"
+            mkdir -p "$_ic_dir"
+            install -m 0644 "$_ic_src" "$_ic_dir/${_ic_name}.svg"
+            {% else %}
+            _ic_size="$(file -b "$_ic_src" | sed -n 's/.*, \([0-9][0-9]*\) x \([0-9][0-9]*\),.*/\1x\2/p')"
+            if [ -z "$_ic_size" ]; then
+              echo "desktop: cannot determine pixel size of $_ic_src for theme install" >&2
+              exit 1
+            fi
+            _ic_dir="$HOME/.local/share/icons/hicolor/${_ic_size}/apps"
+            mkdir -p "$_ic_dir"
+            install -m 0644 "$_ic_src" "$_ic_dir/${_ic_name}.png"
+            {% endif %}
+            touch "$HOME/.local/share/icons/hicolor"
+            command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" || true
+            {% endif %}
+            {% for mime_xml in mimes %}
+            mkdir -p "$HOME/.local/share/mime/packages"
+            install -m 0644 "$REPO_DIR/{{ mime_xml }}" "$HOME/.local/share/mime/packages/{{ mime_xml | basename }}"
             {% endfor %}
-      PKGS: [desktop-file-utils]
+            {% endfor %}
+            {% if has_mime %}
+            command -v update-mime-database >/dev/null 2>&1 && update-mime-database "$HOME/.local/share/mime" || true
+            {% endif %}
+            command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" || true
+      PKGS: [desktop-file-utils, shared-mime-info, file]
 
   patches:
     requested: "{{ PR_PATCHES is defined and PR_PATCHES | length > 0 }}"
