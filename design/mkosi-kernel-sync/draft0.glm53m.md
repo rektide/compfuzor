@@ -297,9 +297,47 @@ that unit until re-masked. The extended tool should carry
 built lineage, with an argument for why the image ships an XFS healer
 default-enabled at all).
 
+## Operator rulings (2026-11-17, post-trial)
+
+The operator answered the gating decisions:
+
+1. **Bootloader: systemd-boot confirmed.** The stick already boots
+   systemd-boot (installed from the image's own binaries); the design
+   builds on its type-1/type-2 entry model and `loader.conf` semantics. No
+   alternative is sought.
+2. **Layout (long-run): ESP ~640 MiB, swap 6 GiB, rest btrfs.** The dial
+   down from 1 GiB accepts a bounded retention count: at ~80 MiB per
+   type-1 generation plus the ~240 MiB baseline (UKI + loader), 640 MiB
+   holds roughly three to four generations. Partition starts stay 1 MiB
+   aligned (sgdisk's default 2048-sector alignment; 640 MiB is exactly
+   aligned). Applying this to the physical stick is a repartition — a
+   hardware-write slice, deliberately separate from this design.
+3. **XBOOTLDR: skipped.** With a 640 MiB ESP and bounded retention, a
+   separate extended-boot partition (a second FAT partition, GPT type
+   `bc13c2ff-…`, that gpt-auto mounts at `/boot` for kernel churn while
+   the ESP keeps only the loader) would buy headroom at the cost of a
+   repartition and one more moving part. Revisit only if per-generation
+   artifacts grow (e.g. UKI-per-generation at ~250 MiB).
+4. **bootctl/systemd-boot in the image: yes — overrules the trial's
+   lean recommendation.** The image is a *seed image*: self-replicating,
+   de-identified by `identity.sh --first-boot`, expected to establish
+   itself on new machines. A seed carries its own boot management so a
+   fresh machine can inspect and repair its boot state in-guest
+   (`bootctl status`, `bootctl list`, later `kernel-install`). Follow-up:
+   add the bootctl-bearing package set to the mkosi image packages (build
+   change), and keep the *deploy-time* pairing host-side regardless.
+5. **Rescue entries: not wanted.** The pipeline excludes
+   `51-dracut-rescue` output (mask or prune in the staged-`$BOOT` step).
+6. **Transport: `--proto 2 --compressed-data` on by default is the
+   direction, with compression-level knobs wanted.** Open question —
+   whether v2 offers any level control (expectation: no; encoded extents
+   carry their stored compression, and level lives in write policy) —
+   delegated to a commissioned Sol wave:
+   `design/mkosi-kernel-sync/transport0.gpt62sol.md` (in flight).
+
 ## Operator decisions gating real-hardware application
 
-1. **Per-generation ESP layout vs shared artifacts.** Trialed: flat type-1
+1. **Per-generation ESP layout vs shared artifacts** (answered — see rulings): trialed flat type-1
    entries next to the retained UKI (`loader/entries/debian-<kver>.conf`
    + `EFI/debian/<kver>/`), all generations retained. Alternative:
    per-slot subdirectories with hard pruning — costs FAT-space arithmetic
