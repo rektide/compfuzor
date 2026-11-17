@@ -1,8 +1,15 @@
 ---
 # reams — hyl.st/reams on Tangled: "Automerge backed Markdown editor for the
-# Atmosphere". Obsidian-compatible Markdown editor PWA (React + CodeMirror 6
-# on Vite, Automerge CRDT vault in IndexedDB) built in two editions: classic
-# (local-only) and atproto (OAuth login + sync against the atmosphere).
+# Atmosphere". Web-only client: a mobile-first, offline-first PWA (React +
+# CodeMirror 6 on Vite, Automerge CRDT vault in IndexedDB) — no Tauri/
+# Electron/native packaging anywhere in the tree. One codebase, two build
+# editions: atproto (OAuth login + sync against the atmosphere) and classic
+# (local-only). This lane builds atproto only: that is where development
+# happens and what production runs — the newest main commit is "docs(deploy):
+# record sustainable sync production cutover", the recent month is atproto
+# lifecycle/OAuth/sync work, and deploy/ packages fly-web + auth broker +
+# HappyView (sync server) images for it. Classic stays buildable upstream
+# (`bun run build:classic`) but is not deployed here.
 #
 # Upstream is bun-first (bun.lock tracked, `dev` runs bun scripts) while the
 # build scripts chain `npm run`/`node`, so the lane provisions both tools via
@@ -10,10 +17,10 @@
 # web-toolchain model): the pnpm-shaped build-nodejs.sh would `pnpm import`
 # package-lock.json and fork node_modules beside bun.lock's tree, and a
 # global `bun link` of this private no-bin package is meaningless.
-# bin/build-web.sh owns install + both edition builds instead.
+# bin/build-web.sh owns install + the edition build instead.
 # `build:editions` is deliberately not driven: it chains check/ratchet
-# scripts that may rewrite tracked baseline files in the checkout; the
-# per-edition build scripts are the clean deployment surface.
+# scripts that may rewrite tracked baseline files in the checkout, and would
+# also build classic; build:atproto is the clean deployment surface.
 - hosts: all
   vars:
     REPO: https://tangled.org/hyl.st/reams
@@ -36,17 +43,16 @@
         bypass: [BUILD, BUN]
         content: |
           bun install
-          # classic edition first: upstream's default `build` target.
-          bun run build:classic
-          # atproto edition: the atmosphere PWA build.
+          # atproto edition: the actively developed, production one
+          # (sustainable sync + confidential OAuth broker client).
           bun run build:atproto
       - name: preview.sh
-        # Manual only -- never auto-runs. Serves a built edition with
-        # `vite preview --host` (upstream preview:<edition> scripts):
-        #   preview.sh [classic|atproto]   (default classic)
+        # Manual only -- never auto-runs. Serves the built atproto edition
+        # with `vite preview --host` (upstream preview:atproto):
+        #   preview.sh    (port 7002 unless REAMS_DEV_PORT is set)
         basedir: repo
         content: |
-          exec bun run "preview:${1:-classic}"
+          exec bun run preview:atproto
     README: |
       # reams
 
@@ -56,15 +62,19 @@
 
       ## Bins
 
-      - `bin/build-web.sh` -- `bun install`, then the two edition builds:
-        `bun run build:classic` and `bun run build:atproto` (each `tsc -b` +
-        vite build + finalize). Output lands in `dist/classic/` and
-        `dist/atproto/` (per the upstream preview scripts' `--outDir`).
-        Runs during playbook runs; `-e BUILD_BYPASS=True` (or
-        `BINS_RUN_BYPASS=True`) disarms.
-      - `bin/preview.sh` -- serve a built edition locally, default classic:
-        `preview.sh` / `preview.sh atproto` (vite preview, port 7002 unless
-        `REAMS_DEV_PORT` is set). Not composed into any lane.
+      - `bin/build-web.sh` -- `bun install`, then `bun run build:atproto`
+        (`tsc -b` + vite build + finalize). Output lands in `dist/atproto/`
+        (per the upstream preview script's `--outDir`). Runs during playbook
+        runs; `-e BUILD_BYPASS=True` (or `BINS_RUN_BYPASS=True`) disarms.
+      - `bin/preview.sh` -- serve the built atproto edition locally (vite
+        preview, port 7002 unless `REAMS_DEV_PORT` is set). Not composed
+        into any lane.
+
+      atproto only: it is the actively developed, production edition (the
+      sustainable-sync production cutover is main's newest commit; deploy/
+      packages fly-web + auth broker + HappyView images for it). classic
+      (local-only) remains buildable upstream via `bun run build:classic`
+      if ever wanted.
 
       The atproto edition is a client PWA: it talks to the user's PDS via
       OAuth from the browser. Standing up upstream's own server side (OAuth
