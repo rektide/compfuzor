@@ -15,10 +15,10 @@ sources:
 # Subsystem architecture
 
 Compfuzor models each build/runtime tool as a **subsystem**: Go, Rust, Node.js,
-Bun, npm, CMake, Make, Python, kernel configuration, and others. Each subsystem
-has a name, a set of environment variables that activate or bypass it, and a
-`contrib` payload (`BINS`, `ENV`, `PKGS`, `ETC_FILES`, `TOOL_VERSIONS`, etc.)
-that gets merged into the host config when active.
+Bun, npm, CMake, Make, Meson, Python, kernel configuration, and others. Each
+subsystem has a name, a set of environment variables that activate or bypass
+it, and a `contrib` payload (`BINS`, `ENV`, `PKGS`, `ETC_FILES`,
+`TOOL_VERSIONS`, etc.) that gets merged into the host config when active.
 
 ## The rule
 
@@ -88,6 +88,35 @@ into host globals (`BINS`, `ENV`, `PKGS`, etc.) via `merge_subsys`.
     TOOL_VERSIONS: "{{ lookup('merge_subsys', id='go', contrib='TOOL_VERSIONS') }}"
   when: lookup('subsys', id='go', get='active', default=false) | bool
 ```
+
+## Meson builds
+
+`MESON: true` (or defining `MESON_ARGS`/`MESON_BUILDS`) contributes
+`build-meson.sh` + `install-meson.sh` and pulls `meson` + `ninja-build` into
+`PKGS`. The shape mirrors cmake's: one default setup or a `MESON_BUILDS` list
+of `{name, build_dir, source_dir, args, buildtype, target, setup_always,
+install}` records.
+
+- `build-meson.sh` runs `meson setup <build_dir> <source_dir>` behind a
+  state-file skip machine (`.compfuzor-meson-setup.txt` beside the build
+  directory, refreshed on success): plain setup when the dir was never
+  configured, `--reconfigure` when the recorded args/buildtype/prefix/source
+  changed, and `--reconfigure` adoption when `meson-info/` exists without a
+  compfuzor state file (interrupted setup or a foreign configure). Then
+  `meson compile -C <build_dir>` (plus `MESON_TARGET`/per-build `target`).
+- `install-meson.sh` runs `meson install -C <build_dir>` per build when
+  `MESON_INSTALL` is defined; otherwise it links the fallback binary
+  (`MESON_INSTALL_BIN`, default `TYPE`) from the first build dir into
+  `GLOBAL_BINS_DIR`.
+- `MESON_INSTALL_PREFIX: true` maps to `--prefix="${DIR}"`; any other value
+  passes through as the explicit prefix.
+- `MESON_BUILDTYPE` defaults to `release`; `MESON_COMMENT` /
+  `MESON_COMMENT_INSTALL` add header comments like their cmake/make peers.
+
+`MESON_BYPASS` suppresses the subsystem. The worked example is
+[`tracy.src.pb`](../tracy.src.pb): upstream's root `meson.build` builds the
+client capture library while seven per-tool cmake builds cover the rest of the
+repository.
 
 ## Bun source builds
 
