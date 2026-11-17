@@ -930,19 +930,16 @@ SUBSYSTEM:
             {% set exec_val = entry.exec | default('') %}
             {% set icon_val = entry.icon | default('') %}
             {% set set_path = entry.path | default(false) | bool %}
+            {# Flags compose into one command line: backslash continuations
+               across optional {% if %} arms get glued by trim_blocks, and a
+               glued `\ ` renders as a literal escaped-space argument that
+               desktop-file-install treats as a bogus positional file. #}
+            {% set flags = ['--dir="$HOME/.local/share/applications"'] %}
+            {% if exec_val %}{% set _ = flags.append('--set-key=Exec --set-value="' ~ exec_val ~ '"') %}{% endif %}
+            {% if icon_val %}{% set _ = flags.append('--set-key=Icon --set-value="$REPO_DIR/' ~ icon_val ~ '"') %}{% endif %}
+            {% if set_path %}{% set _ = flags.append('--set-key=Path --set-value="$REPO_DIR"') %}{% endif %}
             mkdir -p $HOME/.local/share/applications
-            desktop-file-install \
-              --dir="$HOME/.local/share/applications" \
-            {%- if exec_val %}
-              --set-key=Exec --set-value="{{ exec_val }}" \
-            {%- endif %}
-            {%- if icon_val %}
-              --set-key=Icon --set-value="$REPO_DIR/{{ icon_val }}" \
-            {%- endif %}
-            {%- if set_path %}
-              --set-key=Path --set-value="$REPO_DIR" \
-            {%- endif %}
-              "$REPO_DIR/{{ df }}"
+            desktop-file-install {{ flags | join(' ') }} "$REPO_DIR/{{ df }}"
             {% endfor %}
       PKGS: [desktop-file-utils]
 
