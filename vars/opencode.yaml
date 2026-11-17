@@ -30,6 +30,6 @@ OPENCODE_BUS_PROXY_SERVICE_MODE: cooperate
 # discovery routing above: routed-but-broadcast clients (switch off) get the
 # full firehose through the proxy exactly as before. Safe for direct/explicit
 # --server clients too — the origin serves the controlled feed natively.
-OPENCODE_BUS_PROXY_SESSION_STREAMING: false
+OPENCODE_BUS_PROXY_SESSION_STREAMING: true
 OPENCODE_DISCOVERY_METADATA: true
 OPENCODE_DISCOVERY_FILE: "{{ ansible_env.XDG_STATE_HOME | default(ansible_user_dir ~ '/.local/state', true) }}/opencode/service-local.json"
