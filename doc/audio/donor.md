@@ -5,10 +5,12 @@ description: Windows driver identity, verified reverse-engineering setup, static
 resource: /doc/audio/donor.md
 status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
-updated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
+updated: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-17}
 sources:
   - resource: opencode://ses_e2cc28655ffeG4VH3o6rSZ2Ppt
     title: Inventory donor over SSH, verify debugging tools and direct Ghidra 12.2 on both hosts, preserve the analyzed project, and distinguish candidate fixes from tested behavior
+  - resource: opencode://ses_e150921e7ffewos6zsyUBlkPCa
+    title: Boot sunstripe (donor) into Linux, collect the read-only baseline, repair PipeWire routing, and stage the guarded hda-verb amplifier experiment
   - resource: opencode://ses_e29f7e142ffe5lfGLRhsvYDFC1
     title: Clarify amplifier targets and Linux fixup hooks, then connect the separate Windows battery/pen observation work without implying kernel HDA access
   - resource: https://github.com/morluto/rea/issues/3626
@@ -290,6 +292,52 @@ on `PROBE`; do not copy either lifecycle blindly. A successful userspace replay
 would establish a candidate sequence, not complete cold-boot, power-management,
 or playback integration. Older kernel trees keep this family of code in
 `sound/pci/hda/patch_realtek.c` instead of the split Realtek directory.
+
+## Addendum — Linux baseline on sunstripe (2026-11-17)
+
+Donor is now running Linux as host `sunstripe` (system hostname `dynabook`,
+user `rektide`; Debian trixie/sid, kernel `6.11-amd64`, `6.11-1~exp1`).
+Identity re-verified on Linux: DMI board `SM-W727VZKBVZW`; `00:1f.3`
+`8086:9d71` subsystem `144d:c14f`; codec ALC298 `0x10ec0298`, subsystem
+`0x144dc14f`, revision `0x100103` — the exact `c14f` board. Kernel audio log
+is clean; `dmesg` is restricted but `journalctl -k` is available to the user.
+
+- **Driver path:** `snd_hda_intel` (`dsp_driver=0`, legacy HDA; SOF/AVS modules
+  loaded but unused), `snd_hda_codec_realtek` active. The eventual quirk home
+  on this kernel generation is `sound/pci/hda/patch_realtek.c` (pre-split
+  layout), not the split Realtek directory named for 7.3.
+- **Autoconfig:** one line out — pin `0x17`, type speaker; `hp_outs=0`; mic
+  `0x18`, internal mic `0x12`. Pins `0x14`/`0x1a`/`0x21` are all `0x411111f0`:
+  **this BIOS pin config exposes no headphone output at all**; the only analog
+  output is the internal speaker pin.
+- **Baseline codec state:** pin `0x17` `Pin-ctls: OUT`, EAPD `0x2` enabled;
+  Master `127/127` unmuted, PCM max. Everything upstream of the amplifier is
+  up — consistent with the missing-amp-init diagnosis.
+- **hwdep route:** `/dev/snd/hwC0D0` exists and the desktop user has ACL rw;
+  `snd_hwdep` is loaded. `hda-verb` (alsa-tools) was **not** installed; verbs
+  need `CAP_SYS_RAWIO` (root), so the userspace experiment requires a
+  deliberate privileged step, not a persistent service.
+- **PipeWire (separate defect):** the running session had created **no ALSA
+  nodes** (only `auto_null`; device object without profile fields; zero
+  `alsa*` nodes in `pw-dump`). One `systemctl --user restart wireplumber`
+  recreated the `Built-in Audio Analog Stereo` sink. This restores desktop
+  routing; it does not touch the amplifier question.
+- **Direct ALSA playback:** `speaker-test -D hw:0,0` (Master temporarily
+  lowered to `60/127`, restored after) opened the stream and advanced both
+  channels — PCM-level success only. Acoustic observation is pending on a
+  continuous user-run radio stream into the built-in sink as the monitor.
+- **Clock oddity:** early-boot kernel messages are stamped Aug 24 while real
+  boot was ~2026-11-16 23:22 — the RTC was ~85 days behind until NTP stepped
+  it. Recorded, not chased.
+- **Staged experiment:** `/tmp/amp-exp.sh` on the machine — stage A identity
+  verbs (`0xF00` params `0x00/0x01/0x02`), stage B coefficient-cache reads on
+  node `0x20` (`SET_COEF_INDEX 0x500` / `GET_PROC_COEF 0xC00`), stage C the
+  short direct enable recovered as `FUN_0042fed0` (per target `0x31`/`0x34`:
+  coef `0x22=target`, `0x23=0x38`, `0x25=0x80`, `0x26=0x8010`) with Master
+  lowered first and 5 s listening windows. The full E2 table plus E3 transport
+  replay is designed as the follow-up escalation, not the first write.
+- **Receipts:** scratch `.test-agent/donor-audio/donor-linux-audio.txt`
+  (collector output) and `sunstripe-kernel-audio.txt` (journal kernel lines).
 
 ## Related discovery
 
