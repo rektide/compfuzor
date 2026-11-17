@@ -305,23 +305,24 @@ The operator answered the gating decisions:
    systemd-boot (installed from the image's own binaries); the design
    builds on its type-1/type-2 entry model and `loader.conf` semantics. No
    alternative is sought.
-2. **Layout (long-run): 1 MiB BIOS-boot partition, ESP ~640 MiB, swap
-   6 GiB, rest btrfs.** The dial down from 1 GiB accepts a bounded
+2. **Layout (long-run): 1 MiB BIOS-boot partition first, ESP ~640 MiB,
+   swap 6 GiB, rest btrfs.** The dial down from 1 GiB accepts a bounded
    retention count: at ~80 MiB per type-1 generation plus the ~240 MiB
    baseline (UKI + loader), 640 MiB holds roughly three to four
-   generations. A 1 MiB BIOS-boot partition (GPT `21686148-…`, sgdisk
-   `ef02`) sits between the alignment gap and the ESP — inert on UEFI,
-   reserved so a BIOS-only target never forces a repartition; a future
-   GRUB slice (boot.img in the MBR code area — the 0xEE protective entry
-   survives — core.img in the ef02 partition, and a grub.cfg addressing
-   the ESP kernel payloads, since GRUB does not read type-1 entries)
-   enables it deliberately. Partition starts stay 1 MiB aligned (sgdisk's
-   default 2048-sector alignment; 640 MiB is exactly aligned), and the
-   1 MiB gap before the first partition remains: the protective MBR
-   occupies LBA 0 automatically (no allocation needed), while the gap
-   serves alignment. Applying this to the physical stick is a
-   repartition — a hardware-write slice, deliberately separate from this
-   design.
+   generations. The BIOS-boot partition (GPT `21686148-…`, sgdisk `ef02`)
+   is the **first** partition at sector 2048 — no separate leading gap is
+   reserved: the protective MBR and GPT headers own LBAs 0–33
+   automatically, and the only remaining slack is the inherent alignment
+   rounding (sectors 34–2047), not worth reclaiming. Inert on UEFI;
+   reserved so a BIOS-only target never forces a repartition — a future
+   GRUB slice (boot.img in the MBR code area, the 0xEE protective entry
+   surviving; core.img in the ef02 partition; a grub.cfg addressing the
+   ESP kernel payloads, since GRUB does not read type-1 entries) enables
+   it deliberately. This matches the kit's own repart ordering
+   (`00-grub.conf` before `10-esp`/`20-swap`/`50-root`). All partition
+   starts stay 1 MiB aligned; 640 MiB is exactly aligned. Applying this
+   to the physical stick is a repartition — a hardware-write slice,
+   deliberately separate from this design.
 3. **XBOOTLDR: skipped.** With a 640 MiB ESP and bounded retention, a
    separate extended-boot partition (a second FAT partition, GPT type
    `bc13c2ff-…`, that gpt-auto mounts at `/boot` for kernel churn while
