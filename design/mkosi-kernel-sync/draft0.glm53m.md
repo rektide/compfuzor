@@ -305,15 +305,21 @@ The operator answered the gating decisions:
    systemd-boot (installed from the image's own binaries); the design
    builds on its type-1/type-2 entry model and `loader.conf` semantics. No
    alternative is sought.
-2. **Layout (long-run): ESP ~640 MiB, swap 6 GiB, rest btrfs.** The dial
-   down from 1 GiB accepts a bounded retention count: at ~80 MiB per
-   type-1 generation plus the ~240 MiB baseline (UKI + loader), 640 MiB
-   holds roughly three to four generations. Partition starts stay 1 MiB
-   aligned (sgdisk's default 2048-sector alignment; 640 MiB is exactly
-   aligned), and the 1 MiB gap before the ESP remains: the protective MBR
+2. **Layout (long-run): 1 MiB BIOS-boot partition, ESP ~640 MiB, swap
+   6 GiB, rest btrfs.** The dial down from 1 GiB accepts a bounded
+   retention count: at ~80 MiB per type-1 generation plus the ~240 MiB
+   baseline (UKI + loader), 640 MiB holds roughly three to four
+   generations. A 1 MiB BIOS-boot partition (GPT `21686148-…`, sgdisk
+   `ef02`) sits between the alignment gap and the ESP — inert on UEFI,
+   reserved so a BIOS-only target never forces a repartition; a future
+   GRUB slice (boot.img in the MBR code area — the 0xEE protective entry
+   survives — core.img in the ef02 partition, and a grub.cfg addressing
+   the ESP kernel payloads, since GRUB does not read type-1 entries)
+   enables it deliberately. Partition starts stay 1 MiB aligned (sgdisk's
+   default 2048-sector alignment; 640 MiB is exactly aligned), and the
+   1 MiB gap before the first partition remains: the protective MBR
    occupies LBA 0 automatically (no allocation needed), while the gap
-   serves alignment and leaves room for legacy BIOS boot code that this
-   UEFI-only line does not use. Applying this to the physical stick is a
+   serves alignment. Applying this to the physical stick is a
    repartition — a hardware-write slice, deliberately separate from this
    design.
 3. **XBOOTLDR: skipped.** With a 640 MiB ESP and bounded retention, a
@@ -332,22 +338,25 @@ The operator answered the gating decisions:
    change), and keep the *deploy-time* pairing host-side regardless.
 5. **Rescue entries: not wanted.** The pipeline excludes
    `51-dracut-rescue` output (mask or prune in the staged-`$BOOT` step).
-6. **Transport: `--proto 2 --compressed-data` on by default is the
-   direction, with compression-level knobs wanted.** The commissioned Sol
-   wave ([transport0](/design/mkosi-kernel-sync/transport0.gpt62sol.md))
-   verified: no send-time level knob exists — encoded extents carry the
-   sender's stored compression (write policy, level included). Operator
-   follow-up reframed the decision correctly: for local delivery the wire
-   size is irrelevant; what matters is that **the transport mode governs
-   target storage writes** — encoded receive preserves the host's zstd:7
-   frames byte-for-byte (1,024/1,024 payload identity verified), while
-   plain v1 and every decode/rewrite fallback re-encode at the target's
-   own write policy (zstd:3 mount; 0/1,024 identity under forced decode).
-   Encoded default therefore also means fewer flash bytes written per
-   sync, no per-extent decompress/recompress CPU, and preserved payloads
-   reusable by later encoded sends. Adopt `--transport auto` (encoded v2
-   with preflight fallback to v1 only on missing support); no level knob;
-   see the wave's proposed interface.
+6. **Transport: protocol 2, plain (recompress at target) — operator
+   ruling overruling the wave's encoded-by-default recommendation.**
+   [transport0](/design/mkosi-kernel-sync/transport0.gpt62sol.md)
+   verified both storage semantics; the operator chose the one where the
+   target owns its compression: send `--proto 2` **without**
+   `--compressed-data` (all ordinary `WRITE`s; 0/1,024 payload identity →
+   full re-encode at the target's policy) — locally the wire size is
+   irrelevant and no host zstd:7 frames persist on the stick. The
+   compressed-transit variant of the same outcome (`--compressed-data` +
+   `receive --force-decompress`, also 0 encoded ioctls) is reserved for a
+   future remote transport. Two implementation requirements follow: the
+   target must be mounted with its intended `compress=zstd:3` **at receive
+   time** (the effective policy is the receive-time mount, not the fstab —
+   guard for it), and the send/receive pipeline must check both exits
+   (`#!/bin/sh` pipes report only the receiver; Sol's truncation tests
+   left writable partials) plus verify received UUID and read-only before
+   activation. Sites: `files/mkosi/target-sync.sh` (send line, pipeline
+   exits, preflight guard, post-receive RO check), its installed copy
+   under the kit's `bin/`, and the harness's replayed measurement sends.
 
 ## Operator decisions gating real-hardware application
 
