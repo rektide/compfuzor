@@ -1,0 +1,7 @@
+---
+- name: "Compfuzor: synthesize meson subsystem artifacts"
+  set_fact:
+    BINS: "{{ lookup('merge_subsys', id='meson', contrib='BINS') }}"
+    PKGS: "{{ lookup('merge_subsys', id='meson', contrib='PKGS', preset='append') }}"
+    ENV: "{{ lookup('merge_subsys', id='meson', contrib='ENV') }}"
+  when: lookup('subsys', id='meson', get='active', default=false) | bool

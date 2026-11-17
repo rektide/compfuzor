@@ -49,6 +49,9 @@
 - import_tasks: compfuzor/gen_make.tasks
   when: MAKE is deftruthy or MAKE_AUTOCONF is deftruthy
   tags: ['vars', 'always']
+- import_tasks: compfuzor/gen_meson.tasks
+  when: MESON is deftruthy or MESON_ARGS is defined or MESON_BUILDS is defined
+  tags: ['vars', 'always']
 - import_tasks: compfuzor/vars_debconf.tasks
   tags: ['vars', 'always']
 - import_tasks: compfuzor/vars_pg.tasks

@@ -867,6 +867,13 @@ SUBSYSTEM:
     contrib:
       BINS: "{{ _make_bins }}"
 
+  meson:
+    requested: "{{ MESON is deftruthy or MESON_ARGS is defined or MESON_BUILDS is defined }}"
+    contrib:
+      BINS: "{{ _meson_bins }}"
+      PKGS: [meson, ninja-build]
+      ENV: "{{ _meson_env }}"
+
   python:
     requested: "{{ PYTHON is deftruthy or PIP is defined }}"
     contrib:
@@ -1586,6 +1593,7 @@ _cmake_install_prefix_arg: >-
   -DCMAKE_INSTALL_PREFIX={{ CMAKE_INSTALL_PREFIX }}
   {%- endif -%}
   {%- endif -%}
+  {{ '' }}
 _cmake_policy_version_arg: >-
   {{ '' if (CMAKE_POLICY_VERSION_MINIMUM | default('3.10') | string | lower in ['false', '0', 'no', 'none', '']) else '-DCMAKE_POLICY_VERSION_MINIMUM=' ~ (CMAKE_POLICY_VERSION_MINIMUM | default('3.10')) }}
 _cmake_env_base:
@@ -1648,7 +1656,11 @@ _cmake_bins:
         echo "Already configured, skipping configure for $BUILD_DIR"
       fi
 
-      cmake --build "$BUILD_DIR"{% if buildTarget %} --target {{ buildTarget }}{% endif %}{% if buildType %} --config {{ buildType }}{% endif %}{% if buildArgs %} {{ buildArgs }}{% endif %}
+      {# Ansible templating uses trim_blocks: a newline directly after a
+         block tag ({% endif %}) is eaten, which glued this command to the
+         next loop iteration's echo. A trailing variable tag emits nothing
+         but keeps the newline. #}
+      cmake --build "$BUILD_DIR"{% if buildTarget %} --target {{ buildTarget }}{% endif %}{% if buildType %} --config {{ buildType }}{% endif %}{% if buildArgs %} {{ buildArgs }}{% endif %}{{ '' }}
       {% endfor %}
   - name: install-cmake.sh
     bypass: ["LINK", "CMAKE"]
@@ -1661,8 +1673,14 @@ _cmake_bins:
       cmake --install "{{ cmakeBuild.build_dir | default(_BUILD_DIR) }}"{{ ' ' + _cmake_install_args_global if _cmake_install_args_global else '' }}{{ ' ' + installArgs if installArgs else '' }}
       {% endfor %}
       {% else %}
+      {# The default build's build_dir is the absolute _BUILD_DIR while
+         custom builds typically use repo-relative dirs; only the relative
+         form may take the $(pwd)/ prefix (an absolute join produced
+         <repo>/<abs-path> link targets). #}
+      {% set first_dir = _cmake_builds[0].build_dir | default('build') %}
+      {% set first_path = first_dir if first_dir is match('^/') else '$(pwd)/' ~ first_dir %}
       [ -n "${INSTALL_BIN-}" ] || INSTALL_BIN="${CMAKE_INSTALL_BIN:-{{ TYPE }}}"
-      ln -sfv "$(pwd)/{{ _cmake_builds[0].build_dir | default('build') }}/${INSTALL_BIN}" $GLOBAL_BINS_DIR/$(basename $INSTALL_BIN)
+      ln -sfv "{{ first_path }}/${INSTALL_BIN}" $GLOBAL_BINS_DIR/$(basename $INSTALL_BIN)
       {% endif %}
 
 _make_prefix_arg: >-
@@ -1673,6 +1691,7 @@ _make_prefix_arg: >-
   --prefix={{ MAKE_INSTALL_PREFIX }}
   {%- endif -%}
   {%- endif -%}
+  {{ '' }}
 _make_destdir_arg: >-
   {%- if MAKE_DESTDIR is defined -%}
   {%- if MAKE_DESTDIR | string | lower in ['true', '1'] -%}
@@ -1681,6 +1700,7 @@ _make_destdir_arg: >-
   DESTDIR={{ MAKE_DESTDIR }}
   {%- endif -%}
   {%- endif -%}
+  {{ '' }}
 _make_bins:
   - name: build-make.sh
     bypass: ["BUILD", "MAKE"]
@@ -1702,6 +1722,113 @@ _make_bins:
     generated: |
       {{ MAKE_COMMENT_INSTALL | join2(prefix='# ') }}
       make {{ MAKE_INSTALL_TARGET|default('install') }} {{ _make_destdir_arg }}
+
+_meson_source_default: "{{ MESON_SOURCE_DIR | default('.') }}"
+_meson_builds_raw: "{{ MESON_BUILDS | normalize(to='list') }}"
+_meson_default_build:
+  name: default
+  build_dir: "{{ _BUILD_DIR }}"
+  source_dir: "{{ _meson_source_default }}"
+  buildtype: "{{ MESON_BUILDTYPE | default('release') }}"
+  args: "{{ MESON_ARGS | default('') }}"
+  target: "{{ MESON_TARGET | default('') }}"
+  setup_always: "{{ MESON_SETUP_ALWAYS | default(False) }}"
+  install: "{{ MESON_INSTALL is defined }}"
+_meson_builds: "{{ _meson_builds_raw if _meson_builds_raw | deflengthy else [_meson_default_build] }}"
+_meson_install_prefix_arg: >-
+  {%- if MESON_INSTALL_PREFIX is defined -%}
+  {%- if MESON_INSTALL_PREFIX | string | lower in ['true', '1'] -%}
+  --prefix="${DIR}"
+  {%- else -%}
+  --prefix={{ MESON_INSTALL_PREFIX }}
+  {%- endif -%}
+  {%- endif -%}
+  {{ '' }}
+_meson_env:
+  BUILD_DIR_CF_MESON: "{{ _BUILD_DIR }}"
+  MESON_BUILDTYPE: "{{ MESON_BUILDTYPE | default('release') }}"
+  MESON_INSTALL_BIN: "{{ MESON_INSTALL_BIN | default(omit) }}"
+_meson_bins:
+  - name: build-meson.sh
+    bypass: ["BUILD", "MESON"]
+    run: "{{ BINS_RUN_BYPASS is not deftruthy }}"
+    basedir: "{{ REPO_DIR }}"
+    generated: |
+      {{ MESON_COMMENT | join2(prefix='# ') }}
+      {% for mesonBuild in _meson_builds %}
+      {% set buildtype = mesonBuild.buildtype | default(MESON_BUILDTYPE | default('release')) %}
+      {% set setupArgs = mesonBuild.args | default(MESON_ARGS) | join2(' ') %}
+      {% set compileTarget = mesonBuild.target | default(MESON_TARGET | default('')) %}
+      echo "Meson build: {{ mesonBuild.name | default('default') }}"
+
+      BUILD_DIR="{{ mesonBuild.build_dir | default(_BUILD_DIR) }}"
+      SOURCE_DIR="{{ mesonBuild.source_dir | default(_meson_source_default) }}"
+      SETUP_STATE="$BUILD_DIR/.compfuzor-meson-setup.txt"
+      SETUP_STATE_NEXT="$BUILD_DIR/.compfuzor-meson-setup.next.txt"
+      SHOULD_SETUP=0
+
+      mkdir -p "$BUILD_DIR"
+
+      cat > "$SETUP_STATE_NEXT" <<'EOF'
+      source_dir={{ mesonBuild.source_dir | default(_meson_source_default) }}
+      buildtype={{ buildtype }}
+      prefix: {{ _meson_install_prefix_arg }}
+      args:
+      {{ setupArgs | trim }}
+      EOF
+
+      {% if mesonBuild.setup_always | default(MESON_SETUP_ALWAYS | default(False)) | bool %}
+      SHOULD_SETUP=1
+      {% else %}
+      if [ ! -d "$BUILD_DIR/meson-info" ]; then
+        SHOULD_SETUP=1
+      elif [ ! -f "$SETUP_STATE" ]; then
+        # meson-info exists without compfuzor state: either a setup was
+        # interrupted before its state landed, or the dir was configured
+        # outside compfuzor. Adopt it by reconfiguring under our args.
+        SHOULD_SETUP=1
+      elif cmp -s "$SETUP_STATE" "$SETUP_STATE_NEXT"; then
+        rm -f "$SETUP_STATE_NEXT"
+      else
+        SHOULD_SETUP=1
+      fi
+      {% endif %}
+
+      if [ "$SHOULD_SETUP" -eq 1 ]; then
+        SETUP_FLAGS=""
+        if [ -d "$BUILD_DIR/meson-info" ]; then
+          # plain `meson setup` refuses an already-configured dir; both
+          # reconfigure-on-args-change and adoption of foreign configs ride
+          # the same flag (verified: setup --reconfigure bd src is legal).
+          SETUP_FLAGS="--reconfigure"
+        fi
+        meson setup $SETUP_FLAGS "$BUILD_DIR" "$SOURCE_DIR" {{ [_meson_install_prefix_arg, ('--buildtype=' ~ buildtype), setupArgs] | select('ne', '') | join(' ') }}
+        mv "$SETUP_STATE_NEXT" "$SETUP_STATE"
+      else
+        echo "Already configured, skipping setup for $BUILD_DIR"
+      fi
+
+      {# Same trim_blocks hazard as build-cmake.sh: the trailing {{ '' }}
+         keeps the newline after the last {% endif %}. #}
+      meson compile -C "$BUILD_DIR"{% if compileTarget %} {{ compileTarget }}{% endif %}{{ '' }}
+      {% endfor %}
+  - name: install-meson.sh
+    bypass: ["LINK", "MESON"]
+    basedir: "{{ REPO_DIR }}"
+    generated: |
+      {{ MESON_COMMENT_INSTALL | join2(prefix='# ') }}
+      {% if MESON_INSTALL is defined %}
+      {% for mesonBuild in _meson_builds if mesonBuild.install | default(True) %}
+      meson install -C "{{ mesonBuild.build_dir | default(_BUILD_DIR) }}"
+      {% endfor %}
+      {% else %}
+      {# Mirrors install-cmake.sh: only a repo-relative build_dir may take
+         the $(pwd)/ prefix; the default build_dir is absolute. #}
+      {% set first_dir = _meson_builds[0].build_dir | default('build') %}
+      {% set first_path = first_dir if first_dir is match('^/') else '$(pwd)/' ~ first_dir %}
+      [ -n "${INSTALL_BIN-}" ] || INSTALL_BIN="${MESON_INSTALL_BIN:-{{ TYPE }}}"
+      ln -sfv "{{ first_path }}/${INSTALL_BIN}" $GLOBAL_BINS_DIR/$(basename $INSTALL_BIN)
+      {% endif %}
 
 _kernel_modprobe_bins:
   - name: build-kernel-modprobe.sh
