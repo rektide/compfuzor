@@ -54,6 +54,8 @@ configuration for a selected consumer context.
   workhorse slowdown investigation.
 - [Mise/Zim gen2 adoption](/doc/config/gen2-cutover.md) — live nanomachine
   activation, package gate, runtime boundaries and next ordinary-name promotion.
+- [The Mise and Zim saga](/doc/config/mise-zim-saga.md) — the six-chapter account
+  of what nanomachine proved and why the proposed promotion stopped before deployment.
 - [Standalone GRUB receiver](/doc/grub/README.md) — ordered settings/kernel
   contributions, native drop-in delivery and explicit checked menu regeneration;
   [compression](/doc/compress/README.md#optional-grub-receiver-contribution) is
