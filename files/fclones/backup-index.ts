@@ -1,20 +1,20 @@
 #!/usr/bin/env node
-import { realpath } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { destinationHashes, hashFile, updateMap, walkFiles } from "./backup-map.ts";
+import { destinationHashes, scan, updateMap } from "./backup-map.ts";
 
-const help = `Offline SHA-256 backup maps (Node 22.18+ / 24+)
+const help = `Offline fclones backup maps (Node 22.18+ / 24+)
 
-  backup-index.ts update ROOT INDEX [--subdir RELDIR] [--rehash] [--allow-empty]
+  backup-index.ts update ROOT INDEX [--subdir RELDIR] [--cache] [--allow-empty]
   backup-index.ts check INDEX FILE... [--index OTHER_INDEX ...] [--json]
   backup-index.ts check-tree INDEX ROOT [--index OTHER_INDEX ...] [--all] [--json]
 
-update writes a complete map; later updates reuse hashes for equal size/mtime_ns.
+update saves a full-content fclones map. --cache enables fclones' native cache.
 --subdir replaces only that directory's entries, including removal of vanished
-paths within it. It must exist, and the map must already exist. --rehash bypasses
-metadata reuse. Keep INDEX outside ROOT. No destination writes or file deletion.
+paths within it. It must exist, and the map must already exist.
+Keep INDEX outside ROOT. No destination writes or file deletion.
 Checks always fully hash sources, matching content anywhere in ANY supplied map.
 check-tree normally prints only ABSENT; --all also prints PRESENT with locations.
 --json emits one JSON object per reported file; summaries go to stderr.
@@ -29,7 +29,7 @@ export async function main(argv: string[]): Promise<number> {
     options: {
       help: { type: "boolean", short: "h" },
       subdir: { type: "string" },
-      rehash: { type: "boolean" },
+      cache: { type: "boolean" },
       "allow-empty": { type: "boolean" },
       index: { type: "string", multiple: true },
       all: { type: "boolean" },
@@ -46,7 +46,7 @@ export async function main(argv: string[]): Promise<number> {
       throw new Error("Check-only flags supplied to update");
     const result = await updateMap(first, rest[0]!, {
       subdir: values.subdir,
-      rehash: values.rehash,
+      cache: values.cache,
       allowEmpty: values["allow-empty"],
     });
     console.error(`${rest[0]}: ${JSON.stringify(result)}`);
@@ -60,40 +60,40 @@ export async function main(argv: string[]): Promise<number> {
   ) {
     throw new Error(help);
   }
-  if (values.subdir !== undefined || values.rehash || values["allow-empty"]) {
+  if (values.subdir !== undefined || values.cache || values["allow-empty"]) {
     throw new Error("Update-only flags supplied to a check");
   }
   const hashes = await destinationHashes([first, ...(values.index ?? [])]);
-  const sources =
-    command === "check-tree" ? walkFiles(resolve(rest[0]!)) : rest.map((file) => resolve(file));
-  let present = 0;
-  let absent = 0;
-  let errors = 0;
-  for await (const file of sources) {
-    try {
-      const entry = await hashFile(file);
-      const matches = hashes.get(`${entry.size}:${entry.sha256}`) ?? [];
-      const status = matches.length > 0 ? "PRESENT" : "ABSENT";
-      if (matches.length > 0) present++;
-      else absent++;
-      if (command === "check" || values.all || matches.length === 0) {
-        if (values.json)
-          console.log(
-            JSON.stringify({ status, file, sha256: entry.sha256, size: entry.size, matches }),
-          );
-        else
-          console.log(
-            `${status} ${JSON.stringify(file)}${matches.length ? " " + JSON.stringify(matches) : ""}`,
-          );
-      }
-    } catch (error) {
-      errors++;
-      console.error(`ERROR ${JSON.stringify(file)}:`, error);
-      if (values.json) console.log(JSON.stringify({ status: "ERROR", file, error: String(error) }));
+  const paths = [...new Set(rest.map((file) => resolve(file)))];
+  for (const path of paths) {
+    const stat = await lstat(path);
+    if (!(command === "check-tree" ? stat.isDirectory() : stat.isFile())) {
+      throw new Error(
+        `${path}: expected a real ${command === "check-tree" ? "directory" : "regular file"}`,
+      );
     }
   }
-  console.error(`${present} present, ${absent} absent, ${errors} errors`);
-  return errors > 0 ? 2 : absent > 0 ? 1 : 0;
+  const sources = await scan(paths);
+  if (command === "check" && sources.length !== paths.length) {
+    throw new Error("fclones did not report every requested file");
+  }
+  let present = 0;
+  let absent = 0;
+  for (const { path: file, size, hash } of sources) {
+    const matches = hashes.get(`${size}:${hash}`) ?? [];
+    const status = matches.length > 0 ? "PRESENT" : "ABSENT";
+    if (matches.length > 0) present++;
+    else absent++;
+    if (command === "check" || values.all || matches.length === 0) {
+      if (values.json) console.log(JSON.stringify({ status, file, hash, size, matches }));
+      else
+        console.log(
+          `${status} ${JSON.stringify(file)}${matches.length ? " " + JSON.stringify(matches) : ""}`,
+        );
+    }
+  }
+  console.error(`${present} present, ${absent} absent`);
+  return absent > 0 ? 1 : 0;
 }
 
 if (process.argv[1]) {

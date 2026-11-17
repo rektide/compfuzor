@@ -1,19 +1,22 @@
-import { constants, type BigIntStats } from "node:fs";
-import { lstat, open, readdir, readFile, realpath, rename, unlink } from "node:fs/promises";
-import { createHash, randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import { text } from "node:stream/consumers";
+import { lstat, open, readFile, realpath, rename, unlink } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const digest = /^[a-f0-9]{64}$/;
 
 export interface Entry {
   path: string;
-  size: string;
-  mtimeNs: string;
-  sha256: string;
-  hashedAt: string;
+  size: number;
+  hash: string;
+  scannedAt: string;
 }
 
 export interface BackupMap {
   version: 1;
-  algorithm: "sha256";
+  algorithm: "fclones-blake3";
   root: string;
   createdAt: string;
   updatedAt: string;
@@ -41,7 +44,7 @@ export async function loadMap(file: string): Promise<BackupMap> {
   if (
     !data ||
     data.version !== 1 ||
-    data.algorithm !== "sha256" ||
+    data.algorithm !== "fclones-blake3" ||
     typeof data.root !== "string" ||
     !isAbsolute(data.root) ||
     !timestamp(data.createdAt) ||
@@ -57,13 +60,11 @@ export async function loadMap(file: string): Promise<BackupMap> {
       !entry ||
       !safeRelative(entry.path) ||
       paths.has(entry.path) ||
-      typeof entry.size !== "string" ||
-      !/^(0|[1-9]\d*)$/.test(entry.size) ||
-      typeof entry.mtimeNs !== "string" ||
-      !/^-?\d+$/.test(entry.mtimeNs) ||
-      typeof entry.sha256 !== "string" ||
-      !/^[a-f0-9]{64}$/.test(entry.sha256) ||
-      !timestamp(entry.hashedAt)
+      !Number.isSafeInteger(entry.size) ||
+      entry.size < 0 ||
+      typeof entry.hash !== "string" ||
+      !digest.test(entry.hash) ||
+      !timestamp(entry.scannedAt)
     ) {
       throw new Error(`${file}: invalid or duplicate map entry`);
     }
@@ -72,58 +73,115 @@ export async function loadMap(file: string): Promise<BackupMap> {
   return data;
 }
 
-function unchanged(a: BigIntStats, b: BigIntStats): boolean {
-  return (
-    a.dev === b.dev &&
-    a.ino === b.ino &&
-    a.size === b.size &&
-    a.mtimeNs === b.mtimeNs &&
-    a.ctimeNs === b.ctimeNs
+// fclones JSON paths are STFU-8 inside JSON strings. Decode Unix paths, failing
+// rather than substituting replacement characters for invalid filename bytes.
+function decodePath(encoded: string): string {
+  const bytes = encoded.split(/(\\(?:\\|[nrt]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{6}))/u);
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+    Buffer.concat(
+      bytes.map((part, index) => {
+        if (index % 2 === 0) {
+          if (part.includes("\\")) throw new Error("Unrecognized fclones path escape");
+          return Buffer.from(part);
+        }
+        const byte = { "\\": 92, n: 10, r: 13, t: 9 }[part[1]!];
+        if (byte !== undefined) return Buffer.from([byte]);
+        const value = Number.parseInt(part.slice(2), 16);
+        if (value > 255) throw new Error("Invalid Unix path escape in fclones report");
+        return Buffer.from([value]);
+      }),
+    ),
   );
 }
 
-/** Hash every byte. Do not follow a final symlink or read a FIFO/device. */
-export async function hashFile(file: string): Promise<Entry> {
-  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const before = await handle.stat({ bigint: true });
-    if (!before.isFile()) throw new Error(`${file}: not a regular file`);
-    const hash = createHash("sha256");
-    const buffer = Buffer.allocUnsafe(1024 * 1024);
-    let count = 0n;
-    while (true) {
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
-      if (bytesRead === 0) break;
-      hash.update(buffer.subarray(0, bytesRead));
-      count += BigInt(bytesRead);
-    }
-    const after = await handle.stat({ bigint: true });
-    const atPath = await lstat(file, { bigint: true });
-    if (count !== before.size || !unchanged(before, after) || !unchanged(after, atPath)) {
-      throw new Error(`${file}: changed while hashing; retry on a quiet tree`);
-    }
-    return {
-      path: file,
-      size: before.size.toString(),
-      mtimeNs: before.mtimeNs.toString(),
-      sha256: hash.digest("hex"),
-      hashedAt: new Date().toISOString(),
-    };
-  } finally {
-    await handle.close();
-  }
-}
+/** Let fclones walk and hash, including singletons. No file contents enter Node. */
+export async function scan(paths: string[], cache = false): Promise<Entry[]> {
+  const fclones = process.env.FCLONES_BIN ?? fileURLToPath(new URL("./fclones", import.meta.url));
+  // The identity transform selects fclones' full-stream pipeline rather than
+  // its duplicate-only size/prefix/suffix pipeline. With no $IN or $OUT, the
+  // subprocess receives an open file as stdin and never writes to the tree.
+  const child = spawn(
+    fclones,
+    [
+      "--progress=false",
+      "group",
+      "--format",
+      "json",
+      "--rf-over",
+      "0",
+      "--min",
+      "0",
+      "--hidden",
+      "--no-ignore",
+      "--match-links",
+      "--hash-fn",
+      "blake3",
+      "--transform",
+      "/bin/cat",
+      ...(cache ? ["--cache"] : []),
+      "--",
+      ...paths,
+    ],
+    { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NO_COLOR: "1" } },
+  );
+  const exit = new Promise<number | null>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", resolve);
+  });
+  const [code, stdout, stderr] = await Promise.all([exit, text(child.stdout), text(child.stderr)]);
+  if (stderr) process.stderr.write(stderr);
+  const incomplete = stderr
+    .split("\n")
+    .some(
+      (line) =>
+        /\bfclones:\s+(warn|error): /.test(line) &&
+        !/warn: (File system .* doesn't support FIEMAP|Failed to fetch file extents mapping|Too many errors trying to fetch file extent mappings)/.test(
+          line,
+        ),
+    );
+  if (code !== 0 || incomplete) throw new Error("fclones did not complete a clean scan");
 
-/** Includes hidden files and hard links; skips symlinks and special files. */
-export async function* walkFiles(root: string): AsyncGenerator<string> {
-  if (!(await lstat(root)).isDirectory()) throw new Error(`${root}: not a real directory`);
-  const entries = await readdir(root, { withFileTypes: true });
-  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  for (const entry of entries) {
-    const file = join(root, entry.name);
-    if (entry.isDirectory()) yield* walkFiles(file);
-    else if (entry.isFile()) yield file;
+  const report = JSON.parse(stdout);
+  if (!Array.isArray(report?.groups) || !timestamp(report.header?.timestamp)) {
+    throw new Error("Invalid fclones JSON report");
   }
+  const entries = new Map<string, Entry>();
+  for (const group of report.groups) {
+    if (
+      !Number.isSafeInteger(group?.file_len) ||
+      group.file_len < 0 ||
+      typeof group.file_hash !== "string" ||
+      !digest.test(group.file_hash) ||
+      !Array.isArray(group.files) ||
+      group.files.length === 0
+    ) {
+      throw new Error("Invalid fclones group");
+    }
+    for (const encoded of group.files) {
+      if (typeof encoded !== "string") throw new Error("Invalid fclones path");
+      const path = decodePath(encoded);
+      if (!isAbsolute(path) || resolve(path) !== path || path.includes("\0") || entries.has(path)) {
+        throw new Error(`Invalid or duplicate fclones path: ${JSON.stringify(path)}`);
+      }
+      entries.set(path, {
+        path,
+        size: group.file_len,
+        hash: group.file_hash,
+        scannedAt: report.header.timestamp,
+      });
+    }
+  }
+  const selected = stderr.match(
+    /\bfclones:\s+info: Found (\d+) \([^\n]*\) files matching selection criteria/,
+  );
+  if (
+    entries.size !== report.header.stats?.total_file_count ||
+    !selected ||
+    entries.size !== Number(selected[1])
+  ) {
+    throw new Error("Incomplete fclones report: selected and reported file counts differ");
+  }
+  return [...entries.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 function inScope(path: string, scope: string): boolean {
@@ -152,14 +210,13 @@ async function atomicWrite(file: string, map: BackupMap): Promise<void> {
 
 export interface UpdateOptions {
   subdir?: string;
-  rehash?: boolean;
+  cache?: boolean;
   allowEmpty?: boolean;
 }
 
 export interface UpdateResult {
   files: number;
-  kept: number;
-  hashed: number;
+  scanned: number;
   dropped: number;
   scope: string;
 }
@@ -205,30 +262,15 @@ export async function updateMap(
     if (!old && scope !== "") throw new Error("Create a whole-tree map before using --subdir");
     const previous = new Map(old?.entries.map((entry) => [entry.path, entry]) ?? []);
     const entries = new Map([...previous].filter(([path]) => !inScope(path, scope)));
-    let kept = 0;
-    let hashed = 0;
-    for await (const path of walkFiles(scanRoot)) {
-      const rel = relative(root, path);
-      const stat = await lstat(path, { bigint: true });
-      if (!stat.isFile()) throw new Error(`${path}: file type changed during scan`);
-      const prev = previous.get(rel);
-      let entry: Entry;
-      if (
-        !options.rehash &&
-        prev &&
-        prev.size === stat.size.toString() &&
-        prev.mtimeNs === stat.mtimeNs.toString()
-      ) {
-        entry = prev;
-        kept++;
-      } else {
-        entry = { ...(await hashFile(path)), path: rel };
-        hashed++;
-      }
-      entries.set(rel, entry);
+    const scanned = await scan([scanRoot], options.cache);
+    for (const entry of scanned) {
+      const path = relative(root, entry.path);
+      if (!safeRelative(path) || !inScope(path, scope))
+        throw new Error(`Path outside scan: ${entry.path}`);
+      entries.set(path, { ...entry, path });
     }
     if (
-      kept + hashed === 0 &&
+      scanned.length === 0 &&
       [...previous.keys()].some((path) => inScope(path, scope)) &&
       !options.allowEmpty
     ) {
@@ -239,7 +281,7 @@ export async function updateMap(
     const now = new Date().toISOString();
     const map: BackupMap = {
       version: 1,
-      algorithm: "sha256",
+      algorithm: "fclones-blake3",
       root,
       createdAt: old?.createdAt ?? now,
       updatedAt: now,
@@ -252,7 +294,7 @@ export async function updateMap(
     const dropped = [...previous.keys()].filter(
       (path) => inScope(path, scope) && !entries.has(path),
     ).length;
-    return { files: entries.size, kept, hashed, dropped, scope: scope || "." };
+    return { files: entries.size, scanned: scanned.length, dropped, scope: scope || "." };
   } finally {
     await lock.close();
     await unlink(lockFile);
@@ -263,7 +305,7 @@ export interface Match {
   index: string;
   root: string;
   path: string;
-  hashedAt: string;
+  scannedAt: string;
 }
 
 export async function destinationHashes(files: string[]): Promise<Map<string, Match[]>> {
@@ -274,9 +316,9 @@ export async function destinationHashes(files: string[]): Promise<Map<string, Ma
       `${index}: ${map.entries.length} files; updated ${map.updatedAt}; full scan ${map.fullScanAt ?? "never"}`,
     );
     for (const entry of map.entries) {
-      const key = `${entry.size}:${entry.sha256}`;
+      const key = `${entry.size}:${entry.hash}`;
       const matches = hashes.get(key) ?? [];
-      matches.push({ index, root: map.root, path: entry.path, hashedAt: entry.hashedAt });
+      matches.push({ index, root: map.root, path: entry.path, scannedAt: entry.scannedAt });
       hashes.set(key, matches);
     }
   }
