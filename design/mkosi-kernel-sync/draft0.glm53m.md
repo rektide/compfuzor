@@ -62,6 +62,39 @@ Consequence for the design: **the delivery pipeline must own the
 keeps boot-artifact generation in the same hands as the slot flip, which is
 exactly what pairing requires.
 
+## A second correction: the pipeline must own initrd policy too
+
+The first deployment attempt booted its pinned entry, ran the initrd, and
+died at `initrd-switch-root` with
+`systemd-gpt-auto-generator: EFI loader partition unknown` — root was
+never discovered. Cause chain, verified against configs and both initrds:
+
+- Debian kernels here build `CONFIG_EFIVAR_FS=m`: **efivarfs is a module**
+  in every kernel, old and new alike.
+- The fat UKI initrd carries `efivars.ko`; the serial log of every working
+  boot shows `efivars: Registered efivars operations` early.
+- The kernel package's postinst (`/etc/kernel/postinst.d/dracut`) and
+  kernel-install's `50-dracut` plugin both default to **hostonly**; built
+  inside an nspawn clone, "host" hardware is the container — the resulting
+  initrd omits `efivars.ko` (519 modules vs 799 in the generic one), so
+  efivarfs never mounts, `LoaderDevicePartUUID` is unreadable, and gpt-auto
+  cannot find the root partition. The failed run is retained as
+  `var/qemu/kernel-sync-updated-20261117.failed-rt-initrd/`.
+- The same wave also demonstrated that `dracut --force --no-hostonly`
+  against `/boot/initrd.img-<kver>` is **not** enough: kernel-install's
+  plugin runs its own dracut and ignores that file. Policy must be declared
+  where the plugin reads it: `/etc/dracut.conf.d/60-deploy-generic.conf`
+  with `hostonly="no"` in the clone before `kernel-install add`. That file
+  rides the lineage, so future in-clone regenerations stay generic.
+
+This is why the staged-artifact source in the deploy table is "pipeline
+runs kernel-install with a staged `$BOOT`" and not "copy whatever the
+package postinst produced": the postinst's output is hostonly-shaped and
+built against container hardware. The generic staged initrd (69 MB, 799
+modules, efivarfs + btrfs + usb-storage + uas + xhci present) boots the
+chain; modprobe and the `fs-efivarfs` modules.alias autoload make the
+efivarfs mount work exactly as in the fat UKI initrd.
+
 ## The pairing mechanism
 
 ### State components
@@ -73,10 +106,10 @@ exactly what pairing requires.
 | Record | `.boot-pair.json` beside the active slots (btrfs side, atomic rename) | the flip step (new) |
 
 The receipt records the current pair and the previous pair — `{date, slot,
-pin, kernel, entry}` each — so rollback needs no archaeology and a future
-forward flip knows what it replaces. `pin: null` means the pin-less state
-(auto type-2 UKI selection), which is the stick's normal configuration
-today.
+pin, uki_id, kernel, entry}` each — so rollback needs no archaeology and a
+future forward flip knows what it replaces. `pin: null` with a `uki_id`
+means "auto selection was the state, but this id selects the pair when a
+pin is needed" (see the third finding: rollback always pins).
 
 ### Why an explicit pin, never version-sort auto-selection
 
@@ -119,11 +152,13 @@ bootable**, never a dead stick:
 
 ### Rollback
 
-Receipt-driven: restore the previous pin (possibly `null`), restore the
-previous default subvolume, swap `current`/`previous` in the receipt. New
-artifacts and slots are **retained** (rollback points; the lineage
-discipline never prunes automatically). Rolling forward again is a re-pin
-plus `set-default` — no re-copy, no re-send.
+Receipt-driven: pin the previous pair's entry explicitly (its recorded
+`pin`, or its `uki_id` for UKI pairs — never pin-less auto while newer
+entries are retained), restore the previous default subvolume, swap
+`current`/`previous` in the receipt. New artifacts and slots are
+**retained** (rollback points; the lineage discipline never prunes
+automatically). Rolling forward again is a re-pin plus `set-default` — no
+re-copy, no re-send.
 
 ### Rehearsal honesty
 
@@ -159,31 +194,79 @@ target; scripts assert loop-device targets only. Harness:
 
 | Phase | What ran | Verdict |
 | --- | --- | --- |
-| Seed | full send of the chain tip (RO snapshot of the unmutated tree) → `replication/20261112`; `target-sync --seed`; first active; ESP populate; receipt `pin: null` | <!-- seed --> |
-| Baseline boot | rehearsal snapshot of `20261112-active`, serial-test pin | <!-- baseline --> |
-| Kernel wave | clone → apt update + kernel install → pipeline-owned `kernel-install add` with staged `$BOOT` → RO snapshot `20261117` | <!-- wave --> |
-| Paired flip | payload → target-sync (root flip) → entry → pin → receipt | <!-- flip --> |
-| Updated boot | rehearsal snapshot of `20261117-active`, **real deployed pin** | <!-- updated --> |
-| Rollback | receipt applied backwards (pin → null, default → `20261112-active`) | <!-- rollback-done --> |
-| Rollback boot | rehearsal snapshot of `20261112-active`, serial-test pin | <!-- rollback --> |
+| Seed | full send of the chain tip (RO snapshot of the unmutated tree) → `replication/20261112`; `target-sync --seed`; first active; ESP populate; receipt `pin: null` | **20,410,546,880 B** transport; ESP 240 MiB/1022 MiB — matches the real stick |
+| Baseline boot | rehearsal snapshot of `20261112-active`, serial-test pin | **PASSED, `USB_BOOT_CHECK_FAILURES=0`** (13/13 checks; 3 m 03 s TCG; run `kernel-sync-baseline-20261117`) |
+| Kernel wave | clone → `apt-get update` + kernel install → **pipeline-owned** `kernel-install add` with staged `$BOOT` (`BOOT_ROOT=/boot-staged` via `/etc/kernel/install.conf`) | forky moved to **7.3.4**: `linux-image-7.3.4+deb14-amd64` (+ the resolver advanced the `-amd64` metas, so both 7.3.4 flavors and headers ride the slot — only the staged flavor gets an entry) |
+| Paired flip | payload → target-sync (root delta + `20261117-active` + default flip) → entry → pin → receipt | applied in order; receipt records current/previous pairs |
+| Updated boot | rehearsal snapshot of `20261117-active`, **real deployed pin untouched** | **PASSED, failures=0** — `running: 7.3.4+deb14-amd64 == expected`, `kernel-matches-slot`, modules present, ESP/swap/ssh/network/greeter green (2 m 53 s TCG; run `kernel-sync-updated-20261117`) |
+| Rollback | receipt-driven: pin restored, default subvol → `20261112-active`, receipt swapped; artifacts and slots retained | applied; no re-copy, no re-send |
+| Rollback boot | rehearsal snapshot of `20261112-active`, serial-test pin | **PASSED, failures=0** — `running: 7.2.15+deb14-amd64 == expected` (2 m 55 s TCG; run `kernel-sync-rollback-20261117`) |
+
+Failed attempts kept as evidence: `kernel-sync-updated-20261117.failed-rt-initrd/`
+(hostonly initrd, no efivars → no root discovery; see the second correction)
+and `kernel-sync-updated-20261117.healer-unmasked/` (all pairing checks
+green, one failed unit: the unmasked `xfs_healer@-.service`; see the
+config-carrying gap).
 
 ### Sizes
 
 | Measurement | Bytes |
 | --- | --- |
-| Full seed transport (plain v1 send) | <!-- s1 --> |
-| Kernel-wave root delta (plain v1, replayed send `wc -c`) | <!-- s2 --> |
-| Kernel-wave root delta (zstd -3) | <!-- s3 --> |
-| Boot payload (staged `$BOOT` tree) | <!-- s4 --> |
-| Kernel package delta (dpkg) | <!-- s5 --> |
+| Full seed transport (plain v1 send) | 20,410,546,880 (19.0 GiB) |
+| Kernel-wave root delta (plain v1, replayed `send \| wc -c`) | 1,017,963,573 (970.5 MiB) |
+| Kernel-wave root delta (zstd -3 of the same stream) | 690,363,800 (658.2 MiB) |
+| Boot payload per generation (kernel 14,743,488 + generic initrd 69,003,329 + entry) | 83,747,151 (79.9 MiB) |
+| dpkg delta | 12 packages: two 7.3.4 flavors (image+modules), headers, kbuild, `linux-libc-dev`, `usbip` |
+
+The delta is dominated by the dual-flavor accident plus the usual apt index
+refresh (~266 MiB raw by prior measurement); a curated single-flavor wave
+would land materially smaller. The delta is 4.8 % of the seed (3.3 %
+zstd-3) while carrying a full kernel generation on both sides.
 
 ### The new active slot's boot evidence
 
-<!-- updated serial excerpt: uname, FSROOT, BOOT_IMAGE, probe verdict -->
+From `kernel-sync-updated-20261117/serial.log` (menu shows the pinned
+entry selected; kernel command line carries only the entry's options):
+
+```text
+[    0.000000] Linux version 7.3.4+deb14-amd64 ... #1 SMP PREEMPT_DYNAMIC Debian 7.3.4-1
+running:  7.3.4+deb14-amd64
+expected: 7.3.4+deb14-amd64
+USB_CHECK_PASS: kernel-matches-slot
+USB_CHECK_PASS: kernel-modules-present
+USB_BOOT_CHECK_FAILURES=0
+```
+
+## A third finding: rollback must pin, never restore "auto"
+
+The first rollback implementation restored the previous pair *exactly as
+recorded* — `pin: null` (the seeded state's pin-less auto selection). With
+the newer 7.3.4 type-1 entry **retained** on the ESP (retention is the
+discipline), pin-less auto selection boots the *newest* kernel against the
+*old* root slot — precisely the mismatch pairing exists to prevent. The
+fat initrd masks it at boot (all modules in the initrd), but late kmod
+requests against the old slot's missing `/usr/lib/modules/7.3.4+…` degrade
+silently.
+
+Correction, applied to the harness and the design: **every pair state
+records a selectable entry id** (`uki_id` for UKI pairs — the type-2 entry
+id is the filename without `.efi`; `pin` for type-1 pairs), and rollback
+always pins the previous pair explicitly. The loop stick's final state:
+`default debian-7.2.15+deb14-amd64` — the old UKI selected by id, new
+artifacts retained for re-flip-forward. Roll-forward after rollback is a
+re-pin plus `set-default`; no bytes move.
 
 ## ESP capacity accounting
 
-<!-- esp usage before/after; generations that fit; rescue-entry note -->
+240 MiB (one UKI generation) → 320 MiB after adding the 7.3.4 type-1
+generation (79.9 MiB payload) — 703 MiB free of 1022 MiB. At ~80 MiB per
+type-1 generation the 1 GiB ESP holds roughly six to eight generations
+besides the original UKI; UKI-per-generation (~40 MiB each here, since the
+generic dracut initrd is far below mkosi's fat one) fits several more.
+Retention count is an operator decision (below), not a mechanism
+constraint. Debian's `51-dracut-rescue` produced no rescue entry in this
+wave (container environment); if a real flow enables it, budget roughly
+doubles per generation.
 
 ## target-sync integration (proposed, gated)
 
@@ -204,6 +287,16 @@ receipt, refuses when the recorded slot is missing. Gated on the operator
 decisions below — especially per-slot artifact layout and bootctl-in-image,
 which change where the pin points and who may write it.
 
+One config-carrying gap surfaced by the trial: target-sync copies only
+`fstab`, `hostname`, `hosts`, `locale.conf`, and the network dropins from
+the current default into each new active. Device-specific **unit masks**
+(the btrfs deployment masks `xfs_healer@-.service`, which fails its XFS
+ExecCondition on btrfs roots) do not ride, so every fresh active re-fails
+that unit until re-masked. The extended tool should carry
+`/etc/systemd/system` device-policy fragments (or the mask belongs in the
+built lineage, with an argument for why the image ships an XFS healer
+default-enabled at all).
+
 ## Operator decisions gating real-hardware application
 
 1. **Per-generation ESP layout vs shared artifacts.** Trialed: flat type-1
@@ -222,8 +315,10 @@ which change where the pin points and who may write it.
    host-side-only until an in-guest update story is actually wanted.
 4. **Rescue entries.** Debian's `51-dracut-rescue` can generate a second
    initrd + entry per generation (~doubles per-generation ESP cost).
-   Trialed disposition: <!-- rescue-note -->. Decide whether the real flow
-   keeps, masks, or prunes them.
+   Trialed disposition: none was generated in the container environment;
+   the design treats rescue entries as pipeline policy (the staged
+   `$BOOT` contains only what the wave staged). Decide whether the real
+   flow keeps, masks, or prunes them.
 5. **Transport compression.** Root deltas here went over a local pipe; the
    `--proto 2 --compressed-data` question from the incremental wave is
    unchanged by this design (boot payload is already file-level; a UKI or
@@ -242,8 +337,16 @@ which change where the pin points and who may write it.
   concern; an install.conf pointing at a nonexistent path is inert for
   package upgrades (which never call kernel-install here — see the
   correction above).
+- `/etc/dracut.conf.d/60-deploy-generic.conf` (`hostonly="no"`) — **not**
+  trial-only: this is the pipeline's initrd policy and belongs in the real
+  lineage too (see the second correction above).
 - The first active was created manually (mirroring the original deployment)
   rather than via a redundant zero-delta sync.
+- The first deploy attempt (rt flavor, hostonly initrd) failed as described
+  above; the failed generation was removed deliberately (rollback first,
+  then explicit deletion of the failed slots/entries, marker reset) and the
+  wave re-run with the plain flavor and generic initrd. Dates stay honest:
+  the corrected generation is the same `20261117`.
 
 ## Deferred interactions (designed for, not solved here)
 
