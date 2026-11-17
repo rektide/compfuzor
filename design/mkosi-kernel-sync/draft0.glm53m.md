@@ -329,7 +329,17 @@ The operator answered the gating decisions:
    the ESP keeps only the loader) would buy headroom at the cost of a
    repartition and one more moving part. Revisit only if per-generation
    artifacts grow (e.g. UKI-per-generation at ~250 MiB).
-4. **bootctl/systemd-boot in the image: yes — overrules the trial's
+4. **Partition types: already the modern discoverable set — no change.**
+   ESP `C12A7328-…`, swap `0657FD6D-…`, root-x86-64 `4F68BCE3-…`, BIOS-boot
+   `21686148-…` are the Discoverable Partitions Specification types; the
+   trial boots prove the auto machinery end-to-end (root found by type via
+   `LoaderDevicePartUUID`, swap auto-activated, ESP automounted — no
+   cmdline anywhere). The newer registry entries target layouts this line
+   does not have: verity/verity-sig (immutable dm-verity images), usr
+   (separate `/usr`), home/var/server-data (split data), XBOOTLDR (ruled
+   out above). The arch-specific x86-64 root type is correct for this
+   fixed-architecture stick.
+5. **bootctl/systemd-boot in the image: yes — overrules the trial's
    lean recommendation.** The image is a *seed image*: self-replicating,
    de-identified by `identity.sh --first-boot`, expected to establish
    itself on new machines. A seed carries its own boot management so a
@@ -337,9 +347,9 @@ The operator answered the gating decisions:
    (`bootctl status`, `bootctl list`, later `kernel-install`). Follow-up:
    add the bootctl-bearing package set to the mkosi image packages (build
    change), and keep the *deploy-time* pairing host-side regardless.
-5. **Rescue entries: not wanted.** The pipeline excludes
+6. **Rescue entries: not wanted.** The pipeline excludes
    `51-dracut-rescue` output (mask or prune in the staged-`$BOOT` step).
-6. **Transport: protocol 2, plain (recompress at target) — operator
+7. **Transport: protocol 2, plain (recompress at target) — operator
    ruling overruling the wave's encoded-by-default recommendation.**
    [transport0](/design/mkosi-kernel-sync/transport0.gpt62sol.md)
    verified both storage semantics; the operator chose the one where the
@@ -359,7 +369,7 @@ The operator answered the gating decisions:
    exits, preflight guard, post-receive RO check), its installed copy
    under the kit's `bin/`, and the harness's replayed measurement sends.
 
-7. **Compression: zstd:7 across the line (operator ideal).** mkfs.btrfs
+8. **Compression: zstd:7 across the line (operator ideal).** mkfs.btrfs
    has no compression knob — the policy is mount/write-time only, set in
    the receive-time mount (where the plain-proto-2 recompression
    happens; the host pays the CPU) and the active slot's fstab (where
