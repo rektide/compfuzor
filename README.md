@@ -19,7 +19,7 @@ sources:
   - resource: opencode://ses_e5258aa44fferj6FGQtHxF4dpc
     title: quick-eagle — add the proposed shared-backup subsystem assessment to the storage reading map
   - resource: opencode://ses_e50822272ffe0ONdBETFZqUM3F
-    title: sunny-garden — combine the fclones source build and offline backup maps
+    title: sunny-garden — combine the fclones source build and offline backup maps, with the usage guide in the playbook
 ---
 
 # Compfuzor Toolkit
@@ -59,9 +59,9 @@ filesystems, services, packages, and kernel state.
 - [Shared backup jobs proposal](/design/backup/draft0.gpt61sol.md): assessment of
   the k3s/OpenCode helpers and a proposed capture/verify/deliver subsystem;
   application recovery stays native. Design only, not an installed capability.
-- [Offline photo backup maps and fclones](/doc/fclones/README.md): a combined
-  source build, BLAKE3 destination maps, offline comparisons, and scoped refreshes;
-  historical content membership, not current recoverability verification.
+- [Offline photo backup maps and fclones](/fclones.src.pb): the source build and
+  its embedded README cover BLAKE3 destination maps, offline comparisons, and
+  scoped refreshes. A match is historical, not proof of current recoverability.
 
 ## Terminal tools and Rust delivery
 

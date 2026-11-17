@@ -1,3 +1,9 @@
+/**
+ * Full-content fclones scans, versioned destination maps, and offline lookups.
+ * TypeScript manages paths, validation, and publication; fclones reads and hashes
+ * file contents.
+ * @module
+ */
 import { spawn } from "node:child_process";
 import { text } from "node:stream/consumers";
 import { lstat, open, readFile, realpath, rename, unlink } from "node:fs/promises";
@@ -7,19 +13,28 @@ import { fileURLToPath } from "node:url";
 
 const digest = /^[a-f0-9]{64}$/;
 
+/** One path reported by fclones. Identical files can have separate entries. */
 export interface Entry {
+  /** Absolute in a scan result; relative to the destination root in a saved map. */
   path: string;
+  /** File size in bytes. */
   size: number;
+  /** Full-content BLAKE3 digest as lowercase hexadecimal. */
   hash: string;
+  /** Report timestamp, not necessarily the time the contents were read if cached. */
   scannedAt: string;
 }
 
+/** Version 1 of the persisted map. It can be read without mounting `root`. */
 export interface BackupMap {
   version: 1;
   algorithm: "fclones-blake3";
+  /** Canonical absolute destination directory. Updates must use the same root. */
   root: string;
   createdAt: string;
+  /** Time of the most recent publication, including subdirectory refreshes. */
   updatedAt: string;
+  /** Time of the last whole-tree publication, unchanged by a subdirectory refresh. */
   fullScanAt: string | null;
   entries: Entry[];
 }
@@ -38,7 +53,13 @@ function safeRelative(value: unknown): value is string {
   );
 }
 
-/** Fail closed: a partial or foreign map must not certify any backup. */
+/**
+ * Read and validate a saved map without accessing its destination directory.
+ *
+ * @param file - Path to a destination map JSON file.
+ * @throws If the file cannot be read or the map format, metadata, or entries are invalid.
+ * Duplicate path entries are errors, not silently merged.
+ */
 export async function loadMap(file: string): Promise<BackupMap> {
   const data = JSON.parse(await readFile(file, "utf8"));
   if (
@@ -73,8 +94,10 @@ export async function loadMap(file: string): Promise<BackupMap> {
   return data;
 }
 
-// fclones JSON paths are STFU-8 inside JSON strings. Decode Unix paths, failing
-// rather than substituting replacement characters for invalid filename bytes.
+/**
+ * Decode the STFU-8 layer inside a fclones JSON path.
+ * @throws If the escapes are malformed or the Unix filename is not valid UTF-8.
+ */
 function decodePath(encoded: string): string {
   const bytes = encoded.split(/(\\(?:\\|[nrt]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{6}))/u);
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
@@ -94,7 +117,17 @@ function decodePath(encoded: string): string {
   );
 }
 
-/** Let fclones walk and hash, including singletons. No file contents enter Node. */
+/**
+ * Ask fclones to scan regular files, including singletons and empty files.
+ * The read-only identity transform selects fclones' full-stream grouping path:
+ * Node receives the JSON report, not the original file contents.
+ *
+ * @param paths - Absolute file or directory paths to scan.
+ * @param cache - Opt into fclones' metadata-based cache instead of forcing fresh reads.
+ * @returns Validated scan entries, sorted by absolute path.
+ * @throws If fclones fails, reports a scan warning, or returns invalid or incomplete data.
+ * Warnings about extent mapping alone do not invalidate a scan.
+ */
 export async function scan(paths: string[], cache = false): Promise<Entry[]> {
   const fclones = process.env.FCLONES_BIN ?? fileURLToPath(new URL("./fclones", import.meta.url));
   // The identity transform selects fclones' full-stream pipeline rather than
@@ -184,10 +217,12 @@ export async function scan(paths: string[], cache = false): Promise<Entry[]> {
   return [...entries.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
+/** Match a root-relative path at a directory boundary; an empty scope means the whole tree. */
 function inScope(path: string, scope: string): boolean {
   return scope === "" || path === scope || path.startsWith(scope + sep);
 }
 
+/** Publish through a private, synced sibling file and atomic rename; does not sync the directory. */
 async function atomicWrite(file: string, map: BackupMap): Promise<void> {
   const temporary = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
   const handle = await open(temporary, "wx", 0o600);
@@ -208,19 +243,39 @@ async function atomicWrite(file: string, map: BackupMap): Promise<void> {
   }
 }
 
+/** Options for a whole-tree or scoped destination refresh. */
 export interface UpdateOptions {
+  /** Existing real directory relative to the root. Omit for a whole-tree scan. */
   subdir?: string;
+  /** Allow fclones to reuse cached hashes. Defaults to a fresh content scan. */
   cache?: boolean;
+  /** Permit a successful empty scan to clear previously populated entries in scope. */
   allowEmpty?: boolean;
 }
 
+/** Counts from a successful map publication. */
 export interface UpdateResult {
+  /** Total entries in the new map, including entries retained outside the scope. */
   files: number;
+  /** Entries reported in this scan, including cache hits if enabled. */
   scanned: number;
+  /** Previous entries in scope that were not found in the new scan. */
   dropped: number;
+  /** The scanned root-relative directory, or `.` for the whole destination. */
   scope: string;
 }
 
+/**
+ * Create or refresh a map under an exclusive sibling lock. A scoped refresh
+ * replaces only entries in that subtree; a failed scan leaves the map intact.
+ *
+ * @param root - Destination directory; resolved to its canonical path.
+ * @param file - Map path outside the destination tree, with an existing parent directory.
+ * @param options - Scope, cache, and empty-scan controls.
+ * @returns The published map's file counts and refreshed scope.
+ * @throws On lock contention, invalid root or scope, a failed scan or write,
+ * or a populated scope unexpectedly coming back empty.
+ */
 export async function updateMap(
   root: string,
   file: string,
@@ -301,13 +356,24 @@ export async function updateMap(
   }
 }
 
+/** Historical destination location from a saved map, not a live file check. */
 export interface Match {
+  /** Absolute path to the map that reported the match. */
   index: string;
   root: string;
+  /** Destination path relative to `root`. */
   path: string;
   scannedAt: string;
 }
 
+/**
+ * Build an offline lookup keyed by `${size}:${hash}`. Keep every matching
+ * location across the supplied maps, and report each map's scan age to stderr.
+ *
+ * @param files - Paths to destination maps. Paths resolving lexically to the same absolute path are read once.
+ * @returns Saved matches across all maps, without accessing any destination tree.
+ * @throws If any supplied map cannot be read or validated. No partial lookup is returned.
+ */
 export async function destinationHashes(files: string[]): Promise<Map<string, Match[]>> {
   const hashes = new Map<string, Match[]>();
   for (const index of new Set(files.map((file) => resolve(file)))) {

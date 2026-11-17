@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+/**
+ * CLI for saving and checking fclones destination maps. fclones reads the
+ * source files; checks use saved map entries instead of reading destinations.
+ * @module
+ */
 import { lstat, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +27,15 @@ Exit: 0 all present / update succeeded, 1 absent files, 2 error (not a clean che
 PRESENT is historical evidence only. Never delete originals based solely on a map.
 `;
 
+/**
+ * Dispatch `update`, `check`, or `check-tree`. Write file reports to stdout
+ * and scan diagnostics and summaries to stderr.
+ *
+ * @param argv - Command and arguments, without the Node executable or script name.
+ * @returns `0` for help, a published update, or a complete match; `1` for missing matches.
+ * @throws On invalid arguments or a filesystem, scan, or map error. Direct
+ * invocation reports the error and exits with status `2`.
+ */
 export async function main(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args: argv,

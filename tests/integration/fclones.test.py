@@ -35,6 +35,10 @@ def test_render():
                           COMPFUZOR_REPO_JJ_RUNNER=str(ROOT / "script/repo-jj-archive.ts"))
         run(["ansible-playbook", "-i", "localhost,", "-c", "local",
              "fclones.src.pb", "-e", json.dumps(values)])
+        readme = (deployment / "README.md").read_text()
+        assert "## Make a map and check an incoming collection" in readme
+        assert "--subdir 2025/holidays" in readme
+        assert "fclones/blob/v0.35.0/fclones/src/group.rs" in readme
         bins = deployment / "bin"
         for name in ("backup-index.ts", "backup-map.ts"):
             assert (bins / name).read_bytes() == (ROOT / "files/fclones" / name).read_bytes()
