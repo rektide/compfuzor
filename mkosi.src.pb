@@ -812,15 +812,20 @@
         src: qemu-lib.sh
         raw: true
         mode: "0755"
-      - name: target-sync.sh
+      - name: target-sync.ts
         # Ongoing flip-forward delivery of the built desktop tree to a
         # target btrfs: RO snapshot chain (transport baselines, incremental
         # send -p previous tip) + one writable <datestamp>-active slot per
         # sync as the live system (device config from the current default,
         # identity.sh --first-boot, default-subvol flip). --seed adopts an
-        # existing host/target RO pair as chain tip. No prune, no
+        # existing host/target RO pair as chain tip. Transport: plain
+        # --proto 2 by default (target re-encodes at its receive-time
+        # mount policy; compress= guard enforced), --transport encoded
+        # preserves sender frames. Both send/receive exits checked;
+        # read-only + received-UUID verified before the active slot.
+        # stream bytes recorded in the sync receipt. No prune, no
         # overwrite; ssh transport future. See README "target-sync".
-        src: target-sync.sh
+        src: target-sync.ts
         raw: true
         mode: "0755"
     README: |
@@ -854,7 +859,7 @@
       | `machine-install.ts` + `machine-install-image` / `machine-install-provision` | **multi-call machine bin** — image: btrfs-native machined install (subvolume snapshot O(1) or reflink copy); provision: compfuzor user-mode playbooks inside the machine; bare `machine-install` composes both. `--link` creates the mode symlinks; see below |
       | `qemu.sh` | **UEFI rehearsal launcher** — boots a raw image or a physical device under OVMF, foreground QEMU, ephemeral writes (snapshot overlay), private OVMF vars, serial+QEMU logs, QMP socket, pid and final exit status in a durable named run dir. Refuses mounted/swap-active targets. `doc/mkosi/qemu.md` |
       | `status-qemu.sh` | on-demand report for one run: live (pid identity + QMP `query-status`) vs exited vs stale vs broken, log tails, guest verdict only from `USB_BOOT_CHECK_FAILURES` |
-      | `target-sync.sh` | **flip-forward target delivery** — ongoing sync of the built desktop tree to a mounted btrfs target: retained RO snapshot chain (incremental `send -p` previous tip) + a writable `root/<family>/<arch>/<datestamp>-active` slot per sync (device config from the current default, fresh identity, default-subvol flip). Old actives stay as rollback points |
+      | `target-sync.ts` | **flip-forward target delivery** — ongoing sync of the built desktop tree to a mounted btrfs target: retained RO snapshot chain (incremental `send -p` previous tip, plain `--proto 2` default so the target re-encodes at its receive-time mount policy) + a writable `root/<family>/<arch>/<datestamp>-active` slot per sync (device config from the current default, fresh identity, default-subvol flip). Old actives stay as rollback points |
 
       ## target-sync (ongoing flip-forward delivery)
 
@@ -863,8 +868,11 @@
       chain that is the transport baseline, and the target boots a writable
       `<datestamp>-active` slot snapshotted from the latest receive:
 
-          bin/target-sync.sh --name superbfowle-usb --seed greeter-updated   # first adoption (marker only)
-          bin/target-sync.sh --name superbfowle-usb --target /mnt/usb-top   # each later sync
+          bin/target-sync.ts --name superbfowle-usb --seed greeter-updated   # first adoption (marker only)
+          bin/target-sync.ts --name superbfowle-usb --target /mnt/usb-top   # each later sync
+          # transport/compression: plain proto-2 recompresses at the target's
+          # receive-time mount policy (guard enforces compress=); --transport
+          # encoded preserves the sender's stored frames instead.
 
       Per sync: RO snapshot `var/replication/<name>/<date>` of the tree →
       incremental `btrfs send -p <previous tip>` → receive on the target

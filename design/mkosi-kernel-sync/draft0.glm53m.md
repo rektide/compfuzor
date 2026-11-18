@@ -11,7 +11,7 @@ sources:
     title: This session — design, loop-stick trial harness, paired-flip and rollback evidence
   - resource: /design/mkosi-kernel-sync/brief0.glm53m.md
     title: Commissioning brief — constraints, ground truth, and the desired operator-decision output shape
-  - resource: /files/mkosi/target-sync.sh
+  - resource: /files/mkosi/target-sync.ts
     title: The flip-forward delivery loop this design extends (root-only today)
   - resource: /doc/btrfs/usb-deployment.md
     title: Deployment receipt — ESP state, fstab policy, loader entries, rehearsal precedents
@@ -349,39 +349,36 @@ The operator answered the gating decisions:
    change), and keep the *deploy-time* pairing host-side regardless.
 6. **Rescue entries: not wanted.** The pipeline excludes
    `51-dracut-rescue` output (mask or prune in the staged-`$BOOT` step).
-7. **Transport: protocol 2, plain (recompress at target) — operator
-   ruling overruling the wave's encoded-by-default recommendation.**
-   [transport0](/design/mkosi-kernel-sync/transport0.gpt62sol.md)
-   verified both storage semantics; the operator chose the one where the
-   target owns its compression: send `--proto 2` **without**
-   `--compressed-data` (all ordinary `WRITE`s; 0/1,024 payload identity →
-   full re-encode at the target's policy) — locally the wire size is
-   irrelevant and no host zstd:7 frames persist on the stick. The
-   compressed-transit variant of the same outcome (`--compressed-data` +
-   `receive --force-decompress`, also 0 encoded ioctls) is reserved for a
-   future remote transport. Two implementation requirements follow: the
-   target must be mounted with its intended `compress=zstd:3` **at receive
-   time** (the effective policy is the receive-time mount, not the fstab —
-   guard for it), and the send/receive pipeline must check both exits
-   (`#!/bin/sh` pipes report only the receiver; Sol's truncation tests
-   left writable partials) plus verify received UUID and read-only before
-   activation. Sites: `files/mkosi/target-sync.sh` (send line, pipeline
-   exits, preflight guard, post-receive RO check), its installed copy
-   under the kit's `bin/`, and the harness's replayed measurement sends.
+7. **Transport: protocol 2, plain (recompress at target) — landed in the
+   tool.** `target-sync` is now TypeScript
+   (`files/mkosi/target-sync.ts`, JSDoc-typed, `node:util` parseArgs,
+   installed like the other `.ts` bins; the `#!/bin/sh` original is
+   retired). `--transport plain` (default) sends `--proto 2` without
+   `--compressed-data` — all ordinary `WRITE`s, and the target re-encodes
+   at its receive-time mount policy ([transport0] verified 0/1,024
+   payload identity under forced decode; the encoded mode preserves the
+   sender's frames byte-for-byte and stays available as
+   `--transport encoded` for a future remote-bandwidth path). Both
+   send/receive exits are checked (no shell pipe blind spot), the
+   received subvol must be read-only with a matching received UUID
+   before the active slot is built, and stream bytes are recorded in the
+   sync receipt.
 
-8. **Compression: zstd:7 across the line (operator ideal).** mkfs.btrfs
-   has no compression knob — the policy is mount/write-time only, set in
-   the receive-time mount (where the plain-proto-2 recompression
-   happens; the host pays the CPU) and the active slot's fstab (where
-   the deployed machine pays it — the original :3 choice was a
-   stick-CPU tradeoff, overruled). Existing extents are never
-   recompressed in place; old :3 extents ride until a fresh
-   repartition+reseed rebuilds at :7. mkfs features need no explicit
-   flags on this host: free-space-tree and block-group-tree are mkfs
-   defaults here (kernel 7.1 / btrfs-progs 7.1), both safely mountable
-   by the stick's 7.2 kernel. Sites to change at the repartition slice:
-   the deploy layout script's receive mount, the active-slot fstab
-   template, and the loop-harness `mount_stick`.
+   [transport0]: /design/mkosi-kernel-sync/transport0.gpt62sol.md
+
+8. **Compression: keep the current policy by default; override as an
+   option.** mkfs.btrfs has no compression knob — the policy is
+   mount/write-time only. Default: the target keeps whatever it is
+   mounted with (zstd:3 today); the tool's `--compress` guard requires a
+   policy to be present (a plain-transport receive on an uncompressed
+   mount would store raw), asserts an exact spec such as `zstd:7` when
+   given, and `none` is an explicit opt-out. The earlier "zstd:7
+   everywhere" ideal becomes an opt-in, not a migration. Existing
+   extents are never recompressed in place; old :3 extents ride until a
+   fresh repartition+reseed. mkfs needs no explicit feature flags on
+   this host: free-space-tree and block-group-tree are mkfs defaults
+   (kernel 7.1 / btrfs-progs 7.1), both safely mountable by the stick's
+   7.2 kernel.
 
 ## Operator decisions gating real-hardware application
 
@@ -449,7 +446,7 @@ The operator answered the gating decisions:
 
 - [Commissioning brief](/design/mkosi-kernel-sync/brief0.glm53m.md): scope,
   constraints, and the zero-USB-write rule obeyed throughout.
-- [target-sync](/files/mkosi/target-sync.sh): the root-side half of the
+- [target-sync](/files/mkosi/target-sync.ts): the root-side half of the
   pair, extended conceptually by the boot side specified here.
 - [USB deployment receipt](/doc/btrfs/usb-deployment.md): ESP baseline,
   serial-test entry precedent, fstab/identity policy the trial mirrors.
