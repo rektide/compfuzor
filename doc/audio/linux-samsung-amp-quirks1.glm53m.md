@@ -148,18 +148,25 @@ any examined generation.
 | LG Gram Style 14 | `cc051fbd7f40` | 2026-01-23, Damien Dagorn | "normal routing and volume changes, but internal speakers stay silent unless a userland HDA-verb workaround is applied" — the donor symptom class; quirk lands the userspace workaround verbatim (5-verb transport, trigger `0x4b0/0x11`) |
 | Later rows | `9fb16a5c5ff9`, `ea31be8a2c8c`, `3a6b7dc431aa`, `5740434e1e0f`, `740b3c6780ec` | 2024-2026 | row additions only; no new constraints |
 
-Removed/reverted attempts (pickaxe `git log --all -S` over `sound/`):
+Removed/reverted attempts (content pickaxe; note the first `--all` runs
+aborted with exit 128 on a partial-clone promisor fetch of a Raspberry
+Pi remote ref — no network — so the clean results below are bounded to
+`master` where the whole traversal completed with exit 0):
 
-- `-S'0x8010'`: only false positives (alc662 pin default `0x80106111`,
-  rt712-sdca register value, USB IDs). **No functional `0x8010`-trigger
-  code has ever existed in any ref** — the SM-W700 PR's `0x480/0x10`
-  encoding is the sole field evidence for it, on a different board.
-- `-S'c14f'`: the content pickaxe over `sound/` was still running when this
-  document was written (result file
-  `~/.cache/opencode/tmp/r2-pickaxe-c14f.txt`); message-grep over all
-  history is silent for `c14f`, `c135`, `SM-W7`, and `tabpro`, and the
-  worktree plus `v6.11`/`v7.1` tags contain no `0xc14f` in `sound/`, so
-  any hit would have to be a historical Samsung attempt later deleted.
+- `-S'0x8010'` over `sound/pci/hda/` + `sound/hda/codecs/` on `master`:
+  exactly three commits, all pin-default false positives — the codec
+  split `aeeb85f26c3b` and two 2013 ASUS bass-speaker pin quirks
+  (`61a75f138a35`, `a30c9aaa900a`, both adding `0x80106111` pin
+  configs). **No functional `0x8010`-trigger code has ever existed in
+  mainline** — the SM-W700 PR's `0x480/0x10` encoding is the sole field
+  evidence for it, on a different board.
+- `-S'0xc14f'` over the Realtek patch files (`patch_realtek.c`,
+  `samsung_helper.c`, `sound/hda/codecs/realtek/`) on `master`: **zero
+  commits, exit 0** — no Samsung `c14f` quirk attempt has ever existed
+  in the entire mainline history of the only files where one could live.
+  Message-grep over all history is likewise silent for `c14f`, `c135`,
+  `SM-W7`, and `tabpro`, and the worktree plus `v6.11`/`v7.1` tags
+  contain no `0xc14f` in `sound/`.
 - No Samsung amp revert exists (the only Realtek-adjacent reverts are
   unrelated).
 
@@ -277,8 +284,9 @@ tree.
    intended verbs, and read coefficient 0x26 after a trigger to see
    status bits rather than the written literal. This is checkable from
    existing helper logs without new hardware writes.
-2. **`0x8010` has never existed in mainline, any ref** (pickaxe over
-   `sound/`, all refs): the sibling's `0x480/0x10` is board-specific
+2. **`0x8010` has never existed in mainline** (master-bounded pickaxe over
+   `sound/pci/hda/` + `sound/hda/codecs/`, exit 0: only three pin-default
+   false positives): the sibling's `0x480/0x10` is board-specific
    field evidence, not an in-tree-validated encoding. Donor's own driver
    evidence uses the `0x4b0` family with a `0x440` lock dance
    (`0x4000`-bit RMW in the same decode). If the packing check passes,
