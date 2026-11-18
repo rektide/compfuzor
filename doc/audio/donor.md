@@ -5,7 +5,7 @@ description: Windows driver identity, verified reverse-engineering setup, static
 resource: /doc/audio/donor.md
 status: draft
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
-updated: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-17}
+updated: {by: 'model:zai-coding-plan/glm-5.3#max', at: 2026-11-18}
 sources:
   - resource: opencode://ses_e2cc28655ffeG4VH3o6rSZ2Ppt
     title: Inventory donor over SSH, verify debugging tools and direct Ghidra 12.2 on both hosts, preserve the analyzed project, and distinguish candidate fixes from tested behavior
@@ -338,6 +338,46 @@ is clean; `dmesg` is restricted but `journalctl -k` is available to the user.
   replay is designed as the follow-up escalation, not the first write.
 - **Receipts:** scratch `.test-agent/donor-audio/donor-linux-audio.txt`
   (collector output) and `sunstripe-kernel-audio.txt` (journal kernel lines).
+
+### Replay experiments — all acoustically silent (2026-11-17/18)
+
+Four write regimes executed with a continuous radio stream as the acoustic
+monitor; PCM `RUNNING` verified at the ALSA level during each:
+
+| Run | Shape | Result |
+| --- | --- | --- |
+| C | enable-only, flat `0x8010` (`FUN_0042fed0`) | silent |
+| D | full E2 table, `0xb010` fire + lock-bit RMW + poll | silent |
+| E | full E2 table, flat `0x8010`, sibling-PR shape | silent |
+| F/helper | full E2 table, in-tree Huawei framing (`0x73e` nid-6 gate, `0xb000`/`0xf000` arm, `0xb010` fire, pin-sense read, busy-poll) via compiled in-process hwdep helper | silent |
+
+Transport integrity is established independently of audibility: coefficient
+writes verifiably land in coefficient RAM (readback shows last slot values),
+coefficient `0x26` shows live volatile state, and its fire bit is consumed.
+A userspace timing explanation is now excluded — the compiled helper
+(1,002 verbs, µs-scale in-process ioctls) matched the sibling PR's proven
+deployment shape and remained silent.
+
+- The Huawei Matebook X quirk (`alc298_fixup_huawei_mbx_stereo`, alc269.c)
+  is the closest in-tree relative: same slots, target `0x31`, near-identical
+  key register values, and a `SET_DIGI_CONVERT_3` (`0x73e`, nid `0x06`) gate
+  around every transaction — which independently decodes the E3 auxiliary op
+  `FUN_000119fc(..., 0x73e00, 6)` as verb `0x73e` on nid `6`. See the
+  [kernel survey](/doc/audio/linux-samsung-amp-quirks0.glm53m.md).
+- **Volume regime lesson:** experiment scripts repeatedly hard-wrote hardware
+  Master (`amixer`) to ~47%, which WirePlumber mirrors into the desktop
+  slider — the user's volume kept dropping. Later runs use `wpctl` only; the
+  desktop slider owns volume.
+- Privilege posture: temporary sudoers grants for `/usr/bin/hda-verb` and
+  `/usr/local/bin/amp-helper` (root-owned) exist on the machine; remove both
+  (`/etc/sudoers.d/hda-verb-temp`, `amp-helper-temp`) when the effort closes.
+- **Next:** clean-boot replay (mirrors the sibling's validated test
+  conditions); if still silent, the open differentiators are the E2 table's
+  static recovery itself (decompiler-vs-assembly), driver stack (legacy HDA
+  6.11 vs the sibling's AVS), and donor-unique framing — resolvable by
+  assembly-level Ghidra reconstruction of the full `FUN_00428d10` c14f path,
+  or definitively by capturing donor's own live Windows coefficient stream
+  with the already-installed Frida/WinDbg tooling.
 
 ## Related discovery
 
