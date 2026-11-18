@@ -350,6 +350,15 @@ monitor; PCM `RUNNING` verified at the ALSA level during each:
 | D | full E2 table, `0xb010` fire + lock-bit RMW + poll | silent |
 | E | full E2 table, flat `0x8010`, sibling-PR shape | silent |
 | F/helper | full E2 table, in-tree Huawei framing (`0x73e` nid-6 gate, `0xb000`/`0xf000` arm, `0xb010` fire, pin-sense read, busy-poll) via compiled in-process hwdep helper | silent |
+| sibling | SM-W700's field-proven table (their exact values/order/encoding, in-process helper), after clean boot | silent |
+
+The sibling-table null closes the register-values thesis: a table measured
+working (+31 dB) on same-family silicon is silent here, so the amplifiers are
+not receiving transactions at all — not receiving wrong values. Remaining
+structural suspects: EC/firmware-gated amplifier power (this machine already
+hides battery/pen behavior behind EC/WMI), the AVS-vs-legacy-HDA stack
+difference (sibling ran AVS), or the never-verified assumption that this
+machine's Windows side is itself acoustically functional.
 
 Transport integrity is established independently of audibility: coefficient
 writes verifiably land in coefficient RAM (readback shows last slot values),
