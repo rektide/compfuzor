@@ -53,6 +53,47 @@
         basedir: repo
         content: |
           exec bun run preview:atproto
+    # Always-on local serve of the built atproto edition via upstream's
+    # production-shaped server (scripts/serve-atproto.mjs): static dist with
+    # no-cache revalidation, /healthz, graceful SIGTERM request drain. No
+    # OAuth env is set, so the confidential broker stays off: this serves
+    # the logged-out local-first vault. Upstream refuses the atproto
+    # localhost OAuth exception by design -- createOAuthClientMetadata()
+    # requires an absolute HTTPS client id (http://localhost rejected), and
+    # a remote PDS cannot fetch loopback metadata anyway -- so account login
+    # from a local serve is not a thing this codebase supports; use
+    # https://reams.ink for account sync or the dev:atproto-local disposable
+    # harness for full-local integration testing.
+    SYSTEMD_SERVICE: True
+    SYSTEMD_SCOPE: user
+    SYSTEMD_INSTALL: user
+    # kata model: the render is inert; bin/install-service-user.sh is the
+    # deliberate link + enable --now path.
+    SYSTEMD_LINK: False
+    SYSTEMD_UNITS:
+      Description: Reams local serve (atproto edition build)
+      Documentation: https://tangled.org/hyl.st/reams
+    SYSTEMD_SERVICES:
+      # ssh-sleep-lock.etc.pb precedent: the mise shim resolves the
+      # deployment's node pin (24) through WorkingDirectory's .tool-versions
+      # link into the repo. NOTE: {{REPO_DIR}} is NOT usable here -- unit
+      # ETC_FILES render in vars_systemd_unit, before vars_src promotes
+      # SRC/REPO_DIR to DIR/repo, so it freezes to DIR (kata's unit shares
+      # the latent trap). DIR/REPO_LINK_DIR is stable at render time.
+      ExecStart: "%h/.local/share/mise/shims/node scripts/serve-atproto.mjs"
+      WorkingDirectory: "{{DIR}}/{{REPO_LINK_DIR}}"
+      # Fail the start loudly when the edition build is missing (the server
+      # would otherwise exit on its own "build the atproto edition first").
+      ExecStartPre: /bin/sh -c 'test -f "{{DIR}}/{{REPO_LINK_DIR}}/dist/atproto/index.html"'
+      Environment:
+        # Loopback-only personal serve, matching preview.sh's port so the
+        # two are interchangeable (do not run both at once).
+        - HOST=127.0.0.1
+        - PORT=7002
+      Restart: on-failure
+      RestartSec: 2
+    SYSTEMD_INSTALLS:
+      WantedBy: default.target
     README: |
       # reams
 
@@ -79,6 +120,29 @@
       The atproto edition is a client PWA: it talks to the user's PDS via
       OAuth from the browser. Standing up upstream's own server side (OAuth
       broker / HappyView nix images under `deploy/`) is out of scope here.
+
+      ## Service
+
+      `reams-git.service` (user scope) serves the built atproto edition at
+      http://127.0.0.1:7002 through upstream's `scripts/serve-atproto.mjs`:
+      static dist with no-cache revalidation (rebuilds are picked up on the
+      next page load -- no restart needed), `/healthz`, graceful drain on
+      stop. The render is inert; install and start deliberately:
+
+          {{DIR}}/bin/install-service-user.sh
+          systemctl --user status reams-git.service
+          curl -fsS http://127.0.0.1:7002/healthz
+
+      Login does not work from a local serve: upstream's confidential OAuth
+      client requires an HTTPS client id (`createOAuthClientMetadata()`
+      rejects `http://localhost` -- no atproto localhost exception here),
+      and a remote PDS could not fetch loopback client metadata anyway.
+      The service serves the logged-out local-first vault (anonymous
+      onboarding; notes adopt into the account vault when you later log in
+      on the hosted app). Account sync: https://reams.ink; full-local
+      integration testing: upstream's `dev:atproto-local` disposable
+      harness (local PLC + PDS + HappyView; needs the automerge-atproto
+      and HappyView checkouts).
 
       ## Toolchain
 
