@@ -349,16 +349,22 @@ monitor; PCM `RUNNING` verified at the ALSA level during each:
 | C | enable-only, flat `0x8010` (`FUN_0042fed0`) | silent |
 | D | full E2 table, `0xb010` fire + lock-bit RMW + poll | silent |
 | E | full E2 table, flat `0x8010`, sibling-PR shape | silent |
-| F/helper | full E2 table, in-tree Huawei framing (`0x73e` nid-6 gate, `0xb000`/`0xf000` arm, `0xb010` fire, pin-sense read, busy-poll) via compiled in-process hwdep helper | silent |
-| sibling | SM-W700's field-proven table (their exact values/order/encoding, in-process helper), after clean boot | silent |
+| F | full E2 table, in-tree Huawei framing (`0x73e` nid-6 gate, `0xb000`/`0xf000` arm, `0xb010` fire, pin-sense read, busy-poll) via hda-verb | silent |
+| helper (VOID) | compiled in-process hwdep helper runs — including the clean-boot run and the sibling-table replay | invalid |
 
-The sibling-table null closes the register-values thesis: a table measured
-working (+31 dB) on same-family silicon is silent here, so the amplifiers are
-not receiving transactions at all — not receiving wrong values. Remaining
-structural suspects: EC/firmware-gated amplifier power (this machine already
-hides battery/pen behavior behind EC/WMI), the AVS-vs-legacy-HDA stack
-difference (sibling ran AVS), or the never-verified assumption that this
-machine's Windows side is itself acoustically functional.
+**Correction (2026-11-18):** the compiled helpers packed the hwdep word with
+the nid at bits 26:20; the kernel hwdep ioctl decodes nid from bits 31:24
+(`sound/hda/common/hwdep.c:28`). Every helper verb therefore went to nid
+`0x02`, not the coefficient widget `0x20` — the amplifiers never saw those
+transactions. The earlier conclusion that the sibling-table null "closes the
+register-values thesis" is withdrawn: that run, the in-process-speed test,
+and the clean-boot helper test are void. Only the hda-verb runs (C, D, E, F)
+were validly encoded: `hda-verb` packs `nid<<24 | verb<<8 | param16`
+(hda-verb.c `HDA_VERB`), and because `snd_hdac_make_cmd` ORs a 16-bit
+parameter over the verb field, `SET_PROC_COEF(0x400)+0xb010` actually issues
+Realtek vendor verb `0x4b0/0x10` — the in-tree quirk "coefficient values"
+are vendor verbs in disguise. Corrected helpers (`amp-helper2`,
+`amp-sibling2`) rerun the discriminator experiments.
 
 Transport integrity is established independently of audibility: coefficient
 writes verifiably land in coefficient RAM (readback shows last slot values),
