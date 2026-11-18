@@ -316,3 +316,43 @@ guest even though its bootloader and `kernel-install` are present.
 - [Kernel/ESP coordination brief](/design/mkosi-kernel-sync/brief0.glm53m.md):
   commissioned follow-up for pairing boot-artifact delivery with root-slot
   flips — the gap this receipt's final state leaves open.
+
+## Redeployment 2026-11-18 (settled layout, refreshed image)
+
+The [kernel-sync design and trial](/design/mkosi-kernel-sync/draft0.glm53m.md)
+settled the operator rulings; this redeployment applied them to the same
+physical stick. Harness receipts: `.test-agent/usb-refresh/` (session
+`ses_e150719e5ffefVD8Rt4TRLlE37`).
+
+**Layout** (was: 1 GiB ESP / 6 GiB swap / rest): now
+`[BIOS-boot 1 MiB @2048][ESP 640 MiB][swap 6 GiB][btrfs 53 GiB]`, all
+1 MiB-aligned, discoverable types unchanged. mkfs defaults on this host
+carried free-space-tree + block-group-tree. New btrfs fs UUID
+`4bef4744-126b-44b4-aabe-ba90d8217df0`.
+
+**Image**: a full-upgrade wave of the tree (KDE/Qt stack refresh, receipt
+in the scratch logs) plus the pipeline-owned staged `kernel-install` —
+kernel **7.3.4+deb14-amd64** with a generic (`hostonly=no`) initrd, a
+zero-options type-1 entry, and no rescue entries. Transport: full
+plain-proto-2 send, **21,181,948,860 B**, received onto a
+`compress=zstd:3` mount (target re-encodes at its own policy per the
+transport ruling). Tooling: the new TypeScript
+[target-sync](/files/mkosi/target-sync.ts) performed the chain adoption.
+
+**Boot state**: loader pin `default debian-7.3.4+deb14-amd64.conf`
+(explicit pin; auto version-sort never relied on), `.boot-pair.json`
+receipt beside the slots, the 7.2.15 UKI retained as an unpinned fallback
+(its kernel remains installed in the slot), serial consoles only via
+test-only entries. ESP 320 MiB used of 639 MiB. The on-device QEMU
+rehearsal (`usb-refresh-20261118`, ephemeral overlay) passed with
+`USB_BOOT_CHECK_FAILURES=0` and `kernel-matches-slot` green.
+
+**Retention** (operator instruction: delete older snapshots, retain one
+recent RO): host `var/replication/superbfowle-usb/` now holds only the
+`20261118` RO snapshot (the chain tip; the marker selects it); the
+first-deployment lineage `usb-20261112` and the prior chain entries were
+deleted. The stick holds `replication/20261118` (RO) and
+`root/superbfowle/amd64/20261118-active` (default) only. btrfs device
+stats all zero; synced and unmounted. Host-side firmware/graphics remain
+unexercised, as with the original deployment; Secure Boot stays off
+(unsigned artifacts).
