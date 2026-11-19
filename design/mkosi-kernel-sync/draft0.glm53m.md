@@ -458,3 +458,7 @@ The operator answered the gating decisions:
 - [Btrfs delivery guide](/doc/btrfs/README.md): the
   build/install/configure/boot/activate separation — this design fills the
   "prepare boot" step for the flip-forward loop.
+- [Pipeline check-in-ability review](/design/mkosi-kernel-sync/pipeline0.gpt62sol.md):
+  independent architecture review of the assembled flow — read-only status
+  first, receipts-as-gates with a pending-intent record for selector
+  changes, one paired-switch operation, and an explicit do-not-build list.
