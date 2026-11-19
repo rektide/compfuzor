@@ -114,6 +114,8 @@ modified. The draft persists under DIR/var and its path is printed to
 stdout; execute it later with "repart write".
 
 Options (flag wins over its REPART_* variable):
+  --profile seed      Seed disk: BIOS boot, 640M ESP, 6G swap, empty btrfs
+                      root for seedctl to populate. Default: dated slot layout.
   --from DIR          Replace the canonical universal definition source
                       [REPART_FROM]
   --overlay DIR       Add a definition overlay; repeatable
@@ -687,6 +689,7 @@ async function previewCommand(operation, args, helpText) {
   }
   const options = renderOptions()
   delete options.preserve
+  if (operation === "format") options.profile = { type: "string" }
   options.source = { type: "string" }
   const { values, positionals } = parsed(args, options)
   if (values.help) {
@@ -708,11 +711,14 @@ async function previewCommand(operation, args, helpText) {
 
   const fromSetting = setting(values, "from")
   const from = fromSetting ? await directory(fromSetting, "definition source") : await definitionDirectory("universal.d")
-  const flavor = await definitionDirectory(operation === "pivot" ? "bdr.d" : "format.d")
+  const profile = operation === "format" ? setting(values, "profile") : ""
+  if (profile && profile !== "seed") fail(`unknown format profile: ${profile}`)
+  const flavor = await definitionDirectory(operation === "pivot" ? "bdr.d" : profile === "seed" ? "seed.d" : "format.d")
   const renderArgs = ["--from", from]
   for (const overlay of setting(values, "overlay", { list: true })) renderArgs.push("--overlay", overlay)
   // The operation's flavor definitions always render LAST so they win.
   renderArgs.push("--overlay", flavor)
+  if (profile === "seed" && !setting(values, "swap")) renderArgs.push("--swap", "6G")
   for (const key of ["date", "arch", "swap"]) if (setting(values, key)) renderArgs.push(`--${key}`, setting(values, key))
   for (const value of setting(values, "set", { list: true })) renderArgs.push("--set", value)
   if (source) renderArgs.push("--set", `SOURCE=${source}`)

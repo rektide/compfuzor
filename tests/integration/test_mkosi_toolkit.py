@@ -72,7 +72,7 @@ def test_shared_include_and_canonical_payloads(rendered):
     for destination in (extra / "opt/repart-main/etc/defs").rglob("*.conf"):
         source = ROOT / "files/repart/defs" / destination.relative_to(extra / "opt/repart-main/etc/defs")
         assert destination.read_bytes().rstrip() == source.read_bytes().rstrip()
-    assert len(list((extra / "opt/repart-main/etc/defs").rglob("*.conf"))) == 6
+    assert len(list((extra / "opt/repart-main/etc/defs").rglob("*.conf"))) == 8
     for name in ("fstab-options", "status-fstab-options"):
         assert (extra / f"opt/compress-tools/bin/{name}.ts").read_bytes().rstrip() == (ROOT / f"files/compress/{name}.ts").read_bytes().rstrip()
         wrapper = extra / f"usr/local/bin/{name}"

@@ -25,6 +25,7 @@
     ETC_DIRS:
       - defs/universal.d
       - defs/format.d
+      - defs/seed.d
       - defs/bdr.d
     ETC_FILES:
       - name: defs/universal.d/00-grub.conf
@@ -37,6 +38,10 @@
         content: "{{ lookup('file', '../../files/repart/defs/universal.d/50-root.conf') }}"
       - name: defs/format.d/50-root.conf
         content: "{{ lookup('file', '../../files/repart/defs/format.d/50-root.conf') }}"
+      - name: defs/seed.d/10-esp.conf
+        content: "{{ lookup('file', '../../files/repart/defs/seed.d/10-esp.conf') }}"
+      - name: defs/seed.d/50-root.conf
+        content: "{{ lookup('file', '../../files/repart/defs/seed.d/50-root.conf') }}"
       - name: defs/bdr.d/50-root.conf
         content: "{{ lookup('file', '../../files/repart/defs/bdr.d/50-root.conf') }}"
     README: |

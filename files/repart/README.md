@@ -6,6 +6,8 @@ resource: /files/repart/README.md
 status: active
 generated: { by: 'model:openai/gpt-6.1-sol#high', at: '2026-11-05' }
 sources:
+  - resource: opencode://ses_e150719e5ffefVD8Rt4TRLlE37
+    title: Seed first-install format profile and two disposable layout writes
   - resource: opencode://ses_e537ac5d8ffeI5UMtKLgPM5BKA
     title: Implemented mounted-slot preparation and installation, retained attempt records, source-mount refusal, incomplete/empty-slot activation guards, and focused tests
   - resource: /files/repart/repart.ts
@@ -26,6 +28,15 @@ deliberate root slot. The toolkit owns the existing scheme:
 It does not require building at the eventual installation path.
 
 ## Use
+
+For a **fresh seed destination**, use `repart format TARGET --profile seed`.
+It produces a reviewed draft for `repart write DRAFT --confirm TARGET`:
+1 MiB BIOS reservation, 640 MiB ESP, 6 GiB swap, remaining space as a
+discoverable Btrfs root (minimum 8 GiB). This profile starts with no slots;
+the snapshot installer will create the first writable one from a received RO
+parent. Ordinary `format` keeps the precreated dated root/home layout below.
+Two 16 GiB sparse images were previewed, written and checked with `sfdisk`:
+partition starts were 2048, 4096, 1314816 and 13897728 sectors (512 B).
 
 Install [repart.opt.pb](/repart.opt.pb), or run `node files/repart/repart.ts`
 from this checkout. The installed executable is `/opt/repart-main/bin/repart`.

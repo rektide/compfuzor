@@ -130,6 +130,7 @@
       - mkosi.toolkit/mkosi.extra/opt/repart-main/var
       - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/universal.d
       - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/format.d
+      - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/seed.d
       - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/bdr.d
       - mkosi.toolkit/mkosi.extra/opt/compress-tools/bin
     ETC_FILES:
@@ -232,12 +233,10 @@
         content: |
           [Content]
           Packages=bash,btrfs-progs,ca-certificates,coreutils,curl,dosfstools,fdisk,mount,systemd-boot-tools,systemd-repart,util-linux
-      - name: mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/seedctl/cli.ts
-        content: "{{ lookup('file', '../../files/seedctl/cli.ts') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/seedctl/live.ts
-        content: "{{ lookup('file', '../../files/seedctl/live.ts') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/seedctl/status.ts
-        content: "{{ lookup('file', '../../files/seedctl/status.ts') }}"
+      - name: mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/seedctl/
+        src: "{{playbook_dir}}/files/seedctl/"
+        copyDir: true
+        mode: "u=rwX,go=rX"
       - name: mkosi.toolkit/mkosi.extra/usr/local/bin/seedctl
         mode: "0755"
         content: |
@@ -269,6 +268,10 @@
         content: "{{ lookup('file', '../../files/repart/defs/universal.d/50-root.conf') }}"
       - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/format.d/50-root.conf
         content: "{{ lookup('file', '../../files/repart/defs/format.d/50-root.conf') }}"
+      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/seed.d/10-esp.conf
+        content: "{{ lookup('file', '../../files/repart/defs/seed.d/10-esp.conf') }}"
+      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/seed.d/50-root.conf
+        content: "{{ lookup('file', '../../files/repart/defs/seed.d/50-root.conf') }}"
       - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/bdr.d/50-root.conf
         content: "{{ lookup('file', '../../files/repart/defs/bdr.d/50-root.conf') }}"
       - name: mkosi.toolkit/mkosi.extra/opt/compress-tools/bin/fstab-options.ts

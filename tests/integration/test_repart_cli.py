@@ -212,6 +212,20 @@ def test_format_and_write_preserve_exact_arguments(install, tmp_path: Path) -> N
     assert draft.exists()
 
 
+def test_seed_format_leaves_slot_creation_to_installer(install, tmp_path: Path) -> None:
+    cli, env, mock_bin = install
+    target = tmp_path / 'seed.raw'; target.touch()
+    mock(mock_bin, 'systemd-repart', 'exit 0')
+    mock(mock_bin, 'sfdisk', 'exit 1')
+    result = run(cli, env, 'format', str(target), '--profile', 'seed')
+    assert result.returncode == 0, result.stderr
+    defs = Path(result.stdout.strip()) / 'definitions'
+    assert 'SizeMaxBytes=640M' in (defs / '10-esp.conf').read_text()
+    assert 'SizeMaxBytes=6G' in (defs / '20-swap.conf').read_text()
+    root = (defs / '50-root.conf').read_text()
+    assert 'Format=btrfs' in root and 'Subvolumes=' not in root
+
+
 def test_write_rejects_modified_draft(install, tmp_path: Path) -> None:
     cli, env, mock_bin = install
     mock(mock_bin, "systemd-repart", "exit 0")
