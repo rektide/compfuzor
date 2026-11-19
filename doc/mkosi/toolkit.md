@@ -84,6 +84,40 @@ is the source system, and the destination must be identified separately. The
 the checkpoints and recovery contract. The integrated commands are proposed;
 the numbered scratch scripts remain deployment evidence.
 
+### What the provisioning CLI has to add
+
+The proposed `seedctl` takes a generation (immutable root snapshot plus a
+manifest of its matching staged boot files), a layout profile and an explicit
+destination. The profile contains sizes, slot scheme and target configuration;
+the program discovers the destination's actual partition IDs. A booted seed
+can supply its retained portable snapshot, rather than copying its running `/`
+with machine identity, live mounts and user writes. Ship the matching boot
+manifest with that snapshot: a loader pin alone doesn't identify the bytes.
+
+| Operation | Existing owner | Missing handoff |
+| --- | --- | --- |
+| Plan and initialize | `repart format` already previews; `repart write DRAFT --confirm TARGET` verifies and applies the reviewed draft. | Package the USB profile (640 MiB ESP, 6 GiB swap). The universal ESP is 384 MiB; the format overlay precreates a dated default slot, whereas snapshot installation requires an absent destination. Make the profile and installer agree on who creates the slot. |
+| Prepare a generation | Btrfs send/receive, `target-sync.ts`, `repart btrfs-install`, `identity.sh` | Provide a real **first full receive** as well as incremental receive; today's `--seed` only adopts an existing pair. Have one installer return the candidate path; bind fstab and device policy to that candidate, never to the running seed. No selector changes here. |
+| Select or roll back | `bootctl`, the staged kernel files, the kit's Btrfs default selector | One operation checks and publishes the matching ESP entry and selects the root. Save the before/after pair before changing either selector so a later invocation can diagnose an interruption. |
+| Verify and retain | `qemu.sh` and `status-qemu.sh` | Run the guest assessor in the rehearsal, bind its verdict and restoration to the exact pair, then show which RO parent, bootable pairs and files each proposed deletion would affect. |
+
+The deployer owns temporary mounts and prints the last completed step, the
+first failed check and the next safe command. `seedctl status --live` uses
+the same evidence as offline status, augmented by running-kernel and root
+observations. The live view must work without the builder's checkout or host
+marker. Packaging `bootctl` and the shared CLI in the image is part of the
+feature, not an instruction for each operator after boot.
+
+A bounded handoff check exercised the checkout's real `repart btrfs-install`
+on a disposable 256 MiB Btrfs loop filesystem: full `btrfs send --proto 2`
+and receive of a tiny RO snapshot, then `btrfs-install TOP 20261118 --arch
+amd64 --method snapshot --from TOP/replication/input`. The received parent
+remained RO, the dated candidate was writable and had the same payload, its
+install receipt said `complete`, and the default remained ID 5. This verifies
+the received-tree-to-slot handoff only. The acceptance test for the integrated
+CLI is a booted seed provisioning a second disposable disk and that disk
+passing its own live assessment under OVMF, using only shipped commands.
+
 ## Runtime handling
 
 The shared postinst replaces the duplicated desktop/desktop-tree mise installers.
