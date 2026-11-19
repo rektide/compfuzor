@@ -61,6 +61,9 @@ remain authoritative.
 
 ## Live assessment and seed deployment
 
+For the implementation record see [what was built in seedctl](/doc/mkosi/seedctl-built.md);
+the [roadmap](/doc/mkosi/seedctl-roadmap.md) tracks the proposed shorter install path.
+
 A booted seed should be able to answer **what am I running, what is selected
 for next boot, and do they agree?** The commands above give pieces of that
 answer. `status-fstab-options` compares files; it cannot tell which subvolume
