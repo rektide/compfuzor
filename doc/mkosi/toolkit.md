@@ -78,50 +78,42 @@ can be intentional (pending reboot, kernel root override or manual boot).
 Receipt validation, QEMU probe integration and mounted-target inspection
 are next steps; selector equality alone cannot verify the payloads.
 
-Use that assessor as the verification step of the seed's deployment workflow.
-The old USB scripts supply the sequence: plan/layout with the repart definitions
-(fresh disks only); receive and prepare a writable slot with `target-sync.ts`
-and `identity.sh`; install the matching ESP payload and activate the pair;
-verify and restore using the QEMU kit; then show what an explicit prune would
-keep. A seed provisioning a **second** disk is the deployer: its running root
-is the source system, and the destination must be identified separately. The
-[pipeline review](/design/mkosi-kernel-sync/pipeline0.gpt62sol.md) describes
-the checkpoints and recovery contract. The integrated commands are proposed;
-the numbered scratch scripts remain deployment evidence.
+### First install from a booted seed
 
-### What the provisioning CLI has to add
+`repart format DEVICE --profile seed` previews a fresh layout with an empty
+Btrfs root. Review the draft before `repart write DRAFT --confirm DEVICE`.
+Mount the destination's root at its top level (`subvolid=5,compress=zstd:3`)
+and its ESP at a separate mountpoint. Mount the **source's** Btrfs top level
+separately to expose the retained RO snapshot. Keep these mounts quiescent.
 
-The proposed provisioning command takes a generation (immutable root snapshot plus a
-manifest of its matching staged boot files), a layout profile and an explicit
-destination. The profile contains sizes, slot scheme and target configuration;
-the program discovers the destination's actual partition IDs. A booted seed
-can supply its retained portable snapshot, rather than copying its running `/`
-with machine identity, live mounts and user writes. Ship the matching boot
-manifest with that snapshot: a loader pin alone doesn't identify the bytes.
+```bash
+args=(--disk "$DEST_DEVICE" --top "$DEST_TOP" --esp "$DEST_ESP"
+      --source "$SOURCE_TOP/replication/20261118" --boot /efi
+      --entry debian-7.3.4+deb14-amd64.conf --generation 20261119)
+seedctl plan "${args[@]}"
+sudo seedctl provision "${args[@]}" --confirm "$DEST_GPT_UUID"  # from plan
+```
 
-| Operation | Existing owner | Missing handoff |
-| --- | --- | --- |
-| Plan and initialize | `repart format` already previews; `repart write DRAFT --confirm TARGET` verifies and applies the reviewed draft. | Package the USB profile (640 MiB ESP, 6 GiB swap). The universal ESP is 384 MiB; the format overlay precreates a dated default slot, whereas snapshot installation requires an absent destination. Make the profile and installer agree on who creates the slot. |
-| Prepare a generation | Btrfs send/receive, `target-sync.ts`, `repart btrfs-install`, `identity.sh` | Provide a real **first full receive** as well as incremental receive; today's `--seed` only adopts an existing pair. Have one installer return the candidate path; bind fstab and device policy to that candidate, never to the running seed. No selector changes here. |
-| Select or roll back | `bootctl`, the staged kernel files, the kit's Btrfs default selector | One operation checks and publishes the matching ESP entry and selects the root. Save the before/after pair before changing either selector so a later invocation can diagnose an interruption. |
-| Verify and retain | `qemu.sh` and `status-qemu.sh` | Run the guest assessor in the rehearsal, bind its verdict and restoration to the exact pair, then show which RO parent, bootable pairs and files each proposed deletion would affect. |
+Use the actual source snapshot and matching type-1 entry. The command
+verifies the full receive, prepares a writable dated slot via `repart`, resets
+identity on that slot, stages and checks the UEFI payload, then selects the
+root and pins its loader entry. The destination keeps the received snapshot
+and can in turn provide its ESP as `--boot`. Checkpoints and the final receipt
+live under `DEST_TOP/.seedctl-first-install/`. This path requires a blank
+destination. For updates and the scope of future rollback work see the
+[pipeline review](/design/mkosi-kernel-sync/pipeline0.gpt62sol.md).
 
-The deployer owns temporary mounts and prints the last completed step, the
-first failed check and the next safe command. `seedctl status --live` uses
-the same evidence as offline status, augmented by running-kernel and root
-observations. The live view must work without the builder's checkout or host
-marker. Packaging `bootctl` and the shared CLI in the image is part of the
-feature, not an instruction for each operator after boot.
-
-A bounded handoff check exercised the checkout's real `repart btrfs-install`
-on a disposable 256 MiB Btrfs loop filesystem: full `btrfs send --proto 2`
-and receive of a tiny RO snapshot, then `btrfs-install TOP 20261118 --arch
-amd64 --method snapshot --from TOP/replication/input`. The received parent
-remained RO, the dated candidate was writable and had the same payload, its
-install receipt said `complete`, and the default remained ID 5. This verifies
-the received-tree-to-slot handoff only. The acceptance test for the integrated
-CLI is a booted seed provisioning a second disposable disk and that disk
-passing its own live assessment under OVMF, using only shipped commands.
+**Qualification (2026-11-19):** A minimal Debian A booted under OVMF and
+ran its installed `repart`, `seedctl plan` and `seedctl provision` against
+disposable B. B then booted with A detached. Both `seedctl status --live`
+reports matched the running slot and entry to their defaults, with matching
+kernel modules; both guest probes returned `USB_BOOT_CHECK_FAILURES=0`.
+Root FS UUIDs and generated machine IDs differed; both retained RO receives
+had stream UUID `04218a06-23f9-c14c-b40b-39790caf0fe3`. Receipts are in
+`.test-agent/seedctl-qualification/runs/{from-A1,B-alone}`. The fixture used
+the real 7.3.4 kernel and staged initrd. `systemd-firstboot.service` was
+masked for unattended qualification: this tests PID 1 identity generation,
+not the service's interactive questions. The physical stick was not involved.
 
 ## Runtime handling
 
