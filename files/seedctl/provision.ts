@@ -1,4 +1,5 @@
 /** First install only: prepare an offline root and UEFI entry from trusted local inputs. */
+import { Buffer } from 'node:buffer'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
@@ -6,7 +7,7 @@ import { access, lstat, mkdir, readdir, readFile, readlink, realpath, rename, st
 import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { checkArtifact, confined, entryId, exists, inspectBundle, publishEsp, stageEsp, writeNew } from './boot.ts'
+import { checkArtifact, confined, entryId, exists, inspectBundle, publishNew, stageEsp, writeNew } from './boot.ts'
 import { arches, below, command, commandEnv, guid, mounts, observeTarget, rejectDescendants, type Arch } from './devices.ts'
 
 export type InstallOptions = {
@@ -217,7 +218,7 @@ async function transfer(source: string, top: string, dest: string) {
     async function stopOnError(p: Promise<void>) { try { await p } catch (error) { kill(); throw error } }
     const results = await Promise.allSettled([
       stopOnError(childExit(send, 'btrfs send')), stopOnError(childExit(receive, 'btrfs receive')),
-      stopOnError(pipeline(send.stdout, counter.stream, receive.stdin)),
+      stopOnError(pipeline(send.stdout!, counter.stream, receive.stdin!)), // `pipe` explicitly requested above.
     ])
     const errors = results.flatMap(r => r.status === 'rejected' ? [String(r.reason)] : [])
     if (interrupted || errors.length) throw new Error(`${interrupted ? 'transfer interrupted; ' : ''}${errors.join('; ') || 'stream not accepted'}`)
@@ -326,8 +327,8 @@ export async function provision(opts: InstallOptions, confirm: string) {
     await flush(top)
     if (await defaultRoot(top) !== slot.id) throw new Error('root default readback did not match the candidate')
     await recheck()
-    await publishEsp(esp, staged.entry, bundle.entry.path)
-    await publishEsp(esp, staged.pin, pinPath)
+    await publishNew(esp, staged.entry, bundle.entry.path)
+    await publishNew(esp, staged.pin, pinPath)
     await flush(esp)
 
     step = 'verify both selectors and publish the receipt'
@@ -339,7 +340,7 @@ export async function provision(opts: InstallOptions, confirm: string) {
     await verifyConfig(slotPath, plan.config.fstab)
     const final = { ...receipt, selectedAt: new Date().toISOString() }
     await writeNew(join(statePath, '.receipt.tmp'), json(final), 0o600)
-    await publishEsp(statePath, '.receipt.tmp', 'receipt.json')
+    await publishNew(statePath, '.receipt.tmp', 'receipt.json')
     await checkpoint('selected', final)
     await unlink(join(statePath, 'pending.json'))
     await flush(top)

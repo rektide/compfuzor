@@ -2,9 +2,6 @@
 import { parseArgs } from 'node:util'
 import { realpath } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { collectLive } from './live.ts'
-import { report, format } from './status.ts'
-import { formatPlan, inspectInstall, provision } from './provision.ts'
 import type { Arch } from './devices.ts'
 
 const usage = `Usage: seedctl COMMAND [options]
@@ -37,7 +34,8 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
   --json         Output the checked plan or the selected-pair receipt as JSON.
 ${cmd === 'provision' ? '  --confirm      Exact GPT disk UUID printed by plan (root required).\n' : ''}
 Keep source, bundle and target mounts quiescent. Requires btrfs, repart and identity.sh
-in PATH. No format, mount, firmware variables, BIOS bootloader, overwrite, or retry.
+in PATH. No format, mount, firmware variables, BIOS bootloader, or retry. Existing
+target data is refused; the new writable clone gets a replacement /etc/fstab.
 ${cmd === 'plan' ? 'Plan is observational; it does not send a stream, write a plan file or prove boot.' : 'An interruption retains evidence under TOP/.seedctl-first-install/; inspect the\ncheckpoint and any pending selectors before booting. Success does not prove boot.'}`
 
 const helpArg = { type: 'boolean', short: 'h' } as const
@@ -52,6 +50,7 @@ async function main(args: string[]): Promise<void> {
     const { values } = parseArgs({ args: rest, options: { live: { type: 'boolean' }, json: jsonArg, help: helpArg } })
     if (values.help) return console.log(statusHelp)
     if (!values.live) throw new Error(statusHelp)
+    const [{ collectLive }, { report, format }] = await Promise.all([import('./live.ts'), import('./status.ts')])
     const result = report(await collectLive())
     return console.log(values.json ? JSON.stringify(result, null, 2) : format(result))
   }
@@ -69,12 +68,13 @@ async function main(args: string[]): Promise<void> {
   }
   function required(key: 'disk' | 'top' | 'esp' | 'source' | 'boot' | 'entry' | 'generation' | 'confirm') {
     const value = values[key]
-    if (!value) throw new Error(`missing --${key}; see seedctl ${cmd} --help`)
+    if (typeof value !== 'string' || !value) throw new Error(`missing --${key}; see seedctl ${cmd} --help`)
     return value
   }
   const opts = { disk: required('disk'), top: required('top'), esp: required('esp'), source: required('source'),
     boot: required('boot'), entry: required('entry'), generation: required('generation'), flavor: values.flavor ?? 'superbfowle',
     arch: (values.arch ?? (process.arch === 'x64' ? 'amd64' : process.arch)) as Arch }
+  const { formatPlan, inspectInstall, provision } = await import('./provision.ts')
   if (cmd === 'plan') {
     const { plan } = await inspectInstall(opts)
     return console.log(values.json ? JSON.stringify(plan, null, 2) : formatPlan(plan))

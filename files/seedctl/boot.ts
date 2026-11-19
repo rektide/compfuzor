@@ -1,6 +1,7 @@
 /** Resolve and verify the exact type-1 closure; never mirror the staged tree. */
+import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { constants, createReadStream } from 'node:fs'
+import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, open, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { arches, command, type Arch } from './devices.ts'
@@ -86,7 +87,10 @@ type Artifact = Digest & { input: string; path: string }
 async function digest(file: string): Promise<Digest> {
   const hash = createHash('sha256')
   let bytes = 0
-  for await (const chunk of createReadStream(file, { flags: constants.O_RDONLY | constants.O_NOFOLLOW })) { hash.update(chunk); bytes += chunk.length }
+  const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW)
+  try {
+    for await (const chunk of fd.createReadStream({ autoClose: false })) { hash.update(chunk); bytes += chunk.length }
+  } finally { await fd.close() }
   if (!bytes) throw new Error(`empty boot artifact: ${file}`)
   return { bytes, sha256: hash.digest('hex') }
 }
@@ -144,9 +148,8 @@ export async function stageEsp(esp: string, bundle: Bundle, attempt: string) {
   for (const artifact of [...bundle.payloads, ...bundle.loaders]) {
     const dest = join(esp, artifact.path)
     await mkdir(dirname(dest), { recursive: true })
-    await confined(esp, dirname(artifact.path), 'directory').catch(error => {
-      if (dirname(artifact.path) !== '.') throw error
-    })
+    const parent = dirname(artifact.path)
+    if (parent !== '.') await confined(esp, parent, 'directory')
     await copyFile(artifact.input, dest, constants.COPYFILE_EXCL)
     await checkArtifact(esp, artifact)
   }
@@ -165,8 +168,8 @@ export async function checkArtifact(root: string, expected: Digest & { path: str
   if (actual.bytes !== expected.bytes || actual.sha256 !== expected.sha256) throw new Error(`boot artifact changed: ${expected.path}`)
 }
 
-/** Publish on the ESP without replacing unexpected files; mv may report a skipped move as success. */
-export async function publishEsp(esp: string, from: string, to: string): Promise<void> {
-  await command('mv', ['-T', '--no-clobber', '--', join(esp, from), join(esp, to)])
-  if (await exists(join(esp, from))) throw new Error(`refusing to overwrite ESP path: ${to}`)
+/** Publish on the same filesystem without replacing files; mv may report a skipped move as success. */
+export async function publishNew(root: string, from: string, to: string): Promise<void> {
+  await command('mv', ['-T', '--no-clobber', '--', join(root, from), join(root, to)])
+  if (await exists(join(root, from))) throw new Error(`refusing to overwrite existing path: ${join(root, to)}`)
 }
