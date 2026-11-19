@@ -7,7 +7,7 @@ status: draft
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
 sources:
   - resource: opencode://ses_e150719e5ffefVD8Rt4TRLlE37
-    title: Operator clarification — live seed assessment and promotion of the USB deployment steps
+    title: Operator clarification, first seedctl live assessment and shared host/guest packaging
   - resource: /design/mkosi-kernel-sync/pipeline0.gpt62sol.md
     title: Review of deployment state, receipts, mount ownership and safe stopping points
   - resource: opencode://ses_e0deb7e87ffeFYzbod7lqvrcWV
@@ -41,6 +41,7 @@ assumed from the configuration spelling.
 | `/usr/local/bin/fstab-options` | Canonical `files/compress/fstab-options.ts` | Explicit per-mount edits or a caller-supplied JSON policy against an existing fstab |
 | `/usr/local/bin/status-fstab-options` | Canonical `files/compress/status-fstab-options.ts` | Compare a caller-supplied desired policy with a selected fstab |
 | `/usr/local/bin/identity.sh` | Canonical `files/mkosi/identity.sh` | Clear clone identity and arm systemd first boot on an offline target |
+| `/usr/local/bin/seedctl` | [seedctl source](/files/seedctl/cli.ts) and private Node | Inspect the running seed and compare its boot selectors with the defaults |
 
 Repart's existing `/opt/repart-main/bin/repart` entrypoint remains available;
 it invokes the opaque source at sibling `repart.ts` through the private runtime.
@@ -56,22 +57,26 @@ Having `systemd` installed alone is not proof that Debian's split-out
 newer systemd versions or optional boot-specific tooling; their own checks
 remain authoritative.
 
-## Live assessment and seed deployment (planned)
+## Live assessment and seed deployment
 
 A booted seed should be able to answer **what am I running, what is selected
 for next boot, and do they agree?** The commands above give pieces of that
 answer. `status-fstab-options` compares files; it cannot tell which subvolume
 became `/`. Likewise the `systemd-boot-efi` payload provides firmware binaries;
-shipping and probing the guest `bootctl` executable is a separate requirement.
+the recipe also requests `systemd-boot-tools` for the guest `bootctl` executable.
 
-Promote one read-only assessor into `mkosi.toolkit`. Its live view should
-report the running kernel, root FS UUID and mounted subvolume, matching modules,
-and the loader entry used for **this** boot when available. Compare those with
-the Btrfs default, configured loader entry and recorded pair for **next** boot.
-Report inaccessible ESP, variables or receipts as unknown. A new pair selected
-while the old system is still running can be an expected pending reboot.
-Use the same checks in the QEMU guest probe and the same pair comparison in
-mounted-target inspection; the latter cannot say what is running on that disk.
+Run `seedctl status --live` in the guest, `bin/seedctl status --live` in the
+rendered host kit, or `node files/seedctl/cli.ts status --live` in the checkout.
+Add `--json` for scripting. The report names the running kernel and its module
+directory, root filesystem UUID and mounted subvolume, and the entry selected
+by the loader for **this** boot. It compares the mounted root to the Btrfs
+default and the booted entry ID to the default reported by `bootctl list`.
+The ESP must already be mounted at `/efi` for that probe. Missing evidence
+is `null` in JSON with a diagnostic when a probe fails. Exit zero means the
+report was produced, not that a generation is ready to deploy. Differences
+can be intentional (pending reboot, kernel root override or manual boot).
+Receipt validation, QEMU probe integration and mounted-target inspection
+are next steps; selector equality alone cannot verify the payloads.
 
 Use that assessor as the verification step of the seed's deployment workflow.
 The old USB scripts supply the sequence: plan/layout with the repart definitions
@@ -86,7 +91,7 @@ the numbered scratch scripts remain deployment evidence.
 
 ### What the provisioning CLI has to add
 
-The proposed `seedctl` takes a generation (immutable root snapshot plus a
+The proposed provisioning command takes a generation (immutable root snapshot plus a
 manifest of its matching staged boot files), a layout profile and an explicit
 destination. The profile contains sizes, slot scheme and target configuration;
 the program discovers the destination's actual partition IDs. A booted seed
@@ -134,7 +139,7 @@ Config loading, environment loading, and hooks are disabled for these explicit
 mise install/where commands.
 
 The postinst runs a typed expression inside the guest with
-`--input-type=module-typescript`, then runs the three actual command wrappers'
+`--input-type=module-typescript`, then runs the shipped command wrappers'
 `--help` paths and verifies required system executables. A Debian Node version
 string alone would miss builds without native TypeScript support. A failing
 probe fails the build. Mise downloads support x86-64 and arm64; other

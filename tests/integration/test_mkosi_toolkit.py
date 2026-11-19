@@ -61,6 +61,13 @@ def test_shared_include_and_canonical_payloads(rendered):
     for package in ("btrfs-progs", "systemd-repart", "util-linux", "coreutils", "fdisk", "mount"):
         assert package in conf
     extra = shared / "mkosi.extra"
+    assert "systemd-boot-tools" in conf
+    for source in (ROOT / "files/seedctl").glob("*.ts"):
+        assert (extra / "opt/compfuzor-toolkit/seedctl" / source.name).read_bytes().rstrip() == source.read_bytes().rstrip()
+    assert "/opt/compfuzor-toolkit/bin/node" in (extra / "usr/local/bin/seedctl").read_text()
+    kit = rendered[1]
+    help_result = run(str(kit / "bin/seedctl"), "status", "--help")
+    assert help_result.returncode == 0 and "status --live" in help_result.stdout, help_result.stderr
     assert (extra / "opt/repart-main/bin/repart.ts").read_bytes().rstrip() == (ROOT / "files/repart/repart.ts").read_bytes().rstrip()
     for destination in (extra / "opt/repart-main/etc/defs").rglob("*.conf"):
         source = ROOT / "files/repart/defs" / destination.relative_to(extra / "opt/repart-main/etc/defs")

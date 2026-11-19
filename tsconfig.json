@@ -24,6 +24,7 @@
     "tests/fuzings/**/*.ts",
     "files/config/**/*.ts",
     "files/links/**/*.ts",
+    "files/seedctl/**/*.ts",
     "files/zim/**/*.ts",
     "tests/zim/**/*.ts",
     "files/runtime/**/*.ts",

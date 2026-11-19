@@ -125,6 +125,7 @@
       - mkosi.profiles/btrfs
       - mkosi.toolkit/mkosi.extra/usr/local/bin
       - mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/bin
+      - mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/seedctl
       - mkosi.toolkit/mkosi.extra/opt/repart-main/bin
       - mkosi.toolkit/mkosi.extra/opt/repart-main/var
       - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/universal.d
@@ -230,7 +231,18 @@
       - name: mkosi.toolkit/mkosi.conf
         content: |
           [Content]
-          Packages=bash,btrfs-progs,ca-certificates,coreutils,curl,dosfstools,fdisk,mount,systemd-repart,util-linux
+          Packages=bash,btrfs-progs,ca-certificates,coreutils,curl,dosfstools,fdisk,mount,systemd-boot-tools,systemd-repart,util-linux
+      - name: mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/seedctl/cli.ts
+        content: "{{ lookup('file', '../../files/seedctl/cli.ts') }}"
+      - name: mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/seedctl/live.ts
+        content: "{{ lookup('file', '../../files/seedctl/live.ts') }}"
+      - name: mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/seedctl/status.ts
+        content: "{{ lookup('file', '../../files/seedctl/status.ts') }}"
+      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/seedctl
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          exec /opt/compfuzor-toolkit/bin/node /opt/compfuzor-toolkit/seedctl/cli.ts "$@"
       - name: mkosi.toolkit/mkosi.postinst
         mode: "0755"
         content: "{{ lookup('file', '../../files/mkosi/toolkit.postinst.sh') | replace('COMPFUZOR_TOOLKIT_NODE_VERSION', MKOSI_TOOLKIT_NODE) }}"
@@ -667,6 +679,9 @@
           Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
           {% endfor %}
     BINS:
+      - name: seedctl
+        exec: |
+          exec node "{{ETC}}/mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/seedctl/cli.ts" "$@"
       - name: build-debian.sh
         exec: |
           # btrfs rootdir recommended!
@@ -987,7 +1002,8 @@
       `desktop`, `desktop-tree`, and `disk` include `mkosi.toolkit/`: one extra
       tree and postinst, not per-variant copies of source or definitions.
       Public guest commands are `repart`, `fstab-options`, and
-      `status-fstab-options` under `/usr/local/bin`. Repart's compatible private
+      `status-fstab-options`, and `seedctl status --live` under `/usr/local/bin`.
+      The kit's `bin/seedctl` runs the same live report on the builder. Repart's compatible private
       entrypoint remains `/opt/repart-main/bin/repart`; its canonical definitions
       remain tokenized for the target's future renders. The toolkit also
       ships the pivot-bdr live-transfer wrappers at `/usr/local/bin/bdr-*.sh`
@@ -998,7 +1014,7 @@
       The postinst installs mise, then official Node `{{MKOSI_TOOLKIT_NODE}}`
       into `/opt/compfuzor-toolkit/` (override via `MKOSI_TOOLKIT_NODE`). Wrappers
       use that private runtime, not Debian nodejs, user shims, or sudo-user
-      discovery. Builds fail unless actual guest type stripping, all three
+      discovery. Builds fail unless actual guest type stripping, the toolkit
       command help paths, and required system tools execute successfully.
       Building these variants needs network access for mise/Node downloads;
       `image.sh` enables it. No image build was performed as packaging validation.

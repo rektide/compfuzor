@@ -49,6 +49,8 @@ ln -sfn /opt/repart-main/bin/repart "$BUILDROOT/usr/local/bin/repart"
 mkosi-chroot /opt/compfuzor-toolkit/bin/node --input-type=module-typescript \
     -e 'const value: number = 1; if (value !== 1) process.exit(1)'
 mkosi-chroot /usr/local/bin/repart --help
+mkosi-chroot /usr/local/bin/seedctl --help
+mkosi-chroot bootctl --version
 mkosi-chroot /usr/local/bin/fstab-options --help
 mkosi-chroot /usr/local/bin/status-fstab-options --help
 mkosi-chroot sh -ec 'for tool in btrfs systemd-repart lsblk sfdisk findmnt mount umount losetup cp; do command -v "$tool"; done'
