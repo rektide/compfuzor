@@ -180,10 +180,12 @@ case "$arch" in
   *) echo "Unrecognized fixture architecture: $arch" >&2; exit 1 ;;
 esac
 "$node" -e 'const b=Buffer.alloc(70); b.write("MZ"); b.writeUInt32LE(64,60); b.write("PE",64); b.writeUInt16LE(Number(process.argv[2]),68); require("node:fs").writeFileSync(process.argv[1],b)' "$os/usr/lib/systemd/boot/efi/systemd-boot$efi.efi" "$pe"
-btrfs subvolume snapshot -r "$os" "$A/os-ro"
-seed identity plan --root "$A/os-ro" --json >"$work/identity-ro.json"
+mkdir -p "$A/host-var/replication/fixture"
+os_ro="$A/host-var/replication/fixture/os-ro"
+btrfs subvolume snapshot -r "$os" "$os_ro"
+seed identity plan --root "$os_ro" --json >"$work/identity-ro.json"
 jq -e '.mountReadOnly == false and .subvolumeReadOnly == true' "$work/identity-ro.json" >/dev/null
-refuse ro-subvol 'target Btrfs subvolume is read-only' seed identity arm --root "$A/os-ro"
+refuse ro-subvol 'target Btrfs subvolume is read-only' seed identity arm --root "$os_ro"
 refuse id5 'Btrfs ID 5' seed identity arm --root "$A"
 btrfs subvolume create "$os/var/log/journal/nested"
 refuse journal-subvol 'nested Btrfs subvolume' seed identity arm --root "$os"
@@ -212,7 +214,7 @@ exec "$node" "$repo/files/repart/repart.ts" "\$@"
 EOF
 chmod +x "$bin/repart"
 export PATH="$bin:$PATH"
-opts=(--disk "$disk" --top "$top" --esp "$esp" --source "$A/os-ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch")
+opts=(--disk "$disk" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch")
 seed plan "${opts[@]}" --json >"$work/install-plan.json"
 gpt=$(jq -r .target.diskUuid "$work/install-plan.json")
 refuse wrong-confirm 'does not match' seed provision "${opts[@]}" --confirm 00000000-0000-0000-0000-000000000000
@@ -221,9 +223,9 @@ seed provision "${opts[@]}" --confirm "$gpt" --json >"$work/provision.json"
 slot="$top/$(jq -r .current.slot "$work/provision.json")"
 jq -e '.version == 1 and .bootTest == "not run" and (.received.receivedUuid == .plan.source.sendUuid) and (.transport.bytes > 17)' "$work/provision.json" >/dev/null
 grep -qx 'uninitialized' "$slot/etc/machine-id"
-grep -qx 'copied ID' "$A/os-ro/etc/machine-id"
+grep -qx 'copied ID' "$os_ro/etc/machine-id"
 test ! -e "$slot/etc/ssh/ssh_host_test_key" && test -z "$(ls -A "$slot/var/log/journal")"
-test -e "$A/os-ro/etc/ssh/ssh_host_test_key" && test ! -e "$top/.seedctl"
+test -e "$os_ro/etc/ssh/ssh_host_test_key" && test ! -e "$top/.seedctl"
 grep -qx 'default fixture.conf' "$esp/loader/loader.conf"
 test ! -e "$top/.seedctl-first-install/pending.json"
 test "$(btrfs subvolume get-default "$top" | awk '{print $2}')" = "$(jq -r .current.rootId "$work/provision.json")"
@@ -233,7 +235,7 @@ refuse refused-retry 'first-install state already exists' seed provision "${opts
 # adoption, incremental transport, config policy and no-flip stay separate.
 btrfs subvolume delete "$os/var/log/journal/nested"
 kit="$work/host-kit"
-mkdir -p "$kit/bin" "$A/host-var/replication/fixture"
+mkdir -p "$kit/bin"
 ln -s "$A/host-var" "$kit/var"
 printf '{"type":"commonjs"}\n' >"$kit/package.json"
 cp "$repo/files/mkosi/target-sync.ts" "$kit/bin/target-sync.ts"
@@ -242,7 +244,6 @@ cat >"$kit/bin/seedctl" <<EOF
 exec "$node" "$repo/files/seedctl/cli.ts" "\$@"
 EOF
 chmod +x "$kit/bin/seedctl"
-mv "$A/os-ro" "$A/host-var/replication/fixture/os-ro"
 beforeP=$(btrfs subvolume get-default "$top")
 ARCH=$arch "$node" "$kit/bin/target-sync.ts" --name fixture --target "$top" --seed os-ro >"$work/target-sync.log"
 ARCH=$arch "$node" "$kit/bin/target-sync.ts" --name fixture --target "$top" --source "$os" \
