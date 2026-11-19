@@ -16,16 +16,17 @@
 #   identity.sh [MODE] [IDENTITY OPTS] [BLOCK OPTS]
 #
 # MODE (mutually exclusive):
-#   --first-boot   (default) Reset userspace identity so the next boot regenerates
-#                  it via systemd-firstboot / ConditionFirstBoot. Non-destructive
-#                  to block UUIDs. Mirrors + extends clone-reset.sh.
+#   --first-boot   (default) Arm native systemd first boot on a writable, offline
+#                  clone. Clears D-Bus ID, SSH host keys, random seed, systemd
+#                  credential secret and persistent journals. Preserves accounts,
+#                  authorized_keys, hostname, locale, cloud policy and disk UUIDs.
 #   --generate     Generate fresh identity NOW (write a new machine-id, generate
 #                  ssh host keys) instead of deferring. With --new, also regenerates
 #                  block UUIDs on the target disk/partition.
 #
 # IDENTITY OPTS (userspace; applies to --first-boot and --generate):
-#   --root DIR     Root tree to operate on (default: /). /etc/machine-id etc.
-#                  For --generate, DIR must be writable/mounted.
+#   --root DIR     Target system root. Required and must not be the live root for
+#                  --first-boot. For --generate, defaults to /.
 #
 # BLOCK OPTS (--generate only, for dd-cloned disks/images):
 #   --new X        Target to re-identify: a whole disk (/dev/sda) OR a single
@@ -90,20 +91,34 @@ resolve_new() {
 
 # --- userspace identity -----------------------------------------------------
 do_first_boot() {
-  local r="$ROOT"
-  note "first-boot: marking userspace identity uninitialized under $r"
-  # machine-id(5): empty generates an ID but does NOT satisfy ConditionFirstBoot.
-  # Preserve the inode while arming first-boot units (including sshd-keygen).
-  printf 'uninitialized\n' > "$r/etc/machine-id"
-  rm -f "$r/var/lib/dbus/machine-id"         # dbus id (symlink on modern systems)
-  rm -f "$r"/etc/ssh/ssh_host_*              # regenerate host keys on first sshd start
-  rm -f "$r/var/lib/systemd/random-seed" "$r/var/lib/systemd/credential.secret" 2>/dev/null || true
-  rm -rf "$r"/var/log/journal/* 2>/dev/null || true   # keyed on old machine-id; now stale
-  rm -f "$r/etc/cloud/cloud-init.disabled" 2>/dev/null || true
-  if [ "$r" = "/" ] && command -v systemd-firstboot >/dev/null 2>&1; then
-    systemd-firstboot --reset || true        # arm ConditionFirstBoot units
+  local r p id
+  r=$(realpath -e -- "$ROOT") || die "target root does not exist: $ROOT"
+  # -ef also catches bind-mount aliases of the running host or its /etc.
+  [ ! "$r" -ef / ] && [ ! "$r/etc" -ef /etc ] || die "first-boot requires --root pointing to an offline system, not the live root"
+  [ -f "$r/etc/passwd" ] && [ -d "$r/var" ] || die "not a system root: $r"
+  for p in etc etc/ssh var var/lib var/lib/dbus var/lib/systemd var/log var/log/journal; do
+    [ ! -L "$r/$p" ] || die "refusing symlink directory: $r/$p"
+    if [ -e "$r/$p" ]; then
+      [ -d "$r/$p" ] || die "not a directory: $r/$p"
+    fi
+  done
+  id="$r/etc/machine-id"
+  [ ! -L "$id" ] || die "refusing symlink machine-id: $id"
+  if [ -e "$id" ]; then
+    [ -f "$id" ] && [ "$(stat -c %h -- "$id")" = 1 ] || die "not a standalone regular file: $id"
+    if mountpoint -q -- "$id"; then die "machine-id is a mount point; stop the target system first"; fi
   fi
-  note "first-boot done; identity regenerates on next boot"
+
+  note "first-boot: clearing clone identity under $r"
+  # Write the marker in place: a missing ID also arms first boot, but needs a
+  # writable /etc early in boot. An empty file does NOT satisfy ConditionFirstBoot.
+  (umask 022; printf 'uninitialized\n' > "$id")
+  rm -f -- "$r/var/lib/dbus/machine-id" "$r"/etc/ssh/ssh_host_*
+  rm -f -- "$r/var/lib/systemd/random-seed" "$r/var/lib/systemd/credential.secret"
+  if [ -d "$r/var/log/journal" ]; then
+    find "$r/var/log/journal" -xdev -mindepth 1 -delete
+  fi
+  note "armed; unmount the target and boot it normally (no systemctl start needed)"
   note "verify after boot: systemd-id128 machine-id"
 }
 

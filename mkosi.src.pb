@@ -220,13 +220,10 @@
           CopyFiles=/:/root/superbfowle/@ARCH@/@DATE@
           MountPoint=/:"subvol=root/superbfowle/@ARCH@/@DATE@,compress=zstd:3,noatime,lazytime"
       # Copy useful scripts INTO the disk image via mkosi.extra/ (overlaid on
-      # the rootfs). identity.sh (clone-identity), networkd-static.sh (networkd
+      # the rootfs). networkd-static.sh (networkd
       # config: render/gather/from-interfaces), and initrd-rewrite.sh (crack open
       # a cpio initrd, inject files, reseal — runs ON the VPS). Add more as
       # mkosi.extra/<path> entries.
-      - name: mkosi.images/disk/mkosi.extra/usr/local/bin/identity.sh
-        content: "{{ lookup('file', '../../files/mkosi/identity.sh') }}"
-        mode: "0755"
       # Shared include: one payload, prerequisite list, and verified runtime
       # for desktop, desktop-tree, and disk. No fleet compression policy or
       # automatic install/remount lanes are included.
@@ -237,6 +234,9 @@
       - name: mkosi.toolkit/mkosi.postinst
         mode: "0755"
         content: "{{ lookup('file', '../../files/mkosi/toolkit.postinst.sh') | replace('COMPFUZOR_TOOLKIT_NODE_VERSION', MKOSI_TOOLKIT_NODE) }}"
+      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/identity.sh
+        content: "{{ lookup('file', '../../files/mkosi/identity.sh') }}"
+        mode: "0755"
       - name: mkosi.toolkit/mkosi.extra/opt/repart-main/bin/repart.ts
         content: "{{ lookup('file', '../../files/repart/repart.ts') }}"
         mode: "0755"
@@ -721,6 +721,7 @@
           # per-image payload mask the shared toolkit (or run a second postinst).
           # Retirement is operator-owned; a fresh generated config tree is safe.
           for legacy in mkosi.images/disk/mkosi.extra/opt/repart-main \
+            mkosi.images/disk/mkosi.extra/usr/local/bin/identity.sh \
             mkosi.images/desktop/mkosi.postinst mkosi.images/desktop-tree/mkosi.postinst; do
             [ ! -e "{{ETC}}/$legacy" ] || {
               echo "Error: retire legacy generated $legacy explicitly before building; see README.md: shared image toolkit" >&2
@@ -843,7 +844,7 @@
           bin/depsolve.ts                       # pre-solve disk pkgsets (see below)
           MKOSI_DATE=20260901 bin/image.sh disk # explicit slot date
           bin/vps-seed.sh myseed                # host-tailored initrd (this kernel)
-          bin/identity.sh --first-boot /mnt     # de-identify a mounted clone
+          sudo bin/identity.sh --first-boot --root /mnt  # arm an offline clone's next boot
 
       ## bins (`bin/`)
 
@@ -1078,10 +1079,12 @@
       collide. **Build images blank and let each clone self-provision on first
       boot.** `identity.sh` does this two ways:
 
-      - `identity.sh --first-boot [--root DIR]` (default) — blanks userspace
-        identity (machine-id truncated empty, dbus id + ssh host keys + random
-        seed + journal cleared, `systemd-firstboot --reset`) so it regenerates
-        next boot. Non-destructive. Use on a mounted image root.
+      - `identity.sh --first-boot --root DIR` (default mode) — arms the next
+        boot of a mounted, offline, writable clone with `uninitialized` in
+        `/etc/machine-id`. Clears copied D-Bus ID, SSH host keys, random seed,
+        systemd credential secret and journals; leaves login, authorized keys,
+        hostname and disk UUIDs unchanged. Boot normally: PID 1 evaluates
+        `ConditionFirstBoot=yes` during startup, not via a manually started target.
       - `identity.sh --generate [--root DIR] [--new DISK|PART] [--old DISK]
         [--force-disks] [--force]` — builds a fresh identity now and, with
         `--new`, regenerates block UUIDs (GPT GUIDs/partuuids via sgdisk;

@@ -6,6 +6,8 @@ resource: /doc/mkosi/toolkit.md
 status: draft
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
 sources:
+  - resource: opencode://ses_e0deb7e87ffeFYzbod7lqvrcWV
+    title: Ship the offline identity reset helper and document native first-boot regeneration
   - resource: opencode://ses_e537a36fbffeTNOJvoiIZjySqo
     title: Implement shared image toolkit packaging and isolated render, parser, runtime-boundary, and offline compression tests
   - resource: /mkosi.src.pb
@@ -34,6 +36,7 @@ assumed from the configuration spelling.
 | `/usr/local/bin/repart` | Canonical `files/repart/repart.ts` and six current kit definition files | The complete current repart command surface, including future source updates |
 | `/usr/local/bin/fstab-options` | Canonical `files/compress/fstab-options.ts` | Explicit per-mount edits or a caller-supplied JSON policy against an existing fstab |
 | `/usr/local/bin/status-fstab-options` | Canonical `files/compress/status-fstab-options.ts` | Compare a caller-supplied desired policy with a selected fstab |
+| `/usr/local/bin/identity.sh` | Canonical `files/mkosi/identity.sh` | Clear clone identity and arm systemd first boot on an offline target |
 
 Repart's existing `/opt/repart-main/bin/repart` entrypoint remains available;
 it invokes the opaque source at sibling `repart.ts` through the private runtime.
@@ -103,6 +106,32 @@ Its install/apply/uninstall lanes are not added to image provisioning: they can
 carry fleet-specific rootflags and live remount behavior. Boot cmdline policy,
 including any `rootflags=`, is a separate target-specific action.
 
+## Arm first boot on a clone
+
+From the builder or a rescue system, mount the intended **writable, offline root
+slot** (not the Btrfs top level or a read-only receive parent) and run:
+
+```sh
+sudo identity.sh --first-boot --root /mnt/target
+```
+
+This writes `uninitialized` to the target's `/etc/machine-id` and removes its
+copied D-Bus ID, SSH host keys, random seed, systemd credential secret, and
+persistent journals. Back up anything you need first. SSH clients will see a
+new fingerprint; encrypted credentials tied to the old host secret must be
+reissued. The reset preserves account passwords, `authorized_keys`, hostname,
+locale, the cloud-init enable/disable policy, and disk UUIDs.
+
+Unmount and **boot normally**. PID 1 sees `uninitialized`, generates a machine
+ID, and evaluates `ConditionFirstBoot=yes`. On the provisioned Debian desktop,
+the SSH socket pulls in `sshd-keygen.service`, and D-Bus's tmpfiles rule recreates
+its machine-ID symlink. `first-boot-complete.target` is an ordering milestone,
+not a trigger. An empty machine-ID file doesn't arm first-boot units, and
+`systemd-firstboot --reset` isn't needed. `systemd-firstboot.service` may still
+prompt for settings the image didn't supply. After boot, check
+`systemd-id128 machine-id`, `systemctl status sshd-keygen.service ssh.socket`,
+and `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` (with OpenSSH installed).
+
 ## Layout and upgrade boundaries
 
 **Desktop's raw image stays flat btrfs.** Shipping repart does not adopt the
@@ -113,9 +142,9 @@ layout. See [btrfs delivery and root slots](/doc/btrfs/README.md) for how portab
 trees, explicit slot installation, target configuration, and activation differ.
 
 Compfuzor regeneration does not prune old output. Existing generated configs can
-retain the obsolete disk-local repart payload and desktop-local postinsts; these
+retain the obsolete disk-local repart and identity payloads and desktop-local postinsts; these
 could mask the shared tools or execute duplicate installers. `image.sh` refuses
-those three known stale locations. Inspect and explicitly retire them, or render
+those known stale locations. Inspect and explicitly retire them, or render
 into a fresh config directory. No automatic cleanup is introduced.
 
 ## Verification
@@ -124,6 +153,7 @@ Run the focused suite without building images:
 
 ```sh
 python3 -m pytest -q tests/integration/test_mkosi_toolkit.py
+python3 -m pytest -q tests/integration/test_mkosi_identity.py
 ansible-playbook mkosi.src.pb --syntax-check
 sh -n files/mkosi/toolkit.postinst.sh
 ```
