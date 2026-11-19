@@ -5,8 +5,8 @@ import { basename, isAbsolute, relative } from 'node:path'
 import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
-export const commandEnv = { ...process.env, LC_ALL: 'C' }
-export const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const commandEnv: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C' }
+export const guid: RegExp = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const arches = {
   amd64: { root: '4f68bce3-e8cd-4db1-96e7-fbcaf984b709', efi: 'x64' },
   arm64: { root: 'b921b045-1df0-41c3-af44-4c6f280d3fae', efi: 'aa64' },
@@ -68,6 +68,11 @@ type Block = {
 }
 type Part = { path: string; dev: string; partuuid: string; uuid: string | null; bytes: number }
 
+export type Target = {
+  disk: string; diskInput: string; diskUuid: string; diskDev: string; diskSeq: string | null;
+  bios: Part; boot: Part; swap: Part; root: Part; rootMount: Mount; espMount: Mount;
+}
+
 const types = {
   bios: '21686148-6449-6e6f-744e-656564454649',
   esp: 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b',
@@ -75,7 +80,7 @@ const types = {
 }
 
 /** Bind the two mounts to precisely the reviewed disk and its discoverable GPT types. */
-export async function observeTarget(diskInput: string, top: string, esp: string, arch: Arch) {
+export async function observeTarget(diskInput: string, top: string, esp: string, arch: Arch): Promise<Target> {
   if (top === '/' || esp === '/' || top === esp || below(top, esp) || below(esp, top)) throw new Error('target mounts must be separate and not /')
   const [disk, table, raw] = await Promise.all([
     realpath(diskInput), mounts(),

@@ -1,7 +1,7 @@
 /** Resolve and verify the exact type-1 closure; never mirror the staged tree. */
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { constants } from 'node:fs'
+import { constants, type Stats } from 'node:fs'
 import { copyFile, lstat, mkdir, open, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { arches, command, type Arch } from './devices.ts'
@@ -14,7 +14,7 @@ export function entryId(id: string): string {
   return id
 }
 
-export async function exists(path: string) {
+export async function exists(path: string): Promise<Stats | null> {
   try { return await lstat(path) } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     return null
@@ -22,7 +22,7 @@ export async function exists(path: string) {
 }
 
 /** Reject symlinks at every level, including absolute guest links escaping the clone. */
-export async function confined(root: string, relative: string, type: 'directory' | 'file') {
+export async function confined(root: string, relative: string, type: 'directory' | 'file'): Promise<string> {
   const segments = relative.split('/')
   if (segments.some(s => !s || s === '.' || s === '..')) throw new Error(`invalid path under ${root}: ${relative}`)
   let path = root
@@ -43,7 +43,7 @@ function payloadPath(value: string) {
 }
 
 /** Enforce the cmdline-less GPT auto-discovery policy for this install profile. */
-export function parseEntry(text: string, arch: Arch) {
+export function parseEntry(text: string, arch: Arch): { kernel: string; linux: string; initrds: string[] } {
   const single = new Map<string, string>()
   const initrds: string[] = []
   for (const raw of text.split(/\r?\n/)) {
@@ -82,7 +82,12 @@ export function parseEntry(text: string, arch: Arch) {
 }
 
 type Digest = { bytes: number; sha256: string }
-type Artifact = Digest & { input: string; path: string }
+export type BootFile = Digest & { path: string }
+export type BootArtifact = BootFile & { input: string }
+export type Bundle = {
+  id: string; kernel: string; entry: BootFile; entryBytes: Buffer;
+  payloads: BootArtifact[]; loaders: BootArtifact[];
+}
 
 async function digest(file: string): Promise<Digest> {
   const hash = createHash('sha256')
@@ -96,7 +101,7 @@ async function digest(file: string): Promise<Digest> {
 }
 
 /** Bind the staged entry/kernel to the immutable image; trust its operator-supplied generic initrd. */
-export async function inspectBundle(source: string, staged: string, id: string, arch: Arch) {
+export async function inspectBundle(source: string, staged: string, id: string, arch: Arch): Promise<Bundle> {
   const entryPath = `loader/entries/${entryId(id)}`
   const entryFile = await confined(staged, entryPath, 'file')
   if ((await lstat(entryFile)).size > 64 * 1024) throw new Error(`unreasonably large entry: ${entryFile}`)
@@ -129,13 +134,11 @@ export async function inspectBundle(source: string, staged: string, id: string, 
     }
   } finally { await fd.close() }
   const loader = await digest(input)
-  const loaders: Artifact[] = [`EFI/systemd/systemd-boot${efi}.efi`, `EFI/BOOT/BOOT${efi.toUpperCase()}.EFI`]
+  const loaders: BootArtifact[] = [`EFI/systemd/systemd-boot${efi}.efi`, `EFI/BOOT/BOOT${efi.toUpperCase()}.EFI`]
     .map(path => ({ path, input, ...loader }))
   const entry = { path: entryPath, bytes: entryBytes.length, sha256: createHash('sha256').update(entryBytes).digest('hex') }
   return { id, kernel, entry, entryBytes, payloads, loaders }
 }
-
-export type Bundle = Awaited<ReturnType<typeof inspectBundle>>
 
 /** Exclusive file creation; useful for FAT staging and same-directory transactions. */
 export async function writeNew(path: string, value: Buffer | string, mode = 0o644): Promise<void> {
@@ -144,7 +147,7 @@ export async function writeNew(path: string, value: Buffer | string, mode = 0o64
 }
 
 /** Stage outside the loader's discovery suffix. Leave all written paths on any failure. */
-export async function stageEsp(esp: string, bundle: Bundle, attempt: string) {
+export async function stageEsp(esp: string, bundle: Bundle, attempt: string): Promise<{ entry: string; pin: string; pinText: string }> {
   for (const artifact of [...bundle.payloads, ...bundle.loaders]) {
     const dest = join(esp, artifact.path)
     await mkdir(dirname(dest), { recursive: true })
@@ -163,7 +166,7 @@ export async function stageEsp(esp: string, bundle: Bundle, attempt: string) {
   return { entry, pin, pinText }
 }
 
-export async function checkArtifact(root: string, expected: Digest & { path: string }) {
+export async function checkArtifact(root: string, expected: BootFile): Promise<void> {
   const actual = await digest(await confined(root, expected.path, 'file'))
   if (actual.bytes !== expected.bytes || actual.sha256 !== expected.sha256) throw new Error(`boot artifact changed: ${expected.path}`)
 }

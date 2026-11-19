@@ -7,8 +7,8 @@ import { access, lstat, mkdir, readdir, readFile, readlink, realpath, rename, st
 import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { checkArtifact, confined, entryId, exists, inspectBundle, publishNew, stageEsp, writeNew } from './boot.ts'
-import { arches, below, command, commandEnv, guid, mounts, observeTarget, rejectDescendants, type Arch } from './devices.ts'
+import { checkArtifact, confined, entryId, exists, inspectBundle, publishNew, stageEsp, writeNew, type BootArtifact, type BootFile, type Bundle } from './boot.ts'
+import { arches, below, command, commandEnv, guid, mounts, observeTarget, rejectDescendants, type Arch, type Target } from './devices.ts'
 
 export type InstallOptions = {
   disk: string; top: string; esp: string; source: string; boot: string; entry: string;
@@ -20,7 +20,7 @@ const healer = 'etc/systemd/system/xfs_healer@-.service'
 const segment = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/
 
 /** Validate arguments before doing any host inspection. */
-export function validateOptions(opts: InstallOptions) {
+export function validateOptions(opts: InstallOptions): void {
   const match = /^(\d{4})(\d{2})(\d{2})$/.exec(opts.generation)
   const day = match && `${match[1]}-${match[2]}-${match[3]}`
   const date = new Date(day || '')
@@ -35,8 +35,13 @@ export function validateOptions(opts: InstallOptions) {
   entryId(opts.entry)
 }
 
+type Subvolume = {
+  name: string; id: number; uuid: string; parentUuid: string | null; receivedUuid: string | null;
+  sendUuid: string; readOnly: boolean;
+}
+
 /** Parse stable C-locale fields; a previous receive retains its upstream send UUID. */
-export function parseSubvolume(text: string, readOnly: boolean) {
+export function parseSubvolume(text: string, readOnly: boolean): Subvolume {
   const fields = new Map(text.split('\n').slice(1).filter(l => l.includes(':')).map(line => {
     const k = line.indexOf(':')
     return [line.slice(0, k).trim(), line.slice(k + 1).trim()]
@@ -112,14 +117,23 @@ async function validateImage(root: string) {
   if (mask && (!mask.isSymbolicLink() || await readlink(join(root, healer)) !== '/dev/null')) throw new Error(`conflicting source Btrfs policy mask: /${healer}`)
 }
 
-type Target = Awaited<ReturnType<typeof observeTarget>>
 function fstabFor(t: Target) {
   return `# seedctl first install: use the disk's selected Btrfs default\nPARTUUID=${t.root.partuuid} / btrfs compress=zstd:3,ssd,noatime,lazytime 0 1\n` +
     `PARTUUID=${t.boot.partuuid} /efi vfat umask=0077,x-systemd.automount 0 2\nPARTUUID=${t.swap.partuuid} none swap defaults 0 0\n`
 }
 
+export type Plan = {
+  mode: 'first-install'; generation: string; arch: Arch; target: Target; source: Subvolume & { path: string };
+  stagedBoot: { path: string; id: string; kernel: string; entry: BootFile; artifacts: BootArtifact[] };
+  slot: string; retained: string; statePath: string;
+  space: { espAvailable: number; espMinimum: number; btrfsAvailableEstimate: number; streamBytes: null };
+  selectors: { before: { defaultRootId: 5; pin: null }; desired: { slot: string; pin: string } };
+  config: { fstab: string; identity: 'systemd first boot'; mask: string };
+  notVerified: string[];
+}
+
 /** Observational preflight shared by `plan` and `provision`. No mounts or generated stream. */
-export async function inspectInstall(opts: InstallOptions) {
+export async function inspectInstall(opts: InstallOptions): Promise<{ plan: Plan; bundle: Bundle }> {
   validateOptions(opts)
   const [top, esp, source, boot] = await Promise.all([opts.top, opts.esp, opts.source, opts.boot].map(path => realpath(path)))
   if (source === '/' || [source, boot].some(p => [top, esp].some(t => p === t || below(p, t) || below(t, p)))) {
@@ -141,7 +155,7 @@ export async function inspectInstall(opts: InstallOptions) {
   const espAvailable = espSpace.bavail * espSpace.bsize
   const espMinimum = [bundle.entry, ...publicBundle.artifacts].reduce((sum, a) => sum + a.bytes, 64 * 1024)
   if (espAvailable < espMinimum) throw new Error(`insufficient ESP space: ${espAvailable} available, at least ${espMinimum} required`)
-  const plan = { mode: 'first-install', generation: opts.generation, arch: opts.arch, target, source: { path: source, ...sourceInfo },
+  const plan: Plan = { mode: 'first-install', generation: opts.generation, arch: opts.arch, target, source: { path: source, ...sourceInfo },
     stagedBoot: { path: boot, ...publicBundle }, slot, retained, statePath: join(top, stateName),
     space: { espAvailable, espMinimum, btrfsAvailableEstimate: rootSpace.bavail * rootSpace.bsize, streamBytes: null },
     selectors: { before: { defaultRootId: 5, pin: null }, desired: { slot, pin: bundle.id } },
@@ -151,8 +165,7 @@ export async function inspectInstall(opts: InstallOptions) {
   return { plan, bundle }
 }
 
-export type Plan = Awaited<ReturnType<typeof inspectInstall>>['plan']
-export function formatPlan(p: Plan) {
+export function formatPlan(p: Plan): string {
   const { target: t, stagedBoot: b } = p
   return [
     `First install preflight passed (observational; no writes)`,
@@ -172,7 +185,7 @@ export function formatPlan(p: Plan) {
 }
 
 /** Check the short stream header while forwarding all bytes with backpressure. */
-export function proto2Counter() {
+export function proto2Counter(): { stream: Transform; bytes: () => number } {
   const magic = Buffer.from('btrfs-stream\0')
   const headerSize = magic.length + 4
   let header = Buffer.alloc(0), bytes = 0
@@ -249,8 +262,15 @@ async function verifyConfig(slot: string, fstab: string) {
     await readlink(join(slot, healer)) !== '/dev/null') throw new Error('prepared slot configuration does not match the first-install policy')
 }
 
+type Receipt = {
+  version: 1; attempt: string; generation: string; started: string; plan: Plan; received: Subvolume;
+  current: { slot: string; rootId: number; slotUuid: string; pin: string; entry: string; kernel: string };
+  previous: null; transport: { protocol: 2; bytes: number };
+  reuse: { sourceRelativeToTop: string; bootOnEsp: '.'; entry: string }; bootTest: 'not run';
+}
+
 /** One attempt, never retries, never deletes candidate state, never edits the source. */
-export async function provision(opts: InstallOptions, confirm: string) {
+export async function provision(opts: InstallOptions, confirm: string): Promise<Receipt & { selectedAt: string; receiptPath: string }> {
   if (process.geteuid?.() !== 0) throw new Error('provision requires root')
   if (!guid.test(confirm)) throw new Error('--confirm must be the GPT disk UUID printed by plan')
   const { plan, bundle } = await inspectInstall(opts)
@@ -309,7 +329,7 @@ export async function provision(opts: InstallOptions, confirm: string) {
     await checkArtifact(esp, { ...bundle.entry, path: staged.entry })
     if (await readFile(join(esp, staged.pin), 'utf8') !== staged.pinText) throw new Error('staged loader pin differs')
     const pair = { slot: plan.slot, rootId: slot.id, slotUuid: slot.uuid, pin: bundle.id, entry: bundle.entry.path, kernel: bundle.kernel }
-    const receipt = { version: 1, attempt, generation: opts.generation, started, plan, received, current: pair, previous: null,
+    const receipt: Receipt = { version: 1, attempt, generation: opts.generation, started, plan, received, current: pair, previous: null,
       transport: { protocol: 2, bytes }, reuse: { sourceRelativeToTop: plan.retained, bootOnEsp: '.', entry: bundle.id }, bootTest: 'not run' }
     await checkpoint('ready', { ...receipt, staged })
 
