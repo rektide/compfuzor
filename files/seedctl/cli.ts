@@ -9,6 +9,7 @@ const usage = `Usage: seedctl COMMAND [options]
   status --live    Compare the running root and entry with the defaults.
   plan             Inspect a mounted blank target and first-install inputs.
   provision        Install and select the first root/UEFI pair on that target.
+  firstboot        List, preview or reset selected settings on an offline clone.
 
 See seedctl COMMAND --help for details.`
 const statusHelp = `Usage: seedctl status --live [--json]
@@ -41,11 +42,51 @@ ${cmd === 'plan' ? 'Plan is observational; it does not send a stream, write a pl
 const helpArg = { type: 'boolean', short: 'h' } as const
 const jsonArg = { type: 'boolean' } as const
 const pathArg = { type: 'string' } as const
+const selectorArg = { type: 'string', multiple: true } as const
+const firstbootHelp = `Usage: seedctl firstboot list [--json] [selectors]
+       seedctl firstboot plan --root DIR [--json] [selectors]
+       seedctl firstboot reset --root DIR --include SELECTOR [--json] [selectors]
+
+  --include SELECTOR  Catalog ID or root-relative path glob, repeatable (union).
+  --exclude SELECTOR  Same syntax; repeatable; exclusion always wins.
+  --root DIR          Canonical absolute path to a quiescent offline system (not /).
+
+Quote globs, e.g. --include '/etc/*' --exclude hostname. List uses no target;
+plan changes nothing. Reset requires an explicit include and only unlinks
+catalog leaves. It does not arm first boot, run systemd-firstboot, clear clone
+identity or reset accounts. See doc/mkosi/firstboot.md.`
+
+async function firstbootCommand(args: string[]): Promise<void> {
+  const [mode, ...rest] = args
+  if ((!mode || mode === '--help' || mode === '-h') && !rest.length) return console.log(firstbootHelp)
+  if (mode !== 'list' && mode !== 'plan' && mode !== 'reset') throw new Error(firstbootHelp)
+  const { values, tokens } = parseArgs({ args: rest, tokens: true, options: {
+    ...(mode === 'list' ? {} : { root: pathArg }), include: selectorArg, exclude: selectorArg, json: jsonArg, help: helpArg,
+  } })
+  if (values.help) return console.log(firstbootHelp)
+  const seen = new Set<string>()
+  for (const token of tokens) if (token.kind === 'option' && token.name !== 'include' && token.name !== 'exclude') {
+    if (seen.has(token.name)) throw new Error(`duplicate --${token.name}`)
+    seen.add(token.name)
+  }
+  const { selectFirstboot, firstboot, formatFirstboot } = await import('./firstboot.ts')
+  const include = values.include ?? [], exclude = values.exclude ?? []
+  if (mode === 'list') {
+    const entries = selectFirstboot(include, exclude)
+    return console.log(values.json ? JSON.stringify({ mode, entries }, null, 2) : entries.map(a =>
+      `${a.id}  ${a.path}  ${a.description}${a.reason ? ` (skipped: ${a.reason})` : ''}`).join('\n'))
+  }
+  if (typeof values.root !== 'string' || !values.root) throw new Error('missing --root; see seedctl firstboot --help')
+  const report = await firstboot(mode, values.root, include, exclude)
+  console.log(values.json ? JSON.stringify(report, null, 2) : formatFirstboot(report))
+  if (report.error) process.exitCode = 1
+}
 
 /** Dispatch a command only after strict parsing; help does not probe the host. */
 async function main(args: string[]): Promise<void> {
   const [cmd, ...rest] = args
   if ((!cmd || cmd === '--help' || cmd === '-h') && !rest.length) return console.log(usage)
+  if (cmd === 'firstboot') return firstbootCommand(rest)
   if (cmd === 'status') {
     const { values } = parseArgs({ args: rest, options: { live: { type: 'boolean' }, json: jsonArg, help: helpArg } })
     if (values.help) return console.log(statusHelp)
