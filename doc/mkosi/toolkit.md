@@ -43,7 +43,7 @@ assumed from the configuration spelling.
 | `/usr/local/bin/fstab-options` | Canonical `files/compress/fstab-options.ts` | Explicit per-mount edits or a caller-supplied JSON policy against an existing fstab |
 | `/usr/local/bin/status-fstab-options` | Canonical `files/compress/status-fstab-options.ts` | Compare a caller-supplied desired policy with a selected fstab |
 | `/usr/local/bin/identity.sh` | Canonical `files/mkosi/identity.sh` | Clear clone identity and arm systemd first boot on an offline target |
-| `/usr/local/bin/seedctl` | [seedctl source](/files/seedctl/cli.ts) and private Node | Inspect the running seed, provision a blank mounted seed, or arm an offline clone |
+| `/usr/local/bin/seedctl` | [seedctl source](/files/seedctl/cli.ts) and private Node | Inspect the running seed, provision a blank mounted seed, arm an offline clone, or replicate Btrfs snapshots independently |
 
 Repart's existing `/opt/repart-main/bin/repart` entrypoint remains available;
 it invokes the opaque source at sibling `repart.ts` through the private runtime.
@@ -177,6 +177,29 @@ Its install/apply/uninstall lanes are not added to image provisioning: they can
 carry fleet-specific rootflags and live remount behavior. Boot cmdline policy,
 including any `rootflags=`, is a separate target-specific action.
 
+## Copy a Btrfs snapshot without installing a system
+
+Create an ordinary `archive` directory on the destination's mounted Btrfs top
+level (ID 5). Use distinct single-device filesystems, canonical absolute paths,
+and trusted, quiescent RO snapshots. Append `--dry-run --json` to preview with
+no writes. Apply requires root:
+
+```sh
+sudo seedctl replicate --source /mnt/src/nov18 --top /mnt/dest --into archive --full
+sudo seedctl replicate --source /mnt/src/nov19 --top /mnt/dest --into archive \
+  --parent /mnt/src/nov18 --received-parent /mnt/dest/archive/nov18 --json
+```
+
+Transfer is plain protocol 2. `--compress any` (the default) requires a
+receiver mount compression policy; `--compress zstd:3` requires that exact
+setting, and `--compress none` waives the check rather than changing the mount.
+Both parents must be immutable and match by stream identity; incremental never
+falls back to full. The verified RO destination is the product. No ESP, OS
+files, selector changes, marker or writable slot are needed. Inspect the
+attempt under `TOP/.seedctl/replicate/` after failure; nothing is automatically
+pruned or retried. `target-sync.ts` remains the distinct legacy slot updater
+with marker, config carry-forward, encoded transport and root-only flip modes.
+
 ## Arm first boot on a clone
 
 From the builder or a rescue system, mount the intended **writable, offline root
@@ -234,6 +257,15 @@ python3 -m pytest -q tests/integration/test_mkosi_toolkit.py
 python3 -m pytest -q tests/integration/test_mkosi_identity.py
 ansible-playbook mkosi.src.pb --syntax-check
 sh -n files/mkosi/toolkit.postinst.sh
+```
+
+The opt-in [native integration](/tests/integration/seedctl-native.sh) uses only
+new sparse loop images in a private mount namespace. It checks non-OS full,
+incremental and re-send replication, and exercises provision through paired
+selection using nonbootable fixture payloads:
+
+```sh
+sudo unshare --mount --propagation private bash tests/integration/seedctl-native.sh "$(node -p process.execPath)"
 ```
 
 The suite renders into isolated scratch roots with fetch/install/run/service/link

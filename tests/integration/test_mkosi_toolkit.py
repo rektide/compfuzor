@@ -76,6 +76,9 @@ def test_shared_include_and_canonical_payloads(rendered):
     assert identity.returncode == 0, identity.stderr + identity.stdout
     assert json.loads(identity.stdout)["machineId"] == "would-create"
     assert not (clone / "etc/machine-id").exists()
+    replicate = run(str(kit / "bin/seedctl"), "replicate", "--dry-run", "--full",
+                    "--source", str(clone), "--top", str(clone), "--into", "archive")
+    assert replicate.returncode != 0 and "must not overlap" in replicate.stderr
     assert (extra / "opt/repart-main/bin/repart.ts").read_bytes().rstrip() == (ROOT / "files/repart/repart.ts").read_bytes().rstrip()
     for destination in (extra / "opt/repart-main/etc/defs").rglob("*.conf"):
         source = ROOT / "files/repart/defs" / destination.relative_to(extra / "opt/repart-main/etc/defs")

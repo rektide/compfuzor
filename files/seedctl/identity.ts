@@ -45,8 +45,8 @@ async function inspect(root: string, write: boolean, visit: (path: string) => vo
     const boundary = (s: BigIntStats) => onBtrfs && (s.ino === 256n || s.ino === 2n)
     const pin = async (fd: FileHandle, path: string, parent?: Parent) => {
       const before = await directoryIdentity(fd, root + path, tree.mountId)
-      trusted(before, path)
       if (parent && boundary(before)) throw new Error('nested Btrfs subvolume or snapshot stub')
+      trusted(before, path)
       return { fd, path, before, parent }
     }
     const dir = async (parent: Parent, name: string) => {

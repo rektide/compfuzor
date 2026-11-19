@@ -91,14 +91,15 @@ function note(msg) {
  * unless check=false.
  * @param {string} cmd
  * @param {string[]} args
- * @param {{check?: boolean}} [opts]
+ * @param {{check?: boolean, stdoutOnFailure?: boolean}} [opts]
  * @returns {{ok: boolean, out: string, err: string}}
  */
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: "utf8" })
   const ok = r.status === 0
   if (!ok && opts.check !== false) {
-    die(`${cmd} ${args.join(" ")} failed: ${(r.stderr || "").trim() || `exit ${r.status}`}`)
+    const details = (r.stderr || (opts.stdoutOnFailure && r.stdout) || "").trim()
+    die(`${cmd} ${args.join(" ")} failed: ${details || `exit ${r.status}`}`)
   }
   return { ok, out: (r.stdout || "").trim(), err: (r.stderr || "").trim() }
 }
@@ -363,7 +364,7 @@ async function main() {
     }
   }
 
-  run(identityCommand[0], [...identityCommand.slice(1), "identity", "arm", "--root", ACTIVE])
+  run(identityCommand[0], [...identityCommand.slice(1), "identity", "arm", "--root", ACTIVE], { stdoutOnFailure: true })
 
   if (!args.noFlip) {
     note(`flip default subvol -> ${DATE}-active`)

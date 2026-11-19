@@ -1,15 +1,13 @@
 /** First install only: prepare an offline root and UEFI entry from trusted local inputs. */
-import { Buffer } from 'node:buffer'
-import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, lstat, mkdir, readdir, readFile, readlink, realpath, rename, stat, statfs, symlink, unlink } from 'node:fs/promises'
+import { access, lstat, mkdir, readdir, readFile, readlink, realpath, rename, stat, statfs, symlink, unlink, type FileHandle } from 'node:fs/promises'
 import { basename, delimiter, isAbsolute, join, resolve } from 'node:path'
-import { Transform } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
+import { subvolume, type Snapshot, type Subvolume } from './btrfs.ts'
 import { checkArtifact, confined, entryId, exists, inspectBundle, publishNew, stageEsp, writeNew, type BootArtifact, type BootFile, type Bundle } from './boot.ts'
-import { arches, below, command, commandEnv, guid, mounts, observeTarget, rejectDescendants, type Arch, type Target } from './devices.ts'
+import { arches, below, command, guid, observeTarget, type Arch, type Target } from './devices.ts'
 import { identity, verifyIdentity } from './identity.ts'
+import { executeReplication, inspectReplication, withReplicationLock, type ReplicateOptions, type ReplicationPlan } from './replicate.ts'
 
 export type InstallOptions = {
   disk: string; top: string; esp: string; source: string; boot: string; entry: string;
@@ -37,47 +35,9 @@ export function validateOptions(opts: InstallOptions): void {
   entryId(opts.entry)
 }
 
-type Subvolume = {
-  name: string; id: number; uuid: string; parentUuid: string | null; receivedUuid: string | null;
-  sendUuid: string; readOnly: boolean;
-}
-
-/** Parse stable C-locale fields; a previous receive retains its upstream send UUID. */
-export function parseSubvolume(text: string, readOnly: boolean): Subvolume {
-  const fields = new Map(text.split('\n').slice(1).filter(l => l.includes(':')).map(line => {
-    const k = line.indexOf(':')
-    return [line.slice(0, k).trim(), line.slice(k + 1).trim()]
-  }))
-  const uuid = fields.get('UUID')?.toLowerCase(), name = fields.get('Name'), id = Number(fields.get('Subvolume ID'))
-  const parent = fields.get('Parent UUID')?.toLowerCase(), received = fields.get('Received UUID')?.toLowerCase()
-  if (!uuid || !guid.test(uuid) || !name || !segment.test(name) || !Number.isSafeInteger(id) || id < 256 ||
-      (!parent || (parent !== '-' && !guid.test(parent))) || (!received || (received !== '-' && !guid.test(received)))) {
-    throw new Error('could not identify a regular Btrfs subvolume and its stream UUID')
-  }
-  return { name, id, uuid, parentUuid: parent === '-' ? null : parent, receivedUuid: received === '-' ? null : received,
-    sendUuid: received === '-' ? uuid : received, readOnly }
-}
-
-async function subvolume(path: string) {
-  if ((await lstat(path)).ino !== 256) throw new Error(`not a Btrfs subvolume root: ${path}`)
-  const [show, ro] = await Promise.all([
-    command('btrfs', ['subvolume', 'show', path]), command('btrfs', ['property', 'get', '-ts', path, 'ro']),
-  ])
-  if (!['ro=true', 'ro=false'].includes(ro)) throw new Error(`cannot establish read-only state: ${path}`)
-  return parseSubvolume(show, ro === 'ro=true')
-}
-
-async function sourceSnapshot(path: string) {
-  const [table, info] = await Promise.all([mounts(), subvolume(path)])
-  rejectDescendants(table, path)
-  const atPath = table.filter(m => m.path === path)
-  if (atPath.length > 1) throw new Error(`stacked mounts at source: ${path}`)
-  if (path === '/' || !info.readOnly || (!info.parentUuid && !info.receivedUuid)) {
-    throw new Error(`source must be an immutable RO Btrfs snapshot or retained RO receive: ${path}`)
-  }
-  if (await command('btrfs', ['subvolume', 'list', '-o', path])) throw new Error(`source contains nested subvolumes: ${path}`)
-  return info
-}
+const replicateOptions = (top: string, source: string): ReplicateOptions => ({ mode: 'full', top, source, into: 'replication', compress: 'zstd:3' })
+const volumeFacts = ({ name, id, uuid, parentUuid, receivedUuid, sendUuid, readOnly }: Snapshot): Subvolume =>
+  ({ name, id, uuid, parentUuid, receivedUuid, sendUuid, readOnly })
 
 async function defaultRoot(top: string) {
   const output = await command('btrfs', ['subvolume', 'get-default', top])
@@ -135,7 +95,7 @@ export type Plan = {
 }
 
 /** Observational preflight shared by `plan` and `provision`. No mounts or generated stream. */
-export async function inspectInstall(opts: InstallOptions): Promise<{ plan: Plan; bundle: Bundle }> {
+export async function inspectInstall(opts: InstallOptions): Promise<{ plan: Plan; bundle: Bundle; replication: ReplicationPlan }> {
   validateOptions(opts)
   const [top, esp, source, boot] = await Promise.all([opts.top, opts.esp, opts.source, opts.boot].map(path => realpath(path)))
   if (source === '/' || [source, boot].some(p => [top, esp].some(t => p === t || below(p, t) || below(t, p)))) {
@@ -143,10 +103,13 @@ export async function inspectInstall(opts: InstallOptions): Promise<{ plan: Plan
   }
   const target = await observeTarget(opts.disk, top, esp, opts.arch)
   await blankTarget(top, esp)
-  const sourceInfo = await sourceSnapshot(source)
+  const replication = await inspectReplication(replicateOptions(top, source), true)
+  if (replication.target.fs.uuid !== target.root.uuid || replication.target.fs.dev !== target.root.dev ||
+      replication.target.mount.id !== target.rootMount.id) throw new Error('replication mount differs from installed target root mount')
+  const sourceInfo = volumeFacts(replication.source)
   await validateImage(source)
   const bundle = await inspectBundle(source, boot, opts.entry, opts.arch)
-  await Promise.all(['btrfs', 'findmnt', 'mountpoint', 'repart', 'mv', 'sync'].map(ensureTool))
+  await Promise.all(['btrfs', 'findmnt', 'flock', 'mountpoint', 'repart', 'mv', 'sync'].map(ensureTool))
   const slot = `root/${opts.flavor}/${opts.arch}/${opts.generation}${opts.tag ? `-${opts.tag}` : ''}`
   const retained = `replication/${sourceInfo.name}`
   const publicBundle = {
@@ -164,7 +127,7 @@ export async function inspectInstall(opts: InstallOptions): Promise<{ plan: Plan
     config: { fstab: fstabFor(target), identity: 'systemd first boot', mask: `/${healer}` },
     notVerified: ['source initrd is generic and matches the kernel', 'Btrfs receive fits', 'firmware/Secure Boot, actual boot and live assessment'],
   }
-  return { plan, bundle }
+  return { plan, bundle, replication }
 }
 
 export function formatPlan(p: Plan): string {
@@ -184,61 +147,6 @@ export function formatPlan(p: Plan): string {
     `Not verified: ${p.notVerified.join('; ')}`,
     `To apply, use provision with --confirm ${t.diskUuid}`,
   ].join('\n')
-}
-
-/** Check the short stream header while forwarding all bytes with backpressure. */
-export function proto2Counter(): { stream: Transform; bytes: () => number } {
-  const magic = Buffer.from('btrfs-stream\0')
-  const headerSize = magic.length + 4
-  let header = Buffer.alloc(0), bytes = 0
-  const stream = new Transform({
-    transform(chunk: Buffer, _encoding, done) {
-      bytes += chunk.length
-      if (header.length < headerSize) {
-        const missing = headerSize - header.length
-        header = Buffer.concat([header, chunk.subarray(0, missing)])
-        if (header.length < headerSize) return done()
-        if (!header.subarray(0, magic.length).equals(magic) || header.readUInt32LE(magic.length) !== 2) return done(new Error('expected a Btrfs send protocol 2 stream'))
-        this.push(header)
-        return done(null, chunk.subarray(missing))
-      }
-      done(null, chunk)
-    },
-    flush(done) { done(header.length < headerSize ? new Error('truncated Btrfs stream header') : undefined) },
-  })
-  return { stream, bytes: () => bytes }
-}
-
-function childExit(child: ChildProcess, role: string): Promise<void> {
-  return new Promise((ok, fail) => {
-    let error: Error | undefined
-    child.once('error', e => { error = e })
-    child.once('close', (code, signal) => {
-      if (code === 0 && !error) ok()
-      else fail(new Error(`${role} failed: ${error?.message ?? signal ?? `exit ${code}`}`))
-    })
-  })
-}
-
-async function transfer(source: string, top: string, dest: string) {
-  const send = spawn('btrfs', ['send', '--proto', '2', source], { env: commandEnv, stdio: ['ignore', 'pipe', 'inherit'] })
-  const receive = spawn('btrfs', ['receive', '-m', top, dest], { env: commandEnv, stdio: ['pipe', 2, 'inherit'] })
-  const counter = proto2Counter()
-  const kill = () => { send.kill(); receive.kill() }
-  let interrupted = false
-  const interrupt = () => { interrupted = true; kill() }
-  process.on('SIGINT', interrupt)
-  process.on('SIGTERM', interrupt)
-  try {
-    async function stopOnError(p: Promise<void>) { try { await p } catch (error) { kill(); throw error } }
-    const results = await Promise.allSettled([
-      stopOnError(childExit(send, 'btrfs send')), stopOnError(childExit(receive, 'btrfs receive')),
-      stopOnError(pipeline(send.stdout!, counter.stream, receive.stdin!)), // `pipe` explicitly requested above.
-    ])
-    const errors = results.flatMap(r => r.status === 'rejected' ? [String(r.reason)] : [])
-    if (interrupted || errors.length) throw new Error(`${interrupted ? 'transfer interrupted; ' : ''}${errors.join('; ') || 'stream not accepted'}`)
-    return counter.bytes()
-  } finally { process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt) }
 }
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
@@ -276,9 +184,14 @@ type Receipt = {
 export async function provision(opts: InstallOptions, confirm: string): Promise<Receipt & { selectedAt: string; receiptPath: string }> {
   if (process.geteuid?.() !== 0) throw new Error('provision requires root')
   if (!guid.test(confirm)) throw new Error('--confirm must be the GPT disk UUID printed by plan')
-  const { plan, bundle } = await inspectInstall(opts)
+  const { plan, bundle, replication } = await inspectInstall(opts)
   const { target, source, statePath } = plan
   if (target.diskUuid !== confirm.toLowerCase()) throw new Error(`--confirm does not match observed GPT disk UUID ${target.diskUuid}`)
+  return withReplicationLock(target.rootMount.path, lock => provisionLocked(opts, plan, bundle, replication, lock))
+}
+
+async function provisionLocked(opts: InstallOptions, plan: Plan, bundle: Bundle, replication: ReplicationPlan, lock: FileHandle): Promise<Receipt & { selectedAt: string; receiptPath: string }> {
+  const { target, source, statePath } = plan
   const top = target.rootMount.path, esp = target.espMount.path
   const receivedPath = join(top, plan.retained), slotPath = join(top, plan.slot)
   const attempt = randomUUID()
@@ -303,14 +216,21 @@ export async function provision(opts: InstallOptions, confirm: string): Promise<
     await blankTarget(top, esp, true)
     await checkpoint('claimed')
     step = 'full Btrfs receive'
-    const latest = await sourceSnapshot(source.path)
-    if (latest.sendUuid !== source.sendUuid || latest.uuid !== source.uuid || latest.name !== source.name) throw new Error('source snapshot changed')
+    const options = replicateOptions(top, source.path)
+    const compare = async (allowMissing: boolean) => {
+      const now = await inspectReplication(options, allowMissing)
+      if (JSON.stringify({ ...now, directories: replication.directories }) !== JSON.stringify(replication)) throw new Error('reviewed replication input changed')
+      return now
+    }
+    await compare(true)
     if (!(await exists(join(top, 'replication')))) await mkdir(join(top, 'replication'))
-    if (await exists(receivedPath)) throw new Error(`receive destination already exists: ${receivedPath}`)
-    const bytes = await transfer(source.path, top, join(top, 'replication'))
+    const ready = await compare(false)
+    if (replication.directories.length && JSON.stringify(ready.directories) !== JSON.stringify(replication.directories)) {
+      throw new Error('reviewed replication directory changed')
+    }
+    const delivery = await executeReplication(options, ready, lock)
     await recheck()
-    const received = await sourceSnapshot(receivedPath)
-    if (received.receivedUuid !== source.sendUuid) throw new Error(`receive UUID mismatch: expected ${source.sendUuid}, found ${received.receivedUuid}`)
+    const received = volumeFacts(delivery.received), { bytes } = delivery.transport
     await checkpoint('received', { received, transport: { protocol: 2, bytes } })
 
     step = 'install the writable slot'

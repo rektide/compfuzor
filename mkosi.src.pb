@@ -895,7 +895,7 @@
       | `image.sh [variant]` | **config-driven multi-build** — builds the `etc/mkosi.conf` graph; `image.sh vps-seed` / `oci` builds one subimage via `mkosi --dependency` |
       | `depsolve.ts` | **pre-solve dependencies** — simulate a subimage's `Packages=` against a scratch apt root; `--fix` converges stale names/conflicts in seconds instead of one failed build per apt error |
       | `vps-seed.sh [name] [mkosi-initrd opts…]` | HOST-tailored initrd (cpio) for this box's kernel via `mkosi-initrd`. Ships fs *kernel modules* (mount ext4/xfs/btrfs) but NOT mkfs.\* tools |
-      | `seedctl` | Inspect/install a seed; preview or arm first boot on an offline clone |
+      | `seedctl` | Inspect/install a seed; arm an offline clone or replicate a Btrfs snapshot independently |
       | `identity.sh` | Legacy standalone identity utility; separate disk-UUID-changing mode — see below |
       | `debian-pkgs.sh essential\|recommends\|suggests\|all [pkgs…]` | screen Debian package tiers to stdout for review |
       | `machine-install.ts` + `machine-install-image` / `machine-install-provision` | **multi-call machine bin** — image: btrfs-native machined install (subvolume snapshot O(1) or reflink copy); provision: compfuzor user-mode playbooks inside the machine; bare `machine-install` composes both. `--link` creates the mode symlinks; see below |

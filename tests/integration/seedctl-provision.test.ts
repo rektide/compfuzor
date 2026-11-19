@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { entryId, parseEntry } from '../../files/seedctl/boot.ts'
 import { parseMounts, rejectDescendants } from '../../files/seedctl/devices.ts'
-import { parseSubvolume, proto2Counter } from '../../files/seedctl/provision.ts'
+import { parseSubvolume, proto2Counter } from '../../files/seedctl/btrfs.ts'
 
 const kernel = '7.3.4+deb14-amd64'
 const config = `title Debian\nversion ${kernel}\nlinux /debian/${kernel}/linux\ninitrd /debian/${kernel}/initrd\noptions \n`

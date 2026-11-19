@@ -81,10 +81,10 @@ export async function withOfflineRoot<T>(root: string, write: boolean, checkBtrf
       if (live.some(l => sameInode(s, l))) throw new Error('--root or its /etc or /var aliases the live system')
     }
     rejectLive(rootStat)
-    const etc = await pin(`${fdPath(rootDir)}/etc`)
-    const varDir = await pin(`${fdPath(rootDir)}/var`)
     const subvolumeReadOnly = checkBtrfs && mount.fs === 'btrfs' ? await btrfsPolicy(root, mount.path, readOnly(mount)) : null
     if (write && subvolumeReadOnly) throw new Error(`target Btrfs subvolume is read-only: ${root}`)
+    const etc = await pin(`${fdPath(rootDir)}/etc`)
+    const varDir = await pin(`${fdPath(rootDir)}/var`)
     const check = async () => {
       const [current, r, e, v, passwd] = await Promise.all([
         offlineMount(root), directoryIdentity(rootDir, root, mount.id),

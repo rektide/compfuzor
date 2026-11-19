@@ -9,6 +9,7 @@ const usage = `Usage: seedctl COMMAND [options]
   status --live    Compare the running root and entry with the defaults.
   plan             Inspect a mounted blank target and first-install inputs.
   provision        Install and select the first root/UEFI pair on that target.
+  replicate        Deliver one immutable Btrfs snapshot, without installing a slot.
   identity         Preview or arm first boot on an offline clone.
   firstboot        List, preview or reset selected settings on an offline clone.
 
@@ -22,7 +23,7 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
   --source SNAPSHOT --boot BUNDLE --entry FILE.conf --generation YYYYMMDD${cmd === 'provision' ? ' \\\n  --confirm GPT-DISK-UUID' : ''} [--arch amd64|arm64] [--flavor NAME] [--json]
 
   --disk         Whole GPT disk (prefer /dev/disk/by-id); BIOS/ESP/swap/arch-root types.
-  --top          Already-mounted writable Btrfs subvolid=5, blank with default ID 5.
+  --top          Already-mounted writable Btrfs subvolid=5,compress=zstd:3; default ID 5.
   --esp          Already-mounted writable blank vfat ESP on that same disk.
   --source       Trusted immutable Btrfs RO snapshot or retained RO receive (not /).
   --boot         Trusted staged boot root: loader/entries/FILE.conf and its referenced
@@ -36,7 +37,7 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
   --tag          Optional destination slot suffix, e.g. workshop. Does not set hostname.
   --json         Output the checked plan or the selected-pair receipt as JSON.
 ${cmd === 'provision' ? '  --confirm      Exact GPT disk UUID printed by plan (root required).\n' : ''}
-Keep source, bundle and target mounts quiescent. Requires btrfs and repart
+Keep source, bundle and target mounts quiescent. Requires btrfs, flock and repart
 in PATH. No format, mount, firmware variables, BIOS bootloader, or retry. Existing
 target data is refused; the new writable clone gets a replacement /etc/fstab.
 ${cmd === 'plan' ? 'Plan is observational; it does not send a stream, write a plan file or prove boot.' : 'An interruption retains evidence under TOP/.seedctl-first-install/; inspect the\ncheckpoint and any pending selectors before booting. Success does not prove boot.'}`
@@ -45,6 +46,20 @@ const helpArg = { type: 'boolean', short: 'h' } as const
 const jsonArg = { type: 'boolean' } as const
 const pathArg = { type: 'string' } as const
 const selectorArg = { type: 'string', multiple: true } as const
+const replicateHelp = `Usage: seedctl replicate --source SNAPSHOT --top DIR --into RELATIVE-DIR \\
+       (--full | --parent SNAPSHOT --received-parent SNAPSHOT) \\
+       [--compress any|none|ALGORITHM[:LEVEL]] [--dry-run] [--json]
+
+Use distinct, trusted local single-device Btrfs filesystems and keep them
+quiescent. DIR is an exact writable subvolid=5 mount; RELATIVE-DIR is an existing
+ordinary directory below it. Use canonical absolute paths for top and snapshots.
+The output basename must not exist. Both incremental parents must be RO and the
+received parent must match the sender parent's stream identity. No fallback to full.
+
+Plain proto-2 only. The receiver must show compression (default any), or waive
+the check explicitly with --compress none. Dry-run does not send or write.
+Apply requires root. Inspect TOP/.seedctl/replicate after failure; partial output
+is kept. No OS files, boot selectors, host lineage marker or slot are involved.`
 const identityHelp = `Usage: seedctl identity plan|arm --root DIR [--json]
 
 DIR must be a canonical absolute path to a trusted, quiescent offline system.
@@ -89,6 +104,40 @@ async function identityCommand(args: string[]): Promise<void> {
   if (report.error) process.exitCode = 1
 }
 
+async function replicateCommand(args: string[]): Promise<void> {
+  const bool = { type: 'boolean' } as const
+  const { values, tokens } = parseArgs({ args, tokens: true, options: {
+    source: pathArg, top: pathArg, into: pathArg, full: bool, parent: pathArg, 'received-parent': pathArg,
+    compress: pathArg, 'dry-run': bool, json: jsonArg, help: helpArg,
+  } })
+  if (values.help) return console.log(replicateHelp)
+  uniqueOptions(tokens)
+  if (!values.source || !values.top || !values.into) throw new Error('replicate requires --source, --top and --into')
+  const { parent, 'received-parent': receivedParent } = values
+  let transport: { mode: 'full' } | { mode: 'incremental'; parent: string; receivedParent: string }
+  if (values.full && parent === undefined && receivedParent === undefined) transport = { mode: 'full' }
+  else if (!values.full && parent && receivedParent) transport = { mode: 'incremental', parent, receivedParent }
+  else throw new Error('choose --full or both --parent and --received-parent')
+  const opts = { ...transport, source: values.source, top: values.top, into: values.into, compress: values.compress ?? 'any' }
+  const { inspectReplication, replicate } = await import('./replicate.ts')
+  if (values['dry-run']) {
+    const plan = await inspectReplication(opts)
+    return console.log(values.json ? JSON.stringify(plan, null, 2) : [
+      `${plan.mode} proto-2 plain receive planned (no writes)`,
+      `Source: ${plan.source.path} (RO; FS ${plan.source.fs.uuid}, stream UUID ${plan.source.sendUuid})`,
+      `Destination: ${plan.destination} (FS ${plan.target.fs.uuid}; compression ${plan.target.compression ?? 'not configured'})`,
+      ...(plan.parent ? [`Parent: ${plan.parent.path} -> ${plan.receivedParent!.path}`] : []),
+      'Stream size unknown. A successful preview does not prove receive will fit or apply.',
+    ].join('\n'))
+  }
+  const result = await replicate(opts)
+  console.log(values.json ? JSON.stringify(result, null, 2) : [
+    `Received ${result.received.path} (RO; FS ${result.received.fs.uuid}, received UUID ${result.received.receivedUuid})`,
+    `Source: ${result.plan.source.path} (FS ${result.plan.source.fs.uuid}); ${result.transport.bytes} bytes, plain proto-2`,
+    `Receipt: ${result.receiptPath}`,
+  ].join('\n'))
+}
+
 async function firstbootCommand(args: string[]): Promise<void> {
   const [mode, ...rest] = args
   if ((!mode || mode === '--help' || mode === '-h') && !rest.length) return console.log(firstbootHelp)
@@ -117,6 +166,7 @@ async function main(args: string[]): Promise<void> {
   if ((!cmd || cmd === '--help' || cmd === '-h') && !rest.length) return console.log(usage)
   if (cmd === 'firstboot') return firstbootCommand(rest)
   if (cmd === 'identity') return identityCommand(rest)
+  if (cmd === 'replicate') return replicateCommand(rest)
   if (cmd === 'status') {
     const { values } = parseArgs({ args: rest, options: { live: { type: 'boolean' }, json: jsonArg, help: helpArg } })
     if (values.help) return console.log(statusHelp)
