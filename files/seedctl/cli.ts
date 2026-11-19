@@ -31,7 +31,8 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
   --entry        Exact basename including .conf; unrelated boot files are ignored.
   --generation   Date for the canonical writable root slot.
   --arch         Architecture, defaults to the host (amd64 or arm64).
-  --flavor       Canonical root slot scheme flavor, defaults to superbfowle.
+  --flavor       Name in root/NAME/ARCH/DATE (default: superbfowle). Supply the
+                 destination machine's name for a machine-specific root slot.
   --json         Output the checked plan or the selected-pair receipt as JSON.
 ${cmd === 'provision' ? '  --confirm      Exact GPT disk UUID printed by plan (root required).\n' : ''}
 Keep source, bundle and target mounts quiescent. Requires btrfs, repart and identity.sh
