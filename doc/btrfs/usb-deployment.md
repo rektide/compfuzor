@@ -6,6 +6,8 @@ resource: /doc/btrfs/usb-deployment.md
 status: active
 generated: { by: 'model:openai/gpt-6-astra#high', at: '2026-11-12' }
 sources:
+  - resource: opencode://ses_e0deb7e87ffeFYzbod7lqvrcWV
+    title: Diagnosed package metadata loss and verified the targeted USB sudo repair
   - resource: opencode://ses_e32716cfaffe6v8rL74zNWqxKK
     title: Commissioned assessment and USB deployment, selected sizing, retained replication snapshots, APT delta trial and boot verification
   - resource: opencode://ses_e32711da0ffe2hI63QAWTtlCZH
@@ -356,3 +358,19 @@ deleted. The stick holds `replication/20261118` (RO) and
 stats all zero; synced and unmounted. Host-side firmware/graphics remain
 unexercised, as with the original deployment; Secure Boot stays off
 (unsigned artifacts).
+
+### Targeted sudo repair 2026-11-19
+
+Physical use exposed `/usr/bin/sudo` at `0755` instead of Debian's `4755`.
+The source tree and replication parents had the same mode. The host journal
+records the provisioning wrapper's `chown -R 0:0` at the file's metadata change
+time. This stripped setuid and flattened package group ownership before transfer.
+
+On the identified stick, the active slot's `sudo` binary matched the cached
+Debian package byte-for-byte. Took a read-only snapshot at
+`snapshots/pre-sudo-repair-20261119`, restored mode `4755` on the active slot,
+and installed the [offline identity helper](/doc/mkosi/toolkit.md#arm-first-boot-on-a-clone)
+without running it. Read-only remount verified the mode and unchanged machine ID
+and SSH host key. The replication parent, ESP, and selected slot were not changed;
+the disk was synced and unmounted. Other package metadata remains affected; this
+was a sudo repair, not a clean image reprovision or post-repair boot test.
