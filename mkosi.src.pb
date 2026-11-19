@@ -360,7 +360,7 @@
           Format=oci
           Output=mkosi-oci
       # console: headless mid tier -- same pkgset machinery, Format=directory
-      # (no repart/GPT; builds unprivileged) feeding the btrfs-native
+      # (no repart/GPT; build as native root to preserve metadata) feeding the btrfs-native
       # machined path. image.sh selects the btrfs profile for this variant;
       # its universal UseSubvolumes setting belongs at main level, not here.
       # mise has no Debian package; its binary lands via mkosi.postinst.
@@ -761,6 +761,28 @@
           # any future tier twin (X-tree etc.) gets it too.
           case "$variant" in console|desktop*|disk) set -- --with-network=yes "$@" ;; esac
           [ -n "$variant" ] && set -- --dependency "$variant" "$@"
+          # Ask mkosi for the effective graph: caller options or an added
+          # dependency/profile can select directory outputs under any name.
+          # A rootless directory loses native package UID/GID and privileged
+          # metadata. Do not try to reconstruct it after the build.
+          (
+            set -o pipefail
+            mkosi -B -f -C "$BUILD" "$@" --json summary | python3 -c '
+          import os, sys, json
+          from pathlib import Path
+
+          directories = [i for i in json.load(sys.stdin)["Images"] if i["Format"] == "directory"]
+          if directories:
+              native = (os.getuid() == os.geteuid() == os.getgid() == os.getegid() == 0
+                        and all(Path(f"/proc/self/{kind}_map").read_text().split() == ["0", "0", "4294967295"]
+                                for kind in ("uid", "gid")))
+              if not native:
+                  sys.exit("Error: directory images require native root; run sudo bin/image.sh <variant> "
+                           "(not root in a user namespace)")
+              if any(i["ForeignUIDRange"] for i in directories):
+                  sys.exit("Error: directory images for native provisioning require ForeignUIDRange=no")
+          '
+          ) || exit 1
           mkosi -B -f -C "$BUILD" "$@"
       # depsolve.ts (files/mkosi/depsolve.ts, copied raw): pre-solve the
       # subimage Packages= lists against a scratch apt root BEFORE burning a
@@ -1147,8 +1169,12 @@
       | `machinectl clone` | machined does the snapshot | O(1) |
       | anything from a GPT raw | cross-fs (raw holds its own btrfs) | full copy |
 
-      So the `console` subimage builds `Format=directory` (unprivileged — no
-      repart/loops) and installs with
+      Build `Format=directory` images such as `console` and `desktop-tree`
+      with `sudo bin/image.sh <variant>`. They do not need repart/loops, but
+      need native root for numeric ownership, setuid/setgid bits and file
+      capabilities. Rebuild any old rootless or recursively chowned tree.
+      `sudo bin/machine-install.ts check-tree SOURCE_DIR` checks the Debian
+      metadata sentinels without changing the tree. Only after that, install with
       `sudo bin/machine-install.ts mkosi-console var/output/mkosi-console`;
       scopes are progressive (subvolume + directory now; raw-gpt/oci/tar
       planned). Keep `disk` flavor only when bare metal (GPT/UKI/swap) is

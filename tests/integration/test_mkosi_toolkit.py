@@ -163,6 +163,9 @@ def test_image_wrapper_preserves_all_opaque_toolkit_tokens(rendered, variant):
     mockbin = root / "mock-bin"
     capture = root / f"captured-{variant}"
     executable(mockbin / "mkosi", """
+case " $* " in
+    *' --json summary '*) printf '%s\\n' "$MKOSI_SUMMARY"; exit ;;
+esac
 printf '%s\\n' "$@" > "$CAPTURE.args"
 while [ "$#" -gt 0 ]; do
     if [ "$1" = -C ]; then shift; cp -a "$1" "$CAPTURE"; exit; fi
@@ -170,10 +173,18 @@ while [ "$#" -gt 0 ]; do
 done
 exit 9
 """)
+    is_directory = variant in ("console", "desktop-tree")
+    graph = {"Images": [{"Format": "directory" if is_directory else "disk",
+                          "ForeignUIDRange": False}]}
     env = os.environ | {"PATH": f"{mockbin}:{os.environ['PATH']}",
-                       "REPART_DIR": str(cli.parent.parent), "MKOSI_DATE": "20261105",
-                       "CAPTURE": str(capture)}
+                        "REPART_DIR": str(cli.parent.parent), "MKOSI_DATE": "20261105",
+                        "CAPTURE": str(capture), "MKOSI_SUMMARY": json.dumps(graph)}
     result = run("bash", str(deployment / "bin/image.sh"), variant, env=env)
+    if is_directory and os.geteuid() != 0:
+        assert result.returncode != 0
+        assert "directory images require native root" in result.stderr
+        assert not Path(str(capture) + ".args").exists()
+        return
     assert result.returncode == 0, result.stdout + result.stderr
     extra = Path("mkosi.toolkit/mkosi.extra")
     for source in (etc / extra).rglob("*"):
@@ -185,6 +196,31 @@ exit 9
     args = Path(str(capture) + ".args").read_text().splitlines()
     assert ("--profile=btrfs" in args) == (variant in ("console", "desktop-tree"))
     assert "--use-subvolumes=yes" not in args
+
+
+def test_image_wrapper_checks_added_directory_dependency_before_build(rendered, tmp_path):
+    _, deployment, _ = rendered
+    scratch = tmp_path / "rendered-config"
+    scratch.mkdir()
+    cli = tmp_path / "repart/bin/repart"
+    executable(cli, f"printf '%s\\n' '{scratch}'")
+    mockbin = tmp_path / "bin"
+    capture = tmp_path / "commands"
+    executable(mockbin / "mkosi", """
+printf '%s\\n' "$*" >> "$CAPTURE"
+case " $* " in
+    *' --dependency custom-dir --json summary '*)
+        printf '%s\\n' '{"Images":[{"Format":"oci"},{"Format":"directory","ForeignUIDRange":true}]}' ;;
+    *) exit 9 ;;
+esac
+""")
+    env = os.environ | {"PATH": f"{mockbin}:{os.environ['PATH']}",
+                        "REPART_DIR": str(cli.parent.parent), "CAPTURE": str(capture)}
+    result = run("bash", str(deployment / "bin/image.sh"), "oci", "--dependency", "custom-dir", env=env)
+    assert result.returncode != 0
+    assert ("directory images require native root" if os.geteuid() else "ForeignUIDRange=no") in result.stderr
+    assert len(capture.read_text().splitlines()) == 1
+    assert not scratch.exists()
 
 
 def test_image_wrapper_refuses_stale_overlays_without_deleting_them(rendered):
