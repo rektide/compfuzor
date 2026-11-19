@@ -28,7 +28,7 @@ export function below(path: string, parent: string): boolean {
   return rel !== '' && rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel)
 }
 
-type Mount = { id: string; dev: string; root: string; path: string; options: string[]; fs: string; source: string; superOptions: string[] }
+export type Mount = { id: string; dev: string; root: string; path: string; options: string[]; fs: string; source: string; superOptions: string[] }
 
 /** mountinfo keeps stacked mounts (and distinguishes bind roots from mountpoints). */
 export function parseMounts(text: string): Mount[] {
@@ -49,6 +49,18 @@ export async function mounts(): Promise<Mount[]> {
 export function rejectDescendants(table: Mount[], path: string): void {
   const child = table.find(m => below(m.path, path))
   if (child) throw new Error(`mounted descendant under ${path}: ${child.path}`)
+}
+
+/** Find the covering mount without silently accepting a stacked ancestor. */
+export function mountAt(table: Mount[], path: string): Mount {
+  const ancestors = table.filter(m => m.path === path || below(path, m.path)).sort((a, b) => b.path.length - a.path.length)
+  if (!ancestors.length) throw new Error(`could not establish the mount for ${path} via /proc/self/mountinfo`)
+  const seen = new Set<string>()
+  for (const m of ancestors) {
+    if (seen.has(m.path)) throw new Error(`stacked mounts on path: ${m.path}`)
+    seen.add(m.path)
+  }
+  return ancestors[0]
 }
 
 function exactMount(table: Mount[], path: string, fs: string): Mount {

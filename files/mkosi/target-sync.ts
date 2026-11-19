@@ -19,7 +19,7 @@
  * so any future delta applies. Old -active slots are rollback points and
  * are never pruned automatically. Device-specific config (fstab, hostname,
  * hosts, locale.conf, systemd-network dropins) rides from the CURRENT
- * default subvol into each new active; identity.sh --first-boot re-freshes
+ * default subvol into each new active; seedctl identity arm re-freshes
  * machine identity. The ESP is untouched by this tool (the paired
  * boot-artifact flip is a separate, designed extension — see
  * design/mkosi-kernel-sync/draft0.glm53m.md).
@@ -269,6 +269,12 @@ async function main() {
   if (!existsSync(MARKER)) {
     die(`no marker for '${args.name}' (first sync on a target with history: adopt it via --seed; otherwise --seed a fresh full receive)`)
   }
+  // Rendered host kits ship bin/seedctl and its complete TS payload; a checkout
+  // runs the same CLI with this Node. Do not fall back to the legacy disk tool.
+  const seedctl = join(KIT, "bin/seedctl")
+  const seedctlSource = join(KIT, "files/seedctl/cli.ts")
+  const identityCommand = existsSync(seedctl) ? [seedctl] : existsSync(seedctlSource) ? [process.execPath, seedctlSource] : []
+  if (!identityCommand.length) die("seedctl not found; re-render the mkosi host kit")
   const marker = Object.fromEntries(
     require("node:fs").readFileSync(MARKER, "utf8").trim().split("\n").map((l) => l.split("=")),
   )
@@ -357,10 +363,7 @@ async function main() {
     }
   }
 
-  let ident = join(KIT, "bin/identity.sh")
-  if (!existsSync(ident)) ident = join(KIT, "files/mkosi/identity.sh")
-  if (!existsSync(ident)) die("identity.sh not found in kit")
-  run(ident, ["--first-boot", "--root", ACTIVE])
+  run(identityCommand[0], [...identityCommand.slice(1), "identity", "arm", "--root", ACTIVE])
 
   if (!args.noFlip) {
     note(`flip default subvol -> ${DATE}-active`)

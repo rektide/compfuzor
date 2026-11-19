@@ -9,6 +9,7 @@ import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { checkArtifact, confined, entryId, exists, inspectBundle, publishNew, stageEsp, writeNew, type BootArtifact, type BootFile, type Bundle } from './boot.ts'
 import { arches, below, command, commandEnv, guid, mounts, observeTarget, rejectDescendants, type Arch, type Target } from './devices.ts'
+import { identity, verifyIdentity } from './identity.ts'
 
 export type InstallOptions = {
   disk: string; top: string; esp: string; source: string; boot: string; entry: string;
@@ -145,7 +146,7 @@ export async function inspectInstall(opts: InstallOptions): Promise<{ plan: Plan
   const sourceInfo = await sourceSnapshot(source)
   await validateImage(source)
   const bundle = await inspectBundle(source, boot, opts.entry, opts.arch)
-  await Promise.all(['btrfs', 'findmnt', 'mountpoint', 'identity.sh', 'repart', 'mv', 'sync'].map(ensureTool))
+  await Promise.all(['btrfs', 'findmnt', 'mountpoint', 'repart', 'mv', 'sync'].map(ensureTool))
   const slot = `root/${opts.flavor}/${opts.arch}/${opts.generation}${opts.tag ? `-${opts.tag}` : ''}`
   const retained = `replication/${sourceInfo.name}`
   const publicBundle = {
@@ -253,14 +254,15 @@ async function configureSlot(slot: string, fstab: string, attempt: string) {
   const temporary = join(slot, 'etc', `.seedctl-fstab-${attempt}`)
   await writeNew(temporary, fstab)
   await rename(temporary, join(slot, 'etc/fstab'))
-  await command('identity.sh', ['--first-boot', '--root', slot])
+  const armed = await identity('arm', slot)
+  if (armed.error) throw new Error(`identity ${armed.status} at ${JSON.stringify(armed.error.path)}: ${armed.error.message}; removed ${JSON.stringify(armed.removed)}`)
   await verifyConfig(slot, fstab)
 }
 
 async function verifyConfig(slot: string, fstab: string) {
   if (await readFile(await confined(slot, 'etc/fstab', 'file'), 'utf8') !== fstab ||
-    await readFile(await confined(slot, 'etc/machine-id', 'file'), 'utf8') !== 'uninitialized\n' ||
     await readlink(join(slot, healer)) !== '/dev/null') throw new Error('prepared slot configuration does not match the first-install policy')
+  await verifyIdentity(slot)
 }
 
 type Receipt = {

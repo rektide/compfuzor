@@ -68,6 +68,14 @@ def test_shared_include_and_canonical_payloads(rendered):
     kit = rendered[1]
     help_result = run(str(kit / "bin/seedctl"), "status", "--help")
     assert help_result.returncode == 0 and "status --live" in help_result.stdout, help_result.stderr
+    clone = rendered[0] / "fixture-clone"
+    (clone / "etc").mkdir(parents=True)
+    (clone / "var").mkdir()
+    (clone / "etc/passwd").touch()
+    identity = run(str(kit / "bin/seedctl"), "identity", "plan", "--root", str(clone), "--json")
+    assert identity.returncode == 0, identity.stderr + identity.stdout
+    assert json.loads(identity.stdout)["machineId"] == "would-create"
+    assert not (clone / "etc/machine-id").exists()
     assert (extra / "opt/repart-main/bin/repart.ts").read_bytes().rstrip() == (ROOT / "files/repart/repart.ts").read_bytes().rstrip()
     for destination in (extra / "opt/repart-main/etc/defs").rglob("*.conf"):
         source = ROOT / "files/repart/defs" / destination.relative_to(extra / "opt/repart-main/etc/defs")

@@ -6,6 +6,8 @@ resource: /doc/mkosi/toolkit.md
 status: draft
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
 sources:
+  - resource: 'opencode://ses_e0c34931bffeJht4tXudwkdQ8q'
+    title: Implement and verify standalone seedctl storage and identity operations
   - resource: opencode://ses_e150719e5ffefVD8Rt4TRLlE37
     title: Operator clarification, first seedctl live assessment and shared host/guest packaging
   - resource: /design/mkosi-kernel-sync/pipeline0.gpt62sol.md
@@ -41,7 +43,7 @@ assumed from the configuration spelling.
 | `/usr/local/bin/fstab-options` | Canonical `files/compress/fstab-options.ts` | Explicit per-mount edits or a caller-supplied JSON policy against an existing fstab |
 | `/usr/local/bin/status-fstab-options` | Canonical `files/compress/status-fstab-options.ts` | Compare a caller-supplied desired policy with a selected fstab |
 | `/usr/local/bin/identity.sh` | Canonical `files/mkosi/identity.sh` | Clear clone identity and arm systemd first boot on an offline target |
-| `/usr/local/bin/seedctl` | [seedctl source](/files/seedctl/cli.ts) and private Node | Inspect the running seed and compare its boot selectors with the defaults |
+| `/usr/local/bin/seedctl` | [seedctl source](/files/seedctl/cli.ts) and private Node | Inspect the running seed, provision a blank mounted seed, or arm an offline clone |
 
 Repart's existing `/opt/repart-main/bin/repart` entrypoint remains available;
 it invokes the opaque source at sibling `repart.ts` through the private runtime.
@@ -181,7 +183,8 @@ From the builder or a rescue system, mount the intended **writable, offline root
 slot** (not the Btrfs top level or a read-only receive parent) and run:
 
 ```sh
-sudo identity.sh --first-boot --root /mnt/target
+seedctl identity plan --root /mnt/target
+sudo seedctl identity arm --root /mnt/target
 ```
 
 This writes `uninitialized` to the target's `/etc/machine-id` and removes its
@@ -190,6 +193,12 @@ persistent journals. Back up anything you need first. SSH clients will see a
 new fingerprint; encrypted credentials tied to the old host secret must be
 reissued. The reset preserves account passwords, `authorized_keys`, hostname,
 locale, the cloud-init enable/disable policy, and disk UUIDs.
+
+Keep the target quiescent. The tool refuses unsafe path components, mounted
+descendants, hardlinked cleanup files, and read-only roots on apply. A failed
+apply may have removed some stale data; inspect the report. Do not re-arm a
+slot that may have booted. The legacy standalone `identity.sh` remains shipped
+for other consumers; do not use its `--generate` mode as a synonym for arming.
 
 Unmount and **boot normally**. PID 1 sees `uninitialized`, generates a machine
 ID, and evaluates `ConditionFirstBoot=yes`. On the provisioned Debian desktop,

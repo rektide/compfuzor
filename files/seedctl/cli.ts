@@ -9,6 +9,7 @@ const usage = `Usage: seedctl COMMAND [options]
   status --live    Compare the running root and entry with the defaults.
   plan             Inspect a mounted blank target and first-install inputs.
   provision        Install and select the first root/UEFI pair on that target.
+  identity         Preview or arm first boot on an offline clone.
   firstboot        List, preview or reset selected settings on an offline clone.
 
 See seedctl COMMAND --help for details.`
@@ -35,7 +36,7 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
   --tag          Optional destination slot suffix, e.g. workshop. Does not set hostname.
   --json         Output the checked plan or the selected-pair receipt as JSON.
 ${cmd === 'provision' ? '  --confirm      Exact GPT disk UUID printed by plan (root required).\n' : ''}
-Keep source, bundle and target mounts quiescent. Requires btrfs, repart and identity.sh
+Keep source, bundle and target mounts quiescent. Requires btrfs and repart
 in PATH. No format, mount, firmware variables, BIOS bootloader, or retry. Existing
 target data is refused; the new writable clone gets a replacement /etc/fstab.
 ${cmd === 'plan' ? 'Plan is observational; it does not send a stream, write a plan file or prove boot.' : 'An interruption retains evidence under TOP/.seedctl-first-install/; inspect the\ncheckpoint and any pending selectors before booting. Success does not prove boot.'}`
@@ -44,6 +45,14 @@ const helpArg = { type: 'boolean', short: 'h' } as const
 const jsonArg = { type: 'boolean' } as const
 const pathArg = { type: 'string' } as const
 const selectorArg = { type: 'string', multiple: true } as const
+const identityHelp = `Usage: seedctl identity plan|arm --root DIR [--json]
+
+DIR must be a canonical absolute path to a trusted, quiescent offline system.
+Plan changes nothing. Arm needs a writable root. It writes uninitialized to the
+existing machine-ID inode (or exclusively creates the file) and removes the
+copied D-Bus ID, SSH host keys, random seed, credential secret and journal contents.
+Review those losses with plan. Accounts, basic settings and block IDs stay intact.
+Boot normally afterward; key regeneration depends on guest services.`
 const firstbootHelp = `Usage: seedctl firstboot list [--json] [selectors]
        seedctl firstboot plan --root DIR [--json] [selectors]
        seedctl firstboot reset --root DIR --include SELECTOR [--json] [selectors]
@@ -57,6 +66,29 @@ plan changes nothing. Reset requires an explicit include and only unlinks
 catalog leaves. It does not arm first boot, run systemd-firstboot, clear clone
 identity or reset accounts. See doc/mkosi/firstboot.md.`
 
+/** Reject duplicate singular options, including short aliases. */
+function uniqueOptions(tokens: readonly { kind: string; name?: string }[], repeatable: string[] = []) {
+  const seen = new Set<string>()
+  for (const token of tokens) if (token.kind === 'option' && token.name && !repeatable.includes(token.name)) {
+    if (seen.has(token.name)) throw new Error(`duplicate --${token.name}`)
+    seen.add(token.name)
+  }
+}
+
+async function identityCommand(args: string[]): Promise<void> {
+  const [mode, ...rest] = args
+  if ((!mode || mode === '--help' || mode === '-h') && !rest.length) return console.log(identityHelp)
+  if (mode !== 'plan' && mode !== 'arm') throw new Error(identityHelp)
+  const { values, tokens } = parseArgs({ args: rest, tokens: true, options: { root: pathArg, json: jsonArg, help: helpArg } })
+  if (values.help) return console.log(identityHelp)
+  uniqueOptions(tokens)
+  if (!values.root) throw new Error('missing --root; name a canonical absolute path to an offline system')
+  const { formatIdentity, identity } = await import('./identity.ts')
+  const report = await identity(mode, values.root)
+  console.log(values.json ? JSON.stringify(report, null, 2) : formatIdentity(report))
+  if (report.error) process.exitCode = 1
+}
+
 async function firstbootCommand(args: string[]): Promise<void> {
   const [mode, ...rest] = args
   if ((!mode || mode === '--help' || mode === '-h') && !rest.length) return console.log(firstbootHelp)
@@ -65,11 +97,7 @@ async function firstbootCommand(args: string[]): Promise<void> {
     ...(mode === 'list' ? {} : { root: pathArg }), include: selectorArg, exclude: selectorArg, json: jsonArg, help: helpArg,
   } })
   if (values.help) return console.log(firstbootHelp)
-  const seen = new Set<string>()
-  for (const token of tokens) if (token.kind === 'option' && token.name !== 'include' && token.name !== 'exclude') {
-    if (seen.has(token.name)) throw new Error(`duplicate --${token.name}`)
-    seen.add(token.name)
-  }
+  uniqueOptions(tokens, ['include', 'exclude'])
   const { selectFirstboot, firstboot, formatFirstboot } = await import('./firstboot.ts')
   const include = values.include ?? [], exclude = values.exclude ?? []
   if (mode === 'list') {
@@ -88,6 +116,7 @@ async function main(args: string[]): Promise<void> {
   const [cmd, ...rest] = args
   if ((!cmd || cmd === '--help' || cmd === '-h') && !rest.length) return console.log(usage)
   if (cmd === 'firstboot') return firstbootCommand(rest)
+  if (cmd === 'identity') return identityCommand(rest)
   if (cmd === 'status') {
     const { values } = parseArgs({ args: rest, options: { live: { type: 'boolean' }, json: jsonArg, help: helpArg } })
     if (values.help) return console.log(statusHelp)
@@ -103,11 +132,7 @@ async function main(args: string[]): Promise<void> {
     ...(cmd === 'provision' ? { confirm: pathArg } : {}),
   } })
   if (values.help) return console.log(firstHelp(cmd))
-  const seen = new Set<string>()
-  for (const token of tokens) if (token.kind === 'option') {
-    if (seen.has(token.name)) throw new Error(`duplicate --${token.name}`)
-    seen.add(token.name)
-  }
+  uniqueOptions(tokens)
   function required(key: 'disk' | 'top' | 'esp' | 'source' | 'boot' | 'entry' | 'generation' | 'confirm') {
     const value = values[key]
     if (typeof value !== 'string' || !value) throw new Error(`missing --${key}; see seedctl ${cmd} --help`)

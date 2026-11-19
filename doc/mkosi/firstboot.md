@@ -6,13 +6,15 @@ resource: /doc/mkosi/firstboot.md
 status: draft
 modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-19}
 sources:
+  - resource: 'opencode://ses_e0c34931bffeJht4tXudwkdQ8q'
+    title: Implement the standalone offline identity primitive and use it in provisioning
   - resource: 'opencode://ses_e0cf70656ffeM6PVl36wn6zxJi'
     title: Audit Debian systemd and mkosi, test native firstboot on scratch, implement and verify selective reset
   - resource: /files/seedctl/firstboot.ts
     title: Catalog, selector evaluation and offline write checks
   - resource: /files/seedctl/provision.ts
     title: Existing first-install setup and verification of a new writable slot
-  - resource: /files/mkosi/identity.sh
+  - resource: /files/seedctl/identity.ts
     title: Separate clone identity and machine-ID arming procedure
   - resource: /mkosi.src.pb
     title: Toolkit packaging and build-time root password settings
@@ -87,9 +89,10 @@ This is not a sandbox for a tree being concurrently modified.
   current playbook supplies a build-time root password in its build path; do
   not assume the template leaves all settings unset until first boot. Review
   password and credential provisioning separately before distributing clones.
-- **`seedctl provision` arms the new writable slot, not the source.** It
-  calls `identity.sh --first-boot --root SLOT` and verifies the exact
-  `uninitialized\n` marker. This is appropriate for a copied, populated root:
+- **`seedctl provision` arms the new writable slot, not the source.** It uses
+  the same built-in policy as `seedctl identity arm --root SLOT` and verifies
+  the cleanup and exact `uninitialized\n` marker. Preview the fixed policy on
+  a standalone clone using `seedctl identity plan --root DIR`. This is appropriate for a copied, populated root:
   PID 1 sees the marker and detects first boot, with the existing file available
   for a temporary bind mount if necessary. A missing ID also qualifies as first
   boot, but may require creating the file early. An **empty** file allows machine
@@ -104,7 +107,7 @@ This is not a sandbox for a tree being concurrently modified.
   files/settings alone. A mask, credentials, headless configuration, missing
   locale/keymap data or a fallback may change what happens on boot. Removing a
   leaf neither triggers first boot nor promises a prompt or regeneration.
-- **Other components own clone state.** `identity.sh`, not `systemd-firstboot`,
+- **Other components own clone state.** `seedctl identity`, not `systemd-firstboot`,
   clears a copied D-Bus ID, SSH host keys, random seed, host credential secret
   and persistent journals for the clone policy. The relevant boot services
   generate/use those artifacts independently. None are in the reset catalog.

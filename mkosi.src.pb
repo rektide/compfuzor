@@ -858,7 +858,7 @@
         # target btrfs: RO snapshot chain (transport baselines, incremental
         # send -p previous tip) + one writable <datestamp>-active slot per
         # sync as the live system (device config from the current default,
-        # identity.sh --first-boot, default-subvol flip). --seed adopts an
+        # seedctl identity arm, default-subvol flip). --seed adopts an
         # existing host/target RO pair as chain tip. Transport: plain
         # --proto 2 by default (target re-encodes at its receive-time
         # mount policy; compress= guard enforced), --transport encoded
@@ -884,7 +884,7 @@
           bin/depsolve.ts                       # pre-solve disk pkgsets (see below)
           MKOSI_DATE=20260901 bin/image.sh disk # explicit slot date
           bin/vps-seed.sh myseed                # host-tailored initrd (this kernel)
-          sudo bin/identity.sh --first-boot --root /mnt  # arm an offline clone's next boot
+          sudo bin/seedctl identity arm --root /mnt  # arm an offline clone's next boot
 
       ## bins (`bin/`)
 
@@ -895,7 +895,8 @@
       | `image.sh [variant]` | **config-driven multi-build** — builds the `etc/mkosi.conf` graph; `image.sh vps-seed` / `oci` builds one subimage via `mkosi --dependency` |
       | `depsolve.ts` | **pre-solve dependencies** — simulate a subimage's `Packages=` against a scratch apt root; `--fix` converges stale names/conflicts in seconds instead of one failed build per apt error |
       | `vps-seed.sh [name] [mkosi-initrd opts…]` | HOST-tailored initrd (cpio) for this box's kernel via `mkosi-initrd`. Ships fs *kernel modules* (mount ext4/xfs/btrfs) but NOT mkfs.\* tools |
-      | `identity.sh` | (re)provision system/disk identity for clone-ready images — see below |
+      | `seedctl` | Inspect/install a seed; preview or arm first boot on an offline clone |
+      | `identity.sh` | Legacy standalone identity utility; separate disk-UUID-changing mode — see below |
       | `debian-pkgs.sh essential\|recommends\|suggests\|all [pkgs…]` | screen Debian package tiers to stdout for review |
       | `machine-install.ts` + `machine-install-image` / `machine-install-provision` | **multi-call machine bin** — image: btrfs-native machined install (subvolume snapshot O(1) or reflink copy); provision: compfuzor user-mode playbooks inside the machine; bare `machine-install` composes both. `--link` creates the mode symlinks; see below |
       | `qemu.sh` | **UEFI rehearsal launcher** — boots a raw image or a physical device under OVMF, foreground QEMU, ephemeral writes (snapshot overlay), private OVMF vars, serial+QEMU logs, QMP socket, pid and final exit status in a durable named run dir. Refuses mounted/swap-active targets. `doc/mkosi/qemu.md` |
@@ -920,7 +921,7 @@
       (`replication/<date>`, RO, retained) → RW snapshot
       `root/superbfowle/amd64/<date>-active` → device config (fstab,
       hostname, hosts, locale.conf, systemd-network dropins) copied from the
-      CURRENT default subvol → `identity.sh --first-boot` → default subvol
+      CURRENT default subvol → `seedctl identity arm` → default subvol
       flipped to the new active (the ESP is untouched; boot follows the
       default subvol). The host-side marker (`var/replication/<name>/
       .tree-sync.last`) pins the chain tip and the target fs UUID. Nothing
@@ -1118,20 +1119,18 @@
       A cloned system shares `machine-id`, ssh host keys, the entropy seed, and
       (for dd'd disks) every fs/partition UUID — two clones on one kernel
       collide. **Build images blank and let each clone self-provision on first
-      boot.** `identity.sh` does this two ways:
+      boot.** Use `seedctl identity plan --root DIR` to review, then arm:
 
-      - `identity.sh --first-boot --root DIR` (default mode) — arms the next
+      - `seedctl identity arm --root DIR` — arms the next
         boot of a mounted, offline, writable clone with `uninitialized` in
         `/etc/machine-id`. Clears copied D-Bus ID, SSH host keys, random seed,
         systemd credential secret and journals; leaves login, authorized keys,
         hostname and disk UUIDs unchanged. Boot normally: PID 1 evaluates
         `ConditionFirstBoot=yes` during startup, not via a manually started target.
-      - `identity.sh --generate [--root DIR] [--new DISK|PART] [--old DISK]
-        [--force-disks] [--force]` — builds a fresh identity now and, with
-        `--new`, regenerates block UUIDs (GPT GUIDs/partuuids via sgdisk;
-        ext4/xfs/btrfs/swap UUIDs). `--new` accepts a whole disk **or** a single
-        partition. `--old` (the clone source) is required as a guard unless
-        `--force-disks`. MBR/DOS targets skip partuuids (no native partuuid).
+      - The standalone legacy `identity.sh --first-boot --root DIR` remains
+        available. Its separate `--generate` mode can alter block UUIDs and
+        resolve the disk backing the root even without `--new`. It is **not**
+        a userspace-only initializer and is not exposed through seedctl.
 
       Derivation: evolved from `pivot-bdr.srv.pb`'s `clone-reset.sh`
       (the in-repo origin of the "truncate machine-id, don't delete" gotcha).

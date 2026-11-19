@@ -1,17 +1,23 @@
 """Exercise first-boot staging on scratch roots, with no live service actions."""
 
 import subprocess
+import shutil
 from pathlib import Path
 
 import pytest
 
 
 IDENTITY = Path(__file__).resolve().parents[2] / "files/mkosi/identity.sh"
+SEEDCTL = IDENTITY.parents[1] / "seedctl/cli.ts"
 
 
-def arm(*args):
-    return subprocess.run(["bash", IDENTITY, "--first-boot", *args],
-                          capture_output=True, text=True)
+@pytest.fixture(params=["shell", "seedctl"])
+def arm(request):
+    if request.param == "seedctl" and not shutil.which("node"):
+        pytest.skip("Node required for seedctl")
+    prefix = (["bash", IDENTITY, "--first-boot"] if request.param == "shell"
+              else ["node", SEEDCTL, "identity", "arm"])
+    return lambda *args: subprocess.run([*prefix, *args], capture_output=True, text=True)
 
 
 def write(root, name, value):
@@ -22,7 +28,7 @@ def write(root, name, value):
 
 
 @pytest.mark.parametrize("had_id", [True, False])
-def test_arms_next_boot_and_preserves_configuration(tmp_path, had_id):
+def test_arms_next_boot_and_preserves_configuration(tmp_path, had_id, arm):
     machine_id = tmp_path / "etc/machine-id"
     if had_id:
         write(tmp_path, "etc/machine-id", "c" * 32 + "\n")
@@ -49,14 +55,14 @@ def test_arms_next_boot_and_preserves_configuration(tmp_path, had_id):
 
 
 @pytest.mark.parametrize("target", [None, "/", "/./"])
-def test_refuses_live_root(target):
+def test_refuses_live_root(target, arm):
     result = arm(*(["--root", target] if target else []))
     assert result.returncode != 0
-    assert "offline system" in result.stderr
+    assert "offline system" in result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("target", ["etc/machine-id", "etc/ssh", "var/lib/systemd", "var/log/journal"])
-def test_refuses_symlink_escape_before_mutation(tmp_path, target):
+def test_refuses_symlink_escape_before_mutation(tmp_path, target, arm):
     root = tmp_path / "root"
     write(root, "etc/passwd", "fixture\n")
     (root / "var").mkdir()
@@ -70,7 +76,7 @@ def test_refuses_symlink_escape_before_mutation(tmp_path, target):
         write(root, "etc/machine-id", "d" * 32 + "\n")
     result = arm("--root", root)
     assert result.returncode != 0
-    assert "refusing symlink" in result.stderr
+    assert "refusing symlink" in result.stdout + result.stderr
     assert protected.read_text() == "preserved\n"
     assert link.is_symlink()
     if not target.endswith("machine-id"):
