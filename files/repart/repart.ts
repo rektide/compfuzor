@@ -33,7 +33,7 @@
  */
 // Works both as source in this ESM package and as an extensionless installed
 // executable (CommonJS). getBuiltinModule is available in Node >=20.16.
-const { createHash } = process.getBuiltinModule("node:crypto")
+const { createHash, randomUUID } = process.getBuiltinModule("node:crypto")
 const { spawn } = process.getBuiltinModule("node:child_process")
 const {
   cp,
@@ -729,11 +729,15 @@ async function previewCommand(operation, args, helpText) {
     definitions = await renderCommand(renderArgs, { internal: true })
     await rename(definitions, join(draft, "definitions"))
     definitions = undefined
-    const draftText = `operation=${operation}\ntarget=${target}\nsource=${source}\nfingerprint=${await fingerprint(target)}\n`
+    // Several seed disks made on one builder must not inherit the same IDs.
+    // Bind fresh entropy to the reviewed draft, not separately to preview/write.
+    const seed = profile === "seed" ? randomUUID() : undefined
+    const draftText = `operation=${operation}\ntarget=${target}\nsource=${source}\nfingerprint=${await fingerprint(target)}\n` + (seed ? `seed=${seed}\n` : "")
     await writeFile(join(draft, "draft"), draftText)
     const repartArgs = operation === "format"
       ? ["--offline=yes", "--empty=force", "--dry-run=yes"]
       : ["--empty=force", "--dry-run=yes"]
+    if (seed) repartArgs.push(`--seed=${seed}`)
     await writeFile(join(draft, "arguments"), `${repartArgs.join("\n")}\n`)
     await writeFile(join(draft, "digest"), `${await draftDigest(draft)}\n`)
     note(operation, `dry-run preview for ${target}`)
@@ -821,6 +825,11 @@ async function writeCommand(args) {
     ? ["--offline=yes", "--empty=force", "--dry-run=yes"]
     : operation === "pivot" ? ["--empty=force", "--dry-run=yes"] : undefined
   if (!expected) fail(`invalid drafted operation: ${operation}`)
+  if (metadata.has("seed")) {
+    const seed = metadata.get("seed")
+    if (operation !== "format" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(seed)) fail("invalid layout seed in draft")
+    expected.push(`--seed=${seed}`)
+  }
   const repartArgs = (await readFile(join(draft, "arguments"), "utf8")).trimEnd().split("\n")
   if (JSON.stringify(repartArgs) !== JSON.stringify(expected)) fail("draft contains invalid repart arguments")
   if (confirmed !== target) fail(`confirmation target differs from drafted target (${confirmed} != ${target})`)

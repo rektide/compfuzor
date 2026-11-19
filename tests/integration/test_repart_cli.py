@@ -224,6 +224,12 @@ def test_seed_format_leaves_slot_creation_to_installer(install, tmp_path: Path) 
     assert 'SizeMaxBytes=6G' in (defs / '20-swap.conf').read_text()
     root = (defs / '50-root.conf').read_text()
     assert 'Format=btrfs' in root and 'Subvolumes=' not in root
+    seed_arg = (defs.parent / 'arguments').read_text().splitlines()[-1]
+    assert seed_arg.startswith('--seed=')
+    assert seed_arg[2:] in (defs.parent / 'draft').read_text().splitlines()
+    second = run(cli, env, 'format', str(target), '--profile', 'seed')
+    assert second.returncode == 0, second.stderr
+    assert seed_arg not in (Path(second.stdout.strip()) / 'arguments').read_text().splitlines()
 
 
 def test_write_rejects_modified_draft(install, tmp_path: Path) -> None:
