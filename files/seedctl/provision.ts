@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, lstat, mkdir, readdir, readFile, readlink, realpath, rename, stat, statfs, symlink, unlink } from 'node:fs/promises'
-import { delimiter, isAbsolute, join, resolve } from 'node:path'
+import { basename, delimiter, isAbsolute, join, resolve } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { checkArtifact, confined, entryId, exists, inspectBundle, publishNew, stageEsp, writeNew, type BootArtifact, type BootFile, type Bundle } from './boot.ts'
@@ -12,7 +12,7 @@ import { arches, below, command, commandEnv, guid, mounts, observeTarget, reject
 
 export type InstallOptions = {
   disk: string; top: string; esp: string; source: string; boot: string; entry: string;
-  generation: string; flavor: string; arch: Arch;
+  generation: string; flavor: string; tag?: string; arch: Arch;
 }
 const stateName = '.seedctl-first-install'
 const pinPath = 'loader/loader.conf'
@@ -28,6 +28,7 @@ export function validateOptions(opts: InstallOptions): void {
     throw new Error('--generation must be a valid YYYYMMDD date')
   }
   if (!segment.test(opts.flavor) || opts.flavor.includes('+')) throw new Error('invalid --flavor')
+  if (opts.tag !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(opts.tag)) throw new Error('invalid --tag (use 1–63 ASCII letters, digits, dots, underscores or hyphens; start with a letter or digit)')
   if (!Object.hasOwn(arches, opts.arch)) throw new Error('--arch must be amd64 or arm64')
   for (const key of ['disk', 'source', 'top', 'esp', 'boot'] as const) {
     if (!isAbsolute(opts[key])) throw new Error(`${key} must be an absolute path`)
@@ -123,7 +124,7 @@ function fstabFor(t: Target) {
 }
 
 export type Plan = {
-  mode: 'first-install'; generation: string; arch: Arch; target: Target; source: Subvolume & { path: string };
+  mode: 'first-install'; generation: string; tag?: string; arch: Arch; target: Target; source: Subvolume & { path: string };
   stagedBoot: { path: string; id: string; kernel: string; entry: BootFile; artifacts: BootArtifact[] };
   slot: string; retained: string; statePath: string;
   space: { espAvailable: number; espMinimum: number; btrfsAvailableEstimate: number; streamBytes: null };
@@ -145,7 +146,7 @@ export async function inspectInstall(opts: InstallOptions): Promise<{ plan: Plan
   await validateImage(source)
   const bundle = await inspectBundle(source, boot, opts.entry, opts.arch)
   await Promise.all(['btrfs', 'findmnt', 'mountpoint', 'identity.sh', 'repart', 'mv', 'sync'].map(ensureTool))
-  const slot = `root/${opts.flavor}/${opts.arch}/${opts.generation}`
+  const slot = `root/${opts.flavor}/${opts.arch}/${opts.generation}${opts.tag ? `-${opts.tag}` : ''}`
   const retained = `replication/${sourceInfo.name}`
   const publicBundle = {
     id: bundle.id, kernel: bundle.kernel, entry: bundle.entry,
@@ -155,7 +156,7 @@ export async function inspectInstall(opts: InstallOptions): Promise<{ plan: Plan
   const espAvailable = espSpace.bavail * espSpace.bsize
   const espMinimum = [bundle.entry, ...publicBundle.artifacts].reduce((sum, a) => sum + a.bytes, 64 * 1024)
   if (espAvailable < espMinimum) throw new Error(`insufficient ESP space: ${espAvailable} available, at least ${espMinimum} required`)
-  const plan: Plan = { mode: 'first-install', generation: opts.generation, arch: opts.arch, target, source: { path: source, ...sourceInfo },
+  const plan: Plan = { mode: 'first-install', generation: opts.generation, tag: opts.tag, arch: opts.arch, target, source: { path: source, ...sourceInfo },
     stagedBoot: { path: boot, ...publicBundle }, slot, retained, statePath: join(top, stateName),
     space: { espAvailable, espMinimum, btrfsAvailableEstimate: rootSpace.bavail * rootSpace.bsize, streamBytes: null },
     selectors: { before: { defaultRootId: 5, pin: null }, desired: { slot, pin: bundle.id } },
@@ -311,7 +312,7 @@ export async function provision(opts: InstallOptions, confirm: string): Promise<
     await checkpoint('received', { received, transport: { protocol: 2, bytes } })
 
     step = 'install the writable slot'
-    const path = await command('repart', ['btrfs-install', top, opts.generation, '--method', 'snapshot', '--from', receivedPath,
+    const path = await command('repart', ['btrfs-install', top, basename(plan.slot), '--method', 'snapshot', '--from', receivedPath,
       '--flavor', opts.flavor, '--arch', opts.arch])
     if (path !== slotPath) throw new Error(`repart returned an unexpected slot: ${path}`)
     await recheck()

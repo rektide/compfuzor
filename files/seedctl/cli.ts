@@ -31,8 +31,8 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
   --entry        Exact basename including .conf; unrelated boot files are ignored.
   --generation   Date for the canonical writable root slot.
   --arch         Architecture, defaults to the host (amd64 or arm64).
-  --flavor       Name in root/NAME/ARCH/DATE (default: superbfowle). Supply the
-                 destination machine's name for a machine-specific root slot.
+  --flavor       Image family in root/FLAVOR/ARCH/DATE[-TAG] (default: superbfowle).
+  --tag          Optional destination slot suffix, e.g. workshop. Does not set hostname.
   --json         Output the checked plan or the selected-pair receipt as JSON.
 ${cmd === 'provision' ? '  --confirm      Exact GPT disk UUID printed by plan (root required).\n' : ''}
 Keep source, bundle and target mounts quiescent. Requires btrfs, repart and identity.sh
@@ -99,7 +99,7 @@ async function main(args: string[]): Promise<void> {
   if (cmd !== 'plan' && cmd !== 'provision') throw new Error(usage)
   const { values, tokens } = parseArgs({ args: rest, tokens: true, options: {
     disk: pathArg, top: pathArg, esp: pathArg, source: pathArg, boot: pathArg, entry: pathArg,
-    generation: pathArg, arch: pathArg, flavor: pathArg, json: jsonArg, help: helpArg,
+    generation: pathArg, arch: pathArg, flavor: pathArg, tag: pathArg, json: jsonArg, help: helpArg,
     ...(cmd === 'provision' ? { confirm: pathArg } : {}),
   } })
   if (values.help) return console.log(firstHelp(cmd))
@@ -115,7 +115,7 @@ async function main(args: string[]): Promise<void> {
   }
   const opts = { disk: required('disk'), top: required('top'), esp: required('esp'), source: required('source'),
     boot: required('boot'), entry: required('entry'), generation: required('generation'), flavor: values.flavor ?? 'superbfowle',
-    arch: (values.arch ?? (process.arch === 'x64' ? 'amd64' : process.arch)) as Arch }
+    tag: values.tag, arch: (values.arch ?? (process.arch === 'x64' ? 'amd64' : process.arch)) as Arch }
   const { formatPlan, inspectInstall, provision } = await import('./provision.ts')
   if (cmd === 'plan') {
     const { plan } = await inspectInstall(opts)

@@ -200,7 +200,7 @@ remove the private mountpoint directory, and detach the loop device.
 MOUNTPOINT is the path that "repart loop-mount" printed. No output on
 success.`
 
-const SUBVOL_PATH_HELP = `Usage: repart subvol-path [YYYYMMDD] [options]
+const SUBVOL_PATH_HELP = `Usage: repart subvol-path [YYYYMMDD[-TAG]] [options]
 
 Print where a dated subvolume lives in the canonical scheme — a pure string
 computation, nothing is touched. Defaults to today's root-base subvolume.
@@ -222,7 +222,7 @@ const BTRFS_SUBVOLS_HELP = `Usage: repart btrfs-subvols MOUNT [options]
 
 List the dated subvolumes on the btrfs mounted at MOUNT, as stable TSV on
 stdout: kind, date, path, is-default. Only subvolumes matching the scheme
-(root/<flavor>/<arch>/YYYYMMDD or home/<flavor>/YYYYMMDD) are shown;
+(root/<flavor>/<arch>/YYYYMMDD[-TAG] or home/<flavor>/YYYYMMDD[-TAG]) are shown;
 everything else on the filesystem is invisible to this toolkit by design.
 Which subvolume is the filesystem default is marked true. Explicit boot or
 mount root selectors can override it.
@@ -234,12 +234,13 @@ Options (flag wins over its REPART_* variable):
                       [REPART_ARCH]
   -h, --help          Show this help`
 
-const BTRFS_DEFAULT_HELP = `Usage: repart btrfs-default MOUNT <YYYYMMDD|PATH|latest>
+const BTRFS_DEFAULT_HELP = `Usage: repart btrfs-default MOUNT <YYYYMMDD[-TAG]|PATH|latest>
 
 Set the btrfs default subvolume on the filesystem mounted at MOUNT. MOUNT
 must expose writable subvolid=5 (as for btrfs-prepare), so installation records
 can be checked. The selector must resolve to an exact known root-base
-subvolume: a date, an absolute subvolume path, or "latest" (highest date).
+subvolume: a slot basename, an absolute subvolume path, or "latest" (highest
+eligible untagged date). Select tagged slots explicitly.
 Home subvolumes are never valid defaults. No output; narration on stderr.
 Failed, interrupted, and invalid installation records block selection;
 empty slots are also refused regardless of record state. latest skips those
@@ -253,7 +254,7 @@ The candidate set always uses --base root. Flavor and arch come from
 --flavor/--arch, or REPART_FLAVOR/REPART_ARCH (defaults superbfowle and the
 mapped host architecture).`
 
-const BTRFS_PREPARE_HELP = `Usage: repart btrfs-prepare MOUNT YYYYMMDD [options]
+const BTRFS_PREPARE_HELP = `Usage: repart btrfs-prepare MOUNT YYYYMMDD[-TAG] [options]
 
 Create an empty root/<flavor>/<arch>/YYYYMMDD btrfs subvolume on an already
 mounted filesystem. Existing EMPTY subvolumes are reusable; ordinary
@@ -271,7 +272,7 @@ Options (flag wins over its REPART_* variable):
   --arch ARCH         Architecture (default: mapped host arch) [REPART_ARCH]
   -h, --help          Show this help`
 
-const BTRFS_INSTALL_HELP = `Usage: repart btrfs-install MOUNT YYYYMMDD --from TREE [options]
+const BTRFS_INSTALL_HELP = `Usage: repart btrfs-install MOUNT YYYYMMDD[-TAG] --from TREE [options]
 
 Install an independently built directory tree INTO the dated root slot;
 never build at that slot path. Requires an absent or empty root subvolume.
@@ -375,6 +376,14 @@ function validDate(value) {
   const iso = `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
   const date = new Date(`${iso}T00:00:00Z`)
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== iso) fail(`bad calendar date '${value}'`)
+  return value
+}
+
+const slotPattern = /^(\d{8})(?:-[A-Za-z0-9][A-Za-z0-9._-]{0,62})?$/
+function validSlot(value) {
+  const match = slotPattern.exec(value)
+  if (!match) fail(`bad date or slot '${value}' (want YYYYMMDD[-TAG])`)
+  validDate(match[1])
   return value
 }
 
@@ -995,7 +1004,8 @@ async function knownSubvols(mountpoint, base, flavor, arch = archSegment()) {
       : path.startsWith(base === "root" ? rootBase : homeBase) ? base : undefined
     const schemeBase = kind === "root" ? rootBase : homeBase
     const date = path.slice(schemeBase.length)
-    return kind && /^\d{8}$/.test(date) && !date.includes("/") ? [{ id, kind, date, path: `/${path}` }] : []
+    const match = slotPattern.exec(date)
+    return kind && match ? [{ id, kind, date: match[1], path: `/${path}` }] : []
   })
 }
 
@@ -1014,7 +1024,7 @@ async function subvolPathCommand(args) {
   if (positionals.length > 1) fail("subvol-path accepts at most one date")
   const base = baseSegment(setting(values, "base") || "root")
   const flavor = setting(values, "flavor") || flavorSegment()
-  console.log(subvolPath(base, validDate(positionals[0] || process.env.REPART_DATE || today()), flavor, mappedArch(setting(values, "arch") || hostArch())))
+  console.log(subvolPath(base, validSlot(positionals[0] || process.env.REPART_DATE || today()), flavor, mappedArch(setting(values, "arch") || hostArch())))
 }
 
 /** `repart btrfs-subvols MOUNT`: TSV of dated subvolumes, root rows first. */
@@ -1066,20 +1076,23 @@ async function btrfsDefaultCommand(args) {
   const arch = mappedArch(setting(values, "arch") || hostArch())
   const subvols = await knownSubvols(mountpoint, "root", flavor, arch)
   const candidates = []
+  const exact = selector === 'latest' || isAbsolute(selector) ? selector : subvolPath('root', validSlot(selector), flavor, arch)
   for (const subvol of subvols) {
+    // Preserve date-only latest semantics; a tag is an explicit destination.
+    if (selector === 'latest' && basename(subvol.path) !== subvol.date) continue
     const slot = await checkSlotPath(mountpoint, subvol.path)
     const state = await slotInstallState(slot)
     const rejection = !(await readdir(slot)).length ? "slot is empty"
       : state === "untracked" || state === "complete" ? undefined : `installation ${state}`
     if (!rejection) candidates.push(subvol)
     else if (selector === "latest") note("btrfs-default", `skipping ${subvol.path}: ${rejection}`)
-    else if (subvol.path === (isAbsolute(selector) ? selector : subvolPath("root", validDate(selector), flavor, arch))) {
+    else if (subvol.path === exact) {
       fail(`cannot select ${subvol.path}: ${rejection}; inspect slot and ${installRecordPath(slot)}`)
     }
   }
   const target = selector === "latest"
     ? candidates.sort((a, b) => a.path.localeCompare(b.path)).at(-1)
-    : candidates.find((subvol) => subvol.path === (isAbsolute(selector) ? selector : subvolPath("root", validDate(selector), flavor, arch)))
+    : candidates.find((subvol) => subvol.path === exact)
   if (!target) fail(selector === "latest" ? "no eligible known root-base subvolumes" : `not an exact known root-base subvolume path: ${selector}`)
   await run("btrfs", ["subvolume", "set-default", target.id, mountpoint])
   note("btrfs-default", `default subvolume set to ${target.path} (id ${target.id})`)
@@ -1190,7 +1203,7 @@ function slotOptions() {
 
 function slotScheme(values, date) {
   return {
-    date: validDate(date),
+    date: validSlot(date),
     flavor: schemeSegment(setting(values, "flavor") || flavorSegment(), "flavor"),
     arch: schemeSegment(mappedArch(setting(values, "arch") || hostArch()), "architecture"),
   }

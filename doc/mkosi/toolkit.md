@@ -90,17 +90,15 @@ separately to expose the retained RO snapshot. Keep these mounts quiescent.
 args=(--disk "$DEST_DEVICE" --top "$DEST_TOP" --esp "$DEST_ESP"
       --source "$SOURCE_TOP/replication/20261118" --boot /efi
       --entry debian-7.3.4+deb14-amd64.conf --generation 20261119
-      --flavor "$DEST_MACHINE")
+      --flavor superbfowle --tag workshop)
 seedctl plan "${args[@]}"
 sudo seedctl provision "${args[@]}" --confirm "$DEST_GPT_UUID"  # from plan
 ```
 
-Set `DEST_MACHINE` to the intended destination name. For example,
-`--flavor workshop` creates `root/workshop/amd64/20261119`; omitting it uses
-`superbfowle`. This names the writable slot without setting `/etc/hostname`.
-Keep `replication/<source-snapshot-name>` as the portable RO parent across
-machines. For subsequent `target-sync.ts` deliveries use the same name as
-`FAMILY` to keep new slots under that machine's directory.
+The example selects `root/superbfowle/amd64/20261119-workshop`. Omit `--tag`
+for the bare `20261119` slot. A tag names the writable slot independently of
+the image flavor and `/etc/hostname`; the portable RO parent remains
+`replication/<source-snapshot-name>` on every machine.
 
 Use the actual source snapshot and matching type-1 entry. The command
 verifies the full receive, prepares a writable dated slot via `repart`, resets
