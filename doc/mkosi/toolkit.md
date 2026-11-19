@@ -6,6 +6,10 @@ resource: /doc/mkosi/toolkit.md
 status: draft
 modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
 sources:
+  - resource: opencode://ses_e150719e5ffefVD8Rt4TRLlE37
+    title: Operator clarification — live seed assessment and promotion of the USB deployment steps
+  - resource: /design/mkosi-kernel-sync/pipeline0.gpt62sol.md
+    title: Review of deployment state, receipts, mount ownership and safe stopping points
   - resource: opencode://ses_e0deb7e87ffeFYzbod7lqvrcWV
     title: Ship the offline identity reset helper and document native first-boot regeneration
   - resource: opencode://ses_e537a36fbffeTNOJvoiIZjySqo
@@ -51,6 +55,34 @@ Having `systemd` installed alone is not proof that Debian's split-out
 `systemd-repart` executable exists. Individual operations can still require
 newer systemd versions or optional boot-specific tooling; their own checks
 remain authoritative.
+
+## Live assessment and seed deployment (planned)
+
+A booted seed should be able to answer **what am I running, what is selected
+for next boot, and do they agree?** The commands above give pieces of that
+answer. `status-fstab-options` compares files; it cannot tell which subvolume
+became `/`. Likewise the `systemd-boot-efi` payload provides firmware binaries;
+shipping and probing the guest `bootctl` executable is a separate requirement.
+
+Promote one read-only assessor into `mkosi.toolkit`. Its live view should
+report the running kernel, root FS UUID and mounted subvolume, matching modules,
+and the loader entry used for **this** boot when available. Compare those with
+the Btrfs default, configured loader entry and recorded pair for **next** boot.
+Report inaccessible ESP, variables or receipts as unknown. A new pair selected
+while the old system is still running can be an expected pending reboot.
+Use the same checks in the QEMU guest probe and the same pair comparison in
+mounted-target inspection; the latter cannot say what is running on that disk.
+
+Use that assessor as the verification step of the seed's deployment workflow.
+The old USB scripts supply the sequence: plan/layout with the repart definitions
+(fresh disks only); receive and prepare a writable slot with `target-sync.ts`
+and `identity.sh`; install the matching ESP payload and activate the pair;
+verify and restore using the QEMU kit; then show what an explicit prune would
+keep. A seed provisioning a **second** disk is the deployer: its running root
+is the source system, and the destination must be identified separately. The
+[pipeline review](/design/mkosi-kernel-sync/pipeline0.gpt62sol.md) describes
+the checkpoints and recovery contract. The integrated commands are proposed;
+the numbered scratch scripts remain deployment evidence.
 
 ## Runtime handling
 
