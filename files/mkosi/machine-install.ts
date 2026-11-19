@@ -35,15 +35,14 @@
 
 /** @typedef {"subvolume" | "directory" | "raw-gpt" | "oci" | "tar"} SourceScope */
 
-/** @typedef {"image" | "provision" | "all" | "status" | "personalize" | "tree-install" | "tree-replicate"} Mode */
+/** @typedef {"image" | "provision" | "all" | "status" | "personalize" | "tree-install" | "tree-replicate" | "check-tree"} Mode */
 
 /** @typedef {{mode: Mode, force: boolean, link: boolean, name: string, source: string, playbooks: string[], hostname: string, into: string, from: string, to: string}} Args */
 
-const { parseArgs } = require("node:util")
-const { spawnSync } = require("node:child_process")
-const { basename, join } = require("node:path")
-const os = require("node:os")
-const fsp = require("node:fs/promises")
+import { parseArgs } from "node:util"
+import { spawn, spawnSync } from "node:child_process"
+import { basename, join } from "node:path"
+import * as fsp from "node:fs/promises"
 
 const MACHINES_DIR = "/var/lib/machines"
 // RETIRED (2026-10-30): the runner used to inject PNPM_HOME and a PATH
@@ -97,7 +96,7 @@ function dispatchMode(invokedPath, positionals) {
   if (name === "tree-install") return { mode: "tree-install", rest: positionals }
   if (name === "tree-replicate") return { mode: "tree-replicate", rest: positionals }
   const explicit = positionals[0]
-  if (explicit === "image" || explicit === "provision" || explicit === "all" || explicit === "status") {
+  if (explicit === "image" || explicit === "provision" || explicit === "all" || explicit === "status" || explicit === "check-tree") {
     return { mode: explicit, rest: positionals.slice(1) }
   }
   return { mode: "all", rest: positionals }
@@ -134,6 +133,10 @@ function parse(argv) {
   if (mode === "status") {
     return { mode, force: false, link: false, name: "", source: "", playbooks: [] }
   }
+  if (mode === "check-tree") {
+    if (rest.length !== 1) throw new Error(usage(mode))
+    return { mode, source: rest[0] }
+  }
   if (mode === "personalize") {
     if (rest.length < 1) throw new Error(usage(mode))
     return { mode, force: false, link: false, name: rest[0], source: "", playbooks: [], hostname: values.hostname || rest[0], into: "", from: "", to: "" }
@@ -164,6 +167,7 @@ function usage(mode) {
     personalize: "machine-install-personalize [--hostname H] NAME  (hostname + fresh machine-id + fresh ssh host keys)",
     "tree-install": "tree-install [--force] --into DIR NAME SOURCE   (subvolume install onto any btrfs)",
     "tree-replicate": "tree-replicate --from DIR --to [USER@HOST:]DIR NAME   (snapshot-chain btrfs send|receive; receive side needs only btrfs)",
+    "check-tree": "machine-install check-tree SOURCE_DIR   (read-only Debian directory image metadata check)",
   }
   return `usage: ${forms[mode]}`
 }
@@ -193,17 +197,83 @@ function assertNativeBacking() {
   }
 }
 
-/**
- * @param {string} name
- * @returns {Promise<boolean>}
- */
-async function machineExists(name) {
-  try {
-    await fsp.stat(`${MACHINES_DIR}/${name}`)
-    return true
-  } catch {
-    return false
+// Metadata tripwires for the configured Debian directory images. These are
+// checks on an operator-trusted, quiescent build, not an authenticity or
+// full-filesystem audit. Never execute files from the image to check it.
+// Debian statically allocates shadow GID 42. su is part of util-linux;
+// sudo and pkexec are optional, and pkexec's postinst sets its final mode.
+async function assertTreeMetadata(tree) {
+  const failures = []
+  const reject = () => {
+    throw new Error(`directory image ${tree} failed its Debian metadata check:\n` +
+      failures.map((failure) => `  ${failure}`).join("\n") +
+      "\nRebuild from clean inputs as native root (sudo bin/image.sh <variant>); " +
+      "recursive chown cannot restore package ownership, modes or capabilities.")
   }
+  async function inspect(rel, optional = false) {
+    try {
+      return await fsp.lstat(join(tree, rel))
+    } catch (e) {
+      if (!optional || e.code !== "ENOENT") failures.push(`${rel}: ${e.code || e.message}`)
+      return null
+    }
+  }
+  for (const rel of [".", "etc", "usr", "usr/bin"]) {
+    const st = await inspect(rel)
+    if (st && (!st.isDirectory() || st.uid !== 0 || st.gid !== 0 || (st.mode & 0o022))) {
+      failures.push(`${rel}: expected a real root:root directory not writable by group/other`)
+    }
+    // Do not traverse a failed parent (e.g. an image symlink into the host).
+    if (failures.length) reject()
+  }
+  async function file(rel, mode, gid, optional = false) {
+    const st = await inspect(rel, optional)
+    if (!st) return false
+    const permissions = st.mode & 0o7777
+    if (!st.isFile() || st.uid !== 0 || st.gid !== gid || permissions !== mode) {
+      failures.push(`${rel}: expected regular file 0:${gid} mode ${mode.toString(8)}, ` +
+        `got ${st.isFile() ? "regular file" : "non-regular file"} ${st.uid}:${st.gid} mode ${permissions.toString(8)}`)
+      return false
+    }
+    return true
+  }
+  await file("etc/shadow", 0o640, 42)
+  await file("etc/gshadow", 0o640, 42)
+  await file("usr/bin/su", 0o4755, 0)
+  await file("usr/bin/passwd", 0o4755, 0)
+  await file("usr/bin/chage", 0o2755, 42)
+  await file("usr/bin/pkexec", 0o4755, 0, true)
+  if (await file("usr/bin/sudo", 0o4755, 0, true)) {
+    await file("etc/sudo.conf", 0o644, 0)
+    await file("etc/sudoers", 0o440, 0)
+  }
+  if (await file("usr/bin/kwin_wayland", 0o755, 0, true)) {
+    // Debian's kwin-wayland postinst installs this capability. An empty
+    // getcap result is not an error exit, but still fails the metadata check.
+    const kwin = join(tree, "usr/bin/kwin_wayland")
+    const cap = spawnSync("getcap", ["-n", "--", kwin], { encoding: "utf8" })
+    if (cap.status !== 0 || cap.stdout?.trim() !== `${kwin} cap_sys_nice=ep`) {
+      failures.push("usr/bin/kwin_wayland: expected native cap_sys_nice=ep (requires host getcap)")
+    }
+  }
+  if (failures.length) reject()
+}
+
+/**
+ * @param {string} path
+ * @returns {Promise<import("node:fs").Stats | null>}
+ */
+async function statIfPresent(path) {
+  try {
+    return await fsp.stat(path)
+  } catch (e) {
+    if (e.code === "ENOENT") return null
+    throw e
+  }
+}
+
+async function machineExists(name) {
+  return !!(await statIfPresent(`${MACHINES_DIR}/${name}`))
 }
 
 /**
@@ -234,7 +304,8 @@ function installTree(scope, source, dest, a) {
     return "btrfs subvolume snapshot (O(1))"
   }
   run("btrfs", ["subvolume", "create", dest])
-  run("cp", ["-a", "--reflink=always", `${source}/.`, `${dest}/`])
+  // -a alone silently ignores failures to preserve xattrs (including caps).
+  run("cp", ["-a", "--preserve=xattr", "--reflink=always", `${source}/.`, `${dest}/`])
   return "subvolume + cp --reflink=always (~zero bytes)"
 }
 
@@ -249,12 +320,13 @@ function installTree(scope, source, dest, a) {
 async function treeInstall(a) {
   assertNativeBacking()
   if (!a.into) throw new Error(usage("tree-install"))
+  await assertTreeMetadata(a.source)
+  const scope = await detectScope(a.source)
   const dest = `${a.into}/${a.name}`
   if (await fsp.stat(dest).then(() => true, () => false)) {
     if (!a.force) throw new Error(`${dest} exists (use --force to replace)`)
     run("btrfs", ["subvolume", "delete", dest])
   }
-  const scope = await detectScope(a.source)
   return installTree(scope, a.source, dest, a)
 }
 
@@ -286,7 +358,6 @@ async function treeReplicate(a) {
   const [sshHost, recvDir] = a.to.includes(":") ? [a.to.slice(0, a.to.indexOf(":")), a.to.slice(a.to.indexOf(":") + 1)] : ["", a.to]
   // STREAM the send into the receive: spawnSync buffers stdout (1MB
   // default) and kills multi-GB sends; these pipes must flow.
-  const { spawn } = require("node:child_process")
   const send = spawn("btrfs", sendArgs, { stdio: ["ignore", "pipe", "inherit"] })
   const recv = sshHost
     ? spawn("ssh", [sshHost, "--", "btrfs", "receive", recvDir], { stdio: ["pipe", "inherit", "inherit"] })
@@ -311,6 +382,7 @@ async function treeReplicate(a) {
  */
 async function installImage(a) {
   assertNativeBacking()
+  await assertTreeMetadata(a.source)
   const scope = await detectScope(a.source)
   if (await machineExists(a.name)) {
     if (!a.force) throw new Error(`${MACHINES_DIR}/${a.name} exists (use --force to replace)`)
@@ -380,27 +452,18 @@ async function provisionMachine(a) {
   // subvol-installable cross-fs) address by image path from var/output.
   const image = `var/output/${a.name}.raw`
   const tree = `var/output/${a.name}`
+  const machine = `${MACHINES_DIR}/${a.name}`
+  const installed = await statIfPresent(machine)
   let target
-  if (await machineExists(a.name)) {
+  let directory
+  if (installed) {
     target = [`--machine=${a.name}`]
-  } else if (await fsp.stat(tree).then((s) => s.isDirectory()).catch(() => false)) {
-    // Tree-model output (Format=directory): provision runs against the
-    // bare tree via nspawn --directory -- same binds, same playbooks.
-    // Ownership normalization FIRST: unprivileged mkosi builds (the
-    // directory variants) unpack debs inside a user namespace, leaving
-    // the whole tree owned by the invoking uid -- sudo/setuid binaries,
-    // /etc/sudo.conf, dpkg metadata (observed: 257k files at uid 1000).
-    // A deployed tree in that state has broken sudo, and the in-lane
-    // apt bins trip sudo's ownership refusal even as root. Provisioning
-    // is a root-context consumer; sweep to root:root before any exec.
-    // machined-installed and raw-image targets never need this (their
-    // install/build paths ran as real root).
-    const chown = spawnSync("sudo", ["chown", "-R", "0:0", tree], { stdio: "inherit" })
-    if (chown.status !== 0) throw new Error(`ownership sweep failed for ${tree} (exit ${chown.status})`)
-    console.error(`machine-install: tree ${tree} ownership normalized to root:root`)
+    if (installed.isDirectory()) directory = machine
+  } else if ((await statIfPresent(tree))?.isDirectory()) {
     target = [`--directory=${tree}`]
+    directory = tree
     console.error(`machine-install: ${a.name} not in ${MACHINES_DIR}; provisioning tree ${tree}`)
-  } else if (await fsp.stat(image).then(() => true, () => false)) {
+  } else if (await statIfPresent(image)) {
     target = [`--image=${image}`]
     console.error(`machine-install: ${a.name} not in ${MACHINES_DIR}; provisioning raw ${image}`)
     // RETIRED (2026-10-30): an offline systemd-repart grow used to run
@@ -410,7 +473,17 @@ async function provisionMachine(a) {
     // does the real sizing (shipped repart.d defs grow root -- Weight=10
     // -- and create swap). Smaller artifact, one less moving part.
   } else {
-    throw new Error(`no machine ${a.name} in ${MACHINES_DIR} and no ${image} (cwd-relative)`)
+    throw new Error(`no machine ${a.name} in ${MACHINES_DIR} and no ${tree} directory or ${image} (cwd-relative)`)
+  }
+  if (directory) {
+    await assertTreeMetadata(directory)
+    const nativeIds = await Promise.all(["uid", "gid"].map((kind) => fsp.readFile(`/proc/self/${kind}_map`, "utf8")))
+    if ([process.getuid(), process.geteuid(), process.getgid(), process.getegid()].some((id) => id !== 0) ||
+        nativeIds.some((mapping) => mapping.trim().split(/\s+/).join(" ") !== "0 0 4294967295")) {
+      throw new Error("run directory provisioning as native root (not root in a user namespace)")
+    }
+    // Never let a user namespace or .nspawn setting remap these IDs on disk.
+    target.push("--private-users=no", "--private-users-ownership=off")
   }
   // No USERMODE: system-mode inside the machine is the house-correct shape
   // (system-scope deployment in-container + user wiring via install bins),
@@ -677,6 +750,9 @@ async function main() {
   if (a.link) return linkModes(process.argv[1])
   if (a.mode === "status") {
     await statusMachined()
+  } else if (a.mode === "check-tree") {
+    await assertTreeMetadata(a.source)
+    console.error(`machine-install: ${a.source} passed Debian metadata checks`)
   } else if (a.mode === "personalize") {
     await personalizeMachine(a)
   } else if (a.mode === "tree-install") {
