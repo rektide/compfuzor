@@ -153,7 +153,7 @@ export async function preflightMachine(current: string, source: string): Promise
 /** Boot-sensitive mutable projection; device values are compared privately, not hashed into the receipt. */
 export async function bridgeProjection(root: string): Promise<string> {
   const exclude = [...fixed, 'etc/ssh/ssh_host_*', 'etc/systemd/network', 'etc/network/interfaces.d', 'etc/NetworkManager/system-connections',
-    'etc/adjtime', 'etc/resolv.conf', 'etc/.pwd.lock']
+    'etc/adjtime', 'etc/resolv.conf', 'etc/.pwd.lock', 'etc/.updated', 'etc/ld.so.cache']
   const paths = ['usr', 'boot', 'etc']
   for (const p of ['bin', 'sbin', 'lib', 'lib64', 'lib32', 'libx32']) if (await leafStat(join(root, p))) paths.push(p)
   // PAX metadata binds capabilities/ACLs too; exclude time fields that change

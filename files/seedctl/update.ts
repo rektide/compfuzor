@@ -181,7 +181,8 @@ export async function updateStatus(top: Mount, esp: Mount | null, epoch: Epoch, 
   const add = (reason: string, ep: Endpoint, entry = ep.boot.entry.path) => keep.push({ reason, btrfs: [ep.slotPath, ep.parentPath], esp: [entry, ...ep.boot.artifacts.map(f => f.path)] })
   const active = j.active, first = j.current && firstEndpoint(j.current.intent)
   if (active) {
-    add('committed current', currentEndpoint(active)); add('rollback/previous closure', previousEndpoint(active))
+    add('committed current', currentEndpoint(active))
+    add(active.selected === 'next' ? 'older rollback endpoint' : 'newer previously selected endpoint retained after rollback', previousEndpoint(active))
     for (const p of active.fallbacks) add('retained fallback (not rollback target)', p)
   } else if (first) add('committed first pair; initial transport parent before first independent tip', first)
   if (j.switching) {
