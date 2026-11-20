@@ -6,6 +6,8 @@ resource: /doc/mkosi/toolkit.md
 status: draft
 modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-20}
 sources:
+  - resource: 'opencode://ses_e04e5e096ffebvxZCZN2WfrSeK'
+    title: Paired first-install selector and recovery, saved stops, and B-alone OVMF rehearsal
   - resource: 'opencode://ses_e0511467effecChHYPyVag8ntc'
     title: Saved seed deployment, read-only status, private access, and layout qualification
   - resource: 'opencode://ses_e053a077dffeQ4PJaPTDmpwgSP'
@@ -88,12 +90,12 @@ is `null` in JSON with a diagnostic when a probe fails. Exit zero means the
 report was produced, not that a generation is ready to deploy. Differences
 can be intentional (pending reboot, kernel root override or manual boot).
 Selector equality alone does not verify the payloads. Offline `status` can
-recheck v1 selected or prepared evidence with both filesystem views; neither
+recheck current, historical v1 and prepared evidence with both filesystem views; neither
 status command certifies a successful boot rehearsal.
 
 ### Save a deployment and apply it later
 
-From a booted seed with a matching v1 receipt, select the destination yourself
+From a booted seed with a matching current or historical v1 receipt, select the destination yourself
 (prefer its `/dev/disk/by-id/` alias). A plan only applies to an already-laid-out,
 empty seed destination. Do not mount or activate swap on it.
 
@@ -106,11 +108,31 @@ sudo seedctl plan show "$INSTALL_ID"
 sudo seedctl provision --plan "$INSTALL_ID" --confirm "$DEST_GPT_UUID"
 ```
 
+To stop on purpose, replace the final command with these commands on separate
+visits. Reuse **the same ID, confirmation, and host store**; managed commands
+release all their mounts before returning (caller-owned mounts are yours to release).
+
+```sh
+sudo seedctl provision --plan "$INSTALL_ID" --confirm "$DEST_GPT_UUID" --until received
+sudo seedctl provision --plan "$INSTALL_ID" --confirm "$DEST_GPT_UUID" --until ready
+sudo seedctl provision --plan "$INSTALL_ID" --confirm "$DEST_GPT_UUID" --until selected
+```
+
+`received` means the RO receive is verified; no writable slot exists yet.
+`ready` means the child is configured and boot files are staged, with neither
+selector changed. Neither is a bootable stop. `selected` (the default) means
+both selectors were read back, not that the guest booted. You can skip a stop,
+but cannot replay it or go backward. A stop is resumable only after a matching
+acknowledgment in the initiating store, written after managed mount teardown
+or after release of the writer lock for caller-owned mounts. An interrupt,
+an apparently complete file, or an unacknowledged checkpoint is not a stop.
+There is no pause between selector writes.
+
 `discover`, `plan show` and `status --disk` never mount anything. `inspect`
 mounts read-only views privately and releases them before returning an ID; no
 process or lock waits for your confirmation. Apply rebinds the stable disk and
 snapshot identities, verifies the entry, kernel, initrds and loaders again,
-checks the blank selectors and layout, then reacquires writable destination
+checks the blank selectors or verified stop and the layout, then reacquires writable destination
 views. It does not send the running writable `/`. If the source receipt, EFI
 evidence, running/default pair, parent or ESP is missing or ambiguous, use the
 explicit mounted lane. A different chassis disk, copied image, changed bytes,
@@ -140,10 +162,11 @@ sudo seedctl status --disk "$DEST_DEVICE" --top "$DEST_TOP" --esp "$DEST_ESP" --
 ```
 
 Omit either mounted path to leave that view unknown. Read `truth` (selectors,
-published entry names, RO objects, free bytes), `evidence` (v1 and prepared
-records), and `checked` (readback, not a boot verdict) separately. After a
-failure, a pending record, or a mismatch, inspect; do not replay or use a
-root-only flip to recover the pair. A selected pair still needs a boot test.
+published entry names, pin file presence, RO objects, free bytes), `evidence`
+(the current pair journal, install checkpoint, v1 and prepared records), and
+`checked` (readback, not a boot verdict) separately. After a failure, a pending
+record, or a mismatch, inspect; do not replay or use a root-only flip to
+recover the pair. A selected pair still needs a boot test.
 
 ### Review destructive partitioning separately
 
@@ -192,10 +215,45 @@ verifies the full receive, prepares a writable dated slot with the same library
 as `repart btrfs-install`, resets
 identity on that slot, stages and checks the UEFI payload, then selects the
 root and pins its loader entry. The destination keeps the received snapshot
-and can in turn provide its ESP as `--boot`. Checkpoints and the final receipt
-live under `DEST_TOP/.seedctl-first-install/`. This path requires a blank
+and can in turn provide its ESP as `--boot`. The working/checkpoint record
+lives under `DEST_TOP/.seedctl/install/`; `DEST_TOP/.seedctl/pair/current.json`
+owns the committed selector pair. Historical `.seedctl-first-install/` records
+remain readable, not writable or automatically adopted. This path requires a blank
 destination. For updates and the scope of future rollback work see the
 [pipeline review](/design/mkosi-kernel-sync/pipeline0.gpt62sol.md).
+The [E qualification handoff](/design/seedctl/pair0.gpt62sol.md#rehearsal-evidence)
+records the short-road guest and disposable recovery checks.
+
+### Recover a pending first-install pair
+
+Keep the destination offline. Mount its Btrfs ID 5 and ESP, then use
+`status --disk … --top … --esp … --json` to see what is actually on disk.
+For a matching `pending.json`, choose **one** of the two directions and use
+its exact reviewed GPT disk UUID. Recovery needs caller-owned writable mounts;
+it needs neither the original sender nor the saved plan.
+
+```sh
+sudo seedctl recover finish --disk "$DEST_DEVICE" --top "$DEST_TOP" \
+  --esp "$DEST_ESP" --confirm "$DEST_GPT_UUID"
+# Or, before committing selection:
+sudo seedctl recover restore --disk "$DEST_DEVICE" --top "$DEST_TOP" \
+  --esp "$DEST_ESP" --confirm "$DEST_GPT_UUID"
+```
+
+The only recognized states are ID 5 with neither file published, candidate ID
+with neither, candidate ID with a discoverable entry but no pin, and candidate
+ID with both. Recovery also checks the target epoch, slot/parent and actual
+boot files. A different root, file content, missing artifact, competing
+entry, or inconsistent journal is a refusal, not permission to overwrite.
+Do not boot while pending: a published entry may already be discoverable
+even without `loader.conf`. `finish` completes or finalizes selection;
+before commit it checks that the offline clone is still armed and does not
+reset identity. `restore` unpublishes the pin and entry, then restores ID 5.
+It leaves the staged bytes and subvolumes; it does **not** restore an OS or make
+the disk blank. If the terminal `current.json` or `restored.json` has already
+been written and pending still exists, only that outcome can be finalized.
+Without durable pending intent there is nothing for `recover` to do. Do not
+delete a claim/checkpoint merely to force a retry.
 
 **Prior boot qualification (2026-11-19):** A minimal Debian A booted under OVMF and
 ran its installed `repart`, `seedctl plan` and `seedctl provision` against
@@ -348,10 +406,23 @@ observed target, configuration, and hashed staged files (including temporary
 entry/pin); it does **not** select a pair or prove boot. The default remains
 ID 5, no `.conf` entry or `loader.conf` pin is published, and no EFI variables
 are written. The canonical fallback EFI executable **is** discoverable by
-firmware, so leave this disk out of the boot order. No supported standalone
-selector is available yet; do not flip the root alone using `repart` or rerun
-`provision` to adopt this candidate. Use `provision` on a different, blank
-target if you need the complete install-now path.
+firmware, so leave this disk out of the boot order until selection.
+
+**4. Select the ready pair.** Keep the disk offline and confirm its GPT disk
+UUID. This accepts a checked standalone C-ready record and uses the same pair
+writer as `provision`. It does not need the external bundle again, and it
+does not arm identity a second time.
+
+```sh
+sudo seedctl activate --candidate "$READY_ID" --disk "$DEST_DEVICE" \
+  --top "$DEST_TOP" --esp "$DEST_ESP" --confirm "$DEST_GPT_UUID"
+```
+
+An ordinary local RO parent suffices to activate. To use this disk as a future
+automatic live seed, its checked parent must also satisfy live discovery's
+immutable send-source and uniqueness requirements. When it does not, prepare
+and supply an explicit sendable RO snapshot and matching bundle. Do not flip
+the root alone using `repart` or rerun `provision` to adopt a prepared slot.
 
 **Inspect after a stop or interruption.** Use the printed record paths and
 these read-only probes on the re-mounted target (replace `$RO` with the
