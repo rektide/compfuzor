@@ -74,8 +74,8 @@ export async function resolveRetained(r: RunningSeed, top: Mount, esp: Mount): P
   }
 }
 
-export async function rebindRunning(was: RunningSeed): Promise<void> {
-  const now = await runningSeed()
+export async function rebindRunning(was: RunningSeed, observe: () => Promise<RunningSeed> = runningSeed): Promise<void> {
+  const now = await observe()
   if (!sameAttachment(now.disk, was.disk) || !sameData(now.root, was.root) || now.entry !== was.entry || now.esp !== was.esp ||
       now.id !== was.id || now.fs !== was.fs || now.kernel !== was.kernel) throw new Error('running seed changed during inspection')
 }

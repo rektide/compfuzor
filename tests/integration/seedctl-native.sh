@@ -560,6 +560,44 @@ retain=("$node" "$work/retain-check.mjs" "$repo" "$disk" "$top" "$esp" "${slot#"
 mkdir "$top/other-receive"
 btrfs send --proto 2 "$os_ro" | btrfs receive -m "$top" "$top/other-receive"
 DUPLICATE_PARENT=1 "${retain[@]}" >"$work/retain-ambiguous.log"
+btrfs subvolume delete "$top/other-receive/os-ro"; rmdir "$top/other-receive"
+
+# Exercise the same managed operations as CLI; only boot-specific observations
+# are injected, because this source has deliberately nonbootable fixture bytes.
+p_disk=$disk p_top=$top p_esp=$esp
+seed_disk S
+umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
+export NS_ORIGIN; NS_ORIGIN=$(stat -Lc %i /proc/self/ns/mnt)
+cat >"$work/managed-check.mjs" <<'JS'
+import assert from 'node:assert/strict'
+import { readdir } from 'node:fs/promises'
+const [repo, donor, top, esp, slot, target, store] = process.argv.slice(2)
+const { observeDisk, seedParts } = await import(`${repo}/files/seedctl/disk.ts`)
+const { mounts } = await import(`${repo}/files/seedctl/devices.ts`)
+const { mountedPart, verifyV1, storedEvidence } = await import(`${repo}/files/seedctl/target-status.ts`)
+const { previewManaged, provisionManaged } = await import(`${repo}/files/seedctl/managed.ts`)
+const d = await observeDisk(donor), parts = seedParts(d)
+const t = await mountedPart(top, parts.root, 'btrfs'), e = await mountedPart(esp, parts.esp, 'vfat')
+const v = await verifyV1(t, e, d, await storedEvidence(t, ['.seedctl-first-install'], 'receipt.json'))
+const observer = async () => ({ disk: d, root: { ...t, root: `/${slot}` }, fs: parts.root.uuid.toLowerCase(), id: v.slot.id,
+  entry: 'fixture.conf', kernel: '7.1.0-fixture', esp: parts.esp.partuuid.toLowerCase() })
+const before = await mounts(), temp = (await readdir('/run')).filter(n => n.startsWith('seedctl-mount-')).sort()
+const ns = process.env.NS_ORIGIN
+const run = async () => previewManaged(ns, { action: 'inspect', disk: target, store, tag: 'managed', generation: '20261120' }, observer)
+const a = await run(), b = await run()
+assert.ok(a.mountsReleased && b.mountsReleased && a.saved.intent.method === 'live')
+assert.equal(a.saved.id, b.saved.id)
+assert.notEqual(a.plan.target.rootMount.path, b.plan.target.rootMount.path)
+assert.deepEqual(await mounts(), before)
+const applied = await provisionManaged(ns, { id: a.saved.id, confirm: a.saved.intent.target.gpt, store }, observer)
+assert.equal(applied.planId, a.saved.id)
+assert.ok(applied.mountsReleased && applied.current.pin === 'fixture.conf' && applied.bootTest === 'not run')
+assert.deepEqual(await mounts(), before)
+assert.deepEqual((await readdir('/run')).filter(n => n.startsWith('seedctl-mount-')).sort(), temp)
+console.log(JSON.stringify({ preview: a, reappliedPreview: b, applied }, null, 2))
+JS
+unshare --mount --propagation private "$node" "$work/managed-check.mjs" "$repo" "$p_disk" "$p_top" "$p_esp" "${slot#"$p_top"/}" "$disk" "$store" >"$work/managed.json"
+disk=$p_disk top=$p_top esp=$p_esp
 
 # A compatible real caller uses the new arm spelling, while its existing
 # adoption, incremental transport, config policy and no-flip stay separate.

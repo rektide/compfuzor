@@ -64,6 +64,8 @@ filesystem identities, and empty ID-5/vfat readback. It makes no bootable OS.
   Source registry checks [the v1 binding](/files/seedctl/discover.ts) using
   the actual running slot, EFI selected entry and ESP PARTUUID. Only verified
   relative receipt hints are followed; the historical source pathname is ignored.
+  [Managed operations](/files/seedctl/managed.ts) share preview, saved rebind
+  and teardown; the worker only dispatches and formats their reports.
 - [Readback](/files/seedctl/target-status.ts): `blsState`, `storedEvidence`,
   `verifyV1`, and `listVolumes` are observational. Pending/failure are not a
   recovery decision. E must introduce intentional stops and a sole paired
@@ -71,13 +73,15 @@ filesystem identities, and empty ID-5/vfat readback. It makes no bootable OS.
 
 ## Evidence and limits
 
-- Native mounted fixture: `.test-agent/seedctl-planning/native-final.log`,
-  `.test-agent/seedctl-primitives/native.3WFB17/`. Same saved digest after real detach/reattach
+- Native mounted fixture: `.test-agent/seedctl-planning/native-managed-final.log`,
+  `.test-agent/seedctl-primitives/native.6AcnGF/`. Same saved digest after real detach/reattach
   at a different loop number, mount IDs and paths; copied backing file, duplicate
   GPT, digest/permission errors, changed kernel/initrd, busy target, lock and
   dirty destination all refused. Offline readback distinguishes ready/selected
   and a drifted pin. A second actual receive of the same stream UUID blocks
-  retained-parent resolution. Fixture boot files are nonbootable.
+  retained-parent resolution. `managed.json` exercises the final shared managed
+  operations through both selectors with actual mounts and an injected running
+  pair descriptor (the small fixture boot files are nonbootable).
 - Native layout and access: `.test-agent/seedctl-planning/access.KsgK5X/`.
   Fixed argv verified by a shim before native execution; a failed invocation
   consumes the draft without success; a real 16 GiB sparse image ends with four
@@ -85,6 +89,16 @@ filesystem identities, and empty ID-5/vfat readback. It makes no bootable OS.
   even though the partition UUIDs match. Injected errors after each of the four
   RO/RW mount syscalls and SIGTERM after the second restored the private mount
   table and temporary paths.
+- OVMF/TCG scratch clones: `.test-agent/seedctl-planning/ovmf.6OBtTU/serial.log`
+  records `SEED_D_GUEST_PASS`. A actually booted via UEFI; the installed
+  wrapper discovered it, saved and showed a live plan with no leaked mounts,
+  then applied that plan to a blank NVMe-backed B and released its views. The
+  full stream was **436,816,465 bytes**. `B-after.json` independently rechecks
+  B's read-only selectors (root ID **257**, `debian-7.3.4+deb14-amd64.conf`),
+  closure and v1 evidence. B was **not** booted. Earlier USB→USB TCG attempts
+  timed out during the receive; preserve their logs separately from this pass.
+  The scratch source had a fresh root-owned snapshot; the historical test
+  retained tree's user-owned root is now refused before the destination claim.
 - `pnpm check:type`, 20 Node tests, syntax checks for the two playbooks, shell
   syntax, and `rkt check --okf` passed. Native receipts and command traces are
   local scratch, not shipped binaries or fixtures.
