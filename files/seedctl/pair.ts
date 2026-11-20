@@ -129,6 +129,15 @@ export function switchPosition(direction: 'forward' | 'rollback', root: number, 
 }
 
 const updateEntry = (p: Endpoint, candidate: string) => stagingNames(p.boot.id, candidate).entry
+const switchTemp = (p: SwitchIntent) => `loader/.seedctl-switch-${p.after.attempt}.tmp`
+async function readSwitchTemp(esp: string, p: SwitchIntent): Promise<Endpoint | null> {
+  const tmp = switchTemp(p)
+  if (!await exists(join(esp, tmp))) return null
+  for (const endpoint of [p.after.bridge.binding.old, p.after.bridge.binding.next]) {
+    if (await checkArtifact(esp, fileText(tmp, pinText(endpoint))).then(() => true, () => false)) return endpoint
+  }
+  throw new Error('third/unrecognized staged pin bytes; no writes permitted')
+}
 export async function inspectEndpoint(top: string, esp: string, p: Endpoint, arch: Arch, inert?: string): Promise<EndpointReadback> {
   const [base, flavor, slotArch, name] = p.slotPath.split('/')
   if (base !== 'root' || slotArch !== arch || p.slotPath !== schemePath('root', flavor, arch, name) ||
@@ -175,7 +184,7 @@ export async function inspectSwitch(top: string, esp: string, p: SwitchIntent, e
   const b = p.after.bridge.binding
   if (!sameData(b.target, epoch) || p.after.selected !== (p.direction === 'forward' ? 'next' : 'old') || p.publishEntry && p.direction !== 'forward') throw new Error('switch direction or media differs')
   const actual = await observeSwitch(top, esp, p)
-  await Promise.all([inspectEndpoint(top, esp, b.old, b.arch), inspectEndpoint(top, esp, b.next, b.arch, actual.entry ? undefined : actual.inert),
+  await Promise.all([readSwitchTemp(esp, p), inspectEndpoint(top, esp, b.old, b.arch), inspectEndpoint(top, esp, b.next, b.arch, actual.entry ? undefined : actual.inert),
     ...p.after.fallbacks.map(f => inspectEndpoint(top, esp, f, b.arch))])
   return actual
 }
@@ -400,7 +409,7 @@ async function switchPair(s: Session, journal: PairJournal, request: SwitchReque
   }
   await requireBridge()
   const dir = await statePath(top, pairDir), fd = await open(dir, dirFlags)
-  const leaf = `restore-${p.after.attempt}`, tmp = `loader/.seedctl-switch-${p.after.attempt}.tmp`
+  const leaf = `restore-${p.after.attempt}`, tmp = switchTemp(p)
   try {
     const check = async () => {
       await rebind(); await statePath(top, pairDir); await directoryIdentity(fd, dir, t.rootMount.id)
@@ -420,11 +429,7 @@ async function switchPair(s: Session, journal: PairJournal, request: SwitchReque
       if (replace) await rename(join(dir, temp), join(dir, `${name}.json`))
       else await move(dir, temp, `${name}.json`)
     }
-    const verifyTemp = async () => {
-      if (!await exists(join(esp, tmp))) return null
-      for (const endpoint of [old, next]) if (await checkArtifact(esp, fileText(tmp, pinText(endpoint))).then(() => true, () => false)) return endpoint
-      throw new Error('third/unrecognized staged pin bytes; no writes permitted')
-    }
+    const verifyTemp = () => readSwitchTemp(esp, p)
     const pendingPin = await verifyTemp()
     const pinChange = p.direction === 'forward' ? actual.terminal : 1
     const needsPin = restoring ? position() >= pinChange : position() < pinChange
