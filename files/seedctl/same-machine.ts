@@ -1,10 +1,9 @@
 /** A narrow offline device policy. No first-boot arm, and no secret material in evidence. */
 import { spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, open, readdir, readlink, rename, symlink, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { writeNew } from './boot.ts'
 import { commandEnv } from './devices.ts'
 import { dirFlags, directoryIdentity, fdMount, fdPath, leafStat, sameLeaf, withOfflineRoot } from './offline.ts'
@@ -28,7 +27,7 @@ const invalid = (p: string, why = 'unsupported type, ownership, permissions or s
 
 async function tree<T>(root: string, write: boolean, use: (api: {
   names: (rel: string) => Promise<string[]>; get: (rel: string) => Promise<Leaf>; set: (rel: string, leaf: Leaf) => Promise<void>;
-}) => Promise<T>): Promise<T> {
+}) => Promise<T>, allowLiveReadOnlyAlias = false): Promise<T> {
   return withOfflineRoot(root, write, true, async t => {
     const inDir = async <V>(rel: string, create: boolean, run: (p: string) => Promise<V>): Promise<V | null> => {
       const parts = rel === '.' ? [] : rel.split('/')
@@ -42,7 +41,9 @@ async function tree<T>(root: string, write: boolean, use: (api: {
       const fd = await open(path, dirFlags)
       try {
         const st = await directoryIdentity(fd, path, t.mountId)
-        if (st.uid !== 0n || st.gid !== 0n || st.dev !== t.dev || (st.mode & 0o022n)) throw invalid(rel)
+        // The incoming journal root can be a distribution-created setgid
+        // systemd-journal directory. We only list it and never copy from it.
+        if (st.uid !== 0n || (st.gid !== 0n && rel !== 'var/log/journal') || st.dev !== t.dev || (st.mode & 0o022n)) throw invalid(rel)
         return await run(fdPath(fd))
       } finally { await fd.close() }
     }
@@ -52,13 +53,14 @@ async function tree<T>(root: string, write: boolean, use: (api: {
       const st = await leafStat(path)
       if (!st) return null
       if (st.dev !== t.dev || st.uid !== 0n || st.gid !== 0n || st.nlink !== 1n) throw invalid(rel)
-      if (st.isSymbolicLink() && rel === alias) {
+      if (st.isSymbolicLink() && (rel === alias || rel === 'etc/default/locale')) {
         const link = await readlink(path)
-        if (link !== '/etc/machine-id' && link !== '../../../etc/machine-id') throw invalid(rel, 'unsupported D-Bus alias')
+        const allowed = rel === alias ? ['/etc/machine-id', '../../../etc/machine-id'] : ['/etc/locale.conf', '../locale.conf']
+        if (!allowed.includes(link)) throw invalid(rel, 'unsupported alias')
         return { link }
       }
-      if (!st.isFile() || st.mode & 0o7022n || !(st.mode & 0o400n) || st.size < 1n || st.size > 256n * 1024n ||
-          (privateFile(rel) && (st.mode & 0o077n))) throw invalid(rel)
+      if (!st.isFile() || st.mode & 0o7022n || !(st.mode & 0o400n) || st.size > 256n * 1024n ||
+          (privateFile(rel) && (st.mode & 0o077n || !st.size))) throw invalid(rel)
       const fd = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
       try {
         if (!sameLeaf(st, await fd.stat({ bigint: true })) || await fdMount(fd) !== t.mountId) throw invalid(rel, 'file changed')
@@ -86,10 +88,10 @@ async function tree<T>(root: string, write: boolean, use: (api: {
       })
     }
     return use({ names, get, set })
-  })
+  }, allowLiveReadOnlyAlias)
 }
 
-async function capture(root: string, image = false): Promise<Map<string, Leaf>> {
+async function capture(root: string, image = false, allowLiveReadOnlyAlias = false): Promise<Map<string, Leaf>> {
   return tree(root, false, async ({ get, names }) => {
     const paths = [...fixed]
     for (const rel of disallowedNetwork) if ((await names(rel)).length) throw invalid(rel, 'network layout not supported')
@@ -123,11 +125,11 @@ async function capture(root: string, image = false): Promise<Map<string, Leaf>> 
       throw invalid('var', 'incoming image must not carry random seed or persistent journals')
     }
     return found
-  })
+  }, allowLiveReadOnlyAlias)
 }
 
-export async function verifySameMachine(current: string, next: string): Promise<void> {
-  const [from, to] = await Promise.all([capture(current), capture(next)])
+export async function verifySameMachine(current: string, next: string, probeReadOnly = false): Promise<void> {
+  const [from, to] = await Promise.all([capture(current), capture(next, false, probeReadOnly)])
   for (const path of new Set([...from.keys(), ...to.keys()])) {
     const a = from.get(path) ?? null, b = to.get(path) ?? null
     const same = !a || !b ? a === b : 'link' in a ? 'link' in b && a.link === b.link : 'bytes' in b && a.mode === b.mode && a.bytes.equals(b.bytes)
@@ -144,6 +146,10 @@ export async function preserveMachine(current: string, next: string, rebind: () 
   await verifySameMachine(current, next)
 }
 
+export async function preflightMachine(current: string, source: string): Promise<void> {
+  await Promise.all([capture(current), capture(source, true)])
+}
+
 /** Boot-sensitive mutable projection; device values are compared privately, not hashed into the receipt. */
 export async function bridgeProjection(root: string): Promise<string> {
   const exclude = [...fixed, 'etc/ssh/ssh_host_*', 'etc/systemd/network', 'etc/network/interfaces.d', 'etc/NetworkManager/system-connections',
@@ -154,7 +160,7 @@ export async function bridgeProjection(root: string): Promise<string> {
   // merely by reading or copying. Names and archive order are deterministic.
   const child = spawn('tar', ['--create', '--file=-', '--sort=name', '--one-file-system', '--numeric-owner', '--mtime=@0',
     '--format=pax', '--pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime', '--acls', '--xattrs', '--xattrs-include=*',
-    ...exclude.map(p => `--exclude=${p}`), '-C', root, '--', ...paths], { env: commandEnv, stdio: ['ignore', 'pipe', 'ignore'] })
+    ...exclude.map(p => `--exclude=${p}`), '-C', root, '--', ...paths], { env: { ...commandEnv, TAR_OPTIONS: undefined, POSIXLY_CORRECT: undefined }, stdio: ['ignore', 'pipe', 'ignore'] })
   const exit = new Promise<number | null>((ok, fail) => { child.once('error', fail); child.once('close', ok) })
   const hash = createHash('sha256')
   await Promise.all([(async () => { for await (const b of child.stdout) hash.update(b) })(), exit.then(code => {

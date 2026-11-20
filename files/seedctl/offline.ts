@@ -89,13 +89,14 @@ async function btrfsPolicy(root: string, mountPath: string, mountReadOnly: boole
 export async function withOfflineRoot<T>(root: string, write: boolean, checkBtrfs: boolean, use: (tree: {
   root: FileHandle; etc: FileHandle; varDir: FileHandle; mountId: string; mountReadOnly: boolean;
   subvolumeReadOnly: boolean | null; dev: bigint; check: () => Promise<void>;
-}) => Promise<T>): Promise<T> {
+}) => Promise<T>, allowLiveReadOnlyAlias = false): Promise<T> {
   if (!isAbsolute(root) || resolve(root) !== root || root === '/') {
     throw new Error('--root must be a canonical absolute path to an offline system, not /')
   }
   if (await realpath(root) !== root) throw new Error('--root must not traverse symlinks or use a path alias')
   const mount = await offlineMount(root)
   const readOnly = (m: typeof mount) => !m.options.includes('rw') || !m.superOptions.includes('rw')
+  if (allowLiveReadOnlyAlias && (write || !mount.options.includes('ro'))) throw new Error('live alias observation requires a read-only mount view')
   if (write && readOnly(mount)) throw new Error(`target mount is read-only: ${root}`)
   const dirs: FileHandle[] = []
   try {
@@ -104,7 +105,7 @@ export async function withOfflineRoot<T>(root: string, write: boolean, checkBtrf
     const rootStat = await directoryIdentity(rootDir, root, mount.id)
     const live = await Promise.all(['/', '/etc', '/var'].map(path => stat(path, { bigint: true })))
     const rejectLive = (s: BigIntStats) => {
-      if (live.some(l => sameInode(s, l))) throw new Error('--root or its /etc or /var aliases the live system')
+      if (!allowLiveReadOnlyAlias && live.some(l => sameInode(s, l))) throw new Error('--root or its /etc or /var aliases the live system')
     }
     rejectLive(rootStat)
     const subvolumeReadOnly = checkBtrfs && mount.fs === 'btrfs' ? await btrfsPolicy(root, mount.path, readOnly(mount)) : null
@@ -117,7 +118,7 @@ export async function withOfflineRoot<T>(root: string, write: boolean, checkBtrf
         directoryIdentity(etc, `${root}/etc`, mount.id), directoryIdentity(varDir, `${root}/var`, mount.id),
         leafStat(`${fdPath(etc)}/passwd`),
       ])
-      if (current.id !== mount.id || (write && readOnly(current))) throw new Error('target mount changed or is now read-only')
+      if (current.id !== mount.id || (write && readOnly(current)) || (allowLiveReadOnlyAlias && !current.options.includes('ro'))) throw new Error('target mount identity or required permissions changed')
       for (const s of [r, e, v]) rejectLive(s)
       if (e.dev !== r.dev || v.dev !== r.dev || !passwd?.isFile() ||
           (checkBtrfs && current.fs === 'btrfs' && [e, v].some(s => s.ino === 256n || s.ino === 2n))) {

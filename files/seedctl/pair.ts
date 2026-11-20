@@ -341,7 +341,7 @@ export async function writePair(s: Session, request: { activate: PairIntent } | 
   } finally { await fd.close() }
 }
 
-export async function selectedEndpoint(s: Session, journal = undefined as PairJournal | undefined): Promise<{ selected: Endpoint; retained: Endpoint[]; before: Outcome | PairCurrent }> {
+export async function selectedEndpoint(s: Session, journal?: PairJournal): Promise<{ selected: Endpoint; retained: Endpoint[]; before: Outcome | PairCurrent }> {
   const { rootMount, espMount } = s.target
   const j = journal ?? await pairJournal(rootMount)
   if (j.pending || j.switching || !(j.active || j.current)) throw new Error('same-machine update requires an unambiguous seedctl current pair; inspect pending first')
@@ -410,11 +410,15 @@ async function switchPair(s: Session, journal: PairJournal, request: SwitchReque
       await check(); await fault?.(`before-${name}`); await effect(); await fault?.(`after-${name}`); await flush(path); await fault?.(`after-${name}-flush`)
       actual = { ...actual, position: nextPosition }; await check()
     }
+    const move = async (root: string, from: string, to: string) => {
+      await heldCommand(s.lock, 'mv', ['-T', '--no-clobber', '--', join(root, from), join(root, to)])
+      if (await exists(join(root, from))) throw new Error(`refusing to overwrite existing path: ${join(root, to)}`)
+    }
     const record = async (name: string, value: unknown, replace = false) => {
       const temp = `.record-${randomUUID()}.tmp`
       await writeRecord(join(dir, temp), value)
       if (replace) await rename(join(dir, temp), join(dir, `${name}.json`))
-      else await publishNew(dir, temp, `${name}.json`)
+      else await move(dir, temp, `${name}.json`)
     }
     const verifyTemp = async () => {
       if (!await exists(join(esp, tmp))) return null
@@ -438,7 +442,7 @@ async function switchPair(s: Session, journal: PairJournal, request: SwitchReque
       }, n)
     }
     const root = (ep: Endpoint, n: number) => step('root', top, () => heldCommand(s.lock, 'btrfs', ['subvolume', 'set-default', String(ep.slot.id), top]), n)
-    const entry = (reverse: boolean, n: number) => step('entry', esp, () => publishNew(esp, reverse ? next.boot.entry.path : actual.inert,
+    const entry = (reverse: boolean, n: number) => step('entry', esp, () => move(esp, reverse ? next.boot.entry.path : actual.inert,
       reverse ? actual.inert : next.boot.entry.path), n)
     const last = actual.terminal
     if (p.direction === 'forward') {

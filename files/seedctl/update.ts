@@ -8,14 +8,14 @@ import { checkArtifact, exists, inspectBundle, inspectPreparedBoot, manifest, st
 import { command, type Mount } from './devices.ts'
 import { observeDisk, seedParts } from './disk.ts'
 import { bridgeBinding, bridgePolicy, bridgeReceipt, currentEndpoint, diskEpoch, firstEndpoint, inspectBridge, inspectCurrent, inspectEndpoint, inspectSwitch,
-  media, pairJournal, pairView, pairVolume, previousEndpoint, selectedEndpoint, stableVolume, statePath, targetEpoch, updateReady, verifyBridgeReceipt,
+  media, pairJournal, pairVolume, previousEndpoint, selectedEndpoint, stableVolume, statePath, targetEpoch, updateReady, verifyBridgeReceipt,
   withPairTarget, writePair, type BridgeReceipt, type Endpoint, type EndpointReadback, type Epoch, type Handles, type PairJournal, type PairReadback,
   type PairVolume, type Session, type SwitchReadback, type SwitchResult, type UpdateReady } from './pair.ts'
 import { integer, literal, nullable, record, relativePath, text, u64, uuid, type Schema } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
 import { checkUniqueParent, executeReplication, inspectReplication } from './replicate.ts'
 import { configureSlot, fstabFor, verifyConfig } from './seed-profile.ts'
-import { bridgeProjection, preserveMachine, sameMachine, verifySameMachine } from './same-machine.ts'
+import { bridgeProjection, preflightMachine, preserveMachine, sameMachine, verifySameMachine } from './same-machine.ts'
 import { canonical, defaultRoot, flush, installMountedSlot, readRecord, seedVolume, slotName, writeRecord } from './slots.ts'
 import { planUpdateEsp, stageUpdateEsp, switchBudget, type EspBudget } from './update-esp.ts'
 
@@ -86,8 +86,9 @@ export async function prepareUpdate(o: Mutation & { boot: string; entry: string;
     const boot = await canonical(o.boot)
     const bundle = await inspectBundle(source, boot, o.entry, s.arch)
     if (!sameData(manifest(await inspectBundle(source, esp, selected.boot.id, s.arch)), selected.boot)) throw new Error('incoming image drops or changes required old kernel/loader bytes')
-    const initial = await planUpdateEsp(esp, bundle, inert)
-    await verifyConfig(oldRoot, fstabFor(t), 'same-machine')
+  const initial = await planUpdateEsp(esp, bundle, inert)
+  await verifyConfig(oldRoot, fstabFor(t), 'same-machine')
+  await preflightMachine(oldRoot, source)
     const dir = await statePath(top.path, [...updates, id], true)
     const [, flavor] = selected.slotPath.split('/')
     await writeRecord(join(dir, 'intent.json'), { candidate: id, target: epoch, profile: sameMachine, source: tip.path, old: selected,
@@ -158,10 +159,10 @@ export async function probeBridge(o: Omit<Handles, 'disk'> & { candidate: string
   if (!sameData(diskEpoch(r.disk), b.target) || p.arch !== b.arch || j.pending || j.switching || !sameData(selected, old) ||
       r.id !== next.slot.id || r.root.root !== `/${next.slotPath}` || r.entry !== old.boot.id || r.kernel !== old.boot.kernel ||
       (await blsState(esp.path)).pin !== old.boot.id || await defaultRoot(top.path) !== next.slot.id) throw new Error('guest did not boot the required old-entry/new-root bridge')
-  const [_, slot] = await Promise.all([inspectEndpoint(top.path, esp.path, old, p.arch),
+  const [, slot] = await Promise.all([inspectEndpoint(top.path, esp.path, old, p.arch),
     inspectEndpoint(top.path, esp.path, next, p.arch, stagingNames(next.boot.id, b.candidate).entry)])
   await inspectBridge(top.path, esp.path, b)
-  await verifySameMachine(join(top.path, old.slotPath), join(top.path, next.slotPath))
+  await verifySameMachine(join(top.path, old.slotPath), join(top.path, next.slotPath), true)
   const proof = bridgeReceipt({ version: 1, kind: 'seed-bridge-boot', binding: b, run: o.run, checkedAt: new Date().toISOString(),
     observed: { kernel: r.kernel, entry: r.entry, rootId: r.id, slotUuid: slot.slot.uuid, deviceConfig: 'matched', boot: 'pass' } })
   verifyBridgeReceipt(proof, b)
@@ -216,7 +217,13 @@ export async function updateStatus(top: Mount, esp: Mount | null, epoch: Epoch, 
   keep.push({ reason: 'pair journal, control files, pin, canonical loaders and unclassified data are never pruned', btrfs: ['.seedctl'], esp: ['loader/loader.conf', 'loader/entries.srel', 'EFI/BOOT', 'EFI/systemd'] })
   const selected = active && esp && !j.switching ? await observe('current pair', () => inspectCurrent(top.path, esp.path, active, epoch)) : null
   const previous = active && esp && !j.switching ? await observe('previous closure', () => inspectEndpoint(top.path, esp.path, previousEndpoint(active), active.bridge.binding.arch)) : null
-  const pending = j.switching && esp ? await observe('pending switch', () => inspectSwitch(top.path, esp.path, j.switching!, epoch)) : null
+  const pending = j.switching && esp ? await observe('pending switch', async () => {
+    const p = await inspectSwitch(top.path, esp.path, j.switching!, epoch)
+    if (j.active?.attempt === j.switching!.after.attempt && p.position !== p.terminal || j.switchRestored && p.position !== 0) {
+      throw new Error('durable terminal decision disagrees with observed selectors')
+    }
+    return p
+  }) : null
   const budget = esp && await observe('ESP reserve', () => switchBudget(esp.path, [], 0, false))
   return { selected, previous, pending, tip, candidates, keep, budget, notes, boot: 'not assessed by offline status' }
 }
