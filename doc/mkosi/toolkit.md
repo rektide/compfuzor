@@ -240,7 +240,10 @@ read-write at a separate path, even though configure only inspects it. Pass
 the reviewed whole disk, preferably by its stable `/dev/disk/by-id/` alias.
 No other mounts, active swap or holders on that disk; no legacy v1 install
 state. The slot must be unchanged since the standalone install, with the
-recorded local RO parent at the recorded relative path.
+recorded local RO parent at the recorded relative path. The freshness check
+uses the Btrfs generation, so even access-time updates can look like edits.
+Use a `noatime` top-level mount if you need to browse the fresh slot before
+configuring it.
 
 ```sh
 sudo seedctl slot configure --disk "$DEST_DEVICE" --top "$DEST_TOP" \
