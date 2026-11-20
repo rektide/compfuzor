@@ -81,8 +81,8 @@ export async function preflightConfig(slot: string, write = true): Promise<void>
   }, write)
 }
 
-export async function configureSlot(slot: string, fstab: string, attempt: string, rebind: Check): Promise<void> {
-  await preflightConfig(slot)
+export async function configureSlot(slot: string, fstab: string, attempt: string, rebind: Check, mode: 'first-install' | 'same-machine' = 'first-install'): Promise<void> {
+  if (mode === 'first-install') await preflightConfig(slot)
   await configTree(slot, async tree => {
     const check = async () => { await rebind(); await tree.check() }
     await check()
@@ -108,16 +108,18 @@ export async function configureSlot(slot: string, fstab: string, attempt: string
     if (tree.fstab ? !now || !sameLeaf(tree.fstab, now) : now) throw new Error('/etc/fstab changed after preflight')
     await rename(temporary, dest)
     await check()
-    const armed = await identity('arm', slot)
-    if (armed.error) throw new Error(`identity ${armed.status} at ${JSON.stringify(armed.error.path)}: ${armed.error.message}; removed ${JSON.stringify(armed.removed)}`)
+    if (mode === 'first-install') {
+      const armed = await identity('arm', slot)
+      if (armed.error) throw new Error(`identity ${armed.status} at ${JSON.stringify(armed.error.path)}: ${armed.error.message}; removed ${JSON.stringify(armed.removed)}`)
+    }
   })
   await rebind()
   await flush(slot)
-  await verifyConfig(slot, fstab)
+  await verifyConfig(slot, fstab, mode)
   await rebind()
 }
 
-export async function verifyConfig(slot: string, fstab: string): Promise<void> {
+export async function verifyConfig(slot: string, fstab: string, mode: 'first-install' | 'same-machine' = 'first-install'): Promise<void> {
   await configTree(slot, async tree => {
     if (!tree.units || !tree.fstab || tree.fstab.size !== BigInt(Buffer.byteLength(fstab)) || !(await leafStat(`${tree.root}/efi`))) {
       throw new Error('prepared slot configuration is missing /efi, fstab or policy mask')
@@ -127,7 +129,7 @@ export async function verifyConfig(slot: string, fstab: string): Promise<void> {
       if (!sameLeaf(tree.fstab, await fd.stat({ bigint: true })) || await fd.readFile('utf8') !== fstab ||
           await readlink(`${fdPath(tree.units)}/${healer.split('/').at(-1)}`) !== '/dev/null') throw new Error('prepared slot configuration does not match the first-install policy')
     } finally { await fd.close() }
-    await verifyIdentity(slot)
+    if (mode === 'first-install') await verifyIdentity(slot)
     await tree.check()
   }, false)
 }
