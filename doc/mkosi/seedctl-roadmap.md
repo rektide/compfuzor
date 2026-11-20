@@ -22,12 +22,12 @@ sources:
 
 # Next delivery milestones for seedctl
 
-**Next: review a deployment once and return to it later.** Start with offline target status and saved plans against explicit mounts. Disk discovery and managed mounts can then shorten the booted-USB workflow without changing what the operator reviewed. [Preparing a slot without activating it](/doc/mkosi/toolkit.md#prepare-a-slot-without-selecting-it) is implemented; the [build report](/doc/mkosi/seedctl-built.md) records the disposable-disk checks.
+**Next: select a prepared pair, recover an interrupted selection, and boot B alone.** [Saved deployment plans and scoped disk access](/design/seedctl/planning0.gpt62sol.md) now work from a booted seed. A guest has installed to B using a saved plan; its selectors were read back offline. Independent boot and deliberate continuation of that same plan are the next gate.
 
 | Order | Deliverable | Ready when… |
 | --- | --- | --- |
 | 1. Prepare a candidate — implemented | Shared slot installation with `repart`; separate commands for population, device configuration and staging the hashed boot files. | Verified on disposable disks: tagged writable child of the retained receive, matching staged files, unchanged default and pin. Existing repart copy/reflink consumers still work. |
-| 2. Review once and return later | Show offline target status; save and display a deployment plan bound to the target disk, source stream, tag and boot files. Then add scoped mount ownership and discovery of the booted seed's retained parent and ESP. | Unplug/replug and a different mountpoint still allow the same plan to be checked. A different disk, changed kernel bytes, ambiguous parent or busy mount blocks apply and explains why. No mounts are held while the operator considers the plan. |
+| 2. Review once and return later — implemented | Offline target status, saved deployment plans, disk discovery and scoped mounts. | Detach/reattach at a different loop number and mountpoint preserved plan identity. A copied backing file, changed kernel, ambiguous parent or busy mount blocked apply. Review held no mounts. |
 | 3. Select and verify | Give activation one owner for both selectors, a pending record and an explicit recovery path. Support intentional stops after receive, after preparation, and after selection. | Interrupt on either side of each selector write. Status says what the disk actually selects and whether finishing or restoring is safe. Boot A, provision blank B using the short path, disconnect A, then boot B alone and record its `status --live` plus the guest probe verdict. |
 | 4. Update and roll back an installed machine | Reuse the pair selector for two generations. Declare the identity and target config that an update must preserve, and show the retention keep-set. | Rollback boots the old kernel **and** old slot while the newer RO transport tip remains usable. Loss of an old kernel's required files or insufficient peak ESP space is detected before the switch. |
 
@@ -37,7 +37,7 @@ The [milestone 1 build handoff](/design/seedctl/prepared0.gpt62ast.md) spells ou
 
 The operator chooses a destination, reviews a proposed layout **if erasure is needed**, reviews the source image and destination tag, and applies that reviewed deployment. Disk UUIDs, mountpoints and ESP filenames are facts the tool should carry between steps. An ambiguous source still needs a choice. A seed's portable source is its retained RO snapshot, not its running `/`.
 
-Today `repart format DEVICE --profile seed` and `repart write DRAFT --confirm DEVICE` already separate layout preview and write. The **proposed** `seedctl inspect --disk DEVICE --from live --tag workshop --save-plan` would do the discovery and return an install plan ID. `seedctl provision --plan ID --confirm GPT-UUID` would revalidate and apply it after reacquiring mounts. Formatting stays a separate, explicitly reviewed operation. See [Astra's design](/design/seedctl/primitives0.gpt62ast.md) for the plan schema, mount lifetime, and compatibility obligations.
+`seedctl inspect --disk DEVICE --from live --tag workshop --save-plan` discovers the source and returns an install plan ID. `seedctl provision --plan ID --confirm GPT-UUID` reacquires mounts, revalidates and applies it. Formatting has its own `seedctl layout plan` and `layout apply`, with a different plan kind and confirmation. See the [operator guide](/doc/mkosi/toolkit.md#save-a-deployment-and-apply-it-later) for both workflows.
 
 ### What can graduate together
 

@@ -42,6 +42,8 @@ The [first-install procedure](/doc/mkosi/toolkit.md#first-install-from-a-booted-
 
 ### Evidence and deployment status
 
+**Saved-plan deployment:** A mounted deployment plan retained its ID across detach/reattach of the same backing disk at a new device number and mountpoint. A second, booted-guest test used `inspect --from live` on A and applied the saved plan to blank B; independent offline readback verified B's root ID 257, entry and closure. This run did not boot B. The [planning handoff](/design/seedctl/planning0.gpt62sol.md#evidence-and-limits) records both runs, layout checks, and the SIGTERM and mount-failure teardown tests.
+
 For the prepared-slot implementation (`8fad516c`, `b4279e04`), Sol's disposable native fixtures (`b10e4567`) exercised both a bare Btrfs tree and a real receive on a seed GPT layout. After remounting at different paths, the staged candidate's `ready.json` still reported default root ID **5**, **no pin**, and **no published entries**. All eight staged ESP file hashes were checked. Killing configure after edits left intent without completion; failing the ESP flush left staged files without a ready record. Both blocked replay. A separate blank-target run produced the v1 selected receipt. Local evidence: `.test-agent/seedctl-primitives/native.HrfJdL/`. Payloads were nonbootable; these runs did not exercise firmware or refresh a USB.
 
 Earlier identity and replication extraction:
