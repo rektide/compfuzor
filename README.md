@@ -4,8 +4,10 @@ title: Compfuzor Toolkit
 description: Toolkit entry point and reading map for host-configuration playbooks and subsystems.
 resource: /README.md
 status: active
-modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-13}
+modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-21}
 sources:
+  - resource: opencode://ses_e0495c131ffezjN6HrC1pdGN6K
+    title: Add the standalone LAN-only caching CoreDNS deploy and verification guide
   - resource: opencode://ses_e29ea7a8bffeXbpW67JklWns6i
     title: Add Surface userspace source-package builds and CONFIG patch offers for debplus to the hardware reading map
   - resource: opencode://ses_e2eb0b352ffeh5g3ypwt7l0PC1
@@ -28,6 +30,12 @@ Compile-and-apply system for host configuration. Users declare intent in
 playbooks (`.pb`); compfuzor compiles that intent into subsystem state,
 synthesizes shared artifacts, then applies the result to repositories,
 filesystems, services, packages, and kernel state.
+
+## Networking
+
+- [LAN-only caching CoreDNS](/doc/coredns-lan/README.md): a dedicated IPv4
+  listener, scoped private zone, and DNS-over-TLS forwarding without replacing
+  the host resolver or cluster DNS.
 
 ## Desktop ecosystems
 

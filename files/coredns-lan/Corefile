@@ -1,0 +1,53 @@
+# Gate on the source before routing to either authoritative data or the cache.
+(lan_only) {
+    bind {{ LAN_DNS_BIND }}
+    view lan {
+        expr incidr(client_ip(), '{{ LAN_DNS_CIDR }}')
+    }
+}
+
+{{ LAN_DNS_ZONE }}:53 {
+    import lan_only
+    errors
+    # Restrict synthesis to one DNS hostname label: no deep names, and no
+    # underscore service labels. Avoid an RFC 4592 wildcard in the zone file.
+    template IN A {
+        match "^{{ _dns_label }}[.]{{ LAN_DNS_ZONE | replace('.', '[.]') }}[.]$"
+        answer "{{ '{{ .Name }}' }} 60 IN A {{ LAN_DNS_TARGET }}"
+        fallthrough
+    }
+    # The same owner exists for other RR types, but only A is synthesized.
+    template IN ANY {
+        match "^{{ _dns_label }}[.]{{ LAN_DNS_ZONE | replace('.', '[.]') }}[.]$"
+        authority "{{ LAN_DNS_ZONE }}. 60 IN SOA {{ LAN_DNS_NS }}. hostmaster.{{ LAN_DNS_ZONE }}. 1 3600 600 86400 60"
+        fallthrough
+    }
+    # Authoritative SOA/NS at the apex and scoped negative answers; no forward.
+    file {{ _dns_conf }}/private.zone {
+        reload 0
+    }
+}
+
+.:53 {
+    import lan_only
+    errors
+    cache {
+        success 9984 3600 0
+        denial  9984 300 0
+        servfail 0
+    }
+    loop
+    forward . {{ LAN_DNS_UPSTREAMS | map('regex_replace', '^', 'tls://') | join(' ') }} {
+        tls_servername {{ LAN_DNS_TLS_NAME }}
+        max_concurrent 256
+    }
+}
+
+# Must be last. ACL alone is insufficient in a cached block because CoreDNS
+# executes cache before acl. This block has neither data nor an upstream.
+.:53 {
+    bind {{ LAN_DNS_BIND }}
+    acl {
+        block
+    }
+}

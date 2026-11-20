@@ -1,0 +1,4 @@
+$ORIGIN {{ LAN_DNS_ZONE }}.
+$TTL 60
+@ IN SOA {{ LAN_DNS_NS }}. hostmaster.{{ LAN_DNS_ZONE }}. (1 3600 600 86400 60)
+@ IN NS {{ LAN_DNS_NS }}.
