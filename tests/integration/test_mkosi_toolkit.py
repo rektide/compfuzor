@@ -62,7 +62,7 @@ def test_shared_include_and_canonical_payloads(rendered):
         assert "mkosi.toolkit" not in (etc / f"mkosi.images/{image}/mkosi.conf").read_text()
     shared = etc / "mkosi.toolkit"
     conf = (shared / "mkosi.conf").read_text()
-    for package in ("btrfs-progs", "systemd-repart", "util-linux", "coreutils", "fdisk", "mount"):
+    for package in ("btrfs-progs", "systemd-repart", "util-linux", "coreutils", "fdisk", "mount", "udev"):
         assert package in conf
     extra = shared / "mkosi.extra"
     assert "systemd-boot-tools" in conf
@@ -72,6 +72,12 @@ def test_shared_include_and_canonical_payloads(rendered):
     kit = rendered[1]
     help_result = run(str(kit / "bin/seedctl"), "status", "--help")
     assert help_result.returncode == 0 and "status --live" in help_result.stdout, help_result.stderr
+    inventory = run(str(kit / "bin/seedctl"), "discover", "--json")
+    assert inventory.returncode == 0, inventory.stderr
+    assert json.loads(inventory.stdout)["live"]["mount"]["path"] == "/"
+    offline = run(str(kit / "bin/seedctl"), "status", "--disk", "/dev/seedctl-nonexistent-fixture", "--json")
+    assert offline.returncode == 0, offline.stderr
+    assert json.loads(offline.stdout)["truth"]["espState"] is None
     clone = rendered[0] / "fixture-clone"
     (clone / "etc").mkdir(parents=True)
     (clone / "var").mkdir()
@@ -92,7 +98,7 @@ def test_shared_include_and_canonical_payloads(rendered):
     assert "--profile seed-first-install" in run(str(kit / "bin/seedctl"), "slot", "configure", "--help").stdout
     assert "firmware-discoverable" in run(str(kit / "bin/seedctl"), "boot", "stage", "--help").stdout
     assert (extra / "opt/repart-main/bin/repart.ts").read_bytes().rstrip() == (ROOT / "files/repart/repart.ts").read_bytes().rstrip()
-    for name in ("slots", "devices", "btrfs", "offline"):
+    for name in ("slots", "devices", "btrfs", "offline", "repart-args"):
         assert (extra / f"opt/repart-main/etc/slot-lib/{name}.ts").read_bytes().rstrip() == (ROOT / f"files/seedctl/{name}.ts").read_bytes().rstrip()
     guest_repart = run("node", str(extra / "opt/repart-main/bin/repart.ts"), "btrfs-install", str(clone), "20261120", "--from", str(clone))
     assert guest_repart.returncode != 0 and "findmnt --json" in guest_repart.stderr
@@ -122,6 +128,7 @@ def test_independent_repart_playbook_installs_importable_slot_library(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     cli = tmp_path / "opt/repart-main/bin/repart"
     assert "btrfs-install" in run(str(cli), "--help").stdout
+    assert (tmp_path / "opt/repart-main/etc/slot-lib/repart-args.ts").is_file()
     fixture = tmp_path / "not-a-mount"
     fixture.mkdir()
     probe = run(str(cli), "btrfs-install", str(fixture), "20261120", "--from", str(fixture))
@@ -146,6 +153,8 @@ def test_rendered_guest_wrappers_dispatch_in_private_namespace(rendered, tmp_pat
     seed = run(*box, wrapper, "slot", "install", "--top", str(tmp_path), "--from", str(tmp_path),
                "--generation", "20260230", "--flavor", "fixture", "--arch", "amd64")
     assert seed.returncode != 0 and "valid YYYYMMDD calendar date" in seed.stderr
+    inv = run(*box, wrapper, "discover", "--json")
+    assert inv.returncode == 0 and isinstance(json.loads(inv.stdout)["disks"], list), inv.stderr
     repart = run(*box, "/opt/repart-main/bin/repart", "btrfs-install", str(tmp_path), "20261120", "--from", str(tmp_path))
     assert repart.returncode != 0 and "findmnt --json" in repart.stderr
 

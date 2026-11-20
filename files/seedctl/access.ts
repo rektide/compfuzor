@@ -19,14 +19,14 @@ export async function runManaged(request: ManagedRequest): Promise<void> {
   const worker = fileURLToPath(new URL('./managed-worker.ts', import.meta.url))
   const child = spawn('unshare', ['--mount', '--propagation', 'private', '--', process.execPath, worker, ns, JSON.stringify(request)],
     { stdio: 'inherit', detached: true })
-  const interrupt = () => child.kill('SIGINT'), term = () => child.kill('SIGTERM')
-  process.on('SIGINT', interrupt); process.on('SIGTERM', term)
+  const interrupt = () => child.kill('SIGINT'), term = () => child.kill('SIGTERM'), hup = () => child.kill('SIGHUP')
+  process.on('SIGINT', interrupt); process.on('SIGTERM', term); process.on('SIGHUP', hup)
   try {
     const outcome = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
       child.once('error', reject); child.once('exit', (code, signal) => resolve({ code, signal }))
     })
     if (outcome.code !== 0) process.exitCode = outcome.code ?? (outcome.signal === 'SIGINT' ? 130 : 1)
-  } finally { process.off('SIGINT', interrupt); process.off('SIGTERM', term) }
+  } finally { process.off('SIGINT', interrupt); process.off('SIGTERM', term); process.off('SIGHUP', hup) }
 }
 
 export async function withDiskLock<T>(disk: Disk, use: () => Promise<T>): Promise<T> {

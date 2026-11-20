@@ -166,12 +166,12 @@ export async function emptySlot(slot: string): Promise<boolean> {
 }
 
 /** The seed lane requires both roots below this top, with no intervening subvolume. */
-export async function seedVolume(top: string, path: string): Promise<LocalVolume> {
+export async function seedVolume(top: string, path: string, requireTrustedRoot = true): Promise<LocalVolume> {
   if (!below(path, top)) throw new Error(`expected subvolume below --top: ${path}`)
   await canonical(path)
   await ordinaryParents(top, relative(top, path).split('/').slice(0, -1))
   const st = await leafStat(path)
-  if (!st || !trusted(st)) throw new Error(`untrusted subvolume root: ${path}`)
+  if (!st || requireTrustedRoot && !trusted(st)) throw new Error(`untrusted subvolume root: ${path}`)
   const volume = await localVolume(path)
   if (await command('btrfs', ['subvolume', 'list', '-o', path])) throw new Error(`nested subvolumes under ${path}`)
   return volume

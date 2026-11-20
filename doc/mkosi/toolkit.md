@@ -6,6 +6,8 @@ resource: /doc/mkosi/toolkit.md
 status: draft
 modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-20}
 sources:
+  - resource: 'opencode://ses_e0511467effecChHYPyVag8ntc'
+    title: Saved seed deployment, read-only status, private access, and layout qualification
   - resource: 'opencode://ses_e053a077dffeQ4PJaPTDmpwgSP'
     title: Implement and qualify the three mounted prepared-slot stops
   - resource: /design/seedctl/prepared0.gpt62ast.md
@@ -85,8 +87,83 @@ The ESP must already be mounted at `/efi` for that probe. Missing evidence
 is `null` in JSON with a diagnostic when a probe fails. Exit zero means the
 report was produced, not that a generation is ready to deploy. Differences
 can be intentional (pending reboot, kernel root override or manual boot).
-Receipt validation, QEMU probe integration and mounted-target inspection
-are next steps; selector equality alone cannot verify the payloads.
+Selector equality alone does not verify the payloads. Offline `status` can
+recheck v1 selected or prepared evidence with both filesystem views; neither
+status command certifies a successful boot rehearsal.
+
+### Save a deployment and apply it later
+
+From a booted seed with a matching v1 receipt, select the destination yourself
+(prefer its `/dev/disk/by-id/` alias). A plan only applies to an already-laid-out,
+empty seed destination. Do not mount or activate swap on it.
+
+```sh
+seedctl discover
+sudo seedctl inspect --disk "$DEST_DEVICE" --from live --tag workshop --save-plan
+# Review the proposed receive, clone policy, boot hashes, selectors, ID and GPT UUID.
+sudo seedctl plan show "$INSTALL_ID"
+# Later, with the same target connected and this seed still running:
+sudo seedctl provision --plan "$INSTALL_ID" --confirm "$DEST_GPT_UUID"
+```
+
+`discover`, `plan show` and `status --disk` never mount anything. `inspect`
+mounts read-only views privately and releases them before returning an ID; no
+process or lock waits for your confirmation. Apply rebinds the stable disk and
+snapshot identities, verifies the entry, kernel, initrds and loaders again,
+checks the blank selectors and layout, then reacquires writable destination
+views. It does not send the running writable `/`. If the source receipt, EFI
+evidence, running/default pair, parent or ESP is missing or ambiguous, use the
+explicit mounted lane. A different chassis disk, copied image, changed bytes,
+wrong target, active use or occupied destination is not accepted.
+
+With the explicit mounts and `args` from the next section:
+
+```sh
+sudo seedctl plan "${args[@]}" --save
+sudo seedctl plan show "$INSTALL_ID"
+sudo seedctl provision --plan "$INSTALL_ID" --confirm "$DEST_GPT_UUID" \
+  --disk "$DEST_DEVICE" --top "$DEST_TOP" --esp "$DEST_ESP" \
+  --source "$SOURCE_SNAPSHOT" --boot "$BOOT_BUNDLE"
+```
+
+The path arguments above are current handles, not the reviewed identity. You
+may supply new exact mountpoints for the same objects. Apply needs destination
+Btrfs mounted with `subvolid=5,compress=zstd:3` and the matching VFAT ESP RW.
+Preview also accepts existing RO views (it does not remount them). The store is
+`/var/lib/seedctl/plans/` on the initiating system, or use `--store ROOT` on each
+saved-plan command. Root must own every ancestor and none may be group/other
+writable; keep the store off the destination. The full ID detects edits, not
+authenticity. Never install someone else's plan into the trusted store.
+
+```sh
+sudo seedctl status --disk "$DEST_DEVICE" --top "$DEST_TOP" --esp "$DEST_ESP" --json
+```
+
+Omit either mounted path to leave that view unknown. Read `truth` (selectors,
+published entry names, RO objects, free bytes), `evidence` (v1 and prepared
+records), and `checked` (readback, not a boot verdict) separately. After a
+failure, a pending record, or a mismatch, inspect; do not replay or use a
+root-only flip to recover the pair. A selected pair still needs a boot test.
+
+### Review destructive partitioning separately
+
+Only use this lane after deciding to **erase the selected disk**. It supports an
+unpartitioned or GPT disk with a strong hardware/backing identity, not imported
+MBR or stacked layouts. The fixed seed profile requires roughly 15 GiB and
+reserves BIOS space without installing BIOS GRUB.
+
+```sh
+sudo seedctl layout plan --disk "$DEST_DEVICE" --profile seed --save
+sudo seedctl layout show "$LAYOUT_ID"
+sudo seedctl layout apply --plan "$LAYOUT_ID" --confirm "$DEST_DEVICE"
+```
+
+Confirm the whole device again, not a GPT UUID. The distinct `layout-v1-…` draft
+binds the pre-format fingerprint, fixed seed, definition and argument digests,
+and native proposed map. Apply verifies the new partition identities and empty
+filesystems; it intentionally leaves a nonbootable disk. Keep the host attempt
+and completion evidence under `layouts/`. A failure means inspect the disk and
+review afresh; neither a layout draft nor a failed attempt is a deployment plan.
 
 ### First install from a booted seed
 
@@ -366,6 +443,7 @@ OVMF run above is separate evidence.
 
 ```sh
 sudo unshare --mount --propagation private bash tests/integration/seedctl-native.sh "$(node -p process.execPath)"
+sudo unshare --mount --propagation private bash tests/integration/seedctl-access-native.sh "$(node -p process.execPath)"
 ```
 
 The suite renders into isolated scratch roots with fetch/install/run/service/link

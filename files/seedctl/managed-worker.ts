@@ -72,7 +72,7 @@ async function main(ns: string, req: ManagedRequest) {
     a.check()
     const rw = await acquireTarget(a, target, intent.arch, true)
     opts = installOptions(intent, { ...handles, top: rw.top.path, esp: rw.esp.path })
-    return executeInstall(intent, opts, req.confirm, req.store, async () => { a.check(); await rebindDisk(target); return (await view.resolve()).binding })
+    return executeInstall(intent, opts, req.confirm, req.store, async () => { a.check(); await rebindDisk(target); return (await view.resolve()).binding }, a.check)
   }))
   console.log(req.json ? JSON.stringify({ ...result, receiptRelativePath: '.seedctl-first-install/receipt.json', mountsReleased: true }, null, 2) :
     `Selected ${result.current.slot} (Btrfs ID ${result.current.rootId}) and ${result.current.pin}; boot not tested.\nReceipt: TOP/.seedctl-first-install/receipt.json. Private mounts released.`)

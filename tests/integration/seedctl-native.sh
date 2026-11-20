@@ -419,6 +419,8 @@ cmp "$bundle/loader/entries/fixture.conf" "$esp/$(jq -r .staged.temporaryEntry "
 test -z "$(find "$esp/loader/entries" -iname '*.conf' -print)"
 refuse stage-twice 'phase already claimed' "${stage[@]}"
 test ! -e "$top/.seedctl-first-install"
+seed status --disk "$disk" --top "$top" --esp "$esp" --json >"$work/status-prepared.json"
+jq -e '.truth.defaultRoot.id == 5 and .truth.espState.pinKind == "absent" and (.evidence.prepared | any(.checked)) and .checked.boot == "unknown"' "$work/status-prepared.json" >/dev/null
 
 seed_disk R
 mkdir "$top/archive"
@@ -437,10 +439,84 @@ chmod 0644 "$work/"{intent,failure}.json
 seed_disk P
 opts=(--disk "$disk" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch")
 seed plan "${opts[@]}" --json >"$work/install-plan.json"
+store=$(mktemp -d /var/lib/seedctl-test.XXXXXX)
+printf '%s\n' "$store" > "$work/store-path"
+seed plan "${opts[@]}" --save --store "$store" --json >"$work/install-saved.json"
+id=$(jq -r .saved.id "$work/install-saved.json")
+record=$(jq -r .saved.path "$work/install-saved.json")
+cp "$record" "$work/install-canonical.json"; chmod 0644 "$work/install-canonical.json"
 gpt=$(jq -r .target.diskUuid "$work/install-plan.json")
 refuse wrong-confirm 'does not match' seed provision "${opts[@]}" --confirm 00000000-0000-0000-0000-000000000000
 test -z "$(ls -A "$top")" && test -z "$(ls -A "$esp")"
-seed provision "${opts[@]}" --confirm "$gpt" --json >"$work/provision.json"
+attachblock=$disk
+old_mount_ids=$(findmnt -n -M "$top" -o ID),$(findmnt -n -M "$esp" -o ID)
+umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
+image="$work/P.img"
+owns "$disk" "$image"; losetup -d "$disk"; unset 'devices[-1]' 'images[-1]'
+udevadm settle
+seed plan show "$id" --store "$store" >"$work/install-show-disconnected.json"
+seed status --disk "$disk" --json > "$work/status-disconnected.json"
+jq -e '.disk == null and .truth.defaultRoot == null' "$work/status-disconnected.json" >/dev/null
+# Occupy the old number so the same backing file returns with a different device number.
+truncate -s 48M "$work/filler.img"; attach "$work/filler.img"
+attach "$image"; disk=$device; test "$disk" != "$attachblock"
+udevadm settle
+top="$work/P-returned" esp="$work/P-returned-esp"
+mkdir "$top" "$esp"
+mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
+mount_owned umask=0077 "${disk}p2" "$esp"
+printf '%s %s -> %s %s\n' "$attachblock" "$old_mount_ids" "$disk" "$(findmnt -n -M "$top" -o ID),$(findmnt -n -M "$esp" -o ID)" >"$work/reattachment.txt"
+alias=/dev/block/$(lsblk -dnro MAJ:MIN "$disk")
+opts=(--disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch")
+seed plan "${opts[@]}" --save --store "$store" --json >"$work/install-resaved.json"
+test "$(jq -r .saved.id "$work/install-resaved.json")" = "$id"
+apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle")
+printf ' ' >>"$record"
+refuse edited-plan 'digest mismatch' "${apply[@]}"
+cat "$work/install-canonical.json" >"$record"
+chmod 0660 "$record"
+refuse writable-plan 'unsafe or oversized host record' "${apply[@]}"
+chmod 0600 "$record"
+cp "$bundle/test/linux" "$work/linux.expected"
+printf 'corrupt kernel\n' >"$bundle/test/linux"
+refuse changed-kernel 'bytes do not match' "${apply[@]}"
+cp "$work/linux.expected" "$bundle/test/linux"
+cp "$bundle/test/initrd" "$work/initrd.expected"
+printf 'corrupt initrd\n' >"$bundle/test/initrd"
+refuse changed-initrd 'boot binding changed' "${apply[@]}"
+cp "$work/initrd.expected" "$bundle/test/initrd"
+touch "$top/drift"
+refuse dirty-destination 'not blank' "${apply[@]}"
+rm "$top/drift"
+mkdir "$work/busy"; mount --bind "$top" "$work/busy"; mounts+=("$work/busy")
+refuse busy-destination 'additional mount|busy' "${apply[@]}"
+umount "$work/busy"; unset 'mounts[-1]'
+(
+  exec 8<"$top"
+  flock -x 8
+  refuse saved-lock 'exclusive seedctl target lock' "${apply[@]}"
+)
+# A byte-for-byte replacement has the same GPT/part/FS UUIDs, not the same backing file.
+umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
+owns "$disk" "$image"; losetup -d "$disk"; unset 'devices[-1]' 'images[-1]'; udevadm settle
+cp --reflink=auto "$image" "$work/copy.img"
+attach "$work/copy.img"; copydisk=$device; udevadm settle
+mount_owned subvolid=5,compress=zstd:3 "${copydisk}p4" "$top"
+mount_owned umask=0077 "${copydisk}p2" "$esp"
+refuse whole-disk-replacement 'target binding changed' seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$copydisk" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle"
+test -z "$(ls -A "$top")" && test -z "$(ls -A "$esp")"
+umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
+attach "$image"; disk=$device; udevadm settle
+seed status --disk "$disk" --json >"$work/status-duplicate.json"
+jq -e '.disk.identity == null and (.notes | any(contains("duplicate GPT")))' "$work/status-duplicate.json" >/dev/null
+owns "$copydisk" "$work/copy.img"; losetup -d "$copydisk"; udevadm settle
+# Remove the already released device from the cleanup registry.
+idx=$((${#devices[@]}-2)); devices[$idx]=$disk; images[$idx]=$image; unset 'devices[-1]' 'images[-1]'; rm -- "$work/copy.img"
+mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
+mount_owned umask=0077 "${disk}p2" "$esp"
+alias=/dev/block/$(lsblk -dnro MAJ:MIN "$disk")
+opts=(--disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch")
+seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --json >"$work/provision.json"
 slot="$top/$(jq -r .current.slot "$work/provision.json")"
 jq -e '.version == 1 and .bootTest == "not run" and (.received.receivedUuid == .plan.source.sendUuid) and (.transport.bytes > 17)' "$work/provision.json" >/dev/null
 grep -qx 'uninitialized' "$slot/etc/machine-id"
@@ -451,6 +527,39 @@ grep -qx 'default fixture.conf' "$esp/loader/loader.conf"
 test ! -e "$top/.seedctl-first-install/pending.json"
 test "$(btrfs subvolume get-default "$top" | awk '{print $2}')" = "$(jq -r .current.rootId "$work/provision.json")"
 refuse refused-retry 'first-install state already exists' seed provision "${opts[@]}" --confirm "$gpt"
+seed status --disk "$disk" --top "$top" --esp "$esp" --json >"$work/status-selected.json"
+jq -e '.checked.selected.selectorsMatch and .checked.boot == "unknown" and (.evidence.v1.receipt.planId | startswith("install-v1-"))' "$work/status-selected.json" >/dev/null
+cp "$esp/loader/loader.conf" "$work/pin.expected"
+printf 'default other.conf\n' >"$esp/loader/loader.conf"
+seed status --disk "$disk" --top "$top" --esp "$esp" --json >"$work/status-drift.json"
+jq -e '.truth.espState.pin == "other.conf" and .checked.selected.selectorsMatch == false' "$work/status-drift.json" >/dev/null
+cp "$work/pin.expected" "$esp/loader/loader.conf"
+cat >"$work/retain-check.mjs" <<'JS'
+import assert from 'node:assert/strict'
+const [repo, disk, top, esp, slot] = process.argv.slice(2)
+const { observeDisk, seedParts } = await import(`${repo}/files/seedctl/disk.ts`)
+const { mountedPart, verifyV1, storedEvidence } = await import(`${repo}/files/seedctl/target-status.ts`)
+const { resolveRetained } = await import(`${repo}/files/seedctl/discover.ts`)
+const d = await observeDisk(disk), parts = seedParts(d)
+const t = await mountedPart(top, parts.root, 'btrfs'), e = await mountedPart(esp, parts.esp, 'vfat')
+const checked = await verifyV1(t, e, d, await storedEvidence(t, ['.seedctl-first-install'], 'receipt.json'))
+// Only EFI/actual-boot observations are supplied. Readback, lineage and ambiguity use actual filesystems.
+const running = { disk: d, root: { ...t, root: `/${slot}` }, fs: parts.root.uuid.toLowerCase(), id: checked.slot.id,
+  entry: 'fixture.conf', kernel: '7.1.0-fixture', esp: parts.esp.partuuid.toLowerCase() }
+if (process.env.DUPLICATE_PARENT) {
+  await assert.rejects(resolveRetained(running, t, e), /ambiguous matching retained parent.*RO candidates/)
+  console.log('Refused two retained receives of the same stream UUID')
+} else {
+  const selected = await resolveRetained(running, t, e)
+  assert.equal(selected.binding.retained, 'replication/os-ro')
+  console.log(JSON.stringify(selected))
+}
+JS
+retain=("$node" "$work/retain-check.mjs" "$repo" "$disk" "$top" "$esp" "${slot#"$top"/}")
+"${retain[@]}" >"$work/retain-ok.json"
+mkdir "$top/other-receive"
+btrfs send --proto 2 "$os_ro" | btrfs receive -m "$top" "$top/other-receive"
+DUPLICATE_PARENT=1 "${retain[@]}" >"$work/retain-ambiguous.log"
 
 # A compatible real caller uses the new arm spelling, while its existing
 # adoption, incremental transport, config policy and no-flip stay separate.

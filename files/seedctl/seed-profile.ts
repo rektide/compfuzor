@@ -34,8 +34,8 @@ async function configTree<T>(slot: string, use: (tree: {
   root: string; etc: FileHandle; system: FileHandle | null; units: FileHandle | null;
   fstab: Awaited<ReturnType<typeof leafStat>>; check: Check;
   directory: (parent: FileHandle, name: string, path: string) => Promise<FileHandle | null>;
-}) => Promise<T>): Promise<T> {
-  return withOfflineRoot(slot, true, true, async tree => {
+}) => Promise<T>, write = true): Promise<T> {
+  return withOfflineRoot(slot, write, true, async tree => {
     const pinned: [FileHandle, string][] = [[tree.root, slot], [tree.etc, `${slot}/etc`]]
     const dir = async (fd: FileHandle, path: string) => {
       const st = await directoryIdentity(fd, path, tree.mountId)
@@ -74,11 +74,11 @@ async function configTree<T>(slot: string, use: (tree: {
 }
 
 /** Validate every config branch and identity cleanup before the caller claims effects. */
-export async function preflightConfig(slot: string): Promise<void> {
+export async function preflightConfig(slot: string, write = true): Promise<void> {
   await configTree(slot, async () => {
     const plan = await identity('plan', slot)
     if (plan.error) throw new Error(`identity preflight at ${JSON.stringify(plan.error.path)}: ${plan.error.message}`)
-  })
+  }, write)
 }
 
 export async function configureSlot(slot: string, fstab: string, attempt: string, rebind: Check): Promise<void> {

@@ -232,7 +232,7 @@
       - name: mkosi.toolkit/mkosi.conf
         content: |
           [Content]
-          Packages=bash,btrfs-progs,ca-certificates,coreutils,curl,dosfstools,fdisk,mount,systemd-boot-tools,systemd-repart,util-linux
+          Packages=bash,btrfs-progs,ca-certificates,coreutils,curl,dosfstools,fdisk,mount,systemd-boot-tools,systemd-repart,udev,util-linux
       - name: mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/seedctl/
         src: "{{playbook_dir}}/files/seedctl/"
         copyDir: true

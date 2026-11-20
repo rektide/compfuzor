@@ -8,7 +8,7 @@ import { bootManifest, diskIdentity, integer, literal, nullable, record, relativ
 import { sameData, planId, savePlan, type Intent, type SavedPlan } from './plan-store.ts'
 import { seedSlotName } from './prepared.ts'
 import { formatPlan, inspectInstall, provision, type CheckedInstall, type InstallOptions, type Plan } from './provision.ts'
-import { profile } from './seed-profile.ts'
+import { healer, profile } from './seed-profile.ts'
 
 export type LiveBinding = { retained: string; slot: string; slotId: number; slotUuid: string; esp: string }
 export type InstallIntent = Intent & { kind: 'first-install'; method: 'mounted' | 'live'; target: DiskIdentity; arch: Arch;
@@ -28,7 +28,7 @@ const decode: Schema<InstallIntent> = record({ version: literal(1), kind: litera
   boot: bootManifest,
   generation: text(/^\d{8}$/), flavor: segment, tag: nullable(segment), slot: relativePath, retained: relativePath,
   transport: record({ mode: literal('full'), protocol: literal(2), encoding: literal('plain'), compression: literal('zstd:3') }),
-  config: record({ profile: literal(profile), fstab: text(/^[\x20-\x7e\n]+$/, 4096), identity: literal('systemd first boot'), mask: relativePath }),
+  config: record({ profile: literal(profile), fstab: text(/^[\x20-\x7e\n]+$/, 4096), identity: literal('systemd first boot'), mask: literal(healer) }),
   selectors: record({ from: record({ defaultRootId: literal(5), pin: literal(null) }), to: record({ slot: relativePath, pin: segment }) }),
 })
 export function decodeInstall(value: unknown): InstallIntent {
@@ -41,7 +41,7 @@ export function decodeInstall(value: unknown): InstallIntent {
   return p
 }
 
-type BoundInstall = { intent: InstallIntent; target: Disk; sourceDisk: Disk; bootMount: Mount; sourceMount: Mount; sourceDevice: string }
+type BoundInstall = { intent: InstallIntent; target: Disk; sourceDisk: Disk; bootMount: Mount; sourceMount: Mount; sourceDevice: string; targetMounts: Mount[] }
 export async function installIntent(opts: InstallOptions, checked: CheckedInstall, live: LiveBinding | null = null): Promise<BoundInstall> {
   const { plan: p, bundle, replication } = checked
   const s = replication.source
@@ -63,7 +63,7 @@ export async function installIntent(opts: InstallOptions, checked: CheckedInstal
     transport: { mode: 'full', protocol: 2, encoding: 'plain', compression: 'zstd:3' },
     config: { profile, fstab: p.config.fstab, identity: p.config.identity, mask: p.config.mask.slice(1) },
     selectors: { from: p.selectors.before, to: p.selectors.desired } })
-  return { intent, target, sourceDisk, bootMount, sourceMount: s.mount, sourceDevice: s.fs.dev }
+  return { intent, target, sourceDisk, bootMount, sourceMount: s.mount, sourceDevice: s.fs.dev, targetMounts: [p.target.rootMount, p.target.espMount] }
 }
 
 export async function previewInstall(opts: InstallOptions, store?: string, live: LiveBinding | null = null): Promise<{ plan: Plan; saved: SavedPlan<InstallIntent> | null }> {
@@ -86,11 +86,12 @@ export function assertInstall(expected: InstallIntent, actual: InstallIntent): v
 }
 
 export async function executeInstall(expected: InstallIntent, opts: InstallOptions, confirm: string, store: string,
-    refreshLive?: () => Promise<LiveBinding>): ReturnType<typeof provision> {
+    refreshLive?: () => Promise<LiveBinding>, checkAccess?: () => void): ReturnType<typeof provision> {
   if (confirm.toLowerCase() !== expected.target.gpt) throw new Error(`--confirm must match reviewed GPT disk UUID ${expected.target.gpt}`)
   if ((expected.method === 'live') !== Boolean(refreshLive)) throw new Error(`saved plan requires ${expected.method} access`)
   let pinned: BoundInstall
   const rebind = async () => {
+    checkAccess?.()
     const [disk, source, table] = await Promise.all([observeDisk(opts.disk), diskForDevice(pinned.sourceDevice), mounts()])
     for (const [now, was] of [[disk, pinned.target], [source, pinned.sourceDisk]] as [Disk, Disk][]) {
       if (!sameAttachment(now, was) || !sameData(now.identity, was.identity)) throw new Error('reviewed disk attachment or identity changed during application')
@@ -99,6 +100,8 @@ export async function executeInstall(expected: InstallIntent, opts: InstallOptio
       if (!sameData(mountAt(table, path), was)) throw new Error(`input mount changed during application: ${path}`)
       rejectDescendants(table, path)
     }
+    await idleDisk(disk, pinned.targetMounts, true)
+    checkAccess?.()
   }
   return provision(opts, confirm, { planId: planId(expected), rebind, async validate(checked) {
     const t = checked.plan.target, table = await mounts()

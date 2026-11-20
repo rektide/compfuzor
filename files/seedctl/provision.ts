@@ -11,7 +11,7 @@ import { executeReplication, inspectReplication, type ReplicateOptions, type Rep
 import { checkTopLock, heldCommand, withTopLock } from './offline.ts'
 import { defaultRoot, equal, flush, installMountedSlot, json, seedVolume } from './slots.ts'
 import { seedSlotName } from './prepared.ts'
-import { configureSlot, fstabFor, healer, legacyState as stateName, pinPath, validateImage, verifyConfig } from './seed-profile.ts'
+import { configureSlot, fstabFor, healer, legacyState as stateName, pinPath, preflightConfig, validateImage, verifyConfig } from './seed-profile.ts'
 
 export type InstallOptions = {
   disk: string; top: string; esp: string; source: string; boot: string; entry: string;
@@ -76,6 +76,7 @@ export async function inspectInstall(opts: InstallOptions, access: 'write' | 'ob
       replication.target.mount.id !== target.rootMount.id) throw new Error('replication mount differs from installed target root mount')
   const sourceInfo = volumeFacts(replication.source)
   await validateImage(source)
+  await preflightConfig(source, false)
   const bundle = await inspectBundle(source, boot, opts.entry, opts.arch)
   await Promise.all(['btrfs', 'flock', 'mv', 'sync'].map(ensureTool))
   const slot = `root/${opts.flavor}/${opts.arch}/${opts.generation}${opts.tag ? `-${opts.tag}` : ''}`

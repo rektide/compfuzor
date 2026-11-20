@@ -2,10 +2,10 @@
 import { readdir, readFile, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { filesystem, type LocalVolume } from './btrfs.ts'
-import { checkArtifact, confined, entryId, exists, inspectPreparedBoot, manifest, type BootFile, type Manifest } from './boot.ts'
+import { checkArtifact, confined, entryId, exists, inspectPreparedBoot, manifest, stagedFiles, stagingNames, type BootFile, type Manifest } from './boot.ts'
 import { command, guid, mountAt, mounts, rejectDescendants, type Mount } from './devices.ts'
 import { census, diskHandle, bindDisk, noAutomount, seedParts, type Disk, type Block, type DiskIdentity } from './disk.ts'
-import { array, bootFile, integer, record, relativePath, sha256, text, uuid } from './plan-schema.ts'
+import { array, bootFile, bootManifest, integer, record, relativePath, sha256, text, uuid } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
 import { legacyState, pinPath } from './seed-profile.ts'
 import { defaultRoot, object, ordinaryParents, readRecord, seedVolume } from './slots.ts'
@@ -67,8 +67,10 @@ export async function verifyV1(top: Mount, esp: Mount, disk: Disk, receipt: Reco
       pair.slot !== info.slot || rel !== info.retained || info.arch !== d.arch || !(pair.slot.startsWith('root/') && pair.slot.split('/').length === 4)) {
     throw new Error('v1 receipt names do not identify one seed slot and retained parent')
   }
-  const [slot, parent, rootDefault, espState] = await Promise.all([seedVolume(top.path, join(top.path, pair.slot)),
-    seedVolume(top.path, join(top.path, rel)), defaultRoot(top.path), blsState(esp.path)])
+  // Historical mounted installs can retain build-tree uid/mode at their subvolume roots.
+  // This path only observes, never configures such a root; lineage, RO and bytes still bind it.
+  const [slot, parent, rootDefault, espState] = await Promise.all([seedVolume(top.path, join(top.path, pair.slot), false),
+    seedVolume(top.path, join(top.path, rel), false), defaultRoot(top.path), blsState(esp.path)])
   const r = object(receipt.received), original = object(info.source)
   if (slot.readOnly || slot.id !== pair.rootId || slot.uuid !== pair.slotUuid || slot.parentUuid !== parent.uuid ||
       !parent.readOnly || !parent.receivedUuid || parent.receivedUuid !== original.sendUuid ||
@@ -107,8 +109,11 @@ async function validateReady(top: Mount, esp: Mount, d: Disk, candidate: string,
       !parent.readOnly || slot.readOnly || slot.parentUuid !== parent.uuid || !sameData(stable(slot), bind.slot) || !sameData(parent, bind.source)) {
     throw new Error('prepared slot or RO parent differs from its ready record')
   }
-  const boot = object(r.boot), id = entryId(String(boot.id))
+  const boot = bootManifest(r.boot), id = entryId(boot.id), attempt = uuid(r.attempt), names = stagingNames(id, attempt)
+  if (names.entry !== staged.temporaryEntry || names.pin !== staged.temporaryPin) throw new Error('unexpected prepared staging names')
+  const bundle = await inspectPreparedBoot(join(top.path, parentPath), join(top.path, slotPath), esp.path, id, arch, names.entry)
   const files: BootFile[] = array(stagedFile, 6, 37)(staged.files)
+  if (!sameData(manifest(bundle), boot) || !sameData(stagedFiles(bundle, names), files)) throw new Error('prepared boot manifest differs from actual closure')
   for (const f of files) await checkArtifact(esp.path, f)
   // Ready entry is inert and has no published name; verify actual files, not a claimed boot verdict.
   if (await defaultRoot(top.path) !== 5 || (await blsState(esp.path)).pinKind !== 'absent' || await exists(join(esp.path, 'loader/entries', id))) {
@@ -156,8 +161,9 @@ export async function targetStatus(input: { disk: string; top?: string; esp?: st
       const phases = await Promise.all(['configure', 'stage'].map(async phase => ({ phase,
         ...Object.fromEntries(await Promise.all(['intent', 'complete', 'failure'].map(async n => [n, await observe(`${name} ${phase}/${n}`, () =>
           storedEvidence(top, ['.seedctl', 'prepared', name, phase], `${n}.json`))]))) })))
-      const staged = phases[1] as typeof phases[number] & { complete?: Record<string, unknown> }
-      const checked = esp && disk && staged.complete && await observe(`prepared candidate ${name}`, () => validateReady(top, esp, disk, name, staged.complete!)) || null
+      const staged = phases[1] as typeof phases[number] & { complete?: Record<string, unknown>; intent?: Record<string, unknown>; failure?: Record<string, unknown> }
+      const checked = esp && disk && staged.complete && staged.intent && !staged.failure && staged.complete.attempt === staged.intent.attempt &&
+        await observe(`prepared candidate ${name}`, () => validateReady(top, esp, disk, name, staged.complete!)) || null
       return { name, phases, checked }
     }))) ?? []
   })

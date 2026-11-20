@@ -115,9 +115,9 @@ async function digest(file: string): Promise<Digest> {
 }
 
 /** Bind the staged entry/kernel to the immutable image; trust its operator-supplied generic initrd. */
-export async function inspectBundle(source: string, staged: string, id: string, arch: Arch): Promise<Bundle> {
+export async function inspectBundle(source: string, staged: string, id: string, arch: Arch, inertEntry?: string): Promise<Bundle> {
   const entryPath = `loader/entries/${entryId(id)}`
-  const entryFile = await confined(staged, entryPath, 'file')
+  const entryFile = await confined(staged, inertEntry ?? entryPath, 'file')
   if ((await lstat(entryFile)).size > 64 * 1024) throw new Error(`unreasonably large entry: ${entryFile}`)
   const entryBytes = await readFile(entryFile)
   const { kernel, linux, initrds } = parseEntry(new TextDecoder('utf-8', { fatal: true }).decode(entryBytes), arch)
@@ -166,9 +166,9 @@ export function manifest(bundle: Bundle): Manifest {
     artifacts: [...bundle.payloads, ...bundle.loaders].map(({ path, bytes, sha256 }) => ({ path, bytes, sha256 })), image: bundle.image }
 }
 
-export async function inspectPreparedBoot(parent: string, slot: string, boot: string, entry: string, arch: Arch): Promise<Bundle> {
-  const original = await inspectBundle(parent, boot, entry, arch)
-  const child = await inspectBundle(slot, boot, entry, arch)
+export async function inspectPreparedBoot(parent: string, slot: string, boot: string, entry: string, arch: Arch, inertEntry?: string): Promise<Bundle> {
+  const original = await inspectBundle(parent, boot, entry, arch, inertEntry)
+  const child = await inspectBundle(slot, boot, entry, arch, inertEntry)
   if (!equal(manifest(original), manifest(child))) throw new Error('candidate boot closure does not match its RO parent (kernel paths, bytes or loader differ)')
   return child
 }
