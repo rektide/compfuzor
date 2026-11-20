@@ -31,7 +31,22 @@
     GIT_VERSION: main
     RUST: True
     RUST_BIN: wasmtime
-    RUST_FEATURES: gdbstub,cranelift-codegen/arm64,cranelift-codegen/riscv64
+    RUST_FEATURES: gdbstub,profile-pulley,cranelift-codegen/arm64,cranelift-codegen/riscv64
+    README: |
+      # Wasmtime
+
+      This build includes the component model, the built-in GDB stub, and
+      Cranelift backends for the host, AArch64, and RISC-V 64.
+
+      ## Pulley profiling
+
+      Run `wasmtime run --target pulley64 --profile=pulley guest.wasm` to
+      sample the Pulley interpreter. The profiler reports instruction self
+      time, not call stacks. With `profile-pulley` compiled in, the interpreter
+      records its program counter with a relaxed atomic store before each
+      instruction, even when sampling is off. We accept that cost for the
+      ability to profile on demand; native JIT execution does not use this
+      instrumented loop. Actual interpreter overhead is workload-dependent.
     BINS:
       - name: build-wasip2.sh
         basedir: repo
@@ -46,7 +61,8 @@
         manifest, so a plain release build covers the CLI only and never
         the fuzz/veri/test-program members
       - upstream-committed root Cargo.lock autodetects --locked; add the
-        GDB stub and two Cranelift cross-target backends to the defaults
+        GDB stub, Pulley profiling, and two Cranelift cross-target backends
+        to the defaults
     RUST_COMMENT_INSTALL:
       - single deliverable; links target/release/wasmtime into GLOBAL_BINS_DIR
   tasks:
