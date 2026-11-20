@@ -6,10 +6,13 @@ action=${1:?setup|g1|prepare|bridge-setup|bridge|select|g2|rollback|g1-again|del
 w=$(realpath "$2")
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 node=${NODE_BIN:-node}
+case "$w" in "$repo"/.test-agent/seedctl-update/*) ;; *) echo 'Use private scratch under .test-agent/seedctl-update' >&2; exit 2 ;; esac
+image() { [ -f "$1" ] && [ ! -L "$1" ]; }
 case "$action" in
 g1|bridge|g2|g1-again)
   img=target.raw
   [ "$action" != bridge ] || img=bridge.raw
+  image "$w/$img"
   ovmf=${OVMF_DIR:-/usr/share/OVMF}
   cp "$ovmf/OVMF_VARS_4M.fd" "$w/$action-vars.fd"
   args=(-machine q35 -accel tcg,thread=multi -cpu max -smp 4 -m 4G -nic none -display none -monitor none -no-reboot
@@ -22,7 +25,8 @@ g1|bridge|g2|g1-again)
   grep -q "SEED4_PASS=$action" "$w/$action-serial.log"
   grep -q 'SEED4_EXIT=0' "$w/$action-serial.log"
   if [ "$action" = bridge ]; then
-    sed -n '/^SEED4_BRIDGE_RECEIPT_BEGIN\r\?$/,/^SEED4_BRIDGE_RECEIPT_END\r\?$/p' "$w/$action-serial.log" |
+    # The first guest line can share an OVMF terminal-escape prefix.
+    sed -n '/SEED4_BRIDGE_RECEIPT_BEGIN\r\?$/,/^SEED4_BRIDGE_RECEIPT_END\r\?$/p' "$w/$action-serial.log" |
       sed '1d;$d;s/\r$//' > "$w/bridge.json"
     jq -e '.observed.boot == "pass"' "$w/bridge.json" >/dev/null
   fi
@@ -43,7 +47,7 @@ cleanup() {
   exit "$((rc != 0 ? rc : err))"
 }
 trap cleanup EXIT
-attach() { d=$(losetup --find --show --nooverlap --partscan "$1"); devs+=("$d"); imgs+=("$1"); udevadm settle; }
+attach() { image "$1"; d=$(losetup --find --show --nooverlap --partscan "$1"); devs+=("$d"); imgs+=("$1"); udevadm settle; }
 mnt() { mkdir -p "$3"; mount -o "$1" -- "$2" "$3"; mps+=("$3"); }
 seed() { "$node" "$repo/files/seedctl/cli.ts" "$@"; }
 target() {
