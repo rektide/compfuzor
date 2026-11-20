@@ -6,6 +6,10 @@ resource: /doc/mkosi/seedctl-roadmap.md
 status: draft
 generated: {by: 'model:openai/gpt-6.2-astra', at: 2026-11-19}
 sources:
+  - resource: opencode://ses_e0beb1e55ffeJ20lDaEciOpJeK
+    title: Mounted candidate design and Sol implementation handoff for milestone 1
+  - resource: /design/seedctl/prepared0.gpt62ast.md
+    title: Three independently verifiable preparation stops and their release checks
   - resource: opencode://ses_e150719e5ffefVD8Rt4TRLlE37
     title: Operator workflow and integration priorities
   - resource: /design/seedctl/primitives0.gpt62ast.md
@@ -24,6 +28,8 @@ sources:
 | 2. Review once and return later | Show offline target status; save and display a deployment plan bound to the target disk, source stream, tag and boot files. Then add scoped mount ownership and discovery of the booted seed's retained parent and ESP. | Unplug/replug and a different mountpoint still allow the same plan to be checked. A different disk, changed kernel bytes, ambiguous parent or busy mount blocks apply and explains why. No mounts are held while the operator considers the plan. |
 | 3. Select and verify | Give activation one owner for both selectors, a pending record and an explicit recovery path. Support intentional stops after receive, after preparation, and after selection. | Interrupt on either side of each selector write. Status says what the disk actually selects and whether finishing or restoring is safe. Boot A, provision blank B using the short path, disconnect A, then boot B alone and record its `status --live` plus the guest probe verdict. |
 | 4. Update and roll back an installed machine | Reuse the pair selector for two generations. Declare the identity and target config that an update must preserve, and show the retention keep-set. | Rollback boots the old kernel **and** old slot while the newer RO transport tip remains usable. Loss of an old kernel's required files or insufficient peak ESP space is detected before the switch. |
+
+The [milestone 1 build handoff](/design/seedctl/prepared0.gpt62ast.md) spells out which evidence allows each next step. An adjacent slot receipt can prove population; configuring a clone additionally requires the correct offline disk and slot, and staging requires checking the boot files against the writable child as well as its read-only parent.
 
 ### What this should feel like on the laptop
 
