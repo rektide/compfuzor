@@ -215,9 +215,9 @@ JS
         if [ "$recovery" = third ]; then
           printf 'timeout 1\ndefault outsider.conf\n' > "$esp/loader/loader.conf"
           before=$(selectors)
-          for recovery in finish restore; do
-            if seed recover "$recovery" "${handles[@]}" > "$w/third-$recovery.log" 2>&1; then exit 42; fi
-            grep -q 'third/unrecognized loader pin' "$w/third-$recovery.log"
+          for decision in finish restore; do
+            if seed recover "$decision" "${handles[@]}" > "$w/third-$decision.log" 2>&1; then exit 42; fi
+            grep -q 'third/unrecognized loader pin' "$w/third-$decision.log"
           done
           [ "$before" = "$(selectors)" ] && [ -f "$top/.seedctl/pair/pending.json" ]
         else

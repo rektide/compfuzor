@@ -17,7 +17,9 @@ def boot(phase):
     s = (work / f"{phase}-serial.log").read_text(errors="replace")
     assert re.search(rf"^SEED4_PASS={phase}$", s, re.M)
     assert re.search(r"^SEED4_EXIT=0$", s, re.M)
-    return json.loads(re.search(r"^SEED4_LIVE=(\{[^\n]+\})$", s, re.M)[1])
+    live = re.search(r"SEED4_LIVE=(\{[^\n]+\})$", s, re.M)
+    assert live, f"missing guest observations for {phase}"
+    return json.loads(live[1])
 
 
 def pair(guest):
