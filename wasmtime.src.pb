@@ -11,11 +11,10 @@
 #    test programs, examples) never compile. No RUST_PKG.
 #  - upstream commits the root Cargo.lock: build-rust.sh's autodetect adds
 #    --locked. No RUST_LOCKED.
-#  - default features are upstream's full release CLI: every subcommand,
-#    wasi-{nn,http,config,keyvalue,tls} (host TLS is rustls, so no
-#    libssl-dev), gc drc/copying/null, threads, stack-switching, winch,
-#    pulley, component-model-async, debug. No RUST_FEATURES; the rust
-#    contrib's [build-essential, pkg-config] covers the system side.
+#  - retain defaults (including the component model), embed the GDB stub,
+#    and enable only Cranelift's AArch64 and RISC-V 64 backends in addition
+#    to the host backend. These are dependency feature flags, not Wasmtime
+#    CLI flags; recheck them on upstream changes. No all-arch.
 #  - edition 2024, rust-version 1.98.0 (upstream policy: stable minus two):
 #    the house nightly toolchain (contrib TOOL_VERSIONS rust: true) clears
 #    MSRV.
@@ -30,13 +29,22 @@
     GIT_VERSION: main
     RUST: True
     RUST_BIN: wasmtime
+    RUST_FEATURES: gdbstub,cranelift-codegen/arm64,cranelift-codegen/riscv64
+    BINS:
+      - name: build-wasip2.sh
+        basedir: repo
+        phase: packages
+        bypass: [BUILD, RUST]
+        run: "{{ BINS_RUN_BYPASS is not deftruthy }}"
+        content: |
+          # The embedded GDB stub is itself a wasm32-wasip2 component.
+          rustup target add wasm32-wasip2
     RUST_COMMENT:
       - repo-root Cargo.toml is the wasmtime-cli package AND the workspace
         manifest, so a plain release build covers the CLI only and never
         the fuzz/veri/test-program members
-      - upstream-committed root Cargo.lock autodetects --locked; default
-        features already equal upstream's full release CLI (rustls, no
-        system TLS deps)
+      - upstream-committed root Cargo.lock autodetects --locked; add the
+        GDB stub and two Cranelift cross-target backends to the defaults
     RUST_COMMENT_INSTALL:
       - single deliverable; links target/release/wasmtime into GLOBAL_BINS_DIR
   tasks:

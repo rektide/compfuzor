@@ -1,19 +1,15 @@
 ---
+# The standalone wasmCloud/wash repository is archived. wasmCloud v2 ships
+# wash from this workspace (crates/wash), not the old crates/wash-cli.
 - hosts: all
   vars:
-    TYPE: wasmcloud
-    INSTANCE: git
     REPO: https://github.com/wasmCloud/wasmCloud
-    ENV:
-      hi: ho
-    BINS:
-      - name: build.sh
-        exec: |
-          cargo build --release
-          cd crates/wash-cli
-          cargo build --release
-      - name: install.sh
-        exec: |
-          ln -s $(pwd)/target/release/wash $GLOBAL_BINS_DIR/wash
+    GIT_TAG: v2.12.2
+    RUST: true
+    RUST_PKG: wash
+    RUST_BIN: wash
+    RUST_LOCKED: true
+    RUST_CARGO_ARGS: --bin wash
+    PKGS: [cmake]
   tasks:
     - import_tasks: tasks/compfuzor.includes

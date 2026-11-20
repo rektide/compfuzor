@@ -1,20 +1,11 @@
 ---
 - hosts: all
   vars:
-    TYPE: binaryen
-    INSTANCE: git
     REPO: https://github.com/WebAssembly/binaryen
-    BINS:
-      - name: "build.sh"
-        basedir: True
-        exec: |
-          mkdir build
-          cd build
-          cmake -G Ninja ..
-          ninja
-      - name: "install.sh"
-        basedir: build
-        exec: |
-          sudo ninja install
+    GIT_VERSION: main
+    CMAKE: true
+    CMAKE_ARGS: -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DENABLE_WERROR=OFF
+    CMAKE_INSTALL: "--prefix {{ GLOBAL_BINS_DIR | dirname }}"
+    PKGS: [build-essential]
   tasks:
-  - include: tasks/compfuzor.includes type=src
+    - import_tasks: tasks/compfuzor.includes
