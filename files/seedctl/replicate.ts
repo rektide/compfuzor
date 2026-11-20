@@ -48,15 +48,16 @@ function checkOptions(opts: ReplicateOptions) {
   return names
 }
 
-async function targetTop(top: string, required: string): Promise<Target> {
+async function targetTop(top: string, required: string, access: 'write' | 'observe' = 'write'): Promise<Target> {
   const table = await mounts(), mount = mountAt(table, top)
   rejectDescendants(table, top)
   if (top === '/' || mount.path !== top || mount.root !== '/' || mount.fs !== 'btrfs' ||
-      !mount.options.includes('rw') || !mount.superOptions.includes('rw') || !mount.superOptions.includes('subvolid=5') ||
+      (access === 'write' && (!mount.options.includes('rw') || !mount.superOptions.includes('rw'))) || !mount.superOptions.includes('subvolid=5') ||
       await realpath(top) !== top || await command('btrfs', ['inspect-internal', 'rootid', top]) !== '5') {
     throw new Error('--top must be an exact writable Btrfs subvolid=5 mount')
   }
-  return { top, mount, fs: await filesystem(mount), compression: requireCompression(mount, required) }
+  const writable = mount.options.includes('rw') && mount.superOptions.includes('rw')
+  return { top, mount, fs: await filesystem(mount), compression: requireCompression(mount, access === 'observe' && !writable ? 'none' : required) }
 }
 
 /** Every directory component must be ordinary, local and not writable by an untrusted user. */
@@ -100,9 +101,9 @@ export function checkUniqueParent(list: string, senderUuid: string, parentId: nu
 }
 
 /** Observe both filesystems and bind the exact objects; never send or write during preview. */
-export async function inspectReplication(opts: ReplicateOptions, allowMissingInto = false): Promise<ReplicationPlan> {
+export async function inspectReplication(opts: ReplicateOptions, allowMissingInto = false, access: 'write' | 'observe' = 'write'): Promise<ReplicationPlan> {
   const names = checkOptions(opts)
-  const [target, source] = await Promise.all([targetTop(opts.top, opts.compress), sourceSnapshot(opts.source)])
+  const [target, source] = await Promise.all([targetTop(opts.top, opts.compress, access), sourceSnapshot(opts.source)])
   if (source.fs.uuid === target.fs.uuid || source.fs.dev === target.fs.dev) throw new Error('source and target must be distinct single-device Btrfs filesystems')
   const into = join(target.top, ...names), destination = join(into, source.name)
   const dirs = await directories(target.top, names, allowMissingInto)

@@ -6,6 +6,7 @@ import { basename, delimiter, isAbsolute, join, resolve } from 'node:path'
 import { type Snapshot, type Subvolume } from './btrfs.ts'
 import { checkArtifact, confined, entryId, espCapacity, exists, inspectBundle, inspectPreparedBoot, manifest, publishNew, stageEsp, verifyStaged, writeNew, type BootArtifact, type BootFile, type Bundle } from './boot.ts'
 import { below, command, guid, observeTarget, type Arch, type Target } from './devices.ts'
+import { noAutomount } from './disk.ts'
 import { executeReplication, inspectReplication, type ReplicateOptions, type ReplicationPlan } from './replicate.ts'
 import { checkTopLock, heldCommand, withTopLock } from './offline.ts'
 import { defaultRoot, equal, flush, installMountedSlot, json, seedVolume } from './slots.ts'
@@ -61,15 +62,16 @@ export type Plan = {
 }
 
 /** Observational preflight shared by `plan` and `provision`. No mounts or generated stream. */
-export async function inspectInstall(opts: InstallOptions): Promise<{ plan: Plan; bundle: Bundle; replication: ReplicationPlan }> {
+export async function inspectInstall(opts: InstallOptions, access: 'write' | 'observe' = 'observe'): Promise<{ plan: Plan; bundle: Bundle; replication: ReplicationPlan }> {
   validateOptions(opts)
+  await noAutomount([opts.top, opts.esp, opts.source, opts.boot])
   const [top, esp, source, boot] = await Promise.all([opts.top, opts.esp, opts.source, opts.boot].map(path => realpath(path)))
   if (source === '/' || [source, boot].some(p => [top, esp].some(t => p === t || below(p, t) || below(t, p)))) {
     throw new Error('source and bundle must not overlap the target mounts or use the live root as source')
   }
-  const target = await observeTarget(opts.disk, top, esp, opts.arch)
+  const target = await observeTarget(opts.disk, top, esp, opts.arch, access === 'observe')
   await blankTarget(top, esp)
-  const replication = await inspectReplication(replicateOptions(top, source), true)
+  const replication = await inspectReplication(replicateOptions(top, source), true, access)
   if (replication.target.fs.uuid !== target.root.uuid || replication.target.fs.dev !== target.root.dev ||
       replication.target.mount.id !== target.rootMount.id) throw new Error('replication mount differs from installed target root mount')
   const sourceInfo = volumeFacts(replication.source)
@@ -83,6 +85,7 @@ export async function inspectInstall(opts: InstallOptions): Promise<{ plan: Plan
     artifacts: [...bundle.payloads, ...bundle.loaders],
   }
   const [{ espAvailable, espMinimum }, rootSpace] = await Promise.all([espCapacity(esp, bundle), statfs(top)])
+  if (rootSpace.bavail <= 0) throw new Error('no available Btrfs space; stream size is unknown')
   const plan: Plan = { mode: 'first-install', generation: opts.generation, tag: opts.tag, arch: opts.arch, target, source: { path: source, ...sourceInfo },
     stagedBoot: { path: boot, ...publicBundle }, slot, retained, statePath: join(top, stateName),
     space: { espAvailable, espMinimum, btrfsAvailableEstimate: rootSpace.bavail * rootSpace.bsize, streamBytes: null },
@@ -116,20 +119,28 @@ type Receipt = {
   version: 1; attempt: string; generation: string; started: string; plan: Plan; received: Subvolume;
   current: { slot: string; rootId: number; slotUuid: string; pin: string; entry: string; kernel: string };
   previous: null; transport: { protocol: 2; bytes: number };
-  reuse: { sourceRelativeToTop: string; bootOnEsp: '.'; entry: string }; bootTest: 'not run';
+  reuse: { sourceRelativeToTop: string; bootOnEsp: '.'; entry: string }; bootTest: 'not run'; planId?: string;
 }
 
+export type CheckedInstall = Awaited<ReturnType<typeof inspectInstall>>
+export type InstallGate = { planId: string; validate: (checked: CheckedInstall) => Promise<void>; rebind: () => Promise<void> }
 /** One attempt, never retries, never deletes candidate state, never edits the source. */
-export async function provision(opts: InstallOptions, confirm: string): Promise<Receipt & { selectedAt: string; receiptPath: string }> {
+export async function provision(opts: InstallOptions, confirm: string, gate?: InstallGate): Promise<Receipt & { selectedAt: string; receiptPath: string }> {
   if (process.geteuid?.() !== 0) throw new Error('provision requires root')
   if (!guid.test(confirm)) throw new Error('--confirm must be the GPT disk UUID printed by plan')
-  const { plan, bundle, replication } = await inspectInstall(opts)
-  const { target, source, statePath } = plan
+  const { plan: initial } = await inspectInstall(opts, 'write')
+  const { target } = initial
   if (target.diskUuid !== confirm.toLowerCase()) throw new Error(`--confirm does not match observed GPT disk UUID ${target.diskUuid}`)
-  return withTopLock(target.rootMount.path, lock => provisionLocked(opts, plan, bundle, replication, lock))
+  return withTopLock(target.rootMount.path, async lock => {
+    await checkTopLock(lock, target.rootMount.path, target.rootMount.id)
+    const checked = await inspectInstall(opts, 'write')
+    if (!equal(checked.plan.target, target)) throw new Error('reviewed disk/mount identity changed while locking')
+    await gate?.validate(checked)
+    return provisionLocked(opts, checked.plan, checked.bundle, checked.replication, lock, gate)
+  })
 }
 
-async function provisionLocked(opts: InstallOptions, plan: Plan, bundle: Bundle, replication: ReplicationPlan, lock: FileHandle): Promise<Receipt & { selectedAt: string; receiptPath: string }> {
+async function provisionLocked(opts: InstallOptions, plan: Plan, bundle: Bundle, replication: ReplicationPlan, lock: FileHandle, gate?: InstallGate): Promise<Receipt & { selectedAt: string; receiptPath: string }> {
   const { target, source, statePath } = plan
   const top = target.rootMount.path, esp = target.espMount.path
   const receivedPath = join(top, plan.retained), slotPath = join(top, plan.slot)
@@ -140,17 +151,19 @@ async function provisionLocked(opts: InstallOptions, plan: Plan, bundle: Bundle,
     await checkTopLock(lock, top, target.rootMount.id)
     const now = await observeTarget(opts.disk, top, esp, opts.arch)
     if (JSON.stringify(now) !== JSON.stringify(target)) throw new Error('reviewed disk/mount identity or options changed')
+    await gate?.rebind()
   }
   const checkpoint = async (phase: string, details: object = {}) => {
     await recheck()
     const tmp = join(statePath, `.checkpoint-${randomUUID()}.tmp`)
-    await writeNew(tmp, json({ version: 1, attempt, phase, started, at: new Date().toISOString(), plan, ...details }), 0o600)
+    await writeNew(tmp, json({ version: 1, attempt, phase, started, at: new Date().toISOString(), plan, planId: gate?.planId, ...details }), 0o600)
     await rename(tmp, join(statePath, 'checkpoint.json'))
     await flush(top)
     last = phase
   }
   try {
     await recheck()
+    await blankTarget(top, esp)
     await mkdir(statePath, { mode: 0o700 }) // Exclusive claim, including across aliases visible in different mount namespaces.
     acquired = true
     await blankTarget(top, esp, true)
@@ -201,7 +214,7 @@ async function provisionLocked(opts: InstallOptions, plan: Plan, bundle: Bundle,
     await verifyStaged(esp, checked, staged)
     await rebindCandidate()
     const pair = { slot: plan.slot, rootId: slot.id, slotUuid: slot.uuid, pin: bundle.id, entry: bundle.entry.path, kernel: bundle.kernel }
-    const receipt: Receipt = { version: 1, attempt, generation: opts.generation, started, plan, received, current: pair, previous: null,
+    const receipt: Receipt = { version: 1, attempt, generation: opts.generation, started, plan, received, current: pair, previous: null, planId: gate?.planId,
       transport: { protocol: 2, bytes }, reuse: { sourceRelativeToTop: plan.retained, bootOnEsp: '.', entry: bundle.id }, bootTest: 'not run' }
     await checkpoint('ready', { ...receipt, staged })
 

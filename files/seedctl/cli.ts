@@ -6,7 +6,7 @@ import type { Arch } from './devices.ts'
 
 const usage = `Usage: seedctl COMMAND [options]
 
-  status --live    Compare the running root and entry with the defaults.
+  status           Inspect live or offline selectors without mounting.
   plan             Inspect a mounted blank target and first-install inputs.
   provision        Install and select the first root/UEFI pair on that target.
   replicate        Deliver one immutable Btrfs snapshot, without installing a slot.
@@ -17,6 +17,7 @@ const usage = `Usage: seedctl COMMAND [options]
 
 See seedctl COMMAND --help for details.`
 const statusHelp = `Usage: seedctl status --live [--json]
+       seedctl status --disk DEVICE [--top DIR] [--esp DIR] [--json]
 
 Compare the running root and boot entry with the Btrfs and loader defaults.
 Missing observations are reported as unknown. Status does not mount the ESP.
@@ -25,8 +26,8 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
   --source SNAPSHOT --boot BUNDLE --entry FILE.conf --generation YYYYMMDD${cmd === 'provision' ? ' \\\n  --confirm GPT-DISK-UUID' : ''} [--arch amd64|arm64] [--flavor NAME] [--json]
 
   --disk         Whole GPT disk (prefer /dev/disk/by-id); BIOS/ESP/swap/arch-root types.
-  --top          Already-mounted writable Btrfs subvolid=5,compress=zstd:3; default ID 5.
-  --esp          Already-mounted writable blank vfat ESP on that same disk.
+  --top          Already-mounted Btrfs subvolid=5; default ID 5. Apply requires RW,zstd:3.
+  --esp          Already-mounted blank vfat ESP on that same disk; RW for apply.
   --source       Trusted immutable Btrfs RO snapshot or retained RO receive (not /).
   --boot         Trusted staged boot root: loader/entries/FILE.conf and its referenced
                  linux/initrd paths. The entry needs title, version, and no cmdline.
@@ -42,7 +43,7 @@ ${cmd === 'provision' ? '  --confirm      Exact GPT disk UUID printed by plan (r
 Keep source, bundle and target mounts quiescent. Requires btrfs, flock and sync
 in PATH. No format, mount, firmware variables, BIOS bootloader, or retry. Existing
 target data is refused; the new writable clone gets a replacement /etc/fstab.
-${cmd === 'plan' ? 'Plan is observational; it does not send a stream, write a plan file or prove boot.' : 'An interruption retains evidence under TOP/.seedctl-first-install/; inspect the\ncheckpoint and any pending selectors before booting. Success does not prove boot.'}`
+${cmd === 'plan' ? 'Use --save [--store ROOT] to save reviewed intent, or plan show ID [--store ROOT].\nPlan does not send a stream, mount or prove boot.' : 'To use a saved plan: provision --plan ID --confirm GPT-DISK-UUID [--store ROOT]\n  --disk DEVICE --top PATH --esp PATH --source SNAPSHOT --boot BUNDLE\nAn interruption retains evidence under TOP/.seedctl-first-install/; inspect the\ncheckpoint and any pending selectors before booting. Success does not prove boot.'}`
 
 const helpArg = { type: 'boolean', short: 'h' } as const
 const jsonArg = { type: 'boolean' } as const
@@ -228,35 +229,72 @@ async function main(args: string[]): Promise<void> {
   if (cmd === 'replicate') return replicateCommand(rest)
   if (cmd === 'slot' || cmd === 'boot') return preparedCommand(cmd, rest)
   if (cmd === 'status') {
-    const { values } = parseArgs({ args: rest, options: { live: { type: 'boolean' }, json: jsonArg, help: helpArg } })
+    const { values, tokens } = parseArgs({ args: rest, tokens: true, options: { live: jsonArg, disk: pathArg, top: pathArg, esp: pathArg, json: jsonArg, help: helpArg } })
     if (values.help) return console.log(statusHelp)
-    if (!values.live) throw new Error(statusHelp)
+    uniqueOptions(tokens)
+    if (values.disk && !values.live) {
+      const result = await (await import('./target-status.ts')).targetStatus({ disk: values.disk, top: values.top, esp: values.esp })
+      return console.log(values.json ? JSON.stringify(result, null, 2) : [
+        `Disk: ${result.disk?.device ?? 'unknown'}  GPT: ${result.disk?.identity?.gpt ?? 'unknown'}`,
+        `Btrfs default: ${result.truth.defaultRoot?.id ?? 'unknown'} (${result.truth.defaultRoot?.path ?? 'unknown'})`,
+        `ESP pin: ${result.truth.espState?.pin ?? result.truth.espState?.pinKind ?? 'unknown'}; entries: ${result.truth.espState?.entries.join(', ') ?? 'unknown'}`,
+        result.advice, ...result.notes, 'Use --json for detailed observations and records.',
+      ].join('\n'))
+    }
+    if (!values.live || values.disk !== undefined || values.top !== undefined || values.esp !== undefined) throw new Error(statusHelp)
     const [{ collectLive }, { report, format }] = await Promise.all([import('./live.ts'), import('./status.ts')])
     const result = report(await collectLive())
     return console.log(values.json ? JSON.stringify(result, null, 2) : format(result))
   }
   if (cmd !== 'plan' && cmd !== 'provision') throw new Error(usage)
-  const { values, tokens } = parseArgs({ args: rest, tokens: true, options: {
+  if (cmd === 'plan' && rest[0] === 'show') {
+    const { values, tokens, positionals } = parseArgs({ args: rest.slice(1), tokens: true, allowPositionals: true,
+      options: { store: pathArg, json: jsonArg, help: helpArg } })
+    const help = 'Usage: seedctl plan show ID [--store ROOT] [--json]'
+    if (values.help) return console.log(help)
+    uniqueOptions(tokens)
+    if (positionals.length !== 1) throw new Error(help)
+    const { defaultStore, readPlan } = await import('./plan-store.ts')
+    const { decodeInstall } = await import('./install-plan.ts')
+    const checked = await readPlan(values.store ?? defaultStore, positionals[0], 'first-install', decodeInstall)
+    return console.log(JSON.stringify(checked, null, 2))
+  }
+  const { values: parsed, tokens } = parseArgs({ args: rest, tokens: true, options: {
     disk: pathArg, top: pathArg, esp: pathArg, source: pathArg, boot: pathArg, entry: pathArg,
     generation: pathArg, arch: pathArg, flavor: pathArg, tag: pathArg, json: jsonArg, help: helpArg,
-    ...(cmd === 'provision' ? { confirm: pathArg } : {}),
+    store: pathArg, ...(cmd === 'provision' ? { confirm: pathArg, plan: pathArg } : { save: jsonArg }),
   } })
+  const values = parsed as typeof parsed & { plan?: string; save?: boolean; confirm?: string }
   if (values.help) return console.log(firstHelp(cmd))
   uniqueOptions(tokens)
+  if (values.store !== undefined && !(values.plan || values.save)) throw new Error('--store requires a saved plan operation')
   function required(key: 'disk' | 'top' | 'esp' | 'source' | 'boot' | 'entry' | 'generation' | 'confirm') {
     const value = values[key]
     if (typeof value !== 'string' || !value) throw new Error(`missing --${key}; see seedctl ${cmd} --help`)
     return value
   }
-  const opts = { disk: required('disk'), top: required('top'), esp: required('esp'), source: required('source'),
-    boot: required('boot'), entry: required('entry'), generation: required('generation'), flavor: values.flavor ?? 'superbfowle',
-    tag: values.tag, arch: (values.arch ?? (process.arch === 'x64' ? 'amd64' : process.arch)) as Arch }
-  const { formatPlan, inspectInstall, provision } = await import('./provision.ts')
-  if (cmd === 'plan') {
-    const { plan } = await inspectInstall(opts)
-    return console.log(values.json ? JSON.stringify(plan, null, 2) : formatPlan(plan))
+  const { defaultStore, readPlan } = await import('./plan-store.ts')
+  const store = values.store ?? defaultStore
+  const install = async () => {
+    const handles = () => ({ disk: required('disk'), top: required('top'), esp: required('esp'), source: required('source'), boot: required('boot') })
+    if (values.plan !== undefined) {
+      if ([values.entry, values.generation, values.flavor, values.tag, values.arch].some(v => v !== undefined)) throw new Error('saved intent cannot be overridden')
+      const { decodeInstall, executeInstall, installOptions } = await import('./install-plan.ts')
+      const saved = await readPlan(store, values.plan, 'first-install', decodeInstall)
+      return executeInstall(saved.intent, installOptions(saved.intent, handles()), required('confirm'), store)
+    }
+    const opts = { ...handles(), entry: required('entry'), generation: required('generation'), flavor: values.flavor ?? 'superbfowle',
+      tag: values.tag, arch: (values.arch ?? (process.arch === 'x64' ? 'amd64' : process.arch)) as Arch }
+    if (cmd === 'plan') {
+      const { formatPreview, previewInstall } = await import('./install-plan.ts')
+      const result = await previewInstall(opts, values.save ? store : undefined)
+      console.log(values.json ? JSON.stringify(values.save ? result : result.plan, null, 2) : formatPreview(result))
+      return null
+    }
+    return (await import('./provision.ts')).provision(opts, required('confirm'))
   }
-  const result = await provision(opts, required('confirm'))
+  const result = await install()
+  if (!result) return
   console.log(values.json ? JSON.stringify(result, null, 2) : [
     `Selected ${result.current.slot} (Btrfs ID ${result.current.rootId}) and ${result.current.pin}; boot not tested.`,
     `Receipt: ${result.receiptPath}`,

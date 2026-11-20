@@ -63,11 +63,12 @@ export function mountAt(table: Mount[], path: string): Mount {
   return ancestors[0]
 }
 
-function exactMount(table: Mount[], path: string, fs: string): Mount {
+function exactMount(table: Mount[], path: string, fs: string, readOnlyAllowed: boolean): Mount {
   const matches = table.filter(m => m.path === path)
   const m = matches[0]
-  if (matches.length !== 1 || m.root !== '/' || m.fs !== fs || !m.options.includes('rw') || !m.superOptions.includes('rw')) {
-    throw new Error(`${path} must be one exact writable ${fs} filesystem-root mount (no stacked mounts or subtree binds)`)
+  if (matches.length !== 1 || mountAt(table, path).id !== m.id || m.root !== '/' || m.fs !== fs ||
+      (!readOnlyAllowed && (!m.options.includes('rw') || !m.superOptions.includes('rw')))) {
+    throw new Error(`${path} must be one exact ${readOnlyAllowed ? '' : 'writable '}${fs} filesystem-root mount (no stacked mounts or subtree binds)`)
   }
   rejectDescendants(table, path)
   return m
@@ -85,22 +86,22 @@ export type Target = {
   bios: Part; boot: Part; swap: Part; root: Part; rootMount: Mount; espMount: Mount;
 }
 
-const types = {
+export const types = {
   bios: '21686148-6449-6e6f-744e-656564454649',
   esp: 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b',
   swap: '0657fd6d-a4ab-43c4-84e5-0933c84b4f4f',
 }
 
 /** Bind the two mounts to precisely the reviewed disk and its discoverable GPT types. */
-export async function observeTarget(diskInput: string, top: string, esp: string, arch: Arch): Promise<Target> {
+export async function observeTarget(diskInput: string, top: string, esp: string, arch: Arch, readOnlyAllowed = false): Promise<Target> {
   if (top === '/' || esp === '/' || top === esp || below(top, esp) || below(esp, top)) throw new Error('target mounts must be separate and not /')
   const [disk, table, raw] = await Promise.all([
     realpath(diskInput), mounts(),
     command('lsblk', ['--json', '--list', '--bytes', '--paths', '--output',
       'NAME,TYPE,PKNAME,PTTYPE,PTUUID,PARTTYPE,PARTUUID,FSTYPE,UUID,MAJ:MIN,RO,SIZE,MOUNTPOINTS']),
   ])
-  const rootMount = exactMount(table, top, 'btrfs')
-  const espMount = exactMount(table, esp, 'vfat')
+  const rootMount = exactMount(table, top, 'btrfs', readOnlyAllowed)
+  const espMount = exactMount(table, esp, 'vfat', readOnlyAllowed)
   if (!rootMount.superOptions.includes('subvolid=5') || await command('btrfs', ['inspect-internal', 'rootid', top]) !== '5') {
     throw new Error(`${top} must expose Btrfs subvolid=5`)
   }

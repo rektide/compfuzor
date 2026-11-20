@@ -160,7 +160,7 @@ export async function inspectBundle(source: string, staged: string, id: string, 
   return { id, kernel, entry, entryBytes, payloads, loaders, image: { modules, kernel: imageKernel, loader: { path: loaderPath, ...loader } } }
 }
 
-type Manifest = { id: string; kernel: string; entry: BootFile; artifacts: BootFile[]; image: Bundle['image'] }
+export type Manifest = { id: string; kernel: string; entry: BootFile; artifacts: BootFile[]; image: Bundle['image'] }
 export function manifest(bundle: Bundle): Manifest {
   return { id: bundle.id, kernel: bundle.kernel, entry: bundle.entry,
     artifacts: [...bundle.payloads, ...bundle.loaders].map(({ path, bytes, sha256 }) => ({ path, bytes, sha256 })), image: bundle.image }
