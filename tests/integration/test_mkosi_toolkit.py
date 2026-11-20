@@ -13,6 +13,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRATCH = ROOT / ".test-agent/mkosi-toolkit"
+BYPASS = {key: True for key in (
+    "USERMODE", "PKGS_BYPASS", "APT_BYPASS", "REPO_BYPASS", "GIT_BYPASS", "MODULES_BYPASS",
+    "SYSTEMD_INSTALL_BYPASS", "SYSTEMD_THUNK_BYPASS", "LINKS_BYPASS", "GLOBAL_BINS_BYPASS", "BINS_RUN_BYPASS",
+)}
 
 
 def run(*args, env=None, cwd=ROOT):
@@ -79,7 +83,19 @@ def test_shared_include_and_canonical_payloads(rendered):
     replicate = run(str(kit / "bin/seedctl"), "replicate", "--dry-run", "--full",
                     "--source", str(clone), "--top", str(clone), "--into", "archive")
     assert replicate.returncode != 0 and "must not overlap" in replicate.stderr
+    install_args = ("slot", "install", "--top", str(clone), "--from", str(clone),
+                    "--generation", "20260230", "--flavor", "fixture", "--arch", "amd64")
+    installed = run(str(kit / "bin/seedctl"), *install_args)
+    assert installed.returncode != 0 and "valid YYYYMMDD calendar date" in installed.stderr
+    guest = run("node", str(extra / "opt/compfuzor-toolkit/seedctl/cli.ts"), *install_args)
+    assert guest.returncode != 0 and "valid YYYYMMDD calendar date" in guest.stderr
+    assert "--profile seed-first-install" in run(str(kit / "bin/seedctl"), "slot", "configure", "--help").stdout
+    assert "firmware-discoverable" in run(str(kit / "bin/seedctl"), "boot", "stage", "--help").stdout
     assert (extra / "opt/repart-main/bin/repart.ts").read_bytes().rstrip() == (ROOT / "files/repart/repart.ts").read_bytes().rstrip()
+    for name in ("slots", "devices", "btrfs", "offline"):
+        assert (extra / f"opt/repart-main/etc/slot-lib/{name}.ts").read_bytes().rstrip() == (ROOT / f"files/seedctl/{name}.ts").read_bytes().rstrip()
+    guest_repart = run("node", str(extra / "opt/repart-main/bin/repart.ts"), "btrfs-install", str(clone), "20261120", "--from", str(clone))
+    assert guest_repart.returncode != 0 and "findmnt --json" in guest_repart.stderr
     for destination in (extra / "opt/repart-main/etc/defs").rglob("*.conf"):
         source = ROOT / "files/repart/defs" / destination.relative_to(extra / "opt/repart-main/etc/defs")
         assert destination.read_bytes().rstrip() == source.read_bytes().rstrip()
@@ -98,6 +114,40 @@ def test_shared_include_and_canonical_payloads(rendered):
     assert "CopyFiles=/:/" in desktop_root
     assert "Subvolumes=" not in desktop_root
     assert "DefaultSubvolume=" not in desktop_root
+
+
+def test_independent_repart_playbook_installs_importable_slot_library(tmp_path):
+    variables = BYPASS | {"OPTS_DIR": str(tmp_path / "opt"), "ETCS_DIR": str(tmp_path / "etc")}
+    result = run("ansible-playbook", "-i", "localhost,", "-c", "local", "repart.opt.pb", "-e", json.dumps(variables))
+    assert result.returncode == 0, result.stdout + result.stderr
+    cli = tmp_path / "opt/repart-main/bin/repart"
+    assert "btrfs-install" in run(str(cli), "--help").stdout
+    fixture = tmp_path / "not-a-mount"
+    fixture.mkdir()
+    probe = run(str(cli), "btrfs-install", str(fixture), "20261120", "--from", str(fixture))
+    assert probe.returncode != 0 and "findmnt --json" in probe.stderr
+    assert not list(fixture.iterdir())
+
+
+def test_rendered_guest_wrappers_dispatch_in_private_namespace(rendered, tmp_path):
+    bwrap = shutil.which("bwrap")
+    if not bwrap or run(bwrap, "--ro-bind", "/", "/", "--", "/bin/true").returncode:
+        pytest.skip("bubblewrap user mount namespace unavailable")
+    _, _, etc = rendered
+    extra = etc / "mkosi.toolkit/mkosi.extra"
+    opt = tmp_path / "opt"
+    shutil.copytree(extra / "opt", opt)
+    private_node = opt / "compfuzor-toolkit/bin/node"
+    private_node.parent.mkdir(parents=True, exist_ok=True)
+    node = (os.environ.get("SEEDCTL_GUEST_TEST_NODE") or run("node", "-p", "process.execPath").stdout.strip())
+    private_node.symlink_to(Path(node).resolve(strict=True))
+    box = (bwrap, "--ro-bind", "/", "/", "--ro-bind", str(opt), "/opt", "--proc", "/proc", "--")
+    wrapper = str(extra / "usr/local/bin/seedctl")
+    seed = run(*box, wrapper, "slot", "install", "--top", str(tmp_path), "--from", str(tmp_path),
+               "--generation", "20260230", "--flavor", "fixture", "--arch", "amd64")
+    assert seed.returncode != 0 and "valid YYYYMMDD calendar date" in seed.stderr
+    repart = run(*box, "/opt/repart-main/bin/repart", "btrfs-install", str(tmp_path), "20261120", "--from", str(tmp_path))
+    assert repart.returncode != 0 and "findmnt --json" in repart.stderr
 
 
 def test_native_mkosi_resolves_shared_extra_tree_and_postinst(rendered):

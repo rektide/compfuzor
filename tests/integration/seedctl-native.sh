@@ -52,6 +52,7 @@ mount_owned() {
   mounts+=("$3")
 }
 seed() { "$node" "$repo/files/seedctl/cli.ts" "$@"; }
+repart_cli() { "$node" "$repo/files/repart/repart.ts" "$@"; }
 refuse() {
   local name=$1 pattern=$2; shift 2
   if "$@" >"$work/$name.log" 2>&1; then echo "unexpected success: $name" >&2; exit 1; fi
@@ -111,6 +112,53 @@ test "$(jq -r .transport.bytes "$work/incremental.json")" -lt "$(jq -r .transpor
 test "$(btrfs subvolume get-default "$A")" = "$beforeA"
 test "$(btrfs subvolume get-default "$B")" = "$beforeB"
 test ! -e "$B/root" && test ! -e "$B/efi" && test ! -e "$B/.tree-sync.last" && test ! -e "$B/archive/base/etc/passwd"
+
+# Bare Btrfs (no partition table or OS) accepts even a plain RO subvolume.
+btrfs subvolume create "$A/plain"
+printf 'plain data\n' >"$A/plain/data"
+btrfs property set -ts "$A/plain" ro true
+plain=(--top "$A" --from "$A/plain" --generation 20261119 --flavor fixture --arch amd64 --tag data)
+plain_slot="$A/root/fixture/amd64/20261119-data"
+plain_record="${plain_slot%/*}/.${plain_slot##*/}.install.json"
+refuse rw-slot-source 'source must be a RO' seed slot install --top "$A" --from "$A/build" --generation 20261119 --flavor fixture --arch amd64
+chmod 0777 "$A/same-fs"
+mv "$A/same-fs" "$A/root"
+refuse world-write-slot-parent 'owned by a trusted user' seed slot install "${plain[@]}"
+mv "$A/root" "$A/same-fs"
+chmod 0755 "$A/same-fs"
+btrfs subvolume create "$A/root"
+refuse subvol-slot-parent 'ordinary/local only' seed slot install "${plain[@]}"
+btrfs subvolume delete "$A/root"
+mkdir -p "${plain_slot%/*}"
+mkdir "$plain_slot"
+refuse occupied-slot 'absent slot' seed slot install "${plain[@]}"
+rmdir "$plain_slot"
+ln -s missing "$plain_record"
+refuse occupied-slot-record 'record already exists' seed slot install "${plain[@]}"
+rm "$plain_record"
+seed slot install "${plain[@]}" --json >"$work/bare-slot.json"
+cp "$plain_record" "$work/bare-slot-record.json"; chmod 0644 "$work/bare-slot-record.json"
+jq -e '.defaultBefore == 5 and .defaultAfter == 5 and .source.parentUuid == null and .source.readOnly and (.slot.readOnly | not) and .slot.parentUuid == .source.uuid and .slot.uuid != .source.uuid' "$work/bare-slot.json" >/dev/null
+diff -r "$A/plain" "$plain_slot"
+test "$(btrfs property get -ts "$A/plain" ro)" = ro=true
+test "$(btrfs property get -ts "$plain_slot" ro)" = ro=false
+test "$(btrfs subvolume show "$plain_slot" | awk '/Parent UUID:/ {print $3}')" = "$(btrfs subvolume show "$A/plain" | awk '$1=="UUID:" {print $2}')"
+test "$(btrfs subvolume get-default "$A")" = "$beforeA"
+refuse slot-replay 'record already exists' seed slot install "${plain[@]}"
+
+# Legacy repart still fills an empty prepared subvolume with each copy mode,
+# snapshots a same-FS RW source, and leaves tagged slots out of latest.
+for mode in copy reflink auto snapshot; do
+  case "$mode" in copy) date=20261121;; reflink) date=20261122;; auto) date=20261123;; snapshot) date=20261124;; esac
+  if [[ $mode != snapshot ]]; then repart_cli btrfs-prepare "$A" "$date" --flavor fixture --arch amd64 >/dev/null; fi
+  rslot=$(repart_cli btrfs-install "$A" "$date" --from "$A/build" --method "$mode" --flavor fixture --arch amd64)
+  diff -r "$A/build" "$rslot"
+  test "$(btrfs subvolume get-default "$A")" = "$beforeA"
+done
+repart_cli btrfs-install "$A" 20261125-tagged --from "$A/build" --method snapshot --flavor fixture --arch amd64 >/dev/null
+repart_cli btrfs-default "$A" latest --flavor fixture --arch amd64
+[[ $(btrfs subvolume get-default "$A") == *' path root/fixture/amd64/20261124' ]]
+btrfs subvolume set-default 5 "$A"
 
 faults="$work/faults"
 mkdir "$faults"
@@ -191,29 +239,202 @@ btrfs subvolume create "$os/var/log/journal/nested"
 refuse journal-subvol 'nested Btrfs subvolume' seed identity arm --root "$os"
 test -e "$os/etc/ssh/ssh_host_test_key"
 
-file="$work/P.img"
-truncate -s 208M "$file"
-sgdisk -n 1:0:+1M -t 1:ef02 -n 2:0:+48M -t 2:ef00 -n 3:0:+8M -t 3:8200 -n 4:0:0 -t "4:$root_type" "$file" >/dev/null
-attach "$file"
-disk=$device
-udevadm settle
-for i in 2 3 4; do
-  test -b "${disk}p$i"
-  test "$(lsblk -dnro PKNAME "${disk}p$i")" = "${disk##*/}"
-done
-mkfs.vfat "${disk}p2" >/dev/null
-mkswap "${disk}p3" >/dev/null
-mkfs.btrfs -q "${disk}p4"
-top="$work/P" esp="$work/esp" bin="$work/bin"
-mkdir "$top" "$esp" "$bin"
+seed_disk() {
+  local name=$1 file="$work/$1.img" i
+  truncate -s 208M "$file"
+  sgdisk -n 1:0:+1M -t 1:ef02 -n 2:0:+48M -t 2:ef00 -n 3:0:+8M -t 3:8200 -n 4:0:0 -t "4:$root_type" "$file" >/dev/null
+  attach "$file"
+  disk=$device
+  udevadm settle
+  owns "$disk" "$file"
+  for i in 2 3 4; do
+    test -b "${disk}p$i"
+    test "$(lsblk -dnro PKNAME "${disk}p$i")" = "${disk##*/}"
+  done
+  mkfs.vfat "${disk}p2" >/dev/null
+  mkswap "${disk}p3" >/dev/null
+  mkfs.btrfs -q "${disk}p4"
+  top="$work/$name" esp="$work/$name-esp"
+  mkdir "$top" "$esp"
+  mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
+  mount_owned umask=0077 "${disk}p2" "$esp"
+}
+
+seed_disk Q
+qbefore=$(btrfs subvolume get-default "$top")
+same_selectors() {
+  test "$(btrfs subvolume get-default "$top")" = "$qbefore"
+  test ! -e "$esp/loader/loader.conf" && test ! -e "$esp/loader/entries/fixture.conf"
+}
+mkdir "$top/archive"
+seed replicate --source "$os_ro" --top "$top" --into archive --full --json >"$work/prepared-receive.json"
+ro="$top/archive/os-ro"
+cp -a "$bundle/test/initrd" "$bundle/test/microcode"
+sed -i '/^initrd/i initrd /test/microcode' "$bundle/loader/entries/fixture.conf"
+make_slot() {
+  local tag=$1
+  seed slot install --top "$top" --from "$ro" --generation 20261119 --flavor superbfowle --arch "$arch" --tag "$tag" --json >"$work/$tag-slot.json"
+  slot=$(jq -r .path "$work/$tag-slot.json")
+  rec=$(jq -r .recordPath "$work/$tag-slot.json")
+  uuid=$(jq -r .slot.uuid "$work/$tag-slot.json")
+  phase="$top/.seedctl/prepared/$uuid"
+  cfg=(seed slot configure --disk "$disk" --top "$top" --esp "$esp" --slot "$slot" --profile seed-first-install --json)
+  stage=(seed boot stage --disk "$disk" --top "$top" --esp "$esp" --slot "$slot" --boot "$bundle" --entry fixture.conf --json)
+  same_selectors
+}
+make_slot wrong
+btrfs subvolume snapshot "$ro" "${slot}-substitute"
+mv "$slot" "${slot}-original"
+mv "${slot}-substitute" "$slot"
+refuse substituted 'slot or local RO parent changed' "${cfg[@]}"
+test ! -e "$phase"
+
+make_slot safety
+cp -p "$rec" "$work/safety-real-record.json"
+printf '{"version":1,"status":"complete","method":"copy"}\n' >"$rec"
+refuse method 'not a completed standalone seed snapshot install' "${cfg[@]}"
+rm "$rec"
+ln -s "$work/safety-real-record.json" "$rec"
+refuse record-alias 'untrusted record' "${cfg[@]}"
+rm "$rec"
+cp -p "$work/safety-real-record.json" "$rec"
+mv "$ro" "$ro-moved"
+refuse moved-parent 'ENOENT|no such file' "${cfg[@]}"
+mv "$ro-moved" "$ro"
+mkdir "$top/.seedctl-first-install"
+refuse legacy-state 'conflicting legacy first-install state' "${cfg[@]}"
+rmdir "$top/.seedctl-first-install"
+btrfs subvolume set-default "$slot"
+refuse selected-slot 'unselected Btrfs default ID 5' "${cfg[@]}"
+btrfs subvolume set-default 5 "$top"
+mkdir -p "$esp/loader/entries"
+touch "$esp/loader/entries/PUBLISHED.CONF"
+refuse published-entry 'published loader entry or pin' "${cfg[@]}"
+rm "$esp/loader/entries/PUBLISHED.CONF"
+rmdir "$esp/loader/entries" "$esp/loader"
+(
+  exec 8<"$top"
+  flock -x 8
+  refuse configure-locked 'exclusive seedctl target lock' "${cfg[@]}"
+)
+test ! -e "$phase" && test ! -e "$slot/efi"
+
+orig_ro=$ro
+ro="$top/archive/unsafe-config"
+btrfs subvolume snapshot "$orig_ro" "$ro"
+install -d -m 0777 "$ro/etc/systemd"
+btrfs property set -ts "$ro" ro true
+make_slot unsafe-config
+refuse unsafe-config-parent 'unsafe config directory' "${cfg[@]}"
+test ! -e "$phase" && test ! -e "$slot/efi" && test ! -e "$slot/etc/fstab"
+cmp "$slot/etc/machine-id" "$ro/etc/machine-id"
+ro=$orig_ro
+
+make_slot changed-kernel
+"${cfg[@]}" >"$work/changed-kernel-configure.json"
+printf 'different kernel\n' >"$slot/boot/vmlinuz-7.1.0-fixture"
+refuse changed-kernel 'staged linux bytes do not match the image kernel' "${stage[@]}"
+test ! -e "$phase/stage" && test -z "$(ls -A "$esp")"
+
+# Interrupt configure after the slot edits, before readback completion.
+export REAL_SYNC
+REAL_SYNC=$(command -v sync)
+cat >"$faults/sync" <<'EOF'
+#!/bin/sh
+set -eu
+if [ "$3" = "$STOP_PATH" ]; then
+  case "$STOP_KIND" in
+    kill) kill -KILL "$PPID" ;;
+    fail) exit 73 ;;
+    replaced) mount --bind "$FAULT_ALT" "$STOP_PATH"; touch "$CHANGE_STAMP" ;;
+  esac
+fi
+exec "$REAL_SYNC" "$@"
+EOF
+chmod +x "$faults/sync"
+make_slot changed-mount
+export CHANGE_STAMP="$work/configure-mount-changed"
+if STOP_KIND=replaced STOP_PATH="$top" PATH="$faults:$PATH" "${cfg[@]}" >"$work/configure-mount-changed.log" 2>&1; then
+  [[ ! -f $CHANGE_STAMP ]] || mounts+=("$top")
+  exit 1
+fi
+test -f "$CHANGE_STAMP"
+mounts+=("$top")
+grep -E 'configure failed: stacked mounts|configure failed: target mount changed' "$work/configure-mount-changed.log"
+umount "$top"; unset 'mounts[-1]'
+test -f "$phase/configure/intent.json" && test ! -e "$phase/configure/complete.json"
+test ! -e "$slot/efi" && cmp "$slot/etc/machine-id" "$ro/etc/machine-id"
+same_selectors
+
+make_slot interrupted
+if STOP_KIND=kill STOP_PATH="$slot" PATH="$faults:$PATH" "${cfg[@]}" >"$work/configure-killed.log" 2>&1; then exit 1; else test "$?" = 137; fi
+test -f "$phase/configure/intent.json" && test ! -e "$phase/configure/complete.json"
+cp "$phase/configure/intent.json" "$work/interrupted-configure-intent.json"; chmod 0644 "$work/interrupted-configure-intent.json"
+grep -qx uninitialized "$slot/etc/machine-id"
+refuse configure-interrupted-retry 'phase already claimed' "${cfg[@]}"
+refuse stage-after-interrupted 'missing or untrusted record.*configure/complete.json' "${stage[@]}"
+same_selectors
+
+make_slot prepared
+cmp "$slot/etc/machine-id" "$ro/etc/machine-id"
+test ! -e "$slot/efi" && test -z "$(ls -A "$esp")"
+"${cfg[@]}" >"$work/prepared-configure.json"
+same_selectors
+test -z "$(ls -A "$esp")"
+grep -qx uninitialized "$slot/etc/machine-id"
+grep -qx 'copied ID' "$ro/etc/machine-id"
+test -e "$ro/etc/ssh/ssh_host_test_key" && test ! -e "$slot/etc/ssh/ssh_host_test_key"
+test -f "$ro/var/log/journal/old/.hidden" && test -z "$(ls -A "$slot/var/log/journal")"
+test "$(readlink "$slot/etc/systemd/system/xfs_healer@-.service")" = /dev/null
+test -d "$slot/efi" && test ! -e "$ro/efi"
+grep -F "PARTUUID=$(lsblk -dnro PARTUUID "${disk}p4") / btrfs" "$slot/etc/fstab"
+grep -F "PARTUUID=$(lsblk -dnro PARTUUID "${disk}p2") /efi vfat" "$slot/etc/fstab"
+grep -F "PARTUUID=$(lsblk -dnro PARTUUID "${disk}p3") none swap" "$slot/etc/fstab"
+refuse configure-twice 'phase already claimed' "${cfg[@]}"
+touch "$esp/dirty"
+refuse dirty-esp 'ESP is not blank' "${stage[@]}"
+test ! -e "$phase/stage"
+rm "$esp/dirty"
+# The next phase consumes persistent IDs and relative paths, not a held mount.
+old_mount_ids=$(findmnt -n -M "$top" -o ID),$(findmnt -n -M "$esp" -o ID)
+old_top=$top
+umount "$esp"; unset 'mounts[-1]'
+umount "$top"; unset 'mounts[-1]'
+top="$work/Q-remounted" esp="$work/Q-esp-remounted"
+mkdir "$top" "$esp"
+slot="$top/${slot#"$old_top"/}" phase="$top/${phase#"$old_top"/}"
+stage=(seed boot stage --disk "$disk" --top "$top" --esp "$esp" --slot "$slot" --boot "$bundle" --entry fixture.conf --json)
 mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
 mount_owned umask=0077 "${disk}p2" "$esp"
-cat >"$bin/repart" <<EOF
-#!/bin/sh
-exec "$node" "$repo/files/repart/repart.ts" "\$@"
-EOF
-chmod +x "$bin/repart"
-export PATH="$bin:$PATH"
+new_mount_ids=$(findmnt -n -M "$top" -o ID),$(findmnt -n -M "$esp" -o ID)
+printf '%s -> %s\n' "$old_mount_ids" "$new_mount_ids" >"$work/prepared-mount-ids.txt"
+"${stage[@]}" >"$work/ready.json"
+same_selectors
+jq -e --arg uuid "$uuid" '.kind == "seed-candidate-ready" and .slotUuid == $uuid and .binding.slot.parentUuid == .binding.source.uuid and .bootTest == "not run" and (.id | startswith("ready-v1-"))' "$work/ready.json" >/dev/null
+while read -r path bytes hash; do
+  test "$(stat -c %s "$esp/$path")" = "$bytes"
+  test "$(sha256sum "$esp/$path" | cut -d ' ' -f1)" = "$hash"
+done < <(jq -r '.staged.files[] | [.path, .bytes, .sha256] | @tsv' "$work/ready.json")
+cmp "$bundle/loader/entries/fixture.conf" "$esp/$(jq -r .staged.temporaryEntry "$work/ready.json")"
+test -z "$(find "$esp/loader/entries" -iname '*.conf' -print)"
+refuse stage-twice 'phase already claimed' "${stage[@]}"
+test ! -e "$top/.seedctl-first-install"
+
+seed_disk R
+mkdir "$top/archive"
+seed replicate --source "$os_ro" --top "$top" --into archive --full --json >"$work/fault-receive.json"
+ro="$top/archive/os-ro"
+make_slot partial-stage
+"${cfg[@]}" >"$work/fault-configure.json"
+STOP_KIND=fail STOP_PATH="$esp" PATH="$faults:$PATH" refuse stage-sync-failure 'stage failed: sync.*73|stage failed: sync.*Command failed' "${stage[@]}"
+test -f "$phase/stage/intent.json" && test -f "$phase/stage/failure.json" && test ! -e "$phase/stage/complete.json"
+test -f "$esp/EFI/BOOT/BOOT${efi^^}.EFI"
+same_selectors
+refuse partial-stage-retry 'phase already claimed' "${stage[@]}"
+cp "$phase/stage/"{intent,failure}.json "$work/"
+chmod 0644 "$work/"{intent,failure}.json
+
+seed_disk P
 opts=(--disk "$disk" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch")
 seed plan "${opts[@]}" --json >"$work/install-plan.json"
 gpt=$(jq -r .target.diskUuid "$work/install-plan.json")
@@ -255,4 +476,4 @@ test ! -e "$updated/etc/ssh/ssh_host_test_key"
 test "$(btrfs subvolume get-default "$top")" = "$beforeP"
 grep -qx 'default fixture.conf' "$esp/loader/loader.conf"
 grep -qx snapshot=20261120 "$kit/var/replication/fixture/.tree-sync.last"
-echo 'PASS full, sibling incremental, re-send, refusal gates, offline identity, selected-pair provision (not booted), and legacy no-flip caller'
+echo 'PASS native replication, bare-Btrfs slot and repart methods, configured/remounted/ready candidate, refusal and interruption gates, v1 selected pair (not booted), and legacy no-flip caller'
