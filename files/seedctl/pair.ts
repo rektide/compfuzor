@@ -1,24 +1,26 @@
 /** Sole writer of the seed profile's persistent root/ESP pair. No EFI variable writes. */
-import { randomUUID } from 'node:crypto'
-import { open, readdir, unlink, type FileHandle } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { open, readdir, rename, unlink, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
-import { checkArtifact, entryId, exists, inspectPreparedBoot, manifest, publishNew, stagedFiles, stagingNames, type Manifest } from './boot.ts'
+import { checkArtifact, confined, entryId, exists, inspectBundle, inspectPreparedBoot, manifest, publishNew, stagedFiles, stagingNames, writeNew, type Manifest } from './boot.ts'
 import type { LocalVolume } from './btrfs.ts'
 import { observeTarget, type Arch, type Mount, type Target } from './devices.ts'
 import { noAutomount, observeDisk, seedParts, type Disk } from './disk.ts'
 import { checkTopLock, dirFlags, directoryIdentity, heldCommand, withTopLock } from './offline.ts'
-import { bootManifest, integer, literal, nullable, record, relativePath, text, u64, uuid, type Schema } from './plan-schema.ts'
+import { array, bootManifest, integer, literal, nullable, record, relativePath, sha256, text, u64, uuid, type Schema } from './plan-schema.ts'
 import { rootRequired, sameData } from './plan-store.ts'
 import { fstabFor, legacyState, pinPath, verifyConfig } from './seed-profile.ts'
+import { bridgeProjection, sameMachine, verifySameMachine } from './same-machine.ts'
 import { canonical, defaultRoot, equal, flush, ordinaryParents, readRecord, schemePath, seedVolume, writeRecord } from './slots.ts'
+import { switchBudget } from './update-esp.ts'
 
 export const pairDir: string[] = ['.seedctl', 'pair']
 export const currentRelative = '.seedctl/pair/current.json'
 export const installDir: string[] = ['.seedctl', 'install']
 type Partition = { partuuid: string; uuid: string | null; bytes: number }
-type Epoch = { diskUuid: string; bios: Partition; esp: Partition; swap: Partition; root: Partition }
+export type Epoch = { diskUuid: string; bios: Partition; esp: Partition; swap: Partition; root: Partition }
 const partition: Schema<Partition> = record({ partuuid: uuid, uuid: nullable(text(/^[a-z0-9-]+$/)), bytes: integer(1) })
-const media: Schema<Epoch> = record({ diskUuid: uuid, bios: partition, esp: partition, swap: partition, root: partition })
+export const media: Schema<Epoch> = record({ diskUuid: uuid, bios: partition, esp: partition, swap: partition, root: partition })
 // The on-media epoch intentionally excludes QEMU/USB model, devnum, mount and diskseq.
 // Saved plans and each open writer invocation additionally pin attachment identity.
 export function targetEpoch(t: Target): Epoch {
@@ -44,11 +46,42 @@ export const pairIntent: Schema<PairIntent> = record({ version: literal(1), kind
   from: record({ rootId: literal(5), pin: literal(null) }), slotPath: relativePath, parentPath: relativePath,
   slot: pairVolume, parent: pairVolume, boot: bootManifest })
 type Outcome = { version: 1; disposition: 'selected' | 'restored'; intent: PairIntent; at: string; bootTest: 'not run' }
+const dateText = text(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/)
 const outcome = record({ version: literal(1), disposition: literal('selected', 'restored'), intent: pairIntent,
-  at: text(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/), bootTest: literal('not run') })
+  at: dateText, bootTest: literal('not run') })
 type PairView = { slot: string; rootId: number; slotUuid: string; pin: string; entry: string; kernel: string }
-export const pairView = (p: PairIntent): PairView => ({ slot: p.slotPath, rootId: p.slot.id, slotUuid: p.slot.uuid, pin: p.boot.id,
+export const pairView = (p: Pick<PairIntent, 'slotPath' | 'slot' | 'boot'>): PairView => ({ slot: p.slotPath, rootId: p.slot.id, slotUuid: p.slot.uuid, pin: p.boot.id,
   entry: p.boot.entry.path, kernel: p.boot.kernel })
+
+export type Endpoint = Pick<PairIntent, 'slotPath' | 'parentPath' | 'slot' | 'parent' | 'boot'> & { pinStyle: 'first' | 'update' }
+const endpoint: Schema<Endpoint> = record({ slotPath: relativePath, parentPath: relativePath, slot: pairVolume, parent: pairVolume,
+  boot: bootManifest, pinStyle: literal('first', 'update') })
+export const firstEndpoint = (p: PairIntent): Endpoint => ({ slotPath: p.slotPath, parentPath: p.parentPath, slot: p.slot, parent: p.parent, boot: p.boot, pinStyle: 'first' })
+export const bridgePolicy = 'ovmf-rehearsed-v1' as const
+export type BridgeBinding = { policy: typeof bridgePolicy; profile: typeof sameMachine; target: Epoch; arch: Arch; candidate: string; old: Endpoint; next: Endpoint; nextParentGeneration: string; projection: string }
+export const bridgeBinding: Schema<BridgeBinding> = record({ policy: literal(bridgePolicy), profile: literal(sameMachine), target: media, arch: literal('amd64', 'arm64'),
+  candidate: uuid, old: endpoint, next: endpoint, nextParentGeneration: u64, projection: sha256 })
+export type BridgeReceipt = { version: 1; kind: 'seed-bridge-boot'; binding: BridgeBinding; run: string; checkedAt: string;
+  observed: { kernel: string; entry: string; rootId: number; slotUuid: string; deviceConfig: 'matched'; boot: 'pass' } }
+export const bridgeReceipt: Schema<BridgeReceipt> = record({ version: literal(1), kind: literal('seed-bridge-boot'), binding: bridgeBinding,
+  run: text(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, 100), checkedAt: dateText,
+  observed: record({ kernel: text(/^[A-Za-z0-9._+-]+$/), entry: text(/^[A-Za-z0-9._+-]+$/), rootId: integer(256), slotUuid: uuid,
+    deviceConfig: literal('matched'), boot: literal('pass') }) })
+export type UpdateReady = { version: 1; kind: 'seed-update-ready'; binding: BridgeBinding; slotGeneration: string }
+export const updateReady: Schema<UpdateReady> = record({ version: literal(1), kind: literal('seed-update-ready'), binding: bridgeBinding, slotGeneration: u64 })
+export type PairCurrent = { version: 2; kind: 'seed-pair-current'; attempt: string; selected: 'old' | 'next'; bridge: BridgeReceipt; fallbacks: Endpoint[]; at: string; bootTest: 'not run' }
+const activeSchema: Schema<PairCurrent> = record({ version: literal(2), kind: literal('seed-pair-current'), attempt: uuid, selected: literal('old', 'next'),
+  bridge: bridgeReceipt, fallbacks: array(endpoint, 0, 6), at: dateText, bootTest: literal('not run') })
+export type SwitchIntent = { version: 2; kind: 'seed-pair-switch'; direction: 'forward' | 'rollback'; before: string; after: PairCurrent; publishEntry: boolean; slotGeneration: string | null }
+const switchSchema: Schema<SwitchIntent> = record({ version: literal(2), kind: literal('seed-pair-switch'), direction: literal('forward', 'rollback'),
+  before: sha256, after: activeSchema, publishEntry: literal(true, false), slotGeneration: nullable(u64) })
+type Resolution = { version: 2; attempt: string; disposition: 'restored'; at: string }
+const resolution: Schema<Resolution> = record({ version: literal(2), attempt: uuid, disposition: literal('restored'), at: dateText })
+const pinText = (p: Endpoint) => p.pinStyle === 'first' ? stagingNames(p.boot.id, '').pinText : `# seedctl same-machine update\ntimeout 5\ndefault ${p.boot.id}\n`
+const fileText = (path: string, value: string) => ({ path, bytes: Buffer.byteLength(value), sha256: createHash('sha256').update(value).digest('hex') })
+const outcomeDigest = (value: object) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+export const currentEndpoint = (p: PairCurrent): Endpoint => p.bridge.binding[p.selected]
+export const previousEndpoint = (p: PairCurrent): Endpoint => p.bridge.binding[p.selected === 'old' ? 'next' : 'old']
 
 export async function statePath(top: string, parts: string[], create = false): Promise<string> {
   await ordinaryParents(top, parts, create, 0o700)
@@ -60,7 +93,8 @@ export async function statePath(top: string, parts: string[], create = false): P
   return join(top, ...parts)
 }
 
-export type PairJournal = { claimed: boolean; pending: PairIntent | null; current: Outcome | null; restored: Outcome | null }
+export type PairJournal = { claimed: boolean; pending: PairIntent | null; current: Outcome | null; restored: Outcome | null;
+  switching: SwitchIntent | null; active: PairCurrent | null; switchRestored: Resolution | null }
 export async function pairJournal(top: Mount): Promise<PairJournal> {
   const dir = await statePath(top.path, pairDir)
   const claimed = Boolean(await exists(dir))
@@ -68,21 +102,110 @@ export async function pairJournal(top: Mount): Promise<PairJournal> {
     const path = join(dir, `${name}.json`)
     return await exists(path) ? parse(await readRecord(path, top.id)) : null
   }
-  const [pending, current, restored] = await Promise.all([read('pending', pairIntent), read('current', outcome), read('restored', outcome)])
+  const version = (v: unknown) => (v as { version?: unknown } | null)?.version
+  const [intent, committed, restored] = await Promise.all([read('pending', v => version(v) === 2 ? switchSchema(v) : pairIntent(v)),
+    read('current', v => version(v) === 2 ? activeSchema(v) : outcome(v)), read('restored', outcome)])
+  const pending = intent?.version === 1 ? intent : null, switching = intent?.version === 2 ? intent : null
+  const current = committed?.version === 1 ? committed : null, active = committed?.version === 2 ? committed : null
+  const switchRestored = switching && await read(`restore-${switching.after.attempt}`, resolution)
   if ((current && current.disposition !== 'selected') || (restored && restored.disposition !== 'restored') || (current && restored) ||
-      (pending && [current, restored].some(r => r && !sameData(r.intent, pending)))) throw new Error('conflicting pair journal records')
+      (pending && [current, restored].some(r => r && !sameData(r.intent, pending))) || (active && (pending || restored)) ||
+      (switching && (restored || !committed || !sameData(committed, switching.after) && outcomeDigest(committed) !== switching.before)) ||
+      (switchRestored && (switchRestored.attempt !== switching?.after.attempt || sameData(committed, switching?.after)))) throw new Error('conflicting pair journal records')
   if (claimed && await exists(join(top.path, legacyState))) throw new Error('competing legacy and current pair owners')
-  return { claimed, pending, current, restored }
+  return { claimed, pending, current, restored, switching, active, switchRestored }
+}
+
+export function switchPosition(direction: 'forward' | 'rollback', root: number, pin: string, entry: boolean,
+  old: PairView, next: PairView, publish: boolean): number {
+  // First forward goes old -> bridge (inert/discoverable) -> next. Rollback
+  // inverts the selector ordering and never removes either published entry.
+  const states = publish ? [[old.rootId, old.pin, false], [next.rootId, old.pin, false], [next.rootId, old.pin, true], [next.rootId, next.pin, true]] :
+    [[old.rootId, old.pin, true], [next.rootId, old.pin, true], [next.rootId, next.pin, true]]
+  if (direction === 'rollback') states.reverse()
+  const pos = states.findIndex(([r, p, e]) => r === root && p === pin && e === entry)
+  if (pos < 0) throw new Error(`third/unrecognized switch state: root ID ${root}, pin ${pin}, new entry published ${entry}; no writes permitted`)
+  return pos
+}
+
+const updateEntry = (p: Endpoint, candidate: string) => stagingNames(p.boot.id, candidate).entry
+export async function inspectEndpoint(top: string, esp: string, p: Endpoint, arch: Arch, inert?: string): Promise<EndpointReadback> {
+  const [base, flavor, slotArch, name] = p.slotPath.split('/')
+  if (base !== 'root' || slotArch !== arch || p.slotPath !== schemePath('root', flavor, arch, name) ||
+      p.boot.entry.path !== `loader/entries/${entryId(p.boot.id)}`) throw new Error('endpoint path or architecture differs')
+  const [slot, parent] = await Promise.all([seedVolume(top, join(top, p.slotPath)), seedVolume(top, join(top, p.parentPath))])
+  if (!parent.readOnly || slot.readOnly || slot.parentUuid !== parent.uuid ||
+      !sameData(stableVolume(slot), p.slot) || !sameData(stableVolume(parent), p.parent)) throw new Error('endpoint slot or immutable parent binding differs')
+  const bundle = await inspectPreparedBoot(join(top, p.parentPath), join(top, p.slotPath), esp, p.boot.id, arch, inert)
+  if (!sameData(manifest(bundle), p.boot)) throw new Error(`endpoint boot closure differs: ${p.boot.id}`)
+  await checkArtifact(esp, fileText('loader/entries.srel', 'type1\n'))
+  return { pair: pairView(p), rel: p.parentPath, parent, slot, boot: p.boot }
+}
+
+export async function inspectCurrent(top: string, esp: string, p: PairCurrent, epoch: Epoch): Promise<PairReadback> {
+  const b = p.bridge.binding, selected = currentEndpoint(p)
+  if (!sameData(epoch, b.target)) throw new Error('current pair target epoch differs')
+  const readback = await inspectEndpoint(top, esp, selected, b.arch)
+  await checkArtifact(esp, fileText(pinPath, pinText(selected)))
+  await inventory(esp, [b.old, b.next, ...p.fallbacks])
+  if (await defaultRoot(top) !== selected.slot.id) throw new Error('Btrfs selector differs from current record')
+  return { ...readback, rootDefault: selected.slot.id, position: 3 as const, selectorsMatch: true }
+}
+
+async function inventory(esp: string, ps: Endpoint[]): Promise<void> {
+  const expected = ps.map(p => p.boot.id).sort(), actual = (await readdir(await confined(esp, 'loader/entries', 'directory'))).filter(n => /\.conf$/i.test(n)).sort()
+  const uki = await exists(join(esp, 'EFI/Linux')) && (await readdir(await confined(esp, 'EFI/Linux', 'directory'))).some(n => /\.efi$/i.test(n))
+  if (!sameData(expected, actual) || uki) throw new Error('unrecognized discoverable entries or UKIs')
+}
+
+export type SwitchReadback = { position: number; root: number; pin: string; entry: boolean; inert: string; terminal: number }
+async function observeSwitch(top: string, esp: string, p: SwitchIntent): Promise<SwitchReadback> {
+  const { old, next, candidate } = p.after.bridge.binding, inert = updateEntry(next, candidate)
+  const entry = Boolean(await exists(join(esp, next.boot.entry.path)))
+  if (p.publishEntry && entry === Boolean(await exists(join(esp, inert)))) throw new Error('expected exactly one inert or published candidate entry')
+  const root = await defaultRoot(top)
+  const pin = await checkArtifact(esp, fileText(pinPath, pinText(old))).then(() => old.boot.id, () =>
+    checkArtifact(esp, fileText(pinPath, pinText(next))).then(() => next.boot.id, () => { throw new Error('third/unrecognized loader pin bytes; no writes permitted') }))
+  await inventory(esp, [old, ...(entry ? [next] : []), ...p.after.fallbacks])
+  const position = switchPosition(p.direction, root, pin, entry, pairView(old), pairView(next), p.publishEntry)
+  return { position, root, pin, entry, inert, terminal: p.publishEntry ? 3 : 2 }
+}
+
+export async function inspectSwitch(top: string, esp: string, p: SwitchIntent, epoch: Epoch): Promise<SwitchReadback> {
+  const b = p.after.bridge.binding
+  if (!sameData(b.target, epoch) || p.after.selected !== (p.direction === 'forward' ? 'next' : 'old') || p.publishEntry && p.direction !== 'forward') throw new Error('switch direction or media differs')
+  const actual = await observeSwitch(top, esp, p)
+  await Promise.all([inspectEndpoint(top, esp, b.old, b.arch), inspectEndpoint(top, esp, b.next, b.arch, actual.entry ? undefined : actual.inert),
+    ...p.after.fallbacks.map(f => inspectEndpoint(top, esp, f, b.arch))])
+  return actual
+}
+
+export function verifyBridgeReceipt(proof: BridgeReceipt, binding: BridgeBinding): void {
+  const { old, next } = binding, obs = proof.observed
+  if (!sameData(proof.binding, binding) || obs.kernel !== old.boot.kernel || obs.entry !== old.boot.id ||
+      obs.rootId !== next.slot.id || obs.slotUuid !== next.slot.uuid) throw new Error('bridge rehearsal does not match exact kernel, entry, target and new root inputs')
+}
+
+export async function inspectBridge(top: string, esp: string, b: BridgeBinding): Promise<void> {
+  const { old, next } = b
+  // Revalidate the bridge's actual old boot closure against the new root: not
+  // just a like-named directory. The rehearsal establishes runtime support.
+  const bridge = await inspectBundle(join(top, next.slotPath), esp, old.boot.id, b.arch)
+  if (!sameData(manifest(bridge), old.boot)) throw new Error('old kernel/initrds/loader do not match bridge inputs on the new root')
+  const parent = await seedVolume(top, join(top, next.parentPath))
+  if (!parent.readOnly || parent.generation !== b.nextParentGeneration || !sameData(stableVolume(parent), next.parent)) throw new Error('bridge immutable root inputs drifted')
+  if (await bridgeProjection(join(top, next.slotPath)) !== b.projection) throw new Error('bridge boot-sensitive root inputs drifted; rehearse fresh immutable inputs')
 }
 
 /** Exact reachable prefix of root, entry and pin publication; anything else is a third state. */
-export async function pairPosition(top: string, esp: string, p: PairIntent): Promise<0 | 1 | 2 | 3> {
+export async function pairPosition(top: string, esp: string, p: PairIntent, committed = false): Promise<0 | 1 | 2 | 3> {
   const staged = stagingNames(p.boot.id, p.stageAttempt)
   const [root, inertEntry, entry, inertPin, pin, entries, uki] = await Promise.all([defaultRoot(top), exists(join(esp, staged.entry)),
     exists(join(esp, p.boot.entry.path)), exists(join(esp, staged.pin)), exists(join(esp, pinPath)), readdir(join(esp, 'loader/entries')),
     exists(join(esp, 'EFI/Linux')).then(st => st ? readdir(join(esp, 'EFI/Linux')) : [])])
-  if (Boolean(inertEntry) === Boolean(entry) || Boolean(inertPin) === Boolean(pin) || entries.length !== 1 ||
-      entries[0] !== (entry ? p.boot.id : staged.entry.split('/').at(-1)) || uki.some(n => /\.efi$/i.test(n)) ||
+  const ownedEntries = committed ? entries.filter(n => /\.conf$/i.test(n)) : entries
+  if (Boolean(inertEntry) === Boolean(entry) || Boolean(inertPin) === Boolean(pin) || ownedEntries.length !== 1 ||
+      ownedEntries[0] !== (entry ? p.boot.id : staged.entry.split('/').at(-1)) || uki.some(n => /\.efi$/i.test(n)) ||
       (root === p.from.rootId && (entry || pin)) || (pin && !entry) || (root !== p.from.rootId && root !== p.slot.id)) {
     throw new Error(`third/unrecognized selector state: root ID ${root}, published entry ${Boolean(entry)}, pin file ${Boolean(pin)}; no writes permitted`)
   }
@@ -90,9 +213,9 @@ export async function pairPosition(top: string, esp: string, p: PairIntent): Pro
 }
 
 /** Verify independently of saved source mounts; no first-boot-marker check for an already committed pair. */
-type PairReadback = { pair: PairView; rel: string; parent: LocalVolume; slot: LocalVolume; boot: Manifest; rootDefault: number;
-  position: 0 | 1 | 2 | 3; selectorsMatch: boolean }
-export async function inspectPair(top: string, esp: string, p: PairIntent, epoch: PairIntent['target']): Promise<PairReadback> {
+export type EndpointReadback = { pair: PairView; rel: string; parent: LocalVolume; slot: LocalVolume; boot: Manifest }
+export type PairReadback = EndpointReadback & { rootDefault: number; position: 0 | 1 | 2 | 3; selectorsMatch: boolean }
+export async function inspectPair(top: string, esp: string, p: PairIntent, epoch: PairIntent['target'], committed = false): Promise<PairReadback> {
   if (!sameData(p.target, epoch) || p.boot.entry.path !== `loader/entries/${entryId(p.boot.id)}` ||
       p.origin.kind === 'prepared' && !p.origin.id?.startsWith('ready-v1-') ||
       p.origin.kind === 'provision' && (p.origin.id && !p.origin.id.startsWith('install-v1-') || !/^replication\/[^/]+$/.test(p.parentPath))) {
@@ -103,7 +226,7 @@ export async function inspectPair(top: string, esp: string, p: PairIntent, epoch
   const [slot, parent] = await Promise.all([seedVolume(top, join(top, p.slotPath)), seedVolume(top, join(top, p.parentPath))])
   if (!parent.readOnly || slot.readOnly || slot.parentUuid !== parent.uuid ||
       !sameData(stableVolume(slot), p.slot) || !sameData(stableVolume(parent), p.parent)) throw new Error('pair root or immutable local parent binding differs')
-  const position = await pairPosition(top, esp, p), staged = stagingNames(p.boot.id, p.stageAttempt)
+  const position = await pairPosition(top, esp, p, committed), staged = stagingNames(p.boot.id, p.stageAttempt)
   const bundle = await inspectPreparedBoot(join(top, p.parentPath), join(top, p.slotPath), esp, p.boot.id, p.arch, position < 2 ? staged.entry : undefined)
   if (!sameData(manifest(bundle), p.boot)) throw new Error('pair boot closure differs from pending/committed evidence')
   const files = stagedFiles(bundle, staged).map(f => f.path === staged.entry && position >= 2 ? { ...f, path: p.boot.entry.path } :
@@ -114,8 +237,8 @@ export async function inspectPair(top: string, esp: string, p: PairIntent, epoch
 
 export type PairFault = (point: string) => void | Promise<void>
 type Check = () => Promise<void>
-type Session = { target: Target; arch: Arch; lock: FileHandle; rebind: Check }
-type Handles = { disk: string; top: string; esp: string }
+export type Session = { target: Target; arch: Arch; lock: FileHandle; rebind: Check }
+export type Handles = { disk: string; top: string; esp: string }
 export async function withPairTarget<T>(o: Handles, arch: Arch, confirm: string, run: (s: Session) => Promise<T>): Promise<T> {
   rootRequired()
   await noAutomount([o.top, o.esp])
@@ -138,11 +261,17 @@ export async function withPairTarget<T>(o: Handles, arch: Arch, confirm: string,
 
 /** Activate a checked fresh candidate, or explicitly resolve an existing pending intent. */
 export type PairResult = Outcome & { receiptPath: string; current: PairView | null }
-export async function writePair(s: Session, request: { activate: PairIntent } | { recover: 'finish' | 'restore' }, fault?: PairFault): Promise<PairResult> {
+type SwitchRequest = { forward: { ready: UpdateReady; proof: BridgeReceipt } } | { rollback: true }
+export type SwitchResult = { version: 2; disposition: 'selected' | 'restored'; direction: SwitchIntent['direction']; current: PairView; receiptPath: string; bootTest: 'not run' }
+export function writePair(s: Session, request: { activate: PairIntent }, fault?: PairFault): Promise<PairResult>
+export function writePair(s: Session, request: SwitchRequest, fault?: PairFault): Promise<SwitchResult>
+export function writePair(s: Session, request: { recover: 'finish' | 'restore' }, fault?: PairFault): Promise<PairResult | SwitchResult>
+export async function writePair(s: Session, request: { activate: PairIntent } | { recover: 'finish' | 'restore' } | SwitchRequest, fault?: PairFault): Promise<PairResult | SwitchResult> {
   const { target: t, rebind, lock } = s, top = t.rootMount.path, esp = t.espMount.path
   await rebind()
   const epoch = targetEpoch(t), journal = await pairJournal(t.rootMount)
   if (await exists(join(top, legacyState))) throw new Error('legacy state is read-only; refusing competing pair ownership')
+  if ('forward' in request || 'rollback' in request || 'recover' in request && journal.switching) return switchPair(s, journal, request, fault)
   const newAttempt = 'activate' in request, restore = 'recover' in request && request.recover === 'restore'
   if (newAttempt && journal.claimed) throw new Error('pair state already exists; inspect it, do not retry activation')
   if (!newAttempt && !journal.pending) throw new Error('no pending pair intent; no recovery authorized')
@@ -212,7 +341,140 @@ export async function writePair(s: Session, request: { activate: PairIntent } | 
   } finally { await fd.close() }
 }
 
-export async function recoverPair(o: Handles & { confirm: string; direction: 'finish' | 'restore' }, fault?: PairFault): Promise<PairResult> {
+export async function selectedEndpoint(s: Session, journal = undefined as PairJournal | undefined): Promise<{ selected: Endpoint; retained: Endpoint[]; before: Outcome | PairCurrent }> {
+  const { rootMount, espMount } = s.target
+  const j = journal ?? await pairJournal(rootMount)
+  if (j.pending || j.switching || !(j.active || j.current)) throw new Error('same-machine update requires an unambiguous seedctl current pair; inspect pending first')
+  const epoch = targetEpoch(s.target)
+  if (j.active) {
+    if (j.active.bridge.binding.arch !== s.arch) throw new Error('current pair architecture differs')
+    await inspectCurrent(rootMount.path, espMount.path, j.active, epoch)
+    const retained = [previousEndpoint(j.active), ...j.active.fallbacks]
+    await Promise.all(retained.map(p => inspectEndpoint(rootMount.path, espMount.path, p, s.arch)))
+    return { selected: currentEndpoint(j.active), retained, before: j.active }
+  }
+  const p = j.current!.intent
+  if (p.arch !== s.arch || !(await inspectPair(rootMount.path, espMount.path, p, epoch, true)).selectorsMatch) throw new Error('first current pair selectors differ')
+  return { selected: firstEndpoint(p), retained: [], before: j.current! }
+}
+
+async function switchPair(s: Session, journal: PairJournal, request: SwitchRequest | { recover: 'finish' | 'restore' }, fault?: PairFault): Promise<SwitchResult> {
+  const t = s.target, top = t.rootMount.path, esp = t.espMount.path, epoch = targetEpoch(t), rebind = s.rebind
+  const recovering = 'recover' in request, restoring = recovering && request.recover === 'restore'
+  let p: SwitchIntent
+  if (recovering) p = journal.switching!
+  else {
+    const { selected, retained, before } = await selectedEndpoint(s, journal)
+    const attempt = randomUUID(), at = new Date().toISOString()
+    if ('forward' in request) {
+      const { ready, proof } = request.forward, b = ready.binding
+      verifyBridgeReceipt(proof, b)
+      if (!sameData(b.old, selected) || b.arch !== s.arch || !sameData(b.target, epoch) ||
+          [selected, ...retained].some(x => x.slot.uuid === b.next.slot.uuid || x.slot.id === b.next.slot.id || x.boot.id.toLowerCase() === b.next.boot.id.toLowerCase())) {
+        throw new Error('ready candidate does not bind the selected pair or conflicts with a retained endpoint')
+      }
+      p = switchSchema({ version: 2, kind: 'seed-pair-switch', direction: 'forward', before: outcomeDigest(before), publishEntry: true,
+        slotGeneration: ready.slotGeneration, after: { version: 2, kind: 'seed-pair-current', attempt, selected: 'next', bridge: proof, fallbacks: retained, at, bootTest: 'not run' } })
+    } else {
+      if (before.version !== 2 || before.selected !== 'next') throw new Error('no older selected/previous relationship to roll back')
+      p = switchSchema({ version: 2, kind: 'seed-pair-switch', direction: 'rollback', before: outcomeDigest(before), publishEntry: false,
+        slotGeneration: null, after: { ...before, attempt, selected: 'old', at } })
+    }
+  }
+  const b = p.after.bridge.binding, { old, next } = b
+  if (b.arch !== s.arch) throw new Error('switch architecture differs from target')
+  verifyBridgeReceipt(p.after.bridge, b)
+  let actual = await inspectSwitch(top, esp, p, epoch)
+  const committed = sameData(journal.active, p.after), restored = journal.switchRestored
+  if (committed && (restoring || actual.position !== actual.terminal) || restored && (!restoring || actual.position !== 0) || !recovering && actual.position !== 0) {
+    throw new Error('selectors disagree with the required switch boundary or terminal decision; only its own direction may finalize')
+  }
+  const position = () => actual.position
+  const requireBridge = async () => {
+    await Promise.all([verifyConfig(join(top, old.slotPath), fstabFor(t), 'same-machine'), verifyConfig(join(top, next.slotPath), fstabFor(t), 'same-machine'),
+      verifySameMachine(join(top, old.slotPath), join(top, next.slotPath)), inspectBridge(top, esp, b)])
+    // A fresh prepared slot has not booted. This detects changes even to
+    // fields deliberately absent from the bridge digest. Booted endpoints
+    // instead use the checked projection and private device comparison.
+    if (p.slotGeneration && !committed && (await seedVolume(top, join(top, next.slotPath))).generation !== p.slotGeneration) throw new Error('ready candidate was modified after preparation')
+  }
+  await requireBridge()
+  const dir = await statePath(top, pairDir), fd = await open(dir, dirFlags)
+  const leaf = `restore-${p.after.attempt}`, tmp = `loader/.seedctl-switch-${p.after.attempt}.tmp`
+  try {
+    const check = async () => {
+      await rebind(); await statePath(top, pairDir); await directoryIdentity(fd, dir, t.rootMount.id)
+      if ((await observeSwitch(top, esp, p)).position !== position()) throw new Error('switch selectors changed during operation')
+    }
+    const step = async (name: string, path: string, effect: () => Promise<unknown>, nextPosition = position()) => {
+      await check(); await fault?.(`before-${name}`); await effect(); await fault?.(`after-${name}`); await flush(path); await fault?.(`after-${name}-flush`)
+      actual = { ...actual, position: nextPosition }; await check()
+    }
+    const record = async (name: string, value: unknown, replace = false) => {
+      const temp = `.record-${randomUUID()}.tmp`
+      await writeRecord(join(dir, temp), value)
+      if (replace) await rename(join(dir, temp), join(dir, `${name}.json`))
+      else await publishNew(dir, temp, `${name}.json`)
+    }
+    const verifyTemp = async () => {
+      if (!await exists(join(esp, tmp))) return null
+      for (const endpoint of [old, next]) if (await checkArtifact(esp, fileText(tmp, pinText(endpoint))).then(() => true, () => false)) return endpoint
+      throw new Error('third/unrecognized staged pin bytes; no writes permitted')
+    }
+    const pendingPin = await verifyTemp()
+    const pinChange = p.direction === 'forward' ? actual.terminal : 1
+    const needsPin = restoring ? position() >= pinChange : position() < pinChange
+    if (!recovering || needsPin) await switchBudget(esp)
+    if (!recovering) await step('pending', top, () => record('pending', p))
+    else { await check(); await flush(top); await flush(esp); await check() }
+    const pin = async (endpoint: Endpoint, n: number) => {
+      await step('pin', esp, async () => {
+        const prior = await verifyTemp()
+        if (prior && !sameData(endpoint, prior)) await unlink(join(esp, tmp))
+        if (!prior || !sameData(endpoint, prior)) await writeNew(join(esp, tmp), pinText(endpoint))
+        await flush(esp); await check(); await checkArtifact(esp, fileText(tmp, pinText(endpoint)))
+        await fault?.('after-pin-stage-flush')
+        await rename(join(esp, tmp), join(esp, pinPath))
+      }, n)
+    }
+    const root = (ep: Endpoint, n: number) => step('root', top, () => heldCommand(s.lock, 'btrfs', ['subvolume', 'set-default', String(ep.slot.id), top]), n)
+    const entry = (reverse: boolean, n: number) => step('entry', esp, () => publishNew(esp, reverse ? next.boot.entry.path : actual.inert,
+      reverse ? actual.inert : next.boot.entry.path), n)
+    const last = actual.terminal
+    if (p.direction === 'forward') {
+      if (restoring) {
+        if (position() === last) await pin(old, last - 1)
+        if (p.publishEntry && position() === 2) await entry(true, 1)
+        if (position() === 1) await root(old, 0)
+      } else {
+        if (position() === 0) await root(next, 1)
+        if (p.publishEntry && position() === 1) await entry(false, 2)
+        if (position() === last - 1) await pin(next, last)
+      }
+    } else if (restoring) {
+      if (position() === 2) await root(next, 1)
+      if (position() === 1) await pin(next, 0)
+    } else {
+      if (position() === 0) await pin(old, 1)
+      if (position() === 1) await root(old, 2)
+    }
+    if (pendingPin && await verifyTemp()) await step('discard-staged-pin', esp, () => unlink(join(esp, tmp)))
+    if ((await inspectSwitch(top, esp, p, epoch)).position !== (restoring ? 0 : last)) throw new Error('final switch readback differs')
+    if (!committed && !restored) {
+      await requireBridge()
+      if (restoring) await step('receipt', top, () => record(leaf, { version: 2, attempt: p.after.attempt, disposition: 'restored', at: new Date().toISOString() }))
+      else await step('receipt', top, () => record('current', p.after, true))
+    }
+    const saved = await pairJournal(t.rootMount)
+    if (!sameData(saved.switching, p) || (restoring ? !saved.switchRestored : !sameData(saved.active, p.after))) throw new Error('switch receipt readback differs')
+    await step('clear', top, () => unlink(join(dir, 'pending.json')))
+    if ((await pairJournal(t.rootMount)).switching) throw new Error('pending removal not observed')
+    return { version: 2, disposition: restoring ? 'restored' : 'selected', direction: p.direction, current: pairView(restoring ?
+      (p.direction === 'forward' ? old : next) : currentEndpoint(p.after)), receiptPath: join(dir, `${restoring ? leaf : 'current'}.json`), bootTest: 'not run' }
+  } finally { await fd.close() }
+}
+
+export async function recoverPair(o: Handles & { confirm: string; direction: 'finish' | 'restore' }, fault?: PairFault): Promise<PairResult | SwitchResult> {
   const { arch } = seedParts(await observeDisk(o.disk))
   return withPairTarget(o, arch, o.confirm, s => writePair(s, { recover: o.direction }, fault))
 }

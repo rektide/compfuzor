@@ -10,7 +10,7 @@ import type { LiveBinding } from './install-plan.ts'
 import { sameData } from './plan-store.ts'
 import { legacyState } from './seed-profile.ts'
 import { blsState, listVolumes, storedEvidence, verifyV1 } from './target-status.ts'
-import { diskEpoch, inspectPair, pairJournal } from './pair.ts'
+import { diskEpoch, inspectCurrent, inspectPair, pairJournal } from './pair.ts'
 
 type Inventory = { live: { mount: Mount; backing: string | null; rootId: number | null; defaultRoot: string | null; entry: string | null };
   disks: { device: string; deviceNumber: string; type: string; bytes: number; table: string | null; gpt: string | null;
@@ -53,9 +53,10 @@ export async function resolveRetained(r: RunningSeed, top: Mount, esp: Mount): P
     entry: string; arch: Arch; flavor: string }> {
   try {
     const journal = await pairJournal(top)
-    if (journal.pending || (journal.claimed && !journal.current)) throw new Error('running seed has pair state without an unambiguous committed selection')
-    const v = journal.current ? {
-      ...await inspectPair(top.path, esp.path, journal.current.intent, diskEpoch(r.disk)),
+    if (journal.pending || journal.switching || (journal.claimed && !journal.current && !journal.active)) throw new Error('running seed has pair state without an unambiguous committed selection')
+    const v = journal.active || journal.current ? {
+      ...(journal.active ? await inspectCurrent(top.path, esp.path, journal.active, diskEpoch(r.disk)) :
+        await inspectPair(top.path, esp.path, journal.current!.intent, diskEpoch(r.disk), true)),
       espState: await blsState(esp.path),
     } : await (async () => {
       const receipt = await storedEvidence(top, [legacyState], 'receipt.json')
@@ -64,7 +65,7 @@ export async function resolveRetained(r: RunningSeed, top: Mount, esp: Mount): P
       return verifyV1(top, esp, r.disk, receipt)
     })()
     if (!v.selectorsMatch || r.root.root !== `/${v.pair.slot}` || r.id !== v.pair.rootId || r.entry !== v.pair.pin || r.kernel !== v.pair.kernel ||
-        v.espState.entries.length !== 1 || v.espState.entries[0] !== r.entry || v.espState.ukis.length) {
+        (!journal.active && v.espState.entries.length !== 1) || !v.espState.entries.includes(r.entry) || v.espState.ukis.length) {
       throw new Error(`running/default pair differs or entries compete (running ID ${r.id}, ${r.entry}; disk ID ${v.rootDefault}, pin ${v.espState.pin}; entries ${[...v.espState.entries, ...v.espState.ukis].join(', ')})`)
     }
     const source = join(top.path, v.rel), snap = await sourceSnapshot(source)

@@ -9,6 +9,7 @@ import { array, bootFile, bootManifest, integer, record, relativePath, sha256, t
 import { sameData } from './plan-store.ts'
 import { legacyState, pinPath } from './seed-profile.ts'
 import { diskEpoch, inspectPair, installDir, pairJournal } from './pair.ts'
+import type { UpdateStatus } from './update.ts'
 import { defaultRoot, object, ordinaryParents, readRecord, seedVolume } from './slots.ts'
 
 const errorText = (e: unknown) => (e as Error).message
@@ -132,7 +133,7 @@ type TargetStatus = { mode: 'offline'; disk: { device: string; identity: DiskIde
     readOnlyVolumes: ListedVolume[] | null; capacity: { btrfsAvailableEstimate: number | null; espAvailable: number | null; streamBytes: null } };
   evidence: { legacyClaim: boolean | null; v1: Record<string, EvidenceObject | null> | null; prepared: EvidenceObject[] | null;
     pair: Journal | null; install: Record<string, EvidenceObject | null> | null };
-  checked: { selected: V1Readback | PairReadback | null; pending: PairReadback | null; restored: PairReadback | null; boot: 'unknown' }; advice: string; notes: string[];
+  checked: { selected: V1Readback | PairReadback | null; pending: PairReadback | null; restored: PairReadback | null; boot: 'unknown' }; update: UpdateStatus | null; advice: string; notes: string[];
 }
 export async function targetStatus(input: { disk: string; top?: string; esp?: string }): Promise<TargetStatus> {
   const notes: string[] = []
@@ -164,13 +165,16 @@ export async function targetStatus(input: { disk: string; top?: string; esp?: st
     if (!top || !esp || !disk || !parts) return null
     return observe('pair readback', async () => {
       if (p.arch !== parts.arch) throw new Error('recorded pair architecture differs from the disk')
-      const result = await inspectPair(top.path, esp.path, p, diskEpoch(disk))
+      const result = await inspectPair(top.path, esp.path, p, diskEpoch(disk), !journal?.pending && expected === 3)
       if (expected !== undefined && expected !== result.position) throw new Error('observed selectors do not match the recorded terminal outcome')
       return result
     })
   }
   const pending = journal?.pending ? await checkPair(journal.pending, journal.current ? 3 : journal.restored ? 0 : undefined) : null
-  const selected = journal?.current && !journal.pending ? await checkPair(journal.current.intent, 3) : null
+  const update = top && disk && parts && journal && (journal.active || journal.current) ?
+    await observe('same-machine evidence', async () => (await import('./update.ts')).updateStatus(top, esp, diskEpoch(disk), journal)) : null
+  if (update) notes.push(...update.notes)
+  const selected = journal?.current && !journal.pending && !journal.switching ? await checkPair(journal.current.intent, 3) : update?.selected ?? null
   const restored = journal?.restored && !journal.pending ? await checkPair(journal.restored.intent, 0) : null
   const v1 = top && esp && disk && journal && !journal.claimed && legacy?.receipt &&
     await observe('v1 selected pair readback', () => verifyV1(top, esp, disk, legacy.receipt!)) || null
@@ -191,10 +195,13 @@ export async function targetStatus(input: { disk: string; top?: string; esp?: st
     m.dev === b['maj:min'] || m.source === b.name)) : []
   const advice = !handle ? 'Disk unavailable; connect the intended disk and inspect again.' : !top || !esp ? 'Inspect the missing view(s) before drawing conclusions; no mounts were acquired.' :
     !journal ? 'Unreadable or conflicting pair state; do not write or boot based on this report.' :
+    journal.switching ? update?.pending ? `Interrupted ${journal.switching.direction}: ${update.pending.position === 0 ? 'original pair' : update.pending.position === update.pending.terminal ? 'destination pair' : 'old kernel + new root bridge'}; do not boot while pending. ${journal.active?.attempt === journal.switching.after.attempt ? 'Recover finish only.' : journal.switchRestored ? 'Recover restore only.' : 'Inspect and explicitly choose recover finish or restore; writer rechecks bridge and device policy.'}` :
+      'Pending switch, but selector combination or required closure unrecognized. Do not recover or boot.' :
     journal.pending ? pending ?
       `Pending ${(['unselected', 'root only', 'root + discoverable entry (no pin)', 'both selectors'])[pending.position]}; files and target match. Do not boot while pending. ${journal.current ? 'Recover finish only.' : journal.restored ? 'Recover restore only.' : 'Explicitly inspect and choose recover finish or restore; further preconditions apply.'}` :
       'Pending journal but unrecognized selector combination, target or bytes; do not recover or boot.' :
     journal.current ? selected ? 'Selected pair matches current on-disk evidence; boot not rehearsed.' : 'Current receipt differs from disk; do not boot based on this receipt.' :
+    journal.active ? selected ? 'Current selectors and closure match; see previous closure and independent tip separately. Normal boot not assessed.' : 'Current receipt differs from disk; do not boot based on this receipt.' :
     journal.restored ? restored ? 'Restored to unselected ID 5; staged data retained, no prior OS restored.' : 'Restored receipt differs from disk; do not boot based on this receipt.' :
     journal.claimed ? 'Pair claim without pending or terminal evidence. No automatic retry or pair recovery is authorized.' :
     legacy?.pending || legacy?.failure ? 'Interrupted or failed attempt; inspect both observed selectors and records. Do not retry or boot based on evidence alone.' :
@@ -207,5 +214,5 @@ export async function targetStatus(input: { disk: string; top?: string; esp?: st
   return { mode: 'offline', disk: handle ? { device: handle.name, identity: disk?.identity ?? null, mounts: visibleMounts } : null,
     truth: { top, esp, defaultRoot: defaultId === null ? null : { id: defaultId, path: defaultPath }, espState, readOnlyVolumes: retains,
       capacity: { btrfsAvailableEstimate: capacity[0], espAvailable: capacity[1], streamBytes: null } },
-    evidence: { legacyClaim: v1Claim, v1: legacy, prepared, pair: journal, install }, checked: { selected: selected ?? v1, pending, restored, boot: 'unknown' }, advice, notes }
+    evidence: { legacyClaim: v1Claim, v1: legacy, prepared, pair: journal, install }, checked: { selected: selected ?? v1, pending, restored, boot: 'unknown' }, update, advice, notes }
 }

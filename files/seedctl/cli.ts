@@ -16,7 +16,8 @@ const usage = `Usage: seedctl COMMAND [options]
   slot             Snapshot a writable slot, or configure an offline seed candidate.
   boot stage       Stage files for a configured seed candidate without selecting it.
   activate         Select a verified standalone ready candidate with both selectors.
-  recover          Explicitly finish or restore a pending first-install pair.
+  update           Receive, prepare, rehearse, select or roll back a same-machine update.
+  recover          Explicitly finish or restore an interrupted paired switch.
   identity         Preview or arm first boot on an offline clone.
   firstboot        List, preview or reset selected settings on an offline clone.
 
@@ -55,6 +56,44 @@ const jsonArg = { type: 'boolean' } as const
 const pathArg = { type: 'string' } as const
 const selectorArg = { type: 'string', multiple: true } as const
 const hostArch = (): Arch => (process.arch === 'x64' ? 'amd64' : process.arch) as Arch
+const updateHelp = `Usage (outputs JSON):
+  seedctl update receive  HANDLES --source RO-SNAPSHOT --parent SENDER-RO-PARENT
+  seedctl update prepare  HANDLES --boot BUNDLE --entry FILE.conf --slot YYYYMMDD[-TAG]
+  seedctl update bridge-probe --top RO-TOP --esp RO-ESP --candidate ID --run NAME
+  seedctl update select   HANDLES --candidate ID --proof BRIDGE.json --policy ovmf-rehearsed-v1
+  seedctl update rollback HANDLES
+
+HANDLES: --disk DEVICE --top RW-ID5 --esp RW-ESP --confirm GPT-DISK-UUID
+Use offline mounts (noatime recommended), retain both endpoints and the independent
+RO tip. No formatting, mounting, first-boot reset, reclamation or firmware writes.
+Only run bridge-probe inside the booted disposable copy. See doc/mkosi/seedctl-update.md.
+After an interrupted switch use status and explicit recover finish|restore.`
+
+async function updateCommand(args: string[]): Promise<void> {
+  const [verb, ...rest] = args
+  if (!verb || verb === '--help' || verb === '-h') return console.log(updateHelp)
+  const probe = verb === 'bridge-probe'
+  const extras: Record<string, string[]> = { receive: ['source', 'parent'], prepare: ['boot', 'entry', 'slot'],
+    'bridge-probe': ['candidate', 'run'], select: ['candidate', 'proof', 'policy'], rollback: [] }
+  if (!Object.hasOwn(extras, verb)) throw new Error(updateHelp)
+  const keys = ['top', 'esp', ...(probe ? [] : ['disk', 'confirm']), ...extras[verb]]
+  const { values, tokens } = parseArgs({ args: rest, tokens: true, options: {
+    ...Object.fromEntries(keys.map(k => [k, pathArg])), json: jsonArg, help: helpArg,
+  } })
+  if (values.help) return console.log(updateHelp)
+  uniqueOptions(tokens)
+  const v = values as Record<string, string | boolean | undefined>
+  const get = (key: string) => { const s = v[key]; if (typeof s !== 'string' || !s) throw new Error(`missing --${key}`); return s }
+  keys.forEach(get)
+  const { receiveUpdate, prepareUpdate, selectUpdate, rollbackUpdate, probeBridge } = await import('./update.ts')
+  const views = { top: get('top'), esp: get('esp') }
+  if (probe) return console.log(JSON.stringify(await probeBridge({ ...views, candidate: get('candidate'), run: get('run') }), null, 2))
+  const handles = { ...views, disk: get('disk'), confirm: get('confirm') }
+  const output = verb === 'receive' ? await receiveUpdate({ ...handles, source: get('source'), parent: get('parent') }) :
+    verb === 'prepare' ? await prepareUpdate({ ...handles, boot: get('boot'), entry: get('entry'), name: get('slot') }) :
+    verb === 'select' ? await selectUpdate({ ...handles, candidate: get('candidate'), proof: get('proof'), policy: get('policy') }) : await rollbackUpdate(handles)
+  console.log(JSON.stringify(output, null, 2))
+}
 const installHelp = `Usage: seedctl slot install --top DIR --from RO --generation YYYYMMDD \\
        --flavor NAME --arch amd64|arm64 [--tag TAG] [--json]
 
@@ -233,6 +272,7 @@ async function main(args: string[]): Promise<void> {
   if (cmd === 'firstboot') return firstbootCommand(rest)
   if (cmd === 'identity') return identityCommand(rest)
   if (cmd === 'replicate') return replicateCommand(rest)
+  if (cmd === 'update') return updateCommand(rest)
   if (cmd === 'slot' || cmd === 'boot') return preparedCommand(cmd, rest)
   if (cmd === 'discover') {
     const { values, tokens } = parseArgs({ args: rest, tokens: true, options: { json: jsonArg, help: helpArg } })
@@ -299,6 +339,7 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
         `Disk: ${result.disk?.device ?? 'unknown'}  GPT: ${result.disk?.identity?.gpt ?? 'unknown'}`,
         `Btrfs default: ${result.truth.defaultRoot?.id ?? 'unknown'} (${result.truth.defaultRoot?.path ?? 'unknown'})`,
         `ESP pin: ${result.truth.espState?.pin ?? result.truth.espState?.pinKind ?? 'unknown'}; entries: ${result.truth.espState?.entries.join(', ') ?? 'unknown'}`,
+        ...(result.update ? [`Previous closure: ${result.update.previous?.pair.pin ?? 'not verified'}; independent RO tip: ${result.update.tip?.path ?? 'not verified'}`] : []),
         result.advice, ...result.notes, 'Use --json for detailed observations and records.',
       ].join('\n'))
     }
@@ -322,7 +363,7 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
     const done = recover ? await (await import('./pair.ts')).recoverPair({ ...o, direction: direction as 'finish' | 'restore' }) :
       await (await import('./prepared.ts')).activatePrepared({ ...o, candidate: candidate as string })
     return console.log(values.json ? JSON.stringify(done, null, 2) : done.current ?
-      `Selected root ID ${done.current.rootId} and ${done.current.pin}; boot not tested.\nReceipt: ${done.receiptPath}` :
+      `${done.disposition === 'restored' ? 'Restored' : 'Selected'} root ID ${done.current.rootId} and ${done.current.pin}; normal boot not assessed.\nReceipt: ${done.receiptPath}` :
       `Restored unselected root ID 5 and no entry or pin. No previous OS restored.\nReceipt: ${done.receiptPath}`)
   }
   if (cmd !== 'plan' && cmd !== 'provision') throw new Error(usage)
