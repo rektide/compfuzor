@@ -1,6 +1,7 @@
 /** A destructive layout draft is a separate kind, policy and native execution lane. */
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { acquireTarget, assertPrivateNamespace, managedIdle, rebindDisk, withAccess, withDiskLock } from './access.ts'
@@ -65,8 +66,15 @@ async function runLayout(disk: Disk, defs: Record<string, string>, seed: string,
   try {
     for (const name of confNames) await writeFile(join(dir, name), defs[name], { flag: 'wx', mode: 0o600 })
     const architecture = arch === 'amd64' ? 'x86-64' : 'arm64'
-    await check()
-    const result = await command('systemd-repart', [`--definitions=${dir}`, ...seedFormatArgs(seed, dry), `--architecture=${architecture}`, '--json=short', disk.whole.name])
+    const block = await open(disk.whole.name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    let result: string
+    try {
+      const held = await block.stat({ bigint: true })
+      if (!held.isBlockDevice() || held.rdev !== (await stat(disk.whole.name, { bigint: true })).rdev) throw new Error('layout block handle changed')
+      await check()
+      await rebindDisk(disk)
+      result = await command('systemd-repart', [`--definitions=${dir}`, ...seedFormatArgs(seed, dry), `--architecture=${architecture}`, '--json=short', `/proc/${process.pid}/fd/${block.fd}`])
+    } finally { await block.close() }
     if (!dry) return []
     const mapped = { esp: types.esp, swap: types.swap, [`root-${architecture}`]: arches[arch].root }
     const rows = JSON.parse(result)

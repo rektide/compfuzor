@@ -25,7 +25,7 @@ def install(tmp_path: Path) -> tuple[Path, dict[str, str], Path]:
     library = prefix / "etc/slot-lib"
     library.mkdir()
     (library / "package.json").write_text('{"type":"module"}')
-    for name in ("slots", "devices", "btrfs", "offline"):
+    for name in ("slots", "devices", "btrfs", "offline", "repart-args"):
         shutil.copy2(ROOT / f"files/seedctl/{name}.ts", library)
     (prefix / "bin/repart").chmod(0o755)
     mock_bin = tmp_path / "mock-bin"

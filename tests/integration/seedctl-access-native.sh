@@ -38,7 +38,7 @@ cat >"$work/fakes/systemd-repart" <<'SH'
 #!/bin/bash
 set -eu
 printf '%s\n' "$@" >> "$COMMAND_LOG"
-[[ $# = 8 && $1 = --definitions=/run/seedctl-defs-* && $2 = --offline=yes && $3 = --empty=force && $4 =~ ^--dry-run=(yes|no)$ && $5 =~ ^--seed=[0-9a-f-]+$ && $6 =~ ^--architecture=(x86-64|arm64)$ && $7 = --json=short && $8 = "$TEST_DISK" ]]
+[[ $# = 8 && $1 = --definitions=/run/seedctl-defs-* && $2 = --offline=yes && $3 = --empty=force && $4 =~ ^--dry-run=(yes|no)$ && $5 =~ ^--seed=[0-9a-f-]+$ && $6 =~ ^--architecture=(x86-64|arm64)$ && $7 = --json=short && $8 =~ ^/proc/[0-9]+/fd/[0-9]+$ && $(readlink -f "$8") = "$TEST_DISK" ]]
 if [[ $4 = --dry-run=no && ${INJECT_LAYOUT:-} = fail ]]; then exit 74; fi
 exec "$REAL_REPART" "$@"
 SH
@@ -57,6 +57,13 @@ seed layout show "$id" --store "$store" >"$work/layout-show.json"
 PATH="$work/fakes:$PATH" seed layout apply --plan "$id" --store "$store" --confirm "$disk" --json >"$work/layout-applied.json"
 jq -e '.before.gpt == null and .after.gpt != null and (.after.partitions|length) == 4 and .bootable == false' "$work/layout-applied.json" >/dev/null
 refuse layout-replay 'pre-format disk identity' seed layout apply --plan "$id" --store "$store" --confirm "$disk"
+review >"$work/replacement-preview.json"
+jq -e '.intent.target.gpt != null and (.intent.target.partitions|length) == 4' "$work/replacement-preview.json" >/dev/null
+replacement=$(jq -r .saved.id "$work/replacement-preview.json")
+# A changed GPT label does not change PARTUUID/FS UUID; the table fingerprint still blocks the draft.
+sgdisk --change-name=4:changed-after-review "$disk" >/dev/null
+udevadm settle
+refuse changed-table 'pre-format fingerprint changed' seed layout apply --plan "$replacement" --store "$store" --confirm "$disk"
 
 export ROOT_MODULE="file://$repo/files/seedctl" NS_ORIGIN; NS_ORIGIN=$(stat -Lc %i /proc/self/ns/mnt)
 cat >"$work/access.mjs" <<'JS'
@@ -78,6 +85,7 @@ const test = async () => withAccess(process.env.NS_ORIGIN, async a => {
 })
 const before = JSON.stringify(await mounts()), dirs = (await readdir('/run')).filter(n => n.startsWith('seedctl-mount-')).sort()
 if (process.env.INJECT_MOUNT) await assert.rejects(withDiskLock(disk, test), /mount.*injected/)
+else if (process.env.INTERRUPT_MOUNT) await assert.rejects(withDiskLock(disk, test), /interrupted by SIGTERM/)
 else await withDiskLock(disk, test)
 assert.equal(JSON.stringify(await mounts()), before, 'only owned views released; private mount table restored')
 assert.deepEqual((await readdir('/run')).filter(n => n.startsWith('seedctl-mount-')).sort(), dirs)
@@ -87,11 +95,13 @@ cat >"$work/fakes/mount" <<'SH'
 #!/bin/bash
 set -eu
 "$REAL_MOUNT" "$@"
-if [[ ${!#} = /run/seedctl-mount-*/view-"$INJECT_MOUNT" ]]; then echo 'injected failure after successful syscall' >&2; exit 71; fi
+if [[ ${!#} = /run/seedctl-mount-*/view-"${INJECT_MOUNT:-x}" ]]; then echo 'injected failure after successful syscall' >&2; exit 71; fi
+if [[ ${!#} = /run/seedctl-mount-*/view-"${INTERRUPT_MOUNT:-x}" ]]; then kill -TERM "$PPID"; fi
 SH
 chmod +x "$work/fakes/mount"
 for n in 1 2 3 4; do
   INJECT_MOUNT=$n PATH="$work/fakes:$PATH" unshare --mount --propagation private "$node" "$work/access.mjs" >"$work/acquisition-$n.log"
 done
+INTERRUPT_MOUNT=2 PATH="$work/fakes:$PATH" unshare --mount --propagation private "$node" "$work/access.mjs" >"$work/interrupt.log"
 unshare --mount --propagation private "$node" "$work/access.mjs" >"$work/access-ok.json"
 echo 'PASS sanitized separate layout args, interrupted layout no retry, nonbootable readback, RO/RW access, cleanup after each mount'
