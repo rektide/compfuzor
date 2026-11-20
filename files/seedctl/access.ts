@@ -49,15 +49,22 @@ export async function rebindDisk(disk: Disk): Promise<void> {
 
 export type View = { path: string; mount: Mount; release: () => Promise<void> }
 export type Access = { acquire: (part: Block, fs: 'btrfs' | 'vfat', options: string, bind?: Mount) => Promise<View>; check: () => void }
-export async function withAccess<T>(outside: string, use: (a: Access) => Promise<T>): Promise<T> {
+export async function assertPrivateNamespace(outside: string): Promise<void> {
   rootRequired()
-  if (outside === String((await stat('/proc/self/ns/mnt')).ino) || (await command('findmnt', ['-n', '-o', 'PROPAGATION', '--mountpoint', '/'])) !== 'private') {
+  if (!/^\d+$/.test(outside) || outside === String((await stat('/proc/self/ns/mnt')).ino) ||
+      (await command('findmnt', ['-n', '-o', 'PROPAGATION', '--mountpoint', '/'])) !== 'private') {
     throw new Error('managed mounts require a new private mount namespace')
   }
+}
+export async function withAccess<T>(outside: string, use: (a: Access) => Promise<T>): Promise<T> {
+  await assertPrivateNamespace(outside)
   let interrupted: string | null = null
   const stop = (s: NodeJS.Signals) => { interrupted = s }
   process.on('SIGINT', stop); process.on('SIGTERM', stop); process.on('SIGHUP', stop)
-  const base = await mkdtemp('/run/seedctl-mount-')
+  const base = await mkdtemp('/run/seedctl-mount-').catch(e => {
+    process.off('SIGINT', stop); process.off('SIGTERM', stop); process.off('SIGHUP', stop)
+    throw e
+  })
   const cleanups: (() => Promise<void>)[] = []
   let sequence = 0
   const check = () => { if (interrupted) throw new Error(`interrupted by ${interrupted}`) }

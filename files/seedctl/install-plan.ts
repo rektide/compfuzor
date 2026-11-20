@@ -5,7 +5,7 @@ import type { Snapshot } from './btrfs.ts'
 import { mountAt, mounts, rejectDescendants, type Arch, type Mount } from './devices.ts'
 import { diskForDevice, idleDisk, observeDisk, sameAttachment, type Disk, type DiskIdentity } from './disk.ts'
 import { bootManifest, diskIdentity, integer, literal, nullable, record, relativePath, segment, text, u64, uuid, type Schema } from './plan-schema.ts'
-import { sameData, planId, savePlan, type Intent, type SavedPlan } from './plan-store.ts'
+import { sameData, planId, readPlan, savePlan, type Intent, type SavedPlan } from './plan-store.ts'
 import { seedSlotName } from './prepared.ts'
 import { formatPlan, inspectInstall, provision, type CheckedInstall, type InstallOptions, type Plan } from './provision.ts'
 import { healer, profile } from './seed-profile.ts'
@@ -103,9 +103,11 @@ export async function executeInstall(expected: InstallIntent, opts: InstallOptio
     await idleDisk(disk, pinned.targetMounts, true)
     checkAccess?.()
   }
-  return provision(opts, confirm, { planId: planId(expected), rebind, async validate(checked) {
+  const id = planId(expected)
+  return provision(opts, confirm, { planId: id, rebind, async validate(checked) {
     const t = checked.plan.target, table = await mounts()
     if ([store, join(store, 'plans')].some(p => [t.rootMount.dev, t.espMount.dev].includes(mountAt(table, p).dev))) throw new Error('saved plan store must not be on the destination')
+    assertInstall(expected, (await readPlan(store, id, 'first-install', decodeInstall)).intent)
     pinned = await installIntent(opts, checked, refreshLive ? await refreshLive() : null)
     assertInstall(expected, pinned.intent)
   } })

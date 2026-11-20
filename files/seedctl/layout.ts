@@ -1,16 +1,15 @@
 /** A destructive layout draft is a separate kind, policy and native execution lane. */
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { acquireTarget, managedIdle, rebindDisk, withAccess, withDiskLock } from './access.ts'
+import { acquireTarget, assertPrivateNamespace, managedIdle, rebindDisk, withAccess, withDiskLock } from './access.ts'
 import { arches, command, types, type Arch } from './devices.ts'
 import { observeDisk, sameAttachment, seedParts, type Disk, type DiskIdentity } from './disk.ts'
 import { array, diskIdentity, integer, literal, record, sha256, uuid, type Schema } from './plan-schema.ts'
 import { canonicalData, exclusiveRecord, hash, readPlan, rootRequired, sameData, savePlan, trustedDirectory, type Intent, type SavedPlan } from './plan-store.ts'
 import { seedFormatArgs } from './repart-args.ts'
 import { defaultRoot } from './slots.ts'
-import { readdir } from 'node:fs/promises'
 
 const confNames = ['00-grub.conf', '10-esp.conf', '20-swap.conf', '50-root.conf'] as const
 type Proposed = { type: string; offset: number; bytes: number; partuuid: string }
@@ -93,9 +92,11 @@ export async function planLayout(input: string, arch: Arch, store?: string): Pro
 
 export type LayoutResult = { id: string; before: DiskIdentity; after: DiskIdentity; receipt: string; bootable: false }
 export async function applyLayout(id: string, confirm: string, store: string, ns: string): Promise<LayoutResult> {
+  await assertPrivateNamespace(ns)
   const p = (await readPlan(store, id, 'layout', decodeLayout)).intent, disk = await observeDisk(confirm)
   if (!sameData(disk.identity, p.target)) throw new Error('layout --confirm does not match the reviewed pre-format disk identity')
   return withDiskLock(disk, async () => {
+    if (!sameData((await readPlan(store, id, 'layout', decodeLayout)).intent, p)) throw new Error('layout draft changed while locking')
     const defs = await definitions()
     if (hash(canonicalData(defs)) !== p.definitionsSha256) throw new Error('repart definitions changed after review')
     const checked = async () => {
