@@ -102,6 +102,11 @@ filesystem identities, and empty ID-5/vfat readback. It makes no bootable OS.
 - `pnpm check:type`, 20 Node tests, syntax checks for the two playbooks, shell
   syntax, and `rkt check --okf` passed. Native receipts and command traces are
   local scratch, not shipped binaries or fixtures.
+- The full mkosi toolkit, repart CLI and mkosi identity Python integration
+  suites passed **113 tests** from the frozen `17db00c2` checkout, including
+  rendered wrapper checks. Log: `.test-agent/seedctl-planning/frozen.Z0jN8d/.test-agent/tmp/pytest.log`.
+  The subsequent managed-operation extraction passed typecheck, Node tests,
+  and the native managed test above.
 - No physical disk was written. Require uniquely identifying hardware, current
   kernel/native tools, trusted quiescent devices, trees and root-owned store.
   This does not arbitrate external privileged writers, another VM writing a
