@@ -101,13 +101,13 @@ export function checkUniqueParent(list: string, senderUuid: string, parentId: nu
 }
 
 /** Observe both filesystems and bind the exact objects; never send or write during preview. */
-export async function inspectReplication(opts: ReplicateOptions, allowMissingInto = false, access: 'write' | 'observe' = 'write'): Promise<ReplicationPlan> {
+export async function inspectReplication(opts: ReplicateOptions, allowMissingInto = false, access: 'write' | 'observe' = 'write', observeOccupied = false): Promise<ReplicationPlan> {
   const names = checkOptions(opts)
   const [target, source] = await Promise.all([targetTop(opts.top, opts.compress, access), sourceSnapshot(opts.source)])
   if (source.fs.uuid === target.fs.uuid || source.fs.dev === target.fs.dev) throw new Error('source and target must be distinct single-device Btrfs filesystems')
   const into = join(target.top, ...names), destination = join(into, source.name)
   const dirs = await directories(target.top, names, allowMissingInto)
-  if (await leafStat(destination)) throw new Error(`receive destination already exists: ${destination}`)
+  if (!observeOccupied && await leafStat(destination)) throw new Error(`receive destination already exists: ${destination}`)
   let parent: Snapshot | null = null, receivedParent: Snapshot | null = null
   if (opts.mode === 'incremental') {
     const relative = opts.receivedParent.slice(target.top.length + 1).split('/')

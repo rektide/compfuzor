@@ -15,6 +15,8 @@ const usage = `Usage: seedctl COMMAND [options]
   replicate        Deliver one immutable Btrfs snapshot, without installing a slot.
   slot             Snapshot a writable slot, or configure an offline seed candidate.
   boot stage       Stage files for a configured seed candidate without selecting it.
+  activate         Select a verified standalone ready candidate with both selectors.
+  recover          Explicitly finish or restore a pending first-install pair.
   identity         Preview or arm first boot on an offline clone.
   firstboot        List, preview or reset selected settings on an offline clone.
 
@@ -46,7 +48,7 @@ ${cmd === 'provision' ? '  --confirm      Exact GPT disk UUID printed by plan (r
 Keep source, bundle and target mounts quiescent. Requires btrfs, flock and sync
 in PATH. No format, mount, firmware variables, BIOS bootloader, or retry. Existing
 target data is refused; the new writable clone gets a replacement /etc/fstab.
-${cmd === 'plan' ? 'Use --save [--store ROOT] to save reviewed intent, or plan show ID [--store ROOT].\nPlan does not send a stream, mount or prove boot.' : 'To use a saved plan: provision --plan ID --confirm GPT-DISK-UUID [--store ROOT]\n  --disk DEVICE --top PATH --esp PATH --source SNAPSHOT --boot BUNDLE\nAn interruption retains evidence under TOP/.seedctl-first-install/; inspect the\ncheckpoint and any pending selectors before booting. Success does not prove boot.'}`
+${cmd === 'plan' ? 'Use --save [--store ROOT] to save reviewed intent, or plan show ID [--store ROOT].\nPlan does not send a stream, mount or prove boot.' : 'To use a saved plan: provision --plan ID --confirm GPT-DISK-UUID [--store ROOT]\n  [--until received|ready|selected] (default selected). Supply explicit mounted\n  handles only for a saved mounted plan. Inspect interruption evidence under\n  TOP/.seedctl/ and both selectors before booting. Success does not prove boot.'}`
 
 const helpArg = { type: 'boolean', short: 'h' } as const
 const jsonArg = { type: 'boolean' } as const
@@ -305,6 +307,24 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
     const result = report(await collectLive())
     return console.log(values.json ? JSON.stringify(result, null, 2) : format(result))
   }
+  if (cmd === 'activate' || cmd === 'recover') {
+    const help = `Usage: seedctl ${cmd} ${cmd === 'activate' ? '--candidate READY-ID' : 'finish|restore'} --disk DEVICE --top DIR --esp DIR --confirm GPT-DISK-UUID [--json]`
+    const recover = cmd === 'recover', direction = rest[0]
+    if (rest.length === 1 && ['-h', '--help'].includes(direction)) return console.log(help)
+    if (recover && direction !== 'finish' && direction !== 'restore') throw new Error(help)
+    const { values, tokens } = parseArgs({ args: recover ? rest.slice(1) : rest, tokens: true,
+      options: { disk: pathArg, top: pathArg, esp: pathArg, confirm: pathArg, ...(recover ? {} : { candidate: pathArg }), json: jsonArg, help: helpArg } })
+    if (values.help) return console.log(help)
+    uniqueOptions(tokens)
+    const { disk, top, esp, confirm, candidate } = values
+    if (!disk || !top || !esp || !confirm || !recover && typeof candidate !== 'string') throw new Error(help)
+    const o = { disk, top, esp, confirm }
+    const done = recover ? await (await import('./pair.ts')).recoverPair({ ...o, direction: direction as 'finish' | 'restore' }) :
+      await (await import('./prepared.ts')).activatePrepared({ ...o, candidate: candidate as string })
+    return console.log(values.json ? JSON.stringify(done, null, 2) : done.current ?
+      `Selected root ID ${done.current.rootId} and ${done.current.pin}; boot not tested.\nReceipt: ${done.receiptPath}` :
+      `Restored unselected root ID 5 and no entry or pin. No previous OS restored.\nReceipt: ${done.receiptPath}`)
+  }
   if (cmd !== 'plan' && cmd !== 'provision') throw new Error(usage)
   if (cmd === 'plan' && rest[0] === 'show') {
     const { values, tokens, positionals } = parseArgs({ args: rest.slice(1), tokens: true, allowPositionals: true,
@@ -321,11 +341,14 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
   const { values: parsed, tokens } = parseArgs({ args: rest, tokens: true, options: {
     disk: pathArg, top: pathArg, esp: pathArg, source: pathArg, boot: pathArg, entry: pathArg,
     generation: pathArg, arch: pathArg, flavor: pathArg, tag: pathArg, json: jsonArg, help: helpArg,
-    store: pathArg, ...(cmd === 'provision' ? { confirm: pathArg, plan: pathArg } : { save: jsonArg }),
+    store: pathArg, ...(cmd === 'provision' ? { confirm: pathArg, plan: pathArg, until: pathArg } : { save: jsonArg }),
   } })
-  const values = parsed as typeof parsed & { plan?: string; save?: boolean; confirm?: string }
+  const values = parsed as typeof parsed & { plan?: string; save?: boolean; confirm?: string; until?: string }
   if (values.help) return console.log(firstHelp(cmd))
   uniqueOptions(tokens)
+  const until = values.until ?? 'selected'
+  if (until !== 'received' && until !== 'ready' && until !== 'selected') throw new Error('--until must be received, ready or selected')
+  if (values.until !== undefined && !values.plan) throw new Error('--until requires --plan')
   if (values.store !== undefined && !(values.plan || values.save)) throw new Error('--store requires a saved plan operation')
   function required(key: 'disk' | 'top' | 'esp' | 'source' | 'boot' | 'entry' | 'generation' | 'confirm') {
     const value = values[key]
@@ -342,10 +365,10 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
       const saved = await readPlan(store, values.plan, 'first-install', decodeInstall)
       if (saved.intent.method === 'live') {
         if ([values.disk, values.top, values.esp, values.source, values.boot].some(v => v !== undefined)) throw new Error('saved live plans reacquire their own verified mounts; omit explicit handles')
-        await (await import('./access.ts')).runManaged({ action: 'provision', id: saved.id, confirm: required('confirm'), store, json: values.json })
+        await (await import('./access.ts')).runManaged({ action: 'provision', id: saved.id, confirm: required('confirm'), store, json: values.json, until })
         return null
       }
-      return executeInstall(saved.intent, installOptions(saved.intent, handles()), required('confirm'), store)
+      return executeInstall(saved.intent, installOptions(saved.intent, handles()), required('confirm'), store, undefined, undefined, until)
     }
     const opts = { ...handles(), entry: required('entry'), generation: required('generation'), flavor: values.flavor ?? 'superbfowle',
       tag: values.tag, arch: (values.arch ?? hostArch()) as Arch }
@@ -359,6 +382,8 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
   }
   const result = await install()
   if (!result) return
+  if (result.phase !== 'selected') return console.log(values.json ? JSON.stringify(result, null, 2) :
+    `Stopped at ${result.phase}; the new pair is not selected. Release caller mounts when done. Continue with plan ${result.planId}.`)
   console.log(values.json ? JSON.stringify(result, null, 2) : [
     `Selected ${result.current.slot} (Btrfs ID ${result.current.rootId}) and ${result.current.pin}; boot not tested.`,
     `Receipt: ${result.receiptPath}`,

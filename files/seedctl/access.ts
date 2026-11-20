@@ -11,7 +11,7 @@ import { canonicalData, hash, rootRequired, sameData, trustedDirectory } from '.
 import { mountedPart } from './target-status.ts'
 
 export type ManagedRequest = { action: 'inspect'; disk: string; generation?: string; tag?: string; store?: string; json?: boolean } |
-  { action: 'provision' | 'layout'; id: string; confirm: string; store: string; json?: boolean }
+  { action: 'provision' | 'layout'; id: string; confirm: string; store: string; json?: boolean; until?: import('./provision.ts').Until }
 
 export async function runManaged(request: ManagedRequest): Promise<void> {
   rootRequired()

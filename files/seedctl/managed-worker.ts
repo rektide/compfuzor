@@ -19,8 +19,9 @@ async function main(ns: string, req: ManagedRequest) {
   }
   if (req.action !== 'provision') throw new Error('unknown managed operation')
   const result = await (await import('./managed.ts')).provisionManaged(ns, req)
-  console.log(req.json ? JSON.stringify(result, null, 2) :
-    `Selected ${result.current.slot} (Btrfs ID ${result.current.rootId}) and ${result.current.pin}; boot not tested.\nReceipt: TOP/${result.receiptRelativePath}. Private mounts released.`)
+  console.log(req.json ? JSON.stringify(result, null, 2) : result.phase === 'selected' ?
+    `Selected ${result.current.slot} (Btrfs ID ${result.current.rootId}) and ${result.current.pin}; boot not tested.\nReceipt: TOP/${result.receiptRelativePath}. Private mounts released.` :
+    `Stopped at ${result.phase}; the new pair is not selected. Private mounts released. Continue with plan ${result.planId}.`)
 }
 
 if (process.argv[1]) realpath(process.argv[1]).then(path => {

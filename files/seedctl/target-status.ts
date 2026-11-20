@@ -8,6 +8,7 @@ import { census, diskHandle, bindDisk, noAutomount, seedParts, type Disk, type B
 import { array, bootFile, bootManifest, integer, record, relativePath, sha256, text, uuid } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
 import { legacyState, pinPath } from './seed-profile.ts'
+import { diskEpoch, inspectPair, installDir, pairJournal } from './pair.ts'
 import { defaultRoot, object, ordinaryParents, readRecord, seedVolume } from './slots.ts'
 
 const errorText = (e: unknown) => (e as Error).message
@@ -26,7 +27,7 @@ export async function mountedPart(path: string, part: Block, fs: 'btrfs' | 'vfat
   return m
 }
 
-export type BlsState = { pin: string | null; pinKind: 'absent' | 'ambiguous' | 'value'; entries: string[]; ukis: string[] }
+export type BlsState = { pin: string | null; pinFile: boolean; pinKind: 'absent' | 'ambiguous' | 'value'; entries: string[]; ukis: string[] }
 export async function blsState(esp: string): Promise<BlsState> {
   const names = async (p: string, match: RegExp) => (await optional(join(esp, p), async () =>
     (await readdir(await confined(esp, p, 'directory'))).filter(n => match.test(n)).sort())) ?? []
@@ -37,7 +38,7 @@ export async function blsState(esp: string): Promise<BlsState> {
   })
   const pins = pinText?.split(/\r?\n/).flatMap(line => /^\s*default\s+(\S+)\s*(?:#.*)?$/i.exec(line)?.slice(1) ?? []) ?? []
   const malformed = pinText?.split(/\r?\n/).filter(line => /^\s*default(?:\s|$)/i.test(line)).length !== pins.length && pinText !== null
-  return { pin: pins.length === 1 && !malformed ? pins[0] : null, pinKind: malformed || pins.length > 1 ? 'ambiguous' : pins.length ? 'value' : 'absent',
+  return { pin: pins.length === 1 && !malformed ? pins[0] : null, pinFile: pinText !== null, pinKind: malformed || pins.length > 1 ? 'ambiguous' : pins.length ? 'value' : 'absent',
     entries: await names('loader/entries', /\.conf$/i), ukis: await names('EFI/Linux', /\.efi$/i) } as const
 }
 
@@ -116,18 +117,22 @@ async function validateReady(top: Mount, esp: Mount, d: Disk, candidate: string,
   if (!sameData(manifest(bundle), boot) || !sameData(stagedFiles(bundle, names), files)) throw new Error('prepared boot manifest differs from actual closure')
   for (const f of files) await checkArtifact(esp.path, f)
   // Ready entry is inert and has no published name; verify actual files, not a claimed boot verdict.
-  if (await defaultRoot(top.path) !== 5 || (await blsState(esp.path)).pinKind !== 'absent' || await exists(join(esp.path, 'loader/entries', id))) {
+  const selectors = await blsState(esp.path)
+  if (await defaultRoot(top.path) !== 5 || selectors.pinFile || selectors.entries.length || selectors.ukis.length) {
     throw new Error(`selectors changed since ready (${arch})`)
   }
   return { slotPath, slot, parent, files }
 }
 
 type EvidenceObject = Record<string, unknown>
+type PairReadback = Awaited<ReturnType<typeof inspectPair>>
+type Journal = Awaited<ReturnType<typeof pairJournal>>
 type TargetStatus = { mode: 'offline'; disk: { device: string; identity: DiskIdentity | null; mounts: Mount[] } | null;
   truth: { top: Mount | null; esp: Mount | null; defaultRoot: { id: number; path: string | null } | null; espState: BlsState | null;
     readOnlyVolumes: ListedVolume[] | null; capacity: { btrfsAvailableEstimate: number | null; espAvailable: number | null; streamBytes: null } };
-  evidence: { legacyClaim: boolean | null; v1: Record<string, EvidenceObject | null> | null; prepared: EvidenceObject[] | null };
-  checked: { selected: V1Readback | null; boot: 'unknown' }; advice: string; notes: string[];
+  evidence: { legacyClaim: boolean | null; v1: Record<string, EvidenceObject | null> | null; prepared: EvidenceObject[] | null;
+    pair: Journal | null; install: Record<string, EvidenceObject | null> | null };
+  checked: { selected: V1Readback | PairReadback | null; pending: PairReadback | null; restored: PairReadback | null; boot: 'unknown' }; advice: string; notes: string[];
 }
 export async function targetStatus(input: { disk: string; top?: string; esp?: string }): Promise<TargetStatus> {
   const notes: string[] = []
@@ -153,7 +158,22 @@ export async function targetStatus(input: { disk: string; top?: string; esp?: st
   const names = ['checkpoint', 'pending', 'receipt', 'failure'] as const
   const legacy = top && Object.fromEntries(await Promise.all(names.map(async n => [n, await observe(`v1 ${n}`, () => storedEvidence(top, [legacyState], `${n}.json`))])))
   const v1Claim = top && await observe('legacy claim', async () => Boolean(await exists(join(top.path, legacyState))))
-  const v1 = top && esp && disk && legacy?.receipt && await observe('selected pair readback', () => verifyV1(top, esp, disk, legacy.receipt!)) || null
+  const journal = top && await observe('pair journal', () => pairJournal(top))
+  const install = top && Object.fromEntries(await Promise.all(['checkpoint', 'failure'].map(async n => [n, await observe(`install ${n}`, () => storedEvidence(top, installDir, `${n}.json`))])))
+  const checkPair = async (p: NonNullable<Journal['pending']>, expected?: number) => {
+    if (!top || !esp || !disk || !parts) return null
+    return observe('pair readback', async () => {
+      if (p.arch !== parts.arch) throw new Error('recorded pair architecture differs from the disk')
+      const result = await inspectPair(top.path, esp.path, p, diskEpoch(disk))
+      if (expected !== undefined && expected !== result.position) throw new Error('observed selectors do not match the recorded terminal outcome')
+      return result
+    })
+  }
+  const pending = journal?.pending ? await checkPair(journal.pending, journal.current ? 3 : journal.restored ? 0 : undefined) : null
+  const selected = journal?.current && !journal.pending ? await checkPair(journal.current.intent, 3) : null
+  const restored = journal?.restored && !journal.pending ? await checkPair(journal.restored.intent, 0) : null
+  const v1 = top && esp && disk && journal && !journal.claimed && legacy?.receipt &&
+    await observe('v1 selected pair readback', () => verifyV1(top, esp, disk, legacy.receipt!)) || null
   const prepared = top && await observe('prepared evidence', async () => {
     await ordinaryParents(top.path, ['.seedctl', 'prepared'])
     return await optional(join(top.path, '.seedctl/prepared'), async () => Promise.all((await readdir(join(top.path, '.seedctl/prepared'))).slice(0, 128).map(async name => {
@@ -170,12 +190,22 @@ export async function targetStatus(input: { disk: string; top?: string; esp?: st
   const visibleMounts = handle ? table.filter(m => [handle, ...rows.filter(p => p.pkname === handle.name)].some(b =>
     m.dev === b['maj:min'] || m.source === b.name)) : []
   const advice = !handle ? 'Disk unavailable; connect the intended disk and inspect again.' : !top || !esp ? 'Inspect the missing view(s) before drawing conclusions; no mounts were acquired.' :
+    !journal ? 'Unreadable or conflicting pair state; do not write or boot based on this report.' :
+    journal.pending ? pending ?
+      `Pending ${(['unselected', 'root only', 'root + discoverable entry (no pin)', 'both selectors'])[pending.position]}; files and target match. Do not boot while pending. ${journal.current ? 'Recover finish only.' : journal.restored ? 'Recover restore only.' : 'Explicitly inspect and choose recover finish or restore; further preconditions apply.'}` :
+      'Pending journal but unrecognized selector combination, target or bytes; do not recover or boot.' :
+    journal.current ? selected ? 'Selected pair matches current on-disk evidence; boot not rehearsed.' : 'Current receipt differs from disk; do not boot based on this receipt.' :
+    journal.restored ? restored ? 'Restored to unselected ID 5; staged data retained, no prior OS restored.' : 'Restored receipt differs from disk; do not boot based on this receipt.' :
+    journal.claimed ? 'Pair claim without pending or terminal evidence. No automatic retry or pair recovery is authorized.' :
     legacy?.pending || legacy?.failure ? 'Interrupted or failed attempt; inspect both observed selectors and records. Do not retry or boot based on evidence alone.' :
     v1 ? (v1.selectorsMatch ? 'Selected pair matches v1 on-disk evidence; boot not rehearsed.' : 'Selector mismatch; do not boot based on this receipt.') :
-    v1Claim ? 'Legacy claim present without a verified pair; do not retry or boot.' : prepared?.some(p => 'checked' in p && p.checked) ? 'Staged bytes matched a prepared record; not selected or boot-tested. No activation in this release.' :
+    v1Claim ? 'Legacy claim present without a verified pair; do not retry or boot.' :
+    install?.failure ? 'Install failed without a pending pair; no automatic retry. Inspect checkpoint and actual disk.' :
+    install?.checkpoint ? 'Install checkpoint only, not a selected pair. Continuation requires a verified intentional stop and matching acknowledgment in the initiating host store.' :
+    prepared?.some(p => 'checked' in p && p.checked) ? 'Staged bytes matched a prepared record; not selected or boot-tested. Activate only after checking the ready candidate.' :
     'No verified pair. This does not establish that the disk is blank or safe to write.'
   return { mode: 'offline', disk: handle ? { device: handle.name, identity: disk?.identity ?? null, mounts: visibleMounts } : null,
     truth: { top, esp, defaultRoot: defaultId === null ? null : { id: defaultId, path: defaultPath }, espState, readOnlyVolumes: retains,
       capacity: { btrfsAvailableEstimate: capacity[0], espAvailable: capacity[1], streamBytes: null } },
-    evidence: { legacyClaim: v1Claim, v1: legacy, prepared }, checked: { selected: v1, boot: 'unknown' }, advice, notes }
+    evidence: { legacyClaim: v1Claim, v1: legacy, prepared, pair: journal, install }, checked: { selected: selected ?? v1, pending, restored, boot: 'unknown' }, advice, notes }
 }

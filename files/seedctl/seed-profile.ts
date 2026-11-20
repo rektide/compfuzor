@@ -129,5 +129,5 @@ export async function verifyConfig(slot: string, fstab: string): Promise<void> {
     } finally { await fd.close() }
     await verifyIdentity(slot)
     await tree.check()
-  })
+  }, false)
 }

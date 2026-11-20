@@ -78,6 +78,8 @@ def test_shared_include_and_canonical_payloads(rendered):
     offline = run(str(kit / "bin/seedctl"), "status", "--disk", "/dev/seedctl-nonexistent-fixture", "--json")
     assert offline.returncode == 0, offline.stderr
     assert json.loads(offline.stdout)["truth"]["espState"] is None
+    assert "--until received|ready|selected" in run(str(kit / "bin/seedctl"), "provision", "--help").stdout
+    assert "recover finish|restore" in run(str(kit / "bin/seedctl"), "recover", "--help").stdout
     clone = rendered[0] / "fixture-clone"
     (clone / "etc").mkdir(parents=True)
     (clone / "var").mkdir()

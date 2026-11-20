@@ -213,7 +213,7 @@ async function rejectOverlap(top: string, from: string, slot: string) {
   }
 }
 
-/** Caller may already hold the shared lock (the v1 composite). */
+/** Caller may already hold the shared lock (the first-install composite). */
 export async function installMountedSlot(o: Options, held?: FileHandle): Promise<Result> {
   const top = await canonical(o.top), from = await canonical(o.from)
   const rel = schemePath('root', o.flavor, o.arch, o.name), slot = join(top, rel), record = recordPath(slot)

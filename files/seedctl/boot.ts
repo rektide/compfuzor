@@ -173,14 +173,14 @@ export async function inspectPreparedBoot(parent: string, slot: string, boot: st
   return child
 }
 
-export async function espCapacity(esp: string, bundle: Bundle): Promise<{ espAvailable: number; espMinimum: number }> {
+export async function espCapacity(esp: string, bundle: Bundle, check = true): Promise<{ espAvailable: number; espMinimum: number }> {
   const { bavail, bsize } = await statfs(esp)
   const espAvailable = bavail * bsize
   const files = [bundle.entry, ...bundle.payloads, ...bundle.loaders]
   const dirs = new Set(['loader/entries', 'loader'])
   for (const file of files) for (let p = dirname(file.path); p !== '.'; p = dirname(p)) dirs.add(p)
   const espMinimum = files.reduce((n, file) => n + Math.ceil(file.bytes / bsize) * bsize, (dirs.size + 4) * bsize + 64 * 1024)
-  if (espAvailable < espMinimum) throw new Error(`insufficient ESP space: ${espAvailable} available, at least ${espMinimum} required (estimate)`)
+  if (check && espAvailable < espMinimum) throw new Error(`insufficient ESP space: ${espAvailable} available, at least ${espMinimum} required (estimate)`)
   return { espAvailable, espMinimum }
 }
 

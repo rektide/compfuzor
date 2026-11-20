@@ -5,9 +5,9 @@ import type { Snapshot } from './btrfs.ts'
 import { mountAt, mounts, rejectDescendants, type Arch, type Mount } from './devices.ts'
 import { diskForDevice, idleDisk, observeDisk, sameAttachment, type Disk, type DiskIdentity } from './disk.ts'
 import { bootManifest, diskIdentity, integer, literal, nullable, record, relativePath, segment, text, u64, uuid, type Schema } from './plan-schema.ts'
-import { sameData, planId, readPlan, savePlan, type Intent, type SavedPlan } from './plan-store.ts'
+import { canonicalData, exclusiveRecord, hash, sameData, planId, readPlan, savePlan, trustedBytes, trustedDirectory, type Intent, type SavedPlan } from './plan-store.ts'
 import { seedSlotName } from './prepared.ts'
-import { formatPlan, inspectInstall, provision, type CheckedInstall, type InstallOptions, type Plan } from './provision.ts'
+import { formatPlan, inspectInstall, provision, type CheckedInstall, type InstallOptions, type Plan, type Stop, type Until } from './provision.ts'
 import { healer, profile } from './seed-profile.ts'
 
 export type LiveBinding = { retained: string; slot: string; slotId: number; slotUuid: string; esp: string }
@@ -85,8 +85,24 @@ export function assertInstall(expected: InstallIntent, actual: InstallIntent): v
   }
 }
 
+const stopDir = (store: string) => join(store, 'plans')
+const stopName = (s: Stop) => `${s.attempt}-${s.phase}.stop.json`
+const stopText = (s: Stop) => `${canonicalData({ version: 1, digest: hash(canonicalData(s)), planId: s.planId, attempt: s.attempt, phase: s.phase })}\n`
+export async function acknowledgeStop(store: string, { checkpointPath: _, ...s }: Stop & { checkpointPath: string }): Promise<string> {
+  return exclusiveRecord(stopDir(store), stopName(s), stopText(s), true)
+}
+export async function requireStopAcknowledgment(store: string, s: Stop): Promise<void> {
+  const dir = stopDir(store)
+  await trustedDirectory(dir)
+  const got = await trustedBytes(join(dir, stopName(s))).catch((e: NodeJS.ErrnoException) => {
+    if (e.code !== 'ENOENT') throw e
+    return null
+  })
+  if (got !== stopText(s)) throw new Error('no matching host acknowledgment of a completed intentional stop; do not retry')
+}
+
 export async function executeInstall(expected: InstallIntent, opts: InstallOptions, confirm: string, store: string,
-    refreshLive?: () => Promise<LiveBinding>, checkAccess?: () => void): ReturnType<typeof provision> {
+    refreshLive?: () => Promise<LiveBinding>, checkAccess?: () => void, until: Until = 'selected'): ReturnType<typeof provision> {
   if (confirm.toLowerCase() !== expected.target.gpt) throw new Error(`--confirm must match reviewed GPT disk UUID ${expected.target.gpt}`)
   if ((expected.method === 'live') !== Boolean(refreshLive)) throw new Error(`saved plan requires ${expected.method} access`)
   let pinned: BoundInstall
@@ -104,13 +120,16 @@ export async function executeInstall(expected: InstallIntent, opts: InstallOptio
     checkAccess?.()
   }
   const id = planId(expected)
-  return provision(opts, confirm, { planId: id, rebind, async validate(checked) {
+  const result = await provision(opts, confirm, { planId: id, until, rebind, acknowledged: s => requireStopAcknowledgment(store, s), async validate(checked) {
     const t = checked.plan.target, table = await mounts()
     if ([store, join(store, 'plans')].some(p => [t.rootMount.dev, t.espMount.dev].includes(mountAt(table, p).dev))) throw new Error('saved plan store must not be on the destination')
     assertInstall(expected, (await readPlan(store, id, 'first-install', decodeInstall)).intent)
     pinned = await installIntent(opts, checked, refreshLive ? await refreshLive() : null)
     assertInstall(expected, pinned.intent)
   } })
+  // Managed access acknowledges only after its outer private mount teardown.
+  if (!refreshLive && result.phase !== 'selected') await acknowledgeStop(store, result)
+  return result
 }
 
 export function formatPreview(v: Awaited<ReturnType<typeof previewInstall>>): string {

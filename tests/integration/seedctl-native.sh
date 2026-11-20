@@ -421,6 +421,30 @@ refuse stage-twice 'phase already claimed' "${stage[@]}"
 test ! -e "$top/.seedctl-first-install"
 seed status --disk "$disk" --top "$top" --esp "$esp" --json >"$work/status-prepared.json"
 jq -e '.truth.defaultRoot.id == 5 and .truth.espState.pinKind == "absent" and (.evidence.prepared | any(.checked)) and .checked.boot == "unknown"' "$work/status-prepared.json" >/dev/null
+# Copy the C-ready image while detached. Only one clone of an epoch is ever attached.
+candidate=$(jq -r .id "$work/ready.json")
+umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
+owns "$disk" "$work/Q.img"; losetup -d "$disk"; unset 'devices[-1]' 'images[-1]'
+udevadm settle
+cp --reflink=auto "$work/Q.img" "$work/pair-ready.img"
+attach "$work/Q.img"; disk=$device; udevadm settle
+mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
+mount_owned umask=0077 "${disk}p2" "$esp"
+confirm=$(lsblk -dnro PTUUID "$disk")
+activate=(seed activate --candidate "$candidate" --disk "$disk" --top "$top" --esp "$esp" --confirm "$confirm" --json)
+refuse candidate-wrong-id 'does not name exactly one' seed activate --candidate "ready-v1-$(printf '%064d' 0)" --disk "$disk" --top "$top" --esp "$esp" --confirm "$confirm"
+tmpentry="$esp/$(jq -r .staged.temporaryEntry "$work/ready.json")"
+printf '\n# drift\n' >>"$tmpentry"
+refuse candidate-drift 'ready record/intent differs' "${activate[@]}"
+cp "$bundle/loader/entries/fixture.conf" "$tmpentry"
+same_selectors
+"${activate[@]}" >"$work/activate.json"
+jq -e '.disposition == "selected" and .current.pin == "fixture.conf" and .bootTest == "not run"' "$work/activate.json" >/dev/null
+umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
+owns "$disk" "$work/Q.img"; losetup -d "$disk"; unset 'devices[-1]' 'images[-1]'; udevadm settle
+rm "$work/Q.img"
+bash "$repo/tests/integration/seedctl-pair-faults.sh" "$node" "$work"
+rm "$work/pair-ready.img"
 
 seed_disk R
 mkdir "$top/archive"
@@ -446,7 +470,7 @@ id=$(jq -r .saved.id "$work/install-saved.json")
 record=$(jq -r .saved.path "$work/install-saved.json")
 cp "$record" "$work/install-canonical.json"; chmod 0644 "$work/install-canonical.json"
 gpt=$(jq -r .target.diskUuid "$work/install-plan.json")
-refuse wrong-confirm 'does not match' seed provision "${opts[@]}" --confirm 00000000-0000-0000-0000-000000000000
+refuse wrong-confirm 'must match GPT disk UUID' seed provision "${opts[@]}" --confirm 00000000-0000-0000-0000-000000000000
 test -z "$(ls -A "$top")" && test -z "$(ls -A "$esp")"
 attachblock=$disk
 old_mount_ids=$(findmnt -n -M "$top" -o ID),$(findmnt -n -M "$esp" -o ID)
@@ -516,33 +540,69 @@ mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
 mount_owned umask=0077 "${disk}p2" "$esp"
 alias=/dev/block/$(lsblk -dnro MAJ:MIN "$disk")
 opts=(--disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch")
-seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --json >"$work/provision.json"
+relocate() {
+  local phase=$1
+  umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
+  top="$work/P-$phase-top" esp="$work/P-$phase-esp"
+  mkdir "$top" "$esp"
+  mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
+  mount_owned umask=0077 "${disk}p2" "$esp"
+  apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle")
+}
+apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle")
+"${apply[@]}" --until received --json >"$work/received.json"
+same_selectors
+test ! -e "$top/root" && test -z "$(ls -A "$esp")"
+relocate after-received
+ack="$store/plans/$(jq -r .attempt "$work/received.json")-received.stop.json"
+mv "$ack" "$ack.hidden"
+refuse unacknowledged-stop 'no matching host acknowledgment' "${apply[@]}" --until ready
+mv "$ack.hidden" "$ack"
+mv "$top/replication/os-ro" "$top/replication/original"
+btrfs subvolume snapshot -r "$top/replication/original" "$top/replication/os-ro"
+refuse wrong-receive 'expected a RO receive|retained receive differs' "${apply[@]}" --until ready
+btrfs subvolume delete "$top/replication/os-ro"
+mv "$top/replication/original" "$top/replication/os-ro"
+cp "$top/.seedctl/install/checkpoint.json" "$work/received-checkpoint.json"
+printf '{"version":1,"phase":"working"}\n' > "$top/.seedctl/install/checkpoint.json"
+refuse in-flight-attempt 'not deliberately stopped' "${apply[@]}" --until ready
+cp "$work/received-checkpoint.json" "$top/.seedctl/install/checkpoint.json"
+"${apply[@]}" --until ready --json >"$work/install-ready.json"
+same_selectors
+relocate after-ready
+cp "$esp/test/initrd" "$work/staged-initrd.expected"
+printf 'bad initrd\n' > "$esp/test/initrd"
+refuse changed-ready-payload 'boot closure differs|artifact changed' "${apply[@]}" --until selected
+cp "$work/staged-initrd.expected" "$esp/test/initrd"
+"${apply[@]}" --until selected --json >"$work/provision.json"
+test "$(jq -r .attempt "$work/received.json")" = "$(jq -r .attempt "$work/provision.json")"
+test "$(jq -r .attempt "$work/install-ready.json")" = "$(jq -r .attempt "$work/provision.json")"
 slot="$top/$(jq -r .current.slot "$work/provision.json")"
-jq -e '.version == 1 and .bootTest == "not run" and (.received.receivedUuid == .plan.source.sendUuid) and (.transport.bytes > 17)' "$work/provision.json" >/dev/null
+jq -e --arg sender "$(jq -r .saved.intent.source.sendUuid "$work/install-saved.json")" '.phase == "selected" and .bootTest == "not run" and (.received.receivedUuid == $sender) and (.transport.bytes > 17)' "$work/provision.json" >/dev/null
 grep -qx 'uninitialized' "$slot/etc/machine-id"
 grep -qx 'copied ID' "$os_ro/etc/machine-id"
 test ! -e "$slot/etc/ssh/ssh_host_test_key" && test -z "$(ls -A "$slot/var/log/journal")"
-test -e "$os_ro/etc/ssh/ssh_host_test_key" && test ! -e "$top/.seedctl"
+test -e "$os_ro/etc/ssh/ssh_host_test_key" && test ! -e "$top/.seedctl-first-install"
 grep -qx 'default fixture.conf' "$esp/loader/loader.conf"
-test ! -e "$top/.seedctl-first-install/pending.json"
+test ! -e "$top/.seedctl/pair/pending.json"
 test "$(btrfs subvolume get-default "$top" | awk '{print $2}')" = "$(jq -r .current.rootId "$work/provision.json")"
-refuse refused-retry 'first-install state already exists' seed provision "${opts[@]}" --confirm "$gpt"
+refuse refused-retry 'pair/legacy state already exists' "${apply[@]}"
 seed status --disk "$disk" --top "$top" --esp "$esp" --json >"$work/status-selected.json"
-jq -e '.checked.selected.selectorsMatch and .checked.boot == "unknown" and (.evidence.v1.receipt.planId | startswith("install-v1-"))' "$work/status-selected.json" >/dev/null
+jq -e '.checked.selected.selectorsMatch and .checked.boot == "unknown" and (.evidence.pair.current.intent.origin.id | startswith("install-v1-"))' "$work/status-selected.json" >/dev/null
 cp "$esp/loader/loader.conf" "$work/pin.expected"
 printf 'default other.conf\n' >"$esp/loader/loader.conf"
 seed status --disk "$disk" --top "$top" --esp "$esp" --json >"$work/status-drift.json"
-jq -e '.truth.espState.pin == "other.conf" and .checked.selected.selectorsMatch == false' "$work/status-drift.json" >/dev/null
+jq -e '.truth.espState.pin == "other.conf" and .checked.selected == null' "$work/status-drift.json" >/dev/null
 cp "$work/pin.expected" "$esp/loader/loader.conf"
 cat >"$work/retain-check.mjs" <<'JS'
 import assert from 'node:assert/strict'
 const [repo, disk, top, esp, slot] = process.argv.slice(2)
 const { observeDisk, seedParts } = await import(`${repo}/files/seedctl/disk.ts`)
-const { mountedPart, verifyV1, storedEvidence } = await import(`${repo}/files/seedctl/target-status.ts`)
+const { mountedPart, targetStatus } = await import(`${repo}/files/seedctl/target-status.ts`)
 const { resolveRetained } = await import(`${repo}/files/seedctl/discover.ts`)
 const d = await observeDisk(disk), parts = seedParts(d)
 const t = await mountedPart(top, parts.root, 'btrfs'), e = await mountedPart(esp, parts.esp, 'vfat')
-const checked = await verifyV1(t, e, d, await storedEvidence(t, ['.seedctl-first-install'], 'receipt.json'))
+const checked = (await targetStatus({ disk, top, esp })).checked.selected
 // Only EFI/actual-boot observations are supplied. Readback, lineage and ambiguity use actual filesystems.
 const running = { disk: d, root: { ...t, root: `/${slot}` }, fs: parts.root.uuid.toLowerCase(), id: checked.slot.id,
   entry: 'fixture.conf', kernel: '7.1.0-fixture', esp: parts.esp.partuuid.toLowerCase() }
@@ -574,11 +634,11 @@ import { readdir } from 'node:fs/promises'
 const [repo, donor, top, esp, slot, target, store] = process.argv.slice(2)
 const { observeDisk, seedParts } = await import(`${repo}/files/seedctl/disk.ts`)
 const { mounts } = await import(`${repo}/files/seedctl/devices.ts`)
-const { mountedPart, verifyV1, storedEvidence } = await import(`${repo}/files/seedctl/target-status.ts`)
+const { mountedPart, targetStatus } = await import(`${repo}/files/seedctl/target-status.ts`)
 const { previewManaged, provisionManaged } = await import(`${repo}/files/seedctl/managed.ts`)
 const d = await observeDisk(donor), parts = seedParts(d)
 const t = await mountedPart(top, parts.root, 'btrfs'), e = await mountedPart(esp, parts.esp, 'vfat')
-const v = await verifyV1(t, e, d, await storedEvidence(t, ['.seedctl-first-install'], 'receipt.json'))
+const v = (await targetStatus({ disk: donor, top, esp })).checked.selected
 const observer = async () => ({ disk: d, root: { ...t, root: `/${slot}` }, fs: parts.root.uuid.toLowerCase(), id: v.slot.id,
   entry: 'fixture.conf', kernel: '7.1.0-fixture', esp: parts.esp.partuuid.toLowerCase() })
 const before = await mounts(), temp = (await readdir('/run')).filter(n => n.startsWith('seedctl-mount-')).sort()
@@ -589,12 +649,22 @@ assert.ok(a.mountsReleased && b.mountsReleased && a.saved.intent.method === 'liv
 assert.equal(a.saved.id, b.saved.id)
 assert.notEqual(a.plan.target.rootMount.path, b.plan.target.rootMount.path)
 assert.deepEqual(await mounts(), before)
-const applied = await provisionManaged(ns, { id: a.saved.id, confirm: a.saved.intent.target.gpt, store }, observer)
+const stages = []
+for (const until of ['received', 'ready', 'selected']) {
+  const s = await provisionManaged(ns, { id: a.saved.id, confirm: a.saved.intent.target.gpt, store, until }, observer)
+  assert.equal(s.phase, until)
+  assert.ok(s.mountsReleased)
+  assert.deepEqual(await mounts(), before)
+  assert.deepEqual((await readdir('/run')).filter(n => n.startsWith('seedctl-mount-')).sort(), temp)
+  stages.push(s)
+}
+const applied = stages[2]
+assert.ok(stages.every(s => s.attempt === applied.attempt))
 assert.equal(applied.planId, a.saved.id)
 assert.ok(applied.mountsReleased && applied.current.pin === 'fixture.conf' && applied.bootTest === 'not run')
 assert.deepEqual(await mounts(), before)
 assert.deepEqual((await readdir('/run')).filter(n => n.startsWith('seedctl-mount-')).sort(), temp)
-console.log(JSON.stringify({ preview: a, reappliedPreview: b, applied }, null, 2))
+console.log(JSON.stringify({ preview: a, reappliedPreview: b, stages, applied }, null, 2))
 JS
 unshare --mount --propagation private "$node" "$work/managed-check.mjs" "$repo" "$p_disk" "$p_top" "$p_esp" "${slot#"$p_top"/}" "$disk" "$store" >"$work/managed.json"
 disk=$p_disk top=$p_top esp=$p_esp
@@ -623,4 +693,4 @@ test ! -e "$updated/etc/ssh/ssh_host_test_key"
 test "$(btrfs subvolume get-default "$top")" = "$beforeP"
 grep -qx 'default fixture.conf' "$esp/loader/loader.conf"
 grep -qx snapshot=20261120 "$kit/var/replication/fixture/.tree-sync.last"
-echo 'PASS native replication, bare-Btrfs slot and repart methods, configured/remounted/ready candidate, refusal and interruption gates, v1 selected pair (not booted), and legacy no-flip caller'
+echo 'PASS native replication, bare-Btrfs slot and repart methods, standalone activation, paired selector faults, bound saved stops, current pair (not booted), and legacy no-flip caller'

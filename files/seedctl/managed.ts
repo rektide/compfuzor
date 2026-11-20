@@ -1,11 +1,12 @@
 /** Typed managed deployment operations. CLI always uses the kernel/EFI source observer. */
 import { acquireTarget, managedIdle, rebindDisk, withAccess, withDiskLock, type Access, type ManagedRequest } from './access.ts'
-import { mounts } from './devices.ts'
+import { mounts, observeTarget } from './devices.ts'
 import { findDisk, observeDisk, sameAttachment, seedParts, type Disk } from './disk.ts'
 import { rebindRunning, resolveRetained, runningSeed, type RunningSeed } from './discover.ts'
-import { assertInstall, decodeInstall, executeInstall, installIntent, installOptions, type InstallIntent } from './install-plan.ts'
+import { acknowledgeStop, assertInstall, decodeInstall, executeInstall, installIntent, installOptions, requireStopAcknowledgment, type InstallIntent } from './install-plan.ts'
+import { currentRelative } from './pair.ts'
 import { readPlan, sameData, savePlan, type SavedPlan } from './plan-store.ts'
-import { inspectInstall, type InstallOptions, type Plan } from './provision.ts'
+import { checkContinuation, inspectInstall, verifyStop, type InstallOptions, type Plan, type Until } from './provision.ts'
 
 type SourceObserver = () => Promise<RunningSeed>
 
@@ -47,8 +48,10 @@ export async function previewManaged(ns: string, req: Preview, observe: SourceOb
   return { plan: result.plan, saved, mountsReleased: true }
 }
 
-export async function provisionManaged(ns: string, req: { id: string; confirm: string; store: string }, observe: SourceObserver = runningSeed):
-    Promise<Awaited<ReturnType<typeof executeInstall>> & { receiptRelativePath: string; mountsReleased: true }> {
+type ManagedInstall = Awaited<ReturnType<typeof executeInstall>>
+export async function provisionManaged(ns: string, req: { id: string; confirm: string; store: string; until?: Until }, observe: SourceObserver = runningSeed):
+    Promise<(Extract<ManagedInstall, { phase: 'selected' }> & { receiptRelativePath: string; mountsReleased: true }) |
+      (Exclude<ManagedInstall, { phase: 'selected' }> & { checkpointRelativePath: string; mountsReleased: true })> {
   const { intent } = await readPlan(req.store, req.id, 'first-install', decodeInstall)
   if (intent.method !== 'live' || req.confirm.toLowerCase() !== intent.target.gpt) throw new Error('saved live plan and its reviewed GPT confirmation are required')
   const target = await findDisk(intent.target)
@@ -61,13 +64,19 @@ export async function provisionManaged(ns: string, req: { id: string; confirm: s
     const ro = await acquireTarget(a, target, intent.arch, false)
     const handles = { disk: target.whole.name, top: ro.top.path, esp: ro.esp.path, source: s.source, boot: view.esp }
     let opts = installOptions(intent, handles)
-    assertInstall(intent, (await installIntent(opts, await inspectInstall(opts), s.binding)).intent)
-    // No writable mount until the reviewed blank target and all content have matched under the disk lock.
+    const mounted = await observeTarget(opts.disk, opts.top, opts.esp, opts.arch, true)
+    const stop = await checkContinuation(opts, mounted, req.id, req.until ?? 'selected', s => requireStopAcknowledgment(req.store, s))
+    const checked = await inspectInstall(opts, 'observe', Boolean(stop))
+    assertInstall(intent, (await installIntent(opts, checked, s.binding)).intent)
+    if (stop) await verifyStop(checked, stop)
+    // No writable mount until the reviewed blank target or intentional boundary has matched.
     await ro.esp.release(); await ro.top.release()
     a.check()
     const rw = await acquireTarget(a, target, intent.arch, true)
     opts = installOptions(intent, { ...handles, top: rw.top.path, esp: rw.esp.path })
-    return executeInstall(intent, opts, req.confirm, req.store, async () => { a.check(); await rebindDisk(target); return (await view.resolve()).binding }, a.check)
+    return executeInstall(intent, opts, req.confirm, req.store, async () => { a.check(); await rebindDisk(target); return (await view.resolve()).binding }, a.check, req.until)
   }))
-  return { ...result, receiptRelativePath: '.seedctl-first-install/receipt.json', mountsReleased: true }
+  if (result.phase === 'selected') return { ...result, receiptRelativePath: currentRelative, mountsReleased: true as const }
+  await acknowledgeStop(req.store, result)
+  return { ...result, checkpointRelativePath: '.seedctl/install/checkpoint.json', mountsReleased: true as const }
 }

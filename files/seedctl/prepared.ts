@@ -4,9 +4,13 @@ import { link, mkdir, open, readdir, rename, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative } from 'node:path'
 import type { LocalVolume } from './btrfs.ts'
 import { entryId, espCapacity, inspectPreparedBoot, manifest, stageEsp, stagedFiles, stagingNames, verifyStaged } from './boot.ts'
-import { arches, below, observeTarget, type Arch, type Target } from './devices.ts'
+import { arches, below, guid, observeTarget, type Arch, type Target } from './devices.ts'
 import { checkTopLock, dirFlags, directoryIdentity, fdPath, leafStat, withTopLock } from './offline.ts'
 import { configureSlot, fstabFor, healer, legacyState, preflightConfig, profile, verifyConfig } from './seed-profile.ts'
+import { inspectPair, installDir, pairDir, pairIntent, stableVolume, targetEpoch, withPairTarget, writePair, type PairFault, type PairIntent, type PairResult } from './pair.ts'
+import { observeDisk, seedParts } from './disk.ts'
+import { bootManifest, relativePath, uuid } from './plan-schema.ts'
+import { sameData } from './plan-store.ts'
 import { calendarDate, canonical, defaultRoot, equal, flush, installMountedSlot, object, ordinaryParents, readRecord, recordPath,
   requireAbsolute, schemePath, seedVolume, writeRecord, type SnapshotBinding } from './slots.ts'
 
@@ -42,6 +46,7 @@ function epoch(t: Target) {
 
 async function unselected(top: string, esp: string) {
   if (await leafStat(join(top, legacyState))) throw new Error(`conflicting legacy first-install state: ${join(top, legacyState)}`)
+  for (const dirs of [installDir, pairDir]) if (await leafStat(join(top, ...dirs))) throw new Error('conflicting install or pair state')
   if (await defaultRoot(top) !== 5) throw new Error('standalone seed preparation requires the unselected Btrfs default ID 5')
   const entries = async (dir: string, suffix: RegExp) => {
     const st = await leafStat(dir)
@@ -259,5 +264,58 @@ export async function stagePrepared(o: Stage): Promise<{
       return { version: 1, kind: 'seed-candidate-ready', attempt, id, ...evidence, space, slotPath: installed.binding.slotPath,
         slotUuid: installed.volume.uuid, bootTest: 'not run' } as const
     })
+  })
+}
+
+/** Check C's unchanged on-disk format, including both phase intents and the local snapshot claim. */
+async function checkedPrepared(o: Omit<Mounted, 'slot'>, t: Target, arch: Arch, id: string): Promise<PairIntent> {
+  if (!/^ready-v1-[a-f0-9]{64}$/.test(id)) throw new Error('--candidate must be an exact ready-v1 content ID')
+  const registry = await stateDirectory(o.top, ['.seedctl', 'prepared'])
+  const names = await readdir(registry)
+  if (names.length > 128) throw new Error('too many prepared records; refusing candidate lookup')
+  const matches = []
+  const read = (path: string, leaf: string) => readRecord(join(path, leaf), t.rootMount.id).then(object)
+  for (const name of names) {
+    if (!guid.test(name)) throw new Error(`unknown prepared registry entry: ${name}`)
+    const parts = ['.seedctl', 'prepared', name, 'stage']
+    if (!await leafStat(join(o.top, ...parts))) continue
+    const dir = await stateDirectory(o.top, parts)
+    if (!await leafStat(join(dir, 'complete.json'))) continue
+    const staged = await read(dir, 'complete.json')
+    if (staged.id === id) matches.push({ name, dir, staged })
+  }
+  if (matches.length !== 1) throw new Error('candidate does not name exactly one completed ready record on this target')
+  const [{ name, dir, staged }] = matches
+  const slotPath = relativePath(staged.slotPath), slot = join(o.top, slotPath)
+  const installed = await observeInstalled({ ...o, slot }, t, false)
+  const configDir = await stateDirectory(o.top, ['.seedctl', 'prepared', name, 'configure'])
+  for (const path of [configDir, dir]) if (await leafStat(join(path, 'failure.json'))) throw new Error(`failed prepared phase: ${path}`)
+  const [c, cIntent, sIntent] = await Promise.all([read(configDir, 'complete.json'), read(configDir, 'intent.json'), read(dir, 'intent.json')])
+  const fstab = fstabFor(t), policy = { profile, revision: 1, fstabSha256: sha(fstab), mask: `/${healer}`, identity: 'armed' }
+  const evidence = { target: epoch(t), binding: installed.binding, installDigest: installed.installDigest, policy, selectors }
+  if (c.version !== 1 || c.kind !== 'seed-slot-configured' || cIntent.version !== 1 || c.attempt !== uuid(cIntent.attempt) ||
+      c.slotPath !== slotPath || c.slotUuid !== name || typeof c.configuredGeneration !== 'string' || !/^[1-9]\d*$/.test(c.configuredGeneration) ||
+      Object.entries(evidence).some(([k, v]) => !sameData(v, c[k]) || !sameData(v, cIntent[k]))) throw new Error('configured record/intent differs from actual candidate')
+  const boot = bootManifest(staged.boot), stageAttempt = uuid(staged.attempt), staging = stagingNames(boot.id, stageAttempt)
+  const bundle = await inspectPreparedBoot(installed.parentPath, slot, o.esp, boot.id, arch, staging.entry)
+  const ready = { ...evidence, configDigest: sha(JSON.stringify(c)), configuredGeneration: c.configuredGeneration,
+    boot: manifest(bundle), staged: { temporaryEntry: staging.entry, temporaryPin: staging.pin, files: stagedFiles(bundle, staging) } }
+  if (staged.version !== 1 || staged.kind !== 'seed-candidate-ready' || sIntent.version !== 1 || staged.slotUuid !== name || installed.volume.uuid !== name ||
+      sIntent.attempt !== stageAttempt || sIntent.id !== id || `ready-v1-${sha(JSON.stringify(ready))}` !== id ||
+      Object.entries(ready).some(([k, v]) => !sameData(v, staged[k]) || !sameData(v, sIntent[k]))) throw new Error('ready record/intent differs from actual candidate')
+  await verifyConfig(slot, fstab)
+  const p = pairIntent({ version: 1, kind: 'seed-first-pair', attempt: randomUUID(), stageAttempt, target: targetEpoch(t), arch,
+    origin: { kind: 'prepared', id }, from: { rootId: 5, pin: null }, slotPath, parentPath: installed.binding.sourcePath,
+    slot: stableVolume(installed.volume), parent: stableVolume(installed.binding.source), boot })
+  if ((await inspectPair(o.top, o.esp, p, targetEpoch(t))).position !== 0) throw new Error('candidate not at its reviewed ready boundary')
+  return p
+}
+
+export async function activatePrepared(o: Omit<Mounted, 'slot'> & { candidate: string; confirm: string }, fault?: PairFault): Promise<PairResult> {
+  const { arch } = seedParts(await observeDisk(o.disk))
+  return withPairTarget(o, arch, o.confirm, async s => {
+    await unselected(o.top, o.esp)
+    const activate = await checkedPrepared(o, s.target, arch, o.candidate)
+    return writePair(s, { activate }, fault)
   })
 }
