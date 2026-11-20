@@ -4,8 +4,12 @@ title: Shared mkosi image toolkit
 description: Repart and generic compression tools on desktop, desktop-tree, and disk without adopting builder host policy or changing boot layout.
 resource: /doc/mkosi/toolkit.md
 status: draft
-modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-05}
+modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-20}
 sources:
+  - resource: 'opencode://ses_e053a077dffeQ4PJaPTDmpwgSP'
+    title: Implement and qualify the three mounted prepared-slot stops
+  - resource: /design/seedctl/prepared0.gpt62ast.md
+    title: Prepared-slot boundaries and custody of evidence
   - resource: 'opencode://ses_e0c34931bffeJht4tXudwkdQ8q'
     title: Implement and verify standalone seedctl storage and identity operations
   - resource: opencode://ses_e150719e5ffefVD8Rt4TRLlE37
@@ -39,15 +43,16 @@ assumed from the configuration spelling.
 
 | Guest command | Payload | Purpose |
 | --- | --- | --- |
-| `/usr/local/bin/repart` | Canonical `files/repart/repart.ts` and six current kit definition files | The complete current repart command surface, including future source updates |
+| `/usr/local/bin/repart` | `files/repart/repart.ts`, shared mounted-slot library, and eight layout definitions | Layout and independent mounted Btrfs administration |
 | `/usr/local/bin/fstab-options` | Canonical `files/compress/fstab-options.ts` | Explicit per-mount edits or a caller-supplied JSON policy against an existing fstab |
 | `/usr/local/bin/status-fstab-options` | Canonical `files/compress/status-fstab-options.ts` | Compare a caller-supplied desired policy with a selected fstab |
 | `/usr/local/bin/identity.sh` | Canonical `files/mkosi/identity.sh` | Clear clone identity and arm systemd first boot on an offline target |
-| `/usr/local/bin/seedctl` | [seedctl source](/files/seedctl/cli.ts) and private Node | Inspect the running seed, provision a blank mounted seed, arm an offline clone, or replicate Btrfs snapshots independently |
+| `/usr/local/bin/seedctl` | [seedctl source](/files/seedctl/cli.ts) and private Node | Inspect the running seed, provision a blank mounted seed, or use independent identity, replication, slot and boot staging commands |
 
 Repart's existing `/opt/repart-main/bin/repart` entrypoint remains available;
 it invokes the opaque source at sibling `repart.ts` through the private runtime.
-Definitions stay under `/opt/repart-main/etc/defs/`; durable state stays under
+Definitions stay under `/opt/repart-main/etc/defs/`; the mounted-slot library is
+packaged with standalone repart too, under `etc/slot-lib/`. Durable state stays under
 `/opt/repart-main/var/`. `image.sh` preserves the entire shared extra tree
 while rendering build-time partition definitions. Guest `@TOKEN@` strings are
 not accidentally bound to the builder's date, architecture, or source mount.
@@ -106,7 +111,8 @@ the image flavor and `/etc/hostname`; the portable RO parent remains
 `replication/<source-snapshot-name>` on every machine.
 
 Use the actual source snapshot and matching type-1 entry. The command
-verifies the full receive, prepares a writable dated slot via `repart`, resets
+verifies the full receive, prepares a writable dated slot with the same library
+as `repart btrfs-install`, resets
 identity on that slot, stages and checks the UEFI payload, then selects the
 root and pins its loader entry. The destination keeps the received snapshot
 and can in turn provide its ESP as `--boot`. Checkpoints and the final receipt
@@ -114,7 +120,7 @@ live under `DEST_TOP/.seedctl-first-install/`. This path requires a blank
 destination. For updates and the scope of future rollback work see the
 [pipeline review](/design/mkosi-kernel-sync/pipeline0.gpt62sol.md).
 
-**Qualification (2026-11-19):** A minimal Debian A booted under OVMF and
+**Prior boot qualification (2026-11-19):** A minimal Debian A booted under OVMF and
 ran its installed `repart`, `seedctl plan` and `seedctl provision` against
 disposable B. B then booted with A detached. Both `seedctl status --live`
 reports matched the running slot and entry to their defaults, with matching
@@ -203,6 +209,92 @@ attempt under `TOP/.seedctl/replicate/` after failure; nothing is automatically
 pruned or retried. `target-sync.ts` remains the distinct legacy slot updater
 with marker, config carry-forward, encoded transport and root-only flip modes.
 
+## Prepare a slot without selecting it
+
+Start with a read-only subvolume already on the destination, for example the
+completed `replicate` output above. Use canonical absolute paths and keep the
+trees, devices and mounts quiescent. Each command flushes and verifies its own
+work, releases the lock and exits; you can unmount between commands. Do not
+edit or expose the candidate as a live root while preparing it.
+
+**1. Populate a writable slot.** This works on bare, single-device Btrfs with
+no GPT, ESP, OS files or `repart` installation. Mount the Btrfs top level
+read-write (`subvolid=5`); the RO source must be below that same mount. An
+ordinary RO subvolume is enough, not necessarily a receive or a snapshot.
+
+```sh
+sudo seedctl slot install --top "$DEST_TOP" --from "$DEST_TOP/archive/nov19" \
+  --generation 20261119 --flavor superbfowle --arch amd64 --tag workshop --json
+SLOT="$DEST_TOP/root/superbfowle/amd64/20261119-workshop"
+```
+
+Check the observed default IDs, the local RO parent UUID, the distinct RW slot
+UUID/ID, and the adjacent `.20261119-workshop.install.json` record. `complete`
+means populated, not configured or bootable. Neither an existing slot nor a
+record is overwritten. If you only needed a writable data tree, stop here.
+
+**2. Personalize a fresh seed candidate.** Only for a caller-mounted seed GPT
+disk (BIOS reservation, vfat ESP, swap and architecture root), currently
+unselected (Btrfs default ID 5, no published entry or pin). Mount the ESP
+read-write at a separate path, even though configure only inspects it. Pass
+the reviewed whole disk, preferably by its stable `/dev/disk/by-id/` alias.
+No other mounts, active swap or holders on that disk; no legacy v1 install
+state. The slot must be unchanged since the standalone install, with the
+recorded local RO parent at the recorded relative path.
+
+```sh
+sudo seedctl slot configure --disk "$DEST_DEVICE" --top "$DEST_TOP" \
+  --esp "$DEST_ESP" --slot "$SLOT" --profile seed-first-install --json
+```
+
+This creates `/efi`, masks the Btrfs healer, replaces `/etc/fstab` with the
+disk's PARTUUID-based root/ESP/swap policy, and arms first boot **in the child
+only**. Review the [identity losses](#arm-first-boot-on-a-clone) before running
+it. This is not an update policy or a way to re-identify an existing machine.
+
+**3. Stage the exact boot closure onto an empty ESP.** Supply a trusted
+external Type-1 bundle and exact `.conf` filename. The entry must have no
+kernel cmdline. Supply the matching generic initrd(s) in mount-independent
+boot order. The kernel, its modules directory and architecture-specific
+systemd-boot loader must match in the slot and its RO parent.
+
+```sh
+sudo seedctl boot stage --disk "$DEST_DEVICE" --top "$DEST_TOP" \
+  --esp "$DEST_ESP" --slot "$SLOT" --boot "$BUNDLE" --entry "$ENTRY" --json
+```
+
+Keep the returned `ready-v1-…` ID and record path. Readiness records the
+observed target, configuration, and hashed staged files (including temporary
+entry/pin); it does **not** select a pair or prove boot. The default remains
+ID 5, no `.conf` entry or `loader.conf` pin is published, and no EFI variables
+are written. The canonical fallback EFI executable **is** discoverable by
+firmware, so leave this disk out of the boot order. No supported standalone
+selector is available yet; do not flip the root alone using `repart` or rerun
+`provision` to adopt this candidate. Use `provision` on a different, blank
+target if you need the complete install-now path.
+
+**Inspect after a stop or interruption.** Use the printed record paths and
+these read-only probes on the re-mounted target (replace `$RO` with the
+recorded parent under `$DEST_TOP`):
+
+```sh
+sudo btrfs subvolume show "$RO"
+sudo btrfs property get -ts "$RO" ro
+sudo btrfs subvolume show "$SLOT"
+sudo btrfs subvolume get-default "$DEST_TOP"
+sudo ls -la "$DEST_ESP/loader" "$DEST_ESP/loader/entries"  # may not exist yet
+sudo jq . "$RECORD_PATH"
+```
+
+Compare the reported staged SHA-256 and byte counts with `sha256sum` and
+`stat -c %s` on each ESP-relative path. Configure and stage keep separate
+`intent.json`, `complete.json` and, on observed errors, `failure.json` under
+`TOP/.seedctl/prepared/SLOT-UUID/{configure,stage}/`. Intent without completion,
+or any failure, blocks that phase and is not success; the tool retains partial
+files and does not retry, roll back, or clean up. Inspect the actual default,
+loader state and affected paths before deciding what to do; do not delete
+evidence merely to force a rerun. A record is evidence, not a restart plan.
+
 ## Arm first boot on a clone
 
 From the builder or a rescue system, mount the intended **writable, offline root
@@ -264,8 +356,10 @@ sh -n files/mkosi/toolkit.postinst.sh
 
 The opt-in [native integration](/tests/integration/seedctl-native.sh) uses only
 new sparse loop images in a private mount namespace. It checks non-OS full,
-incremental and re-send replication, and exercises provision through paired
-selection using nonbootable fixture payloads:
+incremental and re-send replication, bare Btrfs slot install, the configured
+and ready standalone stops, and `provision` through paired selection on a
+separate blank disk. This test uses nonbootable fixture payloads; the earlier
+OVMF run above is separate evidence.
 
 ```sh
 sudo unshare --mount --propagation private bash tests/integration/seedctl-native.sh "$(node -p process.execPath)"
