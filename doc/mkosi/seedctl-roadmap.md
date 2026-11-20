@@ -7,7 +7,9 @@ status: draft
 generated: {by: 'model:openai/gpt-6.2-astra', at: 2026-11-19}
 sources:
   - resource: opencode://ses_e0beb1e55ffeJ20lDaEciOpJeK
-    title: Mounted candidate design and Sol implementation handoff for milestone 1
+    title: Mounted candidate design, Sol handoff and review of milestone 1 delivery
+  - resource: opencode://ses_e053a077dffeQ4PJaPTDmpwgSP
+    title: Sol's returned implementation and disposable-loop qualification
   - resource: /design/seedctl/prepared0.gpt62ast.md
     title: Three independently verifiable preparation stops and their release checks
   - resource: opencode://ses_e150719e5ffefVD8Rt4TRLlE37
@@ -20,11 +22,11 @@ sources:
 
 # Next delivery milestones for seedctl
 
-**Next: make a prepared slot a useful place to stop.** We can already [replicate a snapshot and arm an offline clone](/doc/mkosi/seedctl-built.md). A caller should also be able to turn a verified RO receive into a writable dated or tagged slot, inspect it, and leave the running machine's next boot untouched. That gives both the operator and future update tooling a reusable operation that is currently buried inside `provision`.
+**Next: review a deployment once and return to it later.** Start with offline target status and saved plans against explicit mounts. Disk discovery and managed mounts can then shorten the booted-USB workflow without changing what the operator reviewed. [Preparing a slot without activating it](/doc/mkosi/toolkit.md#prepare-a-slot-without-selecting-it) is implemented; the [build report](/doc/mkosi/seedctl-built.md) records the disposable-disk checks.
 
 | Order | Deliverable | Ready when… |
 | --- | --- | --- |
-| 1. Prepare a candidate | Factor slot installation into an importable operation shared with `repart`. Keep installation, device configuration, and staging the hashed boot files distinct. | A caller can install `YYYYMMDD-workshop` from an existing receive and inspect its parent and completion receipt. Preparing its fstab and boot files leaves the current Btrfs default and ESP pin alone. Existing repart copy/reflink consumers still work. |
+| 1. Prepare a candidate — implemented | Shared slot installation with `repart`; separate commands for population, device configuration and staging the hashed boot files. | Verified on disposable disks: tagged writable child of the retained receive, matching staged files, unchanged default and pin. Existing repart copy/reflink consumers still work. |
 | 2. Review once and return later | Show offline target status; save and display a deployment plan bound to the target disk, source stream, tag and boot files. Then add scoped mount ownership and discovery of the booted seed's retained parent and ESP. | Unplug/replug and a different mountpoint still allow the same plan to be checked. A different disk, changed kernel bytes, ambiguous parent or busy mount blocks apply and explains why. No mounts are held while the operator considers the plan. |
 | 3. Select and verify | Give activation one owner for both selectors, a pending record and an explicit recovery path. Support intentional stops after receive, after preparation, and after selection. | Interrupt on either side of each selector write. Status says what the disk actually selects and whether finishing or restoring is safe. Boot A, provision blank B using the short path, disconnect A, then boot B alone and record its `status --live` plus the guest probe verdict. |
 | 4. Update and roll back an installed machine | Reuse the pair selector for two generations. Declare the identity and target config that an update must preserve, and show the retention keep-set. | Rollback boots the old kernel **and** old slot while the newer RO transport tip remains usable. Loss of an old kernel's required files or insufficient peak ESP space is detected before the switch. |
