@@ -22,13 +22,13 @@ sources:
 
 # Next delivery milestones for seedctl
 
-**Next: select a prepared pair, recover an interrupted selection, and boot B alone.** [Saved deployment plans and scoped disk access](/design/seedctl/planning0.gpt62sol.md) now work from a booted seed. A guest has installed to B using a saved plan; its selectors were read back offline. Independent boot and deliberate continuation of that same plan are the next gate.
+**Next: update and roll back the same machine.** First install has crossed its boot gate: A used a saved plan through deliberate stops, and B then booted on its normal pin with A disconnected. The [pair writer and rehearsal report](/design/seedctl/pair0.gpt62sol.md) documents how recovery distinguishes known intermediate selections from an unexpected root or pin.
 
 | Order | Deliverable | Ready when… |
 | --- | --- | --- |
 | 1. Prepare a candidate — implemented | Shared slot installation with `repart`; separate commands for population, device configuration and staging the hashed boot files. | Verified on disposable disks: tagged writable child of the retained receive, matching staged files, unchanged default and pin. Existing repart copy/reflink consumers still work. |
 | 2. Review once and return later — implemented | Offline target status, saved deployment plans, disk discovery and scoped mounts. | Detach/reattach at a different loop number and mountpoint preserved plan identity. A copied backing file, changed kernel, ambiguous parent or busy mount blocked apply. Review held no mounts. |
-| 3. Select and verify | Give activation one owner for both selectors, a pending record and an explicit recovery path. Support intentional stops after receive, after preparation, and after selection. | Interrupt on either side of each selector write. Status says what the disk actually selects and whether finishing or restoring is safe. Boot A, provision blank B using the short path, disconnect A, then boot B alone and record its `status --live` plus the guest probe verdict. |
+| 3. Select and verify — implemented | One pair writer, explicit finish/restore, and deliberate stops after receive, preparation and selection. | Process-death tests interrupted each selector transaction step. B booted alone under OVMF with fresh firmware variables; `status --live` matched the selected root and entry. |
 | 4. Update and roll back an installed machine | Reuse the pair selector for two generations. Declare the identity and target config that an update must preserve, and show the retention keep-set. | Rollback boots the old kernel **and** old slot while the newer RO transport tip remains usable. Loss of an old kernel's required files or insufficient peak ESP space is detected before the switch. |
 
 The [milestone 1 build handoff](/design/seedctl/prepared0.gpt62ast.md) spells out which evidence allows each next step. An adjacent slot receipt can prove population; configuring a clone additionally requires the correct offline disk and slot, and staging requires checking the boot files against the writable child as well as its read-only parent.

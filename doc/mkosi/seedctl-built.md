@@ -1,7 +1,7 @@
 ---
 type: Report
 title: What was built in seedctl
-description: Operator-visible commands, revisions and evidence for offline identity, snapshot replication and preparing an unselected seed slot.
+description: Operator-visible commands and qualification evidence for the mounted primitives, saved booted-seed workflow and recoverable first-install selection.
 resource: /doc/mkosi/seedctl-built.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-astra', at: 2026-11-19}
@@ -24,7 +24,7 @@ sources:
 
 # What was built in seedctl
 
-**A prepared slot is now a supported stopping point.** Starting with a read-only tree on the destination, use `slot install` to make a writable child, `slot configure` to personalize that child for the disk, and `boot stage` to verify and stage its boot files. You can stop and unmount after any step. The [operator guide](/doc/mkosi/toolkit.md#prepare-a-slot-without-selecting-it) gives the commands, required mounts, receipts and interruption behavior. A separate invocation of `provision` cannot activate a prepared candidate; it still requires a blank destination.
+**A booted seed can provision a second disk that boots independently.** Review and save the deployment with `inspect --from live`, then `provision --plan ID --confirm GPT-UUID`. The same plan can stop deliberately at `received` or `ready` and continue after remounting. For standalone preparation, `slot install` makes a writable child of an existing read-only tree, `slot configure` personalizes it, and `boot stage` stages its checked boot files. Stop there or use `activate --candidate READY-ID` to select that pair. The [operator guide](/doc/mkosi/toolkit.md#prepare-a-slot-without-selecting-it) gives the full mounted commands.
 
 Two other operations are available independently: a rescue system can arm an offline clone, and a backup job can deliver a Btrfs snapshot.
 
@@ -38,9 +38,11 @@ Two other operations are available independently: a rescue system can arm an off
 
 ### Where these fit in a seed install
 
-The [first-install procedure](/doc/mkosi/toolkit.md#first-install-from-a-booted-seed) still takes a reviewed, formatted destination with its Btrfs top and ESP mounted. `provision` now calls the shared slot operation directly, uses the same configuration and staging helpers, then selects the root and boot entry and writes its v1 `.seedctl-first-install/` receipt. Independent `repart btrfs-install` retains its prepared-empty copy/reflink/auto methods. Host `target-sync.ts` uses the identity command but retains its own incremental transport and root-only activation. The legacy identity shell still serves consumers without the seed toolkit runtime.
+Both [explicit and managed first install](/doc/mkosi/toolkit.md#first-install-from-a-booted-seed) use the shared slot, configuration and staging operations. The same pair writer serves `provision`, `activate` and explicit recovery. `TOP/.seedctl/pair/current.json` records the committed selection; historical `.seedctl-first-install/` receipts remain readable. Independent `repart btrfs-install` retains its prepared-empty copy/reflink/auto methods. Host `target-sync.ts` uses the identity command but retains its own incremental transport and root-only activation.
 
 ### Evidence and deployment status
+
+**Independent first boot (`1fe29d41`):** A used a single saved plan on blank B through `received → ready → selected`. B booted with fresh OVMF variables and no A attached, into root ID 257 on the normal `debian-7.3.4+deb14-amd64.conf` pin. The first B boot matched both live selectors; an extra offline probe failed on stacked `/efi`. A scratch clone with the probe corrected, unchanged ESP and fresh variables produced the named pass. A and B had distinct machine and disk identities. The [rehearsal report](/design/seedctl/pair0.gpt62sol.md#rehearsal-evidence) also covers SIGKILL before and after selector writes, explicit finish/restore and refusal on unknown selector combinations.
 
 **Saved-plan deployment:** A mounted deployment plan retained its ID across detach/reattach of the same backing disk at a new device number and mountpoint. A second, booted-guest test used `inspect --from live` on A and applied the saved plan to blank B; independent offline readback verified B's root ID 257, entry and closure. This run did not boot B. The [planning handoff](/design/seedctl/planning0.gpt62sol.md#evidence-and-limits) records both runs, layout checks, and the SIGTERM and mount-failure teardown tests.
 
