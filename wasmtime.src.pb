@@ -15,6 +15,8 @@
 #    and enable only Cranelift's AArch64 and RISC-V 64 backends in addition
 #    to the host backend. These are dependency feature flags, not Wasmtime
 #    CLI flags; recheck them on upstream changes. No all-arch.
+#    For scalar riscv64gc AOT, pass `-W simd=n,relaxed-simd=n`. Keep SIMD
+#    only when compiling for a CPU with the required vector extension.
 #  - edition 2024, rust-version 1.98.0 (upstream policy: stable minus two):
 #    the house nightly toolchain (contrib TOOL_VERSIONS rust: true) clears
 #    MSRV.
