@@ -1,6 +1,6 @@
 /** Standalone stops: snapshot, personalize, stage. This module cannot select a pair. */
 import { createHash, randomUUID } from 'node:crypto'
-import { link, mkdir, open, readdir, unlink } from 'node:fs/promises'
+import { link, mkdir, open, readdir, rename, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative } from 'node:path'
 import type { LocalVolume } from './btrfs.ts'
 import { entryId, espCapacity, inspectPreparedBoot, manifest, stageEsp, stagedFiles, stagingNames, verifyStaged } from './boot.ts'
@@ -142,6 +142,7 @@ async function phase<T extends object>(o: Mounted, t: Target, parts: string[], a
     await directoryIdentity(fd, state, t.rootMount.id)
   }
   const output = `${fdPath(fd)}/complete.json`
+  let published = false
   try {
     await rebound()
     await writeRecord(`${fdPath(fd)}/intent.json`, { version: 1, attempt, startedAt: new Date().toISOString(), ...intent })
@@ -153,6 +154,7 @@ async function phase<T extends object>(o: Mounted, t: Target, parts: string[], a
     await writeRecord(`${fdPath(fd)}/.complete.tmp`, { ...result, completedAt: new Date().toISOString() })
     // Hard-link publication is exclusive; leave the intent on every outcome.
     await link(`${fdPath(fd)}/.complete.tmp`, output)
+    published = true
     await unlink(`${fdPath(fd)}/.complete.tmp`)
     await flush(o.top)
     return { ...result, recordPath: join(state, 'complete.json') }
@@ -161,6 +163,7 @@ async function phase<T extends object>(o: Mounted, t: Target, parts: string[], a
     try {
       await checkTopIdentity(o, t)
       await rebound()
+      if (published) await rename(output, `${fdPath(fd)}/.unverified-complete.json`)
       await writeRecord(`${fdPath(fd)}/failure.json`, { version: 1, attempt, error: (error as Error).message, at: new Date().toISOString() })
       await flush(o.top)
     } catch (e) { diagnostic = ` Could not record failure: ${(e as Error).message}.` }

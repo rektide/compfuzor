@@ -1,4 +1,5 @@
 /** Shared first-install policy; custody of claims/selection stays with the caller. */
+import { constants } from 'node:fs'
 import { mkdir, open, readlink, rename, symlink, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { confined, exists, writeNew } from './boot.ts'
@@ -30,8 +31,8 @@ export function fstabFor(t: Target): string {
 type Check = () => Promise<void>
 
 async function configTree<T>(slot: string, use: (tree: {
-  root: string; etc: string; system: FileHandle | null; units: FileHandle | null;
-  fstab: Awaited<ReturnType<typeof leafStat>>; mountId: string; check: Check;
+  root: string; etc: FileHandle; system: FileHandle | null; units: FileHandle | null;
+  fstab: Awaited<ReturnType<typeof leafStat>>; check: Check;
   directory: (parent: FileHandle, name: string, path: string) => Promise<FileHandle | null>;
 }) => Promise<T>): Promise<T> {
   return withOfflineRoot(slot, true, true, async tree => {
@@ -67,7 +68,7 @@ async function configTree<T>(slot: string, use: (tree: {
       }
       const fstab = await leafStat(`${etc}/fstab`)
       if (fstab && (!fstab.isFile() || fstab.dev !== tree.dev || fstab.nlink !== 1n || !trusted(fstab))) throw new Error('unsafe config file: /etc/fstab')
-      return await use({ root, etc, system, units, fstab, mountId: tree.mountId, check, directory })
+      return await use({ root, etc: tree.etc, system, units, fstab, check, directory })
     } finally { await Promise.all(pinned.slice(2).reverse().map(([fd]) => fd.close())) }
   })
 }
@@ -87,28 +88,28 @@ export async function configureSlot(slot: string, fstab: string, attempt: string
     await check()
     if (!(await leafStat(`${tree.root}/efi`))) await mkdir(`${tree.root}/efi`)
     await check()
-    if (!tree.system) await mkdir(`${tree.etc}/systemd`)
+    const etc = fdPath(tree.etc)
+    if (!tree.system) await mkdir(`${etc}/systemd`)
     // The descriptor anchors both remaining write parents, including when just created.
-    const etc = await open(tree.etc + '/.', dirFlags)
-    try {
-      const system = tree.system ?? (await tree.directory(etc, 'systemd', `${slot}/etc/systemd`))!
-      await check()
-      if (!tree.units) await mkdir(`${fdPath(system)}/system`)
-      const units = tree.units ?? (await tree.directory(system, 'system', `${slot}/etc/systemd/system`))!
-      await check()
-      const mask = `${fdPath(units)}/${healer.split('/').at(-1)}`
-      if (!(await leafStat(mask))) await symlink('/dev/null', mask)
-      await check()
-      const temporary = `${tree.etc}/.seedctl-fstab-${attempt}`, dest = `${tree.etc}/fstab`
-      await writeNew(temporary, fstab)
-      await check()
-      const now = await leafStat(dest)
-      if (tree.fstab ? !now || !sameLeaf(tree.fstab, now) : now) throw new Error('/etc/fstab changed after preflight')
-      await rename(temporary, dest)
-      await check()
-      const armed = await identity('arm', slot)
-      if (armed.error) throw new Error(`identity ${armed.status} at ${JSON.stringify(armed.error.path)}: ${armed.error.message}; removed ${JSON.stringify(armed.removed)}`)
-    } finally { await etc.close() }
+    const system = tree.system ?? await tree.directory(tree.etc, 'systemd', `${slot}/etc/systemd`)
+    if (!system) throw new Error('/etc/systemd disappeared after creation')
+    await check()
+    if (!tree.units) await mkdir(`${fdPath(system)}/system`)
+    const units = tree.units ?? await tree.directory(system, 'system', `${slot}/etc/systemd/system`)
+    if (!units) throw new Error('/etc/systemd/system disappeared after creation')
+    await check()
+    const mask = `${fdPath(units)}/${healer.split('/').at(-1)}`
+    if (!(await leafStat(mask))) await symlink('/dev/null', mask)
+    await check()
+    const temporary = `${etc}/.seedctl-fstab-${attempt}`, dest = `${etc}/fstab`
+    await writeNew(temporary, fstab)
+    await check()
+    const now = await leafStat(dest)
+    if (tree.fstab ? !now || !sameLeaf(tree.fstab, now) : now) throw new Error('/etc/fstab changed after preflight')
+    await rename(temporary, dest)
+    await check()
+    const armed = await identity('arm', slot)
+    if (armed.error) throw new Error(`identity ${armed.status} at ${JSON.stringify(armed.error.path)}: ${armed.error.message}; removed ${JSON.stringify(armed.removed)}`)
   })
   await rebind()
   await flush(slot)
@@ -121,7 +122,7 @@ export async function verifyConfig(slot: string, fstab: string): Promise<void> {
     if (!tree.units || !tree.fstab || tree.fstab.size !== BigInt(Buffer.byteLength(fstab)) || !(await leafStat(`${tree.root}/efi`))) {
       throw new Error('prepared slot configuration is missing /efi, fstab or policy mask')
     }
-    const fd = await open(`${tree.etc}/fstab`, 'r')
+    const fd = await open(`${fdPath(tree.etc)}/fstab`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
       if (!sameLeaf(tree.fstab, await fd.stat({ bigint: true })) || await fd.readFile('utf8') !== fstab ||
           await readlink(`${fdPath(tree.units)}/${healer.split('/').at(-1)}`) !== '/dev/null') throw new Error('prepared slot configuration does not match the first-install policy')
