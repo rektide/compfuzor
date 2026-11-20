@@ -71,17 +71,23 @@ filesystem identities, and empty ID-5/vfat readback. It makes no bootable OS.
 
 ## Evidence and limits
 
-- Native mounted fixture: `.test-agent/seedctl-planning/native-final.log`
-  names its artifact directory. Same saved digest after real detach/reattach
+- Native mounted fixture: `.test-agent/seedctl-planning/native-final.log`,
+  `.test-agent/seedctl-primitives/native.3WFB17/`. Same saved digest after real detach/reattach
   at a different loop number, mount IDs and paths; copied backing file, duplicate
   GPT, digest/permission errors, changed kernel/initrd, busy target, lock and
   dirty destination all refused. Offline readback distinguishes ready/selected
-  and a drifted pin. Fixture boot files are nonbootable.
-- Native layout and access: `.test-agent/seedctl-planning/access.imldJW/`.
+  and a drifted pin. A second actual receive of the same stream UUID blocks
+  retained-parent resolution. Fixture boot files are nonbootable.
+- Native layout and access: `.test-agent/seedctl-planning/access.KsgK5X/`.
   Fixed argv verified by a shim before native execution; a failed invocation
   consumes the draft without success; a real 16 GiB sparse image ends with four
-  checked partitions and no bootable OS. Injected errors after each of the four
-  RO/RW mount syscalls restored the private mount table and temporary paths.
+  checked partitions and no bootable OS. A changed GPT label blocks a draft
+  even though the partition UUIDs match. Injected errors after each of the four
+  RO/RW mount syscalls and SIGTERM after the second restored the private mount
+  table and temporary paths.
+- `pnpm check:type`, 20 Node tests, syntax checks for the two playbooks, shell
+  syntax, and `rkt check --okf` passed. Native receipts and command traces are
+  local scratch, not shipped binaries or fixtures.
 - No physical disk was written. Require uniquely identifying hardware, current
   kernel/native tools, trusted quiescent devices, trees and root-owned store.
   This does not arbitrate external privileged writers, another VM writing a

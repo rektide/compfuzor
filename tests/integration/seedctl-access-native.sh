@@ -8,6 +8,7 @@ node=${1:?pass absolute TS-capable Node}
 test "$EUID" = 0 && test "$#" = 1 && test -x "$node"
 test "$(readlink /proc/self/ns/mnt)" != "$(readlink /proc/1/ns/mnt)"
 test "$(findmnt -n -o PROPAGATION /)" = private
+for tool in btrfs blkid jq losetup sgdisk systemd-repart udevadm; do command -v "$tool" >/dev/null; done
 mkdir -p "$repo/.test-agent/seedctl-planning"
 work=$(mktemp -d "$repo/.test-agent/seedctl-planning/access.XXXXXX")
 store=$(mktemp -d /var/lib/seedctl-test.XXXXXX)
