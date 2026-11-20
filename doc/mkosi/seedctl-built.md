@@ -1,13 +1,15 @@
 ---
 type: Report
 title: What was built in seedctl
-description: Operator-visible commands and qualification evidence for the mounted primitives, saved booted-seed workflow and recoverable first-install selection.
+description: Operator commands and qualification evidence for prepared slots, saved first installs, paired selection and same-machine updates and rollback.
 resource: /doc/mkosi/seedctl-built.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-astra', at: 2026-11-19}
 sources:
   - resource: opencode://ses_e0beb1e55ffeJ20lDaEciOpJeK
-    title: Prepared-candidate architecture and review of the returned selector evidence
+    title: Architecture and integration review through two-generation rollback
+  - resource: /design/seedctl/update0.gpt62sol.md
+    title: Update profile, real kernel and slot boots, refusal tests and post-rollback transfer
   - resource: opencode://ses_e053a077dffeQ4PJaPTDmpwgSP
     title: Sol's implementation and qualification of the three mounted preparation stops
   - resource: opencode://ses_e150719e5ffefVD8Rt4TRLlE37
@@ -26,6 +28,8 @@ sources:
 
 **A booted seed can provision a second disk that boots independently.** Review and save the deployment with `inspect --from live`, then `provision --plan ID --confirm GPT-UUID`. The same plan can stop deliberately at `received` or `ready` and continue after remounting. For standalone preparation, `slot install` makes a writable child of an existing read-only tree, `slot configure` personalizes it, and `boot stage` stages its checked boot files. Stop there or use `activate --candidate READY-ID` to select that pair. The [operator guide](/doc/mkosi/toolkit.md#prepare-a-slot-without-selecting-it) gives the full mounted commands.
 
+For an installed machine, the [offline update runbook](/doc/mkosi/seedctl-update.md) covers `update receive`, `prepare`, `bridge-probe`, `select` and `rollback`. The update preserves the declared device configuration and machine identity. Its rehearsal boots a private disk copy with the old kernel and new slot, the combination that can occur during either selector transition. OS rollback does not restore application data or rewind the read-only transfer parent.
+
 Two other operations are available independently: a rescue system can arm an offline clone, and a backup job can deliver a Btrfs snapshot.
 
 | Job | Command | What success establishes |
@@ -42,6 +46,8 @@ Both [explicit and managed first install](/doc/mkosi/toolkit.md#first-install-fr
 
 ### Evidence and deployment status
 
+**Two-generation rollback:** On the same disposable disk, OVMF booted G1 (`7.3.4+deb14-amd64`, slot 257), G2 (`7.1.0-debplus.1`, slot 259), then G1 again on the normal pin. Guest probes verified machine ID, host keys, credential secret and declared device config without recording their values. The G2 receive then served as the actual parent of a 537-byte G3 delta. All 11 native fault cases passed, including missing boot files, full ESP, changed root contents, and recovery of interrupted forward and rollback writes. The [qualification report](/design/seedctl/update0.gpt62sol.md) includes reproduction commands, boot evidence and limits.
+
 **Independent first boot (`1fe29d41`):** A used a single saved plan on blank B through `received → ready → selected`. B booted with fresh OVMF variables and no A attached, into root ID 257 on the normal `debian-7.3.4+deb14-amd64.conf` pin. The first B boot matched both live selectors; an extra offline probe failed on stacked `/efi`. A scratch clone with the probe corrected, unchanged ESP and fresh variables produced the named pass. A and B had distinct machine and disk identities. The [rehearsal report](/design/seedctl/pair0.gpt62sol.md#rehearsal-evidence) also covers SIGKILL before and after selector writes, explicit finish/restore and refusal on unknown selector combinations.
 
 **Saved-plan deployment:** A mounted deployment plan retained its ID across detach/reattach of the same backing disk at a new device number and mountpoint. A second, booted-guest test used `inspect --from live` on A and applied the saved plan to blank B; independent offline readback verified B's root ID 257, entry and closure. This run did not boot B. The [planning handoff](/design/seedctl/planning0.gpt62sol.md#evidence-and-limits) records both runs, layout checks, and the SIGTERM and mount-failure teardown tests.
@@ -56,4 +62,4 @@ Earlier identity and replication extraction:
 | `a35befd8` (replication), `5b4b943e` (fixture) | Native non-OS full send **17,125 B**, sibling incremental **469 B**, full re-send **17,129 B**. Contents matched, outputs were RO and selectors unchanged. A re-send preserved its upstream UUID while producing a new transaction ID. A simulated failed receiver left a partial without a success receipt; a changed mount blocked completion. |
 | Composite using both primitives | Disposable GPT/ESP fixture selected Btrfs root ID 257 and `fixture.conf`; legacy `target-sync --no-flip` subsequently armed another slot without changing the selected pair. This fixture used nonbootable payloads. |
 
-Sol reported 18 Node tests, 32 Python tests, typecheck, rendered-wrapper, Ansible syntax and document checks passing. Run evidence is under `.test-agent/seedctl-primitives/native.z6ggxv/` and `native.log` in its parent. The **earlier** [A → B QEMU qualification](/doc/mkosi/toolkit.md#first-install-from-a-booted-seed) demonstrated independent boot and fresh identity before this extraction; this revision was tested through selector readback. The physical USB was not refreshed by this build. See the [next delivery milestones](/doc/mkosi/seedctl-roadmap.md) for what remains before a shorter laptop workflow can be exercised on it.
+For that extraction, Sol reported 18 Node tests, 32 Python tests, typecheck, rendered-wrapper, Ansible syntax and document checks passing. Its run evidence is under `.test-agent/seedctl-primitives/native.z6ggxv/` and `native.log` in its parent. The [completed roadmap](/doc/mkosi/seedctl-roadmap.md) distinguishes these earlier selector checks from the later independent guest boots. No physical USB was refreshed.

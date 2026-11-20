@@ -1,13 +1,15 @@
 ---
 type: Design
-title: Next delivery milestones for seedctl
-description: Proposed next slices from mounted first install to a short, inspectable booted-seed workflow, with an acceptance gate at each stop.
+title: Seedctl delivery milestones
+description: Delivered first-install and same-machine update workflow, with the native and guest evidence for each milestone.
 resource: /doc/mkosi/seedctl-roadmap.md
-status: draft
+status: active
 generated: {by: 'model:openai/gpt-6.2-astra', at: 2026-11-19}
 sources:
   - resource: opencode://ses_e0beb1e55ffeJ20lDaEciOpJeK
-    title: Mounted candidate design, Sol handoff and review of milestone 1 delivery
+    title: Architecture, staged Sol handoffs and review of all four deliveries
+  - resource: /design/seedctl/update0.gpt62sol.md
+    title: Final normal-pin boots, update refusals and post-rollback incremental transfer
   - resource: opencode://ses_e053a077dffeQ4PJaPTDmpwgSP
     title: Sol's returned implementation and disposable-loop qualification
   - resource: /design/seedctl/prepared0.gpt62ast.md
@@ -20,16 +22,16 @@ sources:
     title: Starting point and verification boundary after increments A and B
 ---
 
-# Next delivery milestones for seedctl
+# Seedctl delivery milestones
 
-**Next: update and roll back the same machine.** First install has crossed its boot gate: A used a saved plan through deliberate stops, and B then booted on its normal pin with A disconnected. The [pair writer and rehearsal report](/design/seedctl/pair0.gpt62sol.md) documents how recovery distinguishes known intermediate selections from an unexpected root or pin.
+**All four milestones are implemented and qualified on disposable disks.** A booted seed can install B from a saved plan and B can boot independently. A seedctl-owned machine can then update and roll back both its kernel and its writable root while keeping its identity and its latest read-only snapshot for incremental transfers. See the [first-install rehearsal](/design/seedctl/pair0.gpt62sol.md) and [same-machine update runbook](/doc/mkosi/seedctl-update.md). Guest boot evidence is for amd64 OVMF; physical USB firmware, Secure Boot and loss of power were not exercised.
 
-| Order | Deliverable | Ready when… |
+| Milestone | Deliverable | What was verified |
 | --- | --- | --- |
 | 1. Prepare a candidate — implemented | Shared slot installation with `repart`; separate commands for population, device configuration and staging the hashed boot files. | Verified on disposable disks: tagged writable child of the retained receive, matching staged files, unchanged default and pin. Existing repart copy/reflink consumers still work. |
 | 2. Review once and return later — implemented | Offline target status, saved deployment plans, disk discovery and scoped mounts. | Detach/reattach at a different loop number and mountpoint preserved plan identity. A copied backing file, changed kernel, ambiguous parent or busy mount blocked apply. Review held no mounts. |
 | 3. Select and verify — implemented | One pair writer, explicit finish/restore, and deliberate stops after receive, preparation and selection. | Process-death tests interrupted each selector transaction step. B booted alone under OVMF with fresh firmware variables; `status --live` matched the selected root and entry. |
-| 4. Update and roll back an installed machine | Reuse the pair selector for two generations. Declare the identity and target config that an update must preserve, and show the retention keep-set. | Rollback boots the old kernel **and** old slot while the newer RO transport tip remains usable. Loss of an old kernel's required files or insufficient peak ESP space is detected before the switch. |
+| 4. Update and roll back — implemented | Same-machine identity and config preservation, paired selection and rollback, and a report of which files and slots must be retained. | [G1 → G2 → G1 booted](/design/seedctl/update0.gpt62sol.md#guest-evidence); the intermediate old-kernel/new-root combination also booted on a clone. After rollback the G2 snapshot served as the parent of a G3 delta. Missing old boot files or a full ESP blocked the switch before selector writes. |
 
 The [milestone 1 build handoff](/design/seedctl/prepared0.gpt62ast.md) spells out which evidence allows each next step. An adjacent slot receipt can prove population; configuring a clone additionally requires the correct offline disk and slot, and staging requires checking the boot files against the writable child as well as its read-only parent.
 
