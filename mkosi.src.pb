@@ -263,6 +263,8 @@
         content: "{{ lookup('file', '../../files/seedctl/btrfs.ts') }}"
       - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/slot-lib/offline.ts
         content: "{{ lookup('file', '../../files/seedctl/offline.ts') }}"
+      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/slot-lib/repart-args.ts
+        content: "{{ lookup('file', '../../files/seedctl/repart-args.ts') }}"
       - name: mkosi.toolkit/mkosi.extra/opt/repart-main/bin/repart
         mode: "0755"
         content: |

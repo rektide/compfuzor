@@ -1,0 +1,83 @@
+/** Internal foreground namespace entrypoint; the typed access/planning functions are independent of CLI. */
+import { realpath } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { acquireTarget, managedIdle, rebindDisk, withAccess, withDiskLock, type Access, type ManagedRequest } from './access.ts'
+import { mounts } from './devices.ts'
+import { findDisk, observeDisk, sameAttachment, seedParts, type Disk } from './disk.ts'
+import { rebindRunning, resolveRetained, runningSeed, type RunningSeed } from './discover.ts'
+import { assertInstall, decodeInstall, executeInstall, formatPreview, installIntent, installOptions } from './install-plan.ts'
+import { readPlan, sameData, savePlan } from './plan-store.ts'
+import { inspectInstall, type InstallOptions } from './provision.ts'
+
+async function sourceViews(a: Access, live: RunningSeed, target: Disk) {
+  if (sameAttachment(live.disk, target)) throw new Error('destination overlaps the running seed disk')
+  const part = seedParts(live.disk)
+  await rebindRunning(live)
+  // Per-mount RO flags, no source remount or receive-time filesystem options.
+  const top = await a.acquire(part.root, 'btrfs', 'ro,subvolid=5,noatime,nodev,nosuid,noexec')
+  const use = (await mounts()).filter(m => m.dev === part.esp['maj:min'] && m.fs === 'vfat' && m.root === '/')
+  if (use.length > 1) throw new Error('multiple source ESP views; use explicit mounts')
+  const esp = await a.acquire(part.esp, 'vfat', 'ro,umask=0077,noatime,nodev,nosuid,noexec', use[0])
+  const resolve = async () => {
+    a.check()
+    await rebindRunning(live)
+    return resolveRetained(live, top.mount, esp.mount)
+  }
+  return { esp: esp.path, resolve, checked: await resolve() }
+}
+
+async function main(ns: string, req: ManagedRequest) {
+  if (!/^\d+$/.test(ns)) throw new Error('missing originating mount namespace')
+  if (req.action === 'inspect') {
+    const target = await observeDisk(req.disk)
+    const result = await withDiskLock(target, () => withAccess(ns, async a => {
+      await managedIdle(target)
+      const view = await sourceViews(a, await runningSeed(), target)
+      const s = view.checked, t = await acquireTarget(a, target, s.arch, false)
+      const opts: InstallOptions = { disk: target.whole.name, top: t.top.path, esp: t.esp.path, source: s.source, boot: view.esp, entry: s.entry,
+        generation: req.generation ?? new Date().toISOString().slice(0, 10).replaceAll('-', ''), flavor: s.flavor, arch: s.arch, tag: req.tag }
+      const checked = await inspectInstall(opts)
+      const bound = await installIntent(opts, checked, (await view.resolve()).binding)
+      a.check()
+      return { plan: checked.plan, intent: bound.intent }
+    }))
+    // Publish the ID only after teardown has been verified.
+    const saved = req.store ? await savePlan(req.store, result.intent, decodeInstall) : null
+    const out = { plan: result.plan, saved }
+    console.log(req.json ? JSON.stringify({ ...out, mountsReleased: true }, null, 2) : `${formatPreview(out)}\nPrivate mounts released.`)
+    return
+  }
+  if (req.action === 'layout') {
+    const { applyLayout } = await import('./layout.ts')
+    const result = await applyLayout(req.id, req.confirm, req.store, ns)
+    console.log(req.json ? JSON.stringify(result, null, 2) : `Layout written (${result.after.gpt}); empty Btrfs default ID 5, no bootable OS.\nReceipt: ${result.receipt}`)
+    return
+  }
+  if (req.action !== 'provision') throw new Error('unknown managed operation')
+  const { intent } = await readPlan(req.store, req.id, 'first-install', decodeInstall)
+  if (intent.method !== 'live' || req.confirm.toLowerCase() !== intent.target.gpt) throw new Error('saved live plan and its reviewed GPT confirmation are required')
+  const target = await findDisk(intent.target)
+  if (!sameData(target.identity, intent.target)) throw new Error('saved plan target binding changed; review a new plan')
+  const result = await withDiskLock(target, () => withAccess(ns, async a => {
+    await managedIdle(target)
+    const live = await runningSeed()
+    if (!sameData(live.disk.identity, intent.source.disk)) throw new Error('running seed disk is not the reviewed source')
+    const view = await sourceViews(a, live, target), s = view.checked
+    const ro = await acquireTarget(a, target, intent.arch, false)
+    const handles = { disk: target.whole.name, top: ro.top.path, esp: ro.esp.path, source: s.source, boot: view.esp }
+    let opts = installOptions(intent, handles)
+    assertInstall(intent, (await installIntent(opts, await inspectInstall(opts), s.binding)).intent)
+    // No writable mount until the reviewed blank target and all content have matched under the disk lock.
+    await ro.esp.release(); await ro.top.release()
+    a.check()
+    const rw = await acquireTarget(a, target, intent.arch, true)
+    opts = installOptions(intent, { ...handles, top: rw.top.path, esp: rw.esp.path })
+    return executeInstall(intent, opts, req.confirm, req.store, async () => { a.check(); await rebindDisk(target); return (await view.resolve()).binding })
+  }))
+  console.log(req.json ? JSON.stringify({ ...result, receiptRelativePath: '.seedctl-first-install/receipt.json', mountsReleased: true }, null, 2) :
+    `Selected ${result.current.slot} (Btrfs ID ${result.current.rootId}) and ${result.current.pin}; boot not tested.\nReceipt: TOP/.seedctl-first-install/receipt.json. Private mounts released.`)
+}
+
+if (process.argv[1]) realpath(process.argv[1]).then(path => {
+  if (path === fileURLToPath(import.meta.url)) return main(process.argv[2], JSON.parse(process.argv[3]))
+}).catch(error => { console.error(`seedctl: ${error.message}`); process.exitCode = 1 })

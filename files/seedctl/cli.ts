@@ -8,7 +8,10 @@ const usage = `Usage: seedctl COMMAND [options]
 
   status           Inspect live or offline selectors without mounting.
   plan             Inspect a mounted blank target and first-install inputs.
+  discover         Inventory attached disks and running-root evidence; no mounts.
+  inspect          Privately inspect a blank disk using the running seed's retained parent.
   provision        Install and select the first root/UEFI pair on that target.
+  layout           Separately review and apply destructive seed partition layouts.
   replicate        Deliver one immutable Btrfs snapshot, without installing a slot.
   slot             Snapshot a writable slot, or configure an offline seed candidate.
   boot stage       Stage files for a configured seed candidate without selecting it.
@@ -49,6 +52,7 @@ const helpArg = { type: 'boolean', short: 'h' } as const
 const jsonArg = { type: 'boolean' } as const
 const pathArg = { type: 'string' } as const
 const selectorArg = { type: 'string', multiple: true } as const
+const hostArch = (): Arch => (process.arch === 'x64' ? 'amd64' : process.arch) as Arch
 const installHelp = `Usage: seedctl slot install --top DIR --from RO --generation YYYYMMDD \\
        --flavor NAME --arch amd64|arm64 [--tag TAG] [--json]
 
@@ -228,6 +232,61 @@ async function main(args: string[]): Promise<void> {
   if (cmd === 'identity') return identityCommand(rest)
   if (cmd === 'replicate') return replicateCommand(rest)
   if (cmd === 'slot' || cmd === 'boot') return preparedCommand(cmd, rest)
+  if (cmd === 'discover') {
+    const { values, tokens } = parseArgs({ args: rest, tokens: true, options: { json: jsonArg, help: helpArg } })
+    if (values.help) return console.log('Usage: seedctl discover [--json]\nRead only; never mounts or selects a destination.')
+    uniqueOptions(tokens)
+    const d = await (await import('./discover.ts')).discover()
+    return console.log(values.json ? JSON.stringify(d, null, 2) : [
+      `Running root: ${d.live.mount.root} (${d.live.mount.fs}, disk ${d.live.backing ?? 'unknown'}); next: ${d.live.defaultRoot ?? 'unknown'}; booted entry: ${d.live.entry ?? 'unknown'}`,
+      ...d.disks.map(b => `${b.device}  ${b.bytes} B  ${b.gpt ?? b.table ?? 'no table'}  ${b.isLive ? 'LIVE ' : ''}${b.uses.join(', ')}`),
+      ...d.notes, 'Inventory only; select a whole disk explicitly. No mounts acquired.',
+    ].join('\n'))
+  }
+  if (cmd === 'inspect') {
+    const help = 'Usage: seedctl inspect --disk DEVICE --from live [--tag TAG] [--generation YYYYMMDD] [--save-plan [--store ROOT]] [--json]'
+    const { values, tokens } = parseArgs({ args: rest, tokens: true, options: { disk: pathArg, from: pathArg, tag: pathArg,
+      generation: pathArg, 'save-plan': jsonArg, store: pathArg, json: jsonArg, help: helpArg } })
+    if (values.help) return console.log(help)
+    uniqueOptions(tokens)
+    if (!values.disk || values.from !== 'live' || (values.store !== undefined && !values['save-plan'])) throw new Error(help)
+    const { defaultStore } = await import('./plan-store.ts')
+    return (await import('./access.ts')).runManaged({ action: 'inspect', disk: values.disk, tag: values.tag, json: values.json,
+      store: values['save-plan'] ? values.store ?? defaultStore : undefined, generation: values.generation })
+  }
+  if (cmd === 'layout') {
+    const help = `Usage: seedctl layout plan --disk DEVICE --profile seed [--arch amd64|arm64] [--save [--store ROOT]] [--json]
+       seedctl layout show ID [--store ROOT]
+       seedctl layout apply --plan ID --confirm DEVICE [--store ROOT] [--json]
+Apply destroys the old layout; no deployment can invoke it. A successful layout is not bootable.`
+    const [verb, ...tail] = rest
+    if ((!verb || verb === '--help' || verb === '-h') && !tail.length) return console.log(help)
+    if (!['plan', 'apply', 'show'].includes(verb)) throw new Error(help)
+    const { values, tokens, positionals } = parseArgs({ args: tail, tokens: true, allowPositionals: verb === 'show',
+      options: { json: jsonArg, help: helpArg, store: pathArg, ...(verb === 'plan' ? { disk: pathArg, profile: pathArg, arch: pathArg, save: jsonArg } :
+        verb === 'apply' ? { plan: pathArg, confirm: pathArg } : {}) } })
+    if (values.help) return console.log(help)
+    uniqueOptions(tokens)
+    const v: Record<string, unknown> = values
+    const { defaultStore, readPlan } = await import('./plan-store.ts')
+    const store = values.store ?? defaultStore
+    if (verb === 'apply') {
+      if (typeof v.plan !== 'string' || typeof v.confirm !== 'string' || !v.plan || !v.confirm) throw new Error(help)
+      return (await import('./access.ts')).runManaged({ action: 'layout', id: v.plan, confirm: v.confirm, store, json: values.json })
+    }
+    const { decodeLayout, planLayout } = await import('./layout.ts')
+    if (verb === 'show') {
+      if (positionals.length !== 1) throw new Error(help)
+      return console.log(JSON.stringify(await readPlan(store, positionals[0], 'layout', decodeLayout), null, 2))
+    }
+    const arch = v.arch ?? hostArch()
+    if ((arch !== 'amd64' && arch !== 'arm64') || typeof v.disk !== 'string' || !v.disk || v.profile !== 'seed' || (values.store !== undefined && !v.save)) throw new Error(help)
+    const result = await planLayout(v.disk, arch, v.save ? store : undefined)
+    return console.log(values.json ? JSON.stringify(result, null, 2) : [
+      `DESTRUCTIVE layout preview only: all ${result.intent.bytesAtRisk} bytes on ${v.disk} are at risk. Profile seed, ${arch}.`,
+      JSON.stringify(result.intent, null, 2), ...(result.saved ? [`Layout plan: ${result.saved.id}\nStore record: ${result.saved.path}`] : []),
+    ].join('\n'))
+  }
   if (cmd === 'status') {
     const { values, tokens } = parseArgs({ args: rest, tokens: true, options: { live: jsonArg, disk: pathArg, top: pathArg, esp: pathArg, json: jsonArg, help: helpArg } })
     if (values.help) return console.log(statusHelp)
@@ -281,10 +340,15 @@ async function main(args: string[]): Promise<void> {
       if ([values.entry, values.generation, values.flavor, values.tag, values.arch].some(v => v !== undefined)) throw new Error('saved intent cannot be overridden')
       const { decodeInstall, executeInstall, installOptions } = await import('./install-plan.ts')
       const saved = await readPlan(store, values.plan, 'first-install', decodeInstall)
+      if (saved.intent.method === 'live') {
+        if ([values.disk, values.top, values.esp, values.source, values.boot].some(v => v !== undefined)) throw new Error('saved live plans reacquire their own verified mounts; omit explicit handles')
+        await (await import('./access.ts')).runManaged({ action: 'provision', id: saved.id, confirm: required('confirm'), store, json: values.json })
+        return null
+      }
       return executeInstall(saved.intent, installOptions(saved.intent, handles()), required('confirm'), store)
     }
     const opts = { ...handles(), entry: required('entry'), generation: required('generation'), flavor: values.flavor ?? 'superbfowle',
-      tag: values.tag, arch: (values.arch ?? (process.arch === 'x64' ? 'amd64' : process.arch)) as Arch }
+      tag: values.tag, arch: (values.arch ?? hostArch()) as Arch }
     if (cmd === 'plan') {
       const { formatPreview, previewInstall } = await import('./install-plan.ts')
       const result = await previewInstall(opts, values.save ? store : undefined)

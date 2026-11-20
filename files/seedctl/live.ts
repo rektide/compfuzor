@@ -5,6 +5,14 @@ import { promisify } from 'node:util'
 import type { LiveEvidence } from './status.ts'
 
 const exec = promisify(execFile)
+const loaderGuid = '4a67b082-0a4c-41cf-b6c7-440b29bb8c4f'
+export async function loaderVariable(name: 'LoaderEntrySelected' | 'LoaderDevicePartUUID'): Promise<string> {
+  const bytes = await readFile(`/sys/firmware/efi/efivars/${name}-${loaderGuid}`)
+  // efivarfs prefixes the UTF-16LE loader value with four attribute bytes.
+  const value = bytes.toString('utf16le', 4).replace(/\0+$/, '')
+  if (!value || value.length > 512 || /[\x00-\x20\x7f]/.test(value)) throw new Error(`invalid ${name}`)
+  return value
+}
 async function output(cmd: string, args: string[]): Promise<string> {
   const { stdout } = await exec(cmd, args, { env: { ...process.env, LC_ALL: 'C' }, timeout: 5000 })
   return stdout.trim()
@@ -45,13 +53,7 @@ export async function collectLive(): Promise<LiveEvidence> {
   })
   const nextRoot = root?.filesystem === 'btrfs' ? await observe('Btrfs default', async () =>
     defaultRoot(await output('btrfs', ['subvolume', 'get-default', '/']))) : null
-  const entry = await observe('booted entry', async () => {
-    const bytes = await readFile('/sys/firmware/efi/efivars/LoaderEntrySelected-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f')
-    // efivarfs prefixes the UTF-16LE loader value with four attribute bytes.
-    const id = bytes.toString('utf16le', 4).replace(/\0+$/, '')
-    if (!id) throw new Error('empty LoaderEntrySelected')
-    return id
-  })
+  const entry = await observe('booted entry', () => loaderVariable('LoaderEntrySelected'))
   const nextEntry = await observe('loader default', async () => {
     if (!espMounted(await readFile('/proc/self/mountinfo', 'utf8'))) throw new Error('no mounted vfat ESP at /efi')
     const entries = JSON.parse(await output('bootctl', ['--esp-path=/efi', '--json=short', 'list']))

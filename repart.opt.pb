@@ -40,6 +40,8 @@
         content: "{{ lookup('file', '../../files/seedctl/btrfs.ts') }}"
       - name: slot-lib/offline.ts
         content: "{{ lookup('file', '../../files/seedctl/offline.ts') }}"
+      - name: slot-lib/repart-args.ts
+        content: "{{ lookup('file', '../../files/seedctl/repart-args.ts') }}"
       - name: defs/universal.d/00-grub.conf
         content: "{{ lookup('file', '../../files/repart/defs/universal.d/00-grub.conf') }}"
       - name: defs/universal.d/10-esp.conf

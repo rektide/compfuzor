@@ -678,6 +678,11 @@ async function definitionDirectory(name) {
   fail(`canonical ${name} definitions are not installed`)
 }
 
+async function seedLayoutArgs(seed) {
+  const { seedFormatArgs } = await import(basename(scriptDir) === "bin" ? "../etc/slot-lib/repart-args.ts" : "../seedctl/repart-args.ts")
+  return seedFormatArgs(seed, true)
+}
+
 /** Default draft name: <operation>-<target basename>-<timestamp>-<random>. */
 function defaultDraftName(operation, target) {
   const targetName = basename(target).replaceAll(/[^A-Za-z0-9._-]/g, "-") || "target"
@@ -746,7 +751,7 @@ async function previewCommand(operation, args, helpText) {
     const repartArgs = operation === "format"
       ? ["--offline=yes", "--empty=force", "--dry-run=yes"]
       : ["--empty=force", "--dry-run=yes"]
-    if (seed) repartArgs.push(`--seed=${seed}`)
+    if (seed) repartArgs.splice(0, repartArgs.length, ...(await seedLayoutArgs(seed)))
     await writeFile(join(draft, "arguments"), `${repartArgs.join("\n")}\n`)
     await writeFile(join(draft, "digest"), `${await draftDigest(draft)}\n`)
     note(operation, `dry-run preview for ${target}`)
@@ -836,8 +841,8 @@ async function writeCommand(args) {
   if (!expected) fail(`invalid drafted operation: ${operation}`)
   if (metadata.has("seed")) {
     const seed = metadata.get("seed")
-    if (operation !== "format" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(seed)) fail("invalid layout seed in draft")
-    expected.push(`--seed=${seed}`)
+    if (operation !== "format") fail("invalid layout seed in draft")
+    expected.splice(0, expected.length, ...(await seedLayoutArgs(seed)))
   }
   const repartArgs = (await readFile(join(draft, "arguments"), "utf8")).trimEnd().split("\n")
   if (JSON.stringify(repartArgs) !== JSON.stringify(expected)) fail("draft contains invalid repart arguments")

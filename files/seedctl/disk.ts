@@ -121,6 +121,15 @@ export async function observeDisk(input: string): Promise<Disk> {
   return bindDisk(await diskHandle(input, rows), rows)
 }
 
+/** Match only a unique durable selector; then the caller must compare the full disk epoch. */
+export async function findDisk(identity: DiskIdentity): Promise<Disk> {
+  const rows = await census(), medium = identity.medium
+  const possible = rows.filter(b => isWhole(b) && (medium.kind === 'hardware' ? b.type === 'disk' && sameHardware(medium, hardware(b)) :
+    b.type === 'loop' && (identity.gpt ? normalized(b.ptuuid) === identity.gpt : b.size === identity.bytes)))
+  if (possible.length !== 1) throw new Error(`reviewed disk unavailable or ambiguous (${possible.length} possible attachments; GPT ${identity.gpt ?? 'none'})`)
+  return bindDisk(possible[0], rows)
+}
+
 export function seedParts(d: Disk, arch?: Arch): { arch: Arch; bios: Block; esp: Block; swap: Block; root: Block } {
   const order = d.identity.partitions
   const found = (type: string, fs?: string) => {
