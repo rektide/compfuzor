@@ -1,34 +1,24 @@
 /** First install only: prepare an offline root and UEFI entry from trusted local inputs. */
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, lstat, mkdir, readdir, readFile, readlink, realpath, rename, stat, statfs, symlink, unlink, type FileHandle } from 'node:fs/promises'
+import { access, lstat, mkdir, readdir, readFile, realpath, rename, stat, statfs, unlink, type FileHandle } from 'node:fs/promises'
 import { basename, delimiter, isAbsolute, join, resolve } from 'node:path'
-import { subvolume, type Snapshot, type Subvolume } from './btrfs.ts'
-import { checkArtifact, confined, entryId, exists, inspectBundle, publishNew, stageEsp, writeNew, type BootArtifact, type BootFile, type Bundle } from './boot.ts'
-import { arches, below, command, guid, observeTarget, type Arch, type Target } from './devices.ts'
-import { identity, verifyIdentity } from './identity.ts'
-import { executeReplication, inspectReplication, withReplicationLock, type ReplicateOptions, type ReplicationPlan } from './replicate.ts'
+import { type Snapshot, type Subvolume } from './btrfs.ts'
+import { checkArtifact, confined, entryId, espCapacity, exists, inspectBundle, inspectPreparedBoot, manifest, publishNew, stageEsp, verifyStaged, writeNew, type BootArtifact, type BootFile, type Bundle } from './boot.ts'
+import { below, command, guid, observeTarget, type Arch, type Target } from './devices.ts'
+import { executeReplication, inspectReplication, type ReplicateOptions, type ReplicationPlan } from './replicate.ts'
+import { checkTopLock, heldCommand, withTopLock } from './offline.ts'
+import { defaultRoot, equal, flush, installMountedSlot, json, seedVolume } from './slots.ts'
+import { seedSlotName } from './prepared.ts'
+import { configureSlot, fstabFor, healer, legacyState as stateName, pinPath, validateImage, verifyConfig } from './seed-profile.ts'
 
 export type InstallOptions = {
   disk: string; top: string; esp: string; source: string; boot: string; entry: string;
   generation: string; flavor: string; tag?: string; arch: Arch;
 }
-const stateName = '.seedctl-first-install'
-const pinPath = 'loader/loader.conf'
-const healer = 'etc/systemd/system/xfs_healer@-.service'
-const segment = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/
-
 /** Validate arguments before doing any host inspection. */
 export function validateOptions(opts: InstallOptions): void {
-  const match = /^(\d{4})(\d{2})(\d{2})$/.exec(opts.generation)
-  const day = match && `${match[1]}-${match[2]}-${match[3]}`
-  const date = new Date(day || '')
-  if (!day || isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== day || match?.[1] === '0000') {
-    throw new Error('--generation must be a valid YYYYMMDD date')
-  }
-  if (!segment.test(opts.flavor) || opts.flavor.includes('+')) throw new Error('invalid --flavor')
-  if (opts.tag !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(opts.tag)) throw new Error('invalid --tag (use 1–63 ASCII letters, digits, dots, underscores or hyphens; start with a letter or digit)')
-  if (!Object.hasOwn(arches, opts.arch)) throw new Error('--arch must be amd64 or arm64')
+  seedSlotName(opts)
   for (const key of ['disk', 'source', 'top', 'esp', 'boot'] as const) {
     if (!isAbsolute(opts[key])) throw new Error(`${key} must be an absolute path`)
   }
@@ -38,13 +28,6 @@ export function validateOptions(opts: InstallOptions): void {
 const replicateOptions = (top: string, source: string): ReplicateOptions => ({ mode: 'full', top, source, into: 'replication', compress: 'zstd:3' })
 const volumeFacts = ({ name, id, uuid, parentUuid, receivedUuid, sendUuid, readOnly }: Snapshot): Subvolume =>
   ({ name, id, uuid, parentUuid, receivedUuid, sendUuid, readOnly })
-
-async function defaultRoot(top: string) {
-  const output = await command('btrfs', ['subvolume', 'get-default', top])
-  const id = /^ID (\d+)\b/.exec(output)?.[1]
-  if (!id) throw new Error(`cannot determine default Btrfs root: ${output}`)
-  return Number(id)
-}
 
 async function blankTarget(top: string, esp: string, owned = false) {
   // The format stage may create the empty ordinary replication directory, not an active slot.
@@ -65,23 +48,6 @@ async function ensureTool(tool: string) {
     try { if ((await stat(path)).isFile()) { await access(path, constants.X_OK); return } } catch { /* try the next PATH entry */ }
   }
   throw new Error(`required executable not found in PATH: ${tool}`)
-}
-
-async function validateImage(root: string) {
-  await confined(root, 'etc/passwd', 'file')
-  await confined(root, 'var', 'directory')
-  const fstab = await exists(join(root, 'etc/fstab'))
-  if (fstab && !fstab.isFile()) throw new Error('source /etc/fstab is not a regular file')
-  if (await exists(join(root, 'efi'))) await confined(root, 'efi', 'directory')
-  // Existing directories must be real even when the leaf mask is absent.
-  for (const dir of ['etc/systemd', 'etc/systemd/system']) if (await exists(join(root, dir))) await confined(root, dir, 'directory')
-  const mask = await exists(join(root, healer))
-  if (mask && (!mask.isSymbolicLink() || await readlink(join(root, healer)) !== '/dev/null')) throw new Error(`conflicting source Btrfs policy mask: /${healer}`)
-}
-
-function fstabFor(t: Target) {
-  return `# seedctl first install: use the disk's selected Btrfs default\nPARTUUID=${t.root.partuuid} / btrfs compress=zstd:3,ssd,noatime,lazytime 0 1\n` +
-    `PARTUUID=${t.boot.partuuid} /efi vfat umask=0077,x-systemd.automount 0 2\nPARTUUID=${t.swap.partuuid} none swap defaults 0 0\n`
 }
 
 export type Plan = {
@@ -109,17 +75,14 @@ export async function inspectInstall(opts: InstallOptions): Promise<{ plan: Plan
   const sourceInfo = volumeFacts(replication.source)
   await validateImage(source)
   const bundle = await inspectBundle(source, boot, opts.entry, opts.arch)
-  await Promise.all(['btrfs', 'findmnt', 'flock', 'mountpoint', 'repart', 'mv', 'sync'].map(ensureTool))
+  await Promise.all(['btrfs', 'flock', 'mv', 'sync'].map(ensureTool))
   const slot = `root/${opts.flavor}/${opts.arch}/${opts.generation}${opts.tag ? `-${opts.tag}` : ''}`
   const retained = `replication/${sourceInfo.name}`
   const publicBundle = {
     id: bundle.id, kernel: bundle.kernel, entry: bundle.entry,
     artifacts: [...bundle.payloads, ...bundle.loaders],
   }
-  const [espSpace, rootSpace] = await Promise.all([statfs(esp), statfs(top)])
-  const espAvailable = espSpace.bavail * espSpace.bsize
-  const espMinimum = [bundle.entry, ...publicBundle.artifacts].reduce((sum, a) => sum + a.bytes, 64 * 1024)
-  if (espAvailable < espMinimum) throw new Error(`insufficient ESP space: ${espAvailable} available, at least ${espMinimum} required`)
+  const [{ espAvailable, espMinimum }, rootSpace] = await Promise.all([espCapacity(esp, bundle), statfs(top)])
   const plan: Plan = { mode: 'first-install', generation: opts.generation, tag: opts.tag, arch: opts.arch, target, source: { path: source, ...sourceInfo },
     stagedBoot: { path: boot, ...publicBundle }, slot, retained, statePath: join(top, stateName),
     space: { espAvailable, espMinimum, btrfsAvailableEstimate: rootSpace.bavail * rootSpace.bsize, streamBytes: null },
@@ -149,30 +112,6 @@ export function formatPlan(p: Plan): string {
   ].join('\n')
 }
 
-const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
-const flush = (path: string) => command('sync', ['-f', '--', path])
-
-async function configureSlot(slot: string, fstab: string, attempt: string) {
-  await validateImage(slot)
-  if (!(await exists(join(slot, 'efi')))) await mkdir(join(slot, 'efi'))
-  if (!(await exists(join(slot, healer)))) {
-    await mkdir(join(slot, 'etc/systemd/system'), { recursive: true })
-    await symlink('/dev/null', join(slot, healer))
-  }
-  const temporary = join(slot, 'etc', `.seedctl-fstab-${attempt}`)
-  await writeNew(temporary, fstab)
-  await rename(temporary, join(slot, 'etc/fstab'))
-  const armed = await identity('arm', slot)
-  if (armed.error) throw new Error(`identity ${armed.status} at ${JSON.stringify(armed.error.path)}: ${armed.error.message}; removed ${JSON.stringify(armed.removed)}`)
-  await verifyConfig(slot, fstab)
-}
-
-async function verifyConfig(slot: string, fstab: string) {
-  if (await readFile(await confined(slot, 'etc/fstab', 'file'), 'utf8') !== fstab ||
-    await readlink(join(slot, healer)) !== '/dev/null') throw new Error('prepared slot configuration does not match the first-install policy')
-  await verifyIdentity(slot)
-}
-
 type Receipt = {
   version: 1; attempt: string; generation: string; started: string; plan: Plan; received: Subvolume;
   current: { slot: string; rootId: number; slotUuid: string; pin: string; entry: string; kernel: string };
@@ -187,7 +126,7 @@ export async function provision(opts: InstallOptions, confirm: string): Promise<
   const { plan, bundle, replication } = await inspectInstall(opts)
   const { target, source, statePath } = plan
   if (target.diskUuid !== confirm.toLowerCase()) throw new Error(`--confirm does not match observed GPT disk UUID ${target.diskUuid}`)
-  return withReplicationLock(target.rootMount.path, lock => provisionLocked(opts, plan, bundle, replication, lock))
+  return withTopLock(target.rootMount.path, lock => provisionLocked(opts, plan, bundle, replication, lock))
 }
 
 async function provisionLocked(opts: InstallOptions, plan: Plan, bundle: Bundle, replication: ReplicationPlan, lock: FileHandle): Promise<Receipt & { selectedAt: string; receiptPath: string }> {
@@ -198,6 +137,7 @@ async function provisionLocked(opts: InstallOptions, plan: Plan, bundle: Bundle,
   const started = new Date().toISOString()
   let step = 'claim target', last = 'preflight passed', activation = false, acquired = false
   const recheck = async () => {
+    await checkTopLock(lock, top, target.rootMount.id)
     const now = await observeTarget(opts.disk, top, esp, opts.arch)
     if (JSON.stringify(now) !== JSON.stringify(target)) throw new Error('reviewed disk/mount identity or options changed')
   }
@@ -234,23 +174,32 @@ async function provisionLocked(opts: InstallOptions, plan: Plan, bundle: Bundle,
     await checkpoint('received', { received, transport: { protocol: 2, bytes } })
 
     step = 'install the writable slot'
-    const path = await command('repart', ['btrfs-install', top, basename(plan.slot), '--method', 'snapshot', '--from', receivedPath,
-      '--flavor', opts.flavor, '--arch', opts.arch])
-    if (path !== slotPath) throw new Error(`repart returned an unexpected slot: ${path}`)
+    const installed = await installMountedSlot({ top, from: receivedPath, name: basename(plan.slot), flavor: opts.flavor, arch: opts.arch,
+      method: 'snapshot', lane: 'composite' }, lock)
+    if (installed.path !== slotPath || !installed.snapshot || installed.snapshot.source.uuid !== received.uuid) throw new Error('unexpected installed slot or parent')
     await recheck()
-    const slot = await subvolume(slotPath)
-    if (slot.readOnly || slot.parentUuid !== received.uuid) throw new Error('repart did not produce a writable snapshot of the verified receive')
-    if (await defaultRoot(top) !== 5) throw new Error('root default unexpectedly changed during slot installation')
+    const { generation: _generation, creationTransid: _creationTransid, ...slot } = installed.snapshot.slot
+    const rebindCandidate = async () => {
+      await recheck()
+      if (await defaultRoot(top) !== 5) throw new Error('initial Btrfs default must remain ID 5')
+      const [parent, { generation: _gen, creationTransid, ...child }] = await Promise.all([seedVolume(top, receivedPath), seedVolume(top, slotPath)])
+      if (!equal(parent, installed.snapshot!.source) || creationTransid !== installed.snapshot!.slot.creationTransid || !equal(child, slot)) {
+        throw new Error('reviewed received subvolume or installed slot changed')
+      }
+    }
     step = 'prepare target-specific fstab, mask and identity'
-    await configureSlot(slotPath, plan.config.fstab, attempt)
+    await configureSlot(slotPath, plan.config.fstab, attempt, rebindCandidate)
     await checkpoint('configured', { received, slot, transport: { protocol: 2, bytes } })
 
     step = 'stage and verify ESP payloads'
-    if ((await readdir(esp)).length) throw new Error('ESP is no longer blank')
-    const staged = await stageEsp(esp, bundle, attempt)
-    await flush(esp)
-    await checkArtifact(esp, { ...bundle.entry, path: staged.entry })
-    if (await readFile(join(esp, staged.pin), 'utf8') !== staged.pinText) throw new Error('staged loader pin differs')
+    const inspectCandidateBoot = () => inspectPreparedBoot(receivedPath, slotPath, plan.stagedBoot.path, opts.entry, opts.arch)
+    const checked = await inspectCandidateBoot()
+    if (!equal(manifest(checked), manifest(bundle))) throw new Error('boot closure changed since plan')
+    const staged = await stageEsp(esp, checked, attempt, rebindCandidate)
+    if (!equal(manifest(await inspectCandidateBoot()), manifest(bundle))) throw new Error('boot closure changed during staging')
+    await verifyConfig(slotPath, plan.config.fstab)
+    await verifyStaged(esp, checked, staged)
+    await rebindCandidate()
     const pair = { slot: plan.slot, rootId: slot.id, slotUuid: slot.uuid, pin: bundle.id, entry: bundle.entry.path, kernel: bundle.kernel }
     const receipt: Receipt = { version: 1, attempt, generation: opts.generation, started, plan, received, current: pair, previous: null,
       transport: { protocol: 2, bytes }, reuse: { sourceRelativeToTop: plan.retained, bootOnEsp: '.', entry: bundle.id }, bootTest: 'not run' }
@@ -266,7 +215,8 @@ async function provisionLocked(opts: InstallOptions, plan: Plan, bundle: Bundle,
 
     step = 'select the root, publish the entry and select the loader pin'
     await recheck()
-    await command('btrfs', ['subvolume', 'set-default', slotPath])
+    await rebindCandidate()
+    await heldCommand(lock, 'btrfs', ['subvolume', 'set-default', slotPath])
     await flush(top)
     if (await defaultRoot(top) !== slot.id) throw new Error('root default readback did not match the candidate')
     await recheck()

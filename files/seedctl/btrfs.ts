@@ -21,14 +21,14 @@ export type Filesystem = { uuid: string; device: string; dev: string; diskSeq: s
 export type StreamIdentity = { name: string; uuid: string; transid: string; parent: { uuid: string; transid: string } | null }
 
 /** Parse stable C-locale fields; a previous receive retains its upstream stream identity. */
-function parseDetails(text: string, readOnly: boolean) {
+function parseDetails(text: string, readOnly: boolean, allowOtherNames = false) {
   const fields = new Map(text.split('\n').slice(1).filter(l => l.includes(':')).map(line => {
     const k = line.indexOf(':')
     return [line.slice(0, k).trim(), line.slice(k + 1).trim()]
   }))
   const uuid = fields.get('UUID')?.toLowerCase(), name = fields.get('Name'), id = Number(fields.get('Subvolume ID'))
   const parent = fields.get('Parent UUID')?.toLowerCase(), received = fields.get('Received UUID')?.toLowerCase()
-  if (!uuid || !guid.test(uuid) || !name || !btrfsSegment.test(name) || !Number.isSafeInteger(id) || id < 256 ||
+  if (!uuid || !guid.test(uuid) || !name || (!allowOtherNames && !btrfsSegment.test(name)) || !Number.isSafeInteger(id) || id < 256 ||
       (!parent || (parent !== '-' && !guid.test(parent))) || (!received || (received !== '-' && !guid.test(received)))) {
     throw new Error('could not identify a regular Btrfs subvolume and its stream UUID')
   }
@@ -45,8 +45,8 @@ function parseDetails(text: string, readOnly: boolean) {
 }
 
 /** Preserve the existing install receipt shape separately from richer transport facts. */
-export function parseSubvolume(text: string, readOnly: boolean): Subvolume {
-  return parseDetails(text, readOnly).volume
+export function parseSubvolume(text: string, readOnly: boolean, allowOtherNames = false): Subvolume {
+  return parseDetails(text, readOnly, allowOtherNames).volume
 }
 
 async function details(path: string) {
@@ -62,6 +62,13 @@ async function details(path: string) {
 /** Inspect an identified Btrfs subvolume root, including writable candidates. */
 export async function subvolume(path: string): Promise<Subvolume> {
   return (await details(path)).volume
+}
+
+export type LocalVolume = Subvolume & { generation: string | null; creationTransid: string | null }
+
+export async function localVolume(path: string): Promise<LocalVolume> {
+  const { volume, generation, creationTransid } = await details(path)
+  return { ...volume, generation, creationTransid }
 }
 
 /** Bind mounted Btrfs UUID to a single kernel device and its attachment, not just a pathname. */

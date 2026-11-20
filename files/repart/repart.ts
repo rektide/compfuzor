@@ -1070,32 +1070,38 @@ async function btrfsDefaultCommand(args) {
     return
   }
   if (positionals.length !== 2) fail("btrfs-default needs MOUNT and DATE|PATH|latest")
-  const { mountpoint } = await mountedTopLevel(positionals[0])
-  const selector = positionals[1]
-  const flavor = setting(values, "flavor") || flavorSegment()
-  const arch = mappedArch(setting(values, "arch") || hostArch())
-  const subvols = await knownSubvols(mountpoint, "root", flavor, arch)
-  const candidates = []
-  const exact = selector === 'latest' || isAbsolute(selector) ? selector : subvolPath('root', validSlot(selector), flavor, arch)
-  for (const subvol of subvols) {
-    // Preserve date-only latest semantics; a tag is an explicit destination.
-    if (selector === 'latest' && basename(subvol.path) !== subvol.date) continue
-    const slot = await checkSlotPath(mountpoint, subvol.path)
-    const state = await slotInstallState(slot)
-    const rejection = !(await readdir(slot)).length ? "slot is empty"
-      : state === "untracked" || state === "complete" ? undefined : `installation ${state}`
-    if (!rejection) candidates.push(subvol)
-    else if (selector === "latest") note("btrfs-default", `skipping ${subvol.path}: ${rejection}`)
-    else if (subvol.path === exact) {
-      fail(`cannot select ${subvol.path}: ${rejection}; inspect slot and ${installRecordPath(slot)}`)
+  const mountpoint = await directory(positionals[0], "mount")
+  const { withRepartTop, ordinaryParents, heldCommand, recordPath } = await slotLibrary()
+  await withRepartTop(mountpoint, async (lock, rebind) => {
+    const selector = positionals[1]
+    const flavor = setting(values, "flavor") || flavorSegment()
+    const arch = mappedArch(setting(values, "arch") || hostArch())
+    const subvols = await knownSubvols(mountpoint, "root", flavor, arch)
+    const candidates = []
+    const exact = selector === 'latest' || isAbsolute(selector) ? selector : subvolPath('root', validSlot(selector), flavor, arch)
+    for (const subvol of subvols) {
+      // Preserve date-only latest semantics; a tag is an explicit destination.
+      if (selector === 'latest' && basename(subvol.path) !== subvol.date) continue
+      const rel = subvol.path.slice(1), slot = join(mountpoint, rel)
+      await ordinaryParents(mountpoint, rel.split('/').slice(0, -1))
+      if (!(await maybeLstat(slot))?.isDirectory()) fail(`slot is not a real directory: ${slot}`)
+      const state = await slotInstallState(recordPath(slot))
+      const rejection = !(await readdir(slot)).length ? "slot is empty"
+        : state === "untracked" || state === "complete" ? undefined : `installation ${state}`
+      if (!rejection) candidates.push(subvol)
+      else if (selector === "latest") note("btrfs-default", `skipping ${subvol.path}: ${rejection}`)
+      else if (subvol.path === exact) {
+        fail(`cannot select ${subvol.path}: ${rejection}; inspect slot and ${recordPath(slot)}`)
+      }
     }
-  }
-  const target = selector === "latest"
-    ? candidates.sort((a, b) => a.path.localeCompare(b.path)).at(-1)
-    : candidates.find((subvol) => subvol.path === exact)
-  if (!target) fail(selector === "latest" ? "no eligible known root-base subvolumes" : `not an exact known root-base subvolume path: ${selector}`)
-  await run("btrfs", ["subvolume", "set-default", target.id, mountpoint])
-  note("btrfs-default", `default subvolume set to ${target.path} (id ${target.id})`)
+    const target = selector === "latest"
+      ? candidates.sort((a, b) => a.path.localeCompare(b.path)).at(-1)
+      : candidates.find((subvol) => subvol.path === exact)
+    if (!target) fail(selector === "latest" ? "no eligible known root-base subvolumes" : `not an exact known root-base subvolume path: ${selector}`)
+    await rebind()
+    await heldCommand(lock, "btrfs", ["subvolume", "set-default", target.id, mountpoint])
+    note("btrfs-default", `default subvolume set to ${target.path} (id ${target.id})`)
+  }).catch(error => fail(error.message))
 }
 
 /** Missing is meaningful here; permission and other IO errors are not absence. */
@@ -1108,65 +1114,8 @@ async function maybeLstat(path) {
   }
 }
 
-/** Verify an exact, writable top-level mount, not just a path on btrfs. */
-async function mountedTopLevel(path) {
-  const mountpoint = await directory(path, "mount")
-  const output = await commandOutput("findmnt", [
-    "--json", "--submounts", "--mountpoint", mountpoint,
-    "--output", "TARGET,FSTYPE,FSROOT,OPTIONS,UUID",
-  ])
-  const mounts = JSON.parse(output).filesystems
-  const mount = mounts?.[0]
-  if (mounts?.length !== 1 || mount.target !== mountpoint || mount.fstype !== "btrfs" || mount.fsroot !== "/") {
-    fail("MOUNT must be an exact btrfs top-level mount (mount -o subvolid=5)")
-  }
-  if (!mount.options?.split(",").includes("rw")) fail("MOUNT must be writable")
-  if (mount.children?.length) fail("MOUNT must have no nested mounts")
-  if (await commandOutput("btrfs", ["inspect-internal", "rootid", mountpoint]) !== "5") {
-    fail("MOUNT must expose the top-level subvolume (subvolid=5)")
-  }
-  return { mountpoint, uuid: mount.uuid }
-}
-
-/** Never traverse a symlink in the scheme path, including dangling links. */
-async function checkSlotPath(mountpoint, schemePath) {
-  let path = mountpoint
-  for (const segment of schemePath.slice(1).split("/")) {
-    path = join(path, segment)
-    const info = await maybeLstat(path)
-    if (!info) break
-    if (info.isSymbolicLink() || !info.isDirectory()) fail(`slot path component is not a real directory: ${path}`)
-  }
-  return join(mountpoint, schemePath.slice(1))
-}
-
-/** Create checked ordinary parents only; never replace an existing component. */
-async function createSlotParents(mountpoint, schemePath) {
-  let path = mountpoint
-  for (const segment of schemePath.slice(1).split("/").slice(0, -1)) {
-    path = join(path, segment)
-    try {
-      await mkdir(path)
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error
-    }
-    const info = await lstat(path)
-    if (info.isSymbolicLink() || !info.isDirectory()) fail(`slot parent is not a real directory: ${path}`)
-  }
-}
-
-function installRecordPath(slot) {
-  return join(dirname(slot), `.${basename(slot)}.install.json`)
-}
-
-async function rejectInstallRecord(slot) {
-  const record = installRecordPath(slot)
-  if (await maybeLstat(record)) fail(`installation record already exists; inspect before reuse: ${record}`)
-}
-
 /** Missing records are legacy/untracked; anything but valid completion blocks. */
-async function slotInstallState(slot) {
-  const record = installRecordPath(slot)
+async function slotInstallState(record) {
   const info = await maybeLstat(record)
   if (!info) return "untracked"
   if (!info.isFile() || info.isSymbolicLink()) return "invalid"
@@ -1178,18 +1127,6 @@ async function slotInstallState(slot) {
     throw error
   }
   return metadata?.version === 1 && ["complete", "installing", "failed"].includes(metadata.status) ? metadata.status : "invalid"
-}
-
-/** An ordinary empty directory is NOT an empty slot. No destructive conversion. */
-async function inspectEmptySlot(slot) {
-  const info = await maybeLstat(slot)
-  if (!info) return false
-  if (info.isSymbolicLink() || !info.isDirectory()) fail(`slot is not a real directory: ${slot}`)
-  await run("btrfs", ["subvolume", "show", slot])
-  if ((await readdir(slot)).length) fail(`slot is occupied: ${slot}`)
-  const property = await commandOutput("btrfs", ["property", "get", "-ts", slot, "ro"])
-  if (property !== "ro=false") fail(`empty slot must be writable: ${slot}`)
-  return true
 }
 
 /** Shared mounted-slot options; MOUNT and date are always explicit. */
@@ -1215,66 +1152,34 @@ async function btrfsPrepareCommand(args) {
   if (values.help) return console.log(BTRFS_PREPARE_HELP)
   if (positionals.length !== 2) fail("btrfs-prepare needs explicit MOUNT and YYYYMMDD")
   const { date, flavor, arch } = slotScheme(values, positionals[1])
-  const { mountpoint } = await mountedTopLevel(positionals[0])
-  const slots = []
-  // Preflight every requested slot before creating anything, including root.
-  for (const base of settingBool(values, "home") ? ["root", "home"] : ["root"]) {
-    const schemePath = subvolPath(base, date, flavor, arch)
-    const slot = await checkSlotPath(mountpoint, schemePath)
-    await rejectInstallRecord(slot)
-    const exists = await inspectEmptySlot(slot)
-    slots.push({ schemePath, slot, exists })
-  }
-  for (const { schemePath, slot, exists } of slots) {
-    await createSlotParents(mountpoint, schemePath)
-    await checkSlotPath(mountpoint, schemePath)
-    await rejectInstallRecord(slot)
-    if (!exists) await run("btrfs", ["subvolume", "create", slot])
-    else await inspectEmptySlot(slot)
-    note("btrfs-prepare", `${exists ? "reused empty" : "created"} slot ${slot}`)
-  }
-  for (const { slot } of slots) console.log(slot)
-}
-
-function atOrBelow(path, parent) {
-  const local = relative(parent, path)
-  return local === "" || (!isAbsolute(local) && local !== ".." && !local.startsWith(`..${sep}`))
-}
-
-/** Reject mounted descendants, including an installation target below source. */
-async function rejectSourceMounts(from) {
-  const mounts = JSON.parse(await commandOutput("findmnt", ["--json", "--list", "--all", "--output", "TARGET"])).filesystems
-  if (!Array.isArray(mounts) || !mounts.length || mounts.some((mount) => typeof mount.target !== "string" || !isAbsolute(mount.target))) {
-    fail("findmnt could not enumerate source mount boundaries")
-  }
-  const nested = mounts.find((mount) => mount.target !== from && atOrBelow(mount.target, from))
-  if (nested) fail(`source tree contains a mounted descendant: ${nested.target}`)
-}
-
-/** Compare existing ancestors by inode/device too, catching simple mount aliases. */
-async function rejectSourceOverlap(from, slot, mountpoint) {
-  if (atOrBelow(slot, from) || atOrBelow(from, slot)) fail("source tree and root slot must not overlap")
-  async function identity(path) {
-    try {
-      const info = await lstat(path, { bigint: true })
-      return `${info.dev}:${info.ino}`
-    } catch (error) {
-      if (error.code === "ENOENT") return undefined
-      throw error
+  const mountpoint = await directory(positionals[0], "mount")
+  const { withRepartTop, ordinaryParents, emptySlot, rejectRecord, heldCommand } = await slotLibrary()
+  await withRepartTop(mountpoint, async (lock, rebind) => {
+    const slots = []
+    // Preflight every requested slot before creating anything, including root.
+    for (const base of settingBool(values, "home") ? ["root", "home"] : ["root"]) {
+      const rel = subvolPath(base, date, flavor, arch).slice(1)
+      const slot = join(mountpoint, rel), parents = rel.split('/').slice(0, -1)
+      await ordinaryParents(mountpoint, parents)
+      await rejectRecord(slot)
+      const exists = await emptySlot(slot)
+      slots.push({ parents, slot, exists })
     }
-  }
-  const sourceIdentity = await identity(from)
-  const slotIdentity = await identity(slot)
-  for (let path = slot; ; path = dirname(path)) {
-    if (await identity(path) === sourceIdentity) fail("source tree and root slot overlap through a filesystem alias")
-    if (path === mountpoint) break
-  }
-  if (slotIdentity) {
-    for (let path = from; ; path = dirname(path)) {
-      if (await identity(path) === slotIdentity) fail("source tree and root slot overlap through a filesystem alias")
-      if (path === dirname(path)) break
+    for (const { parents, slot, exists } of slots) {
+      await rebind()
+      await ordinaryParents(mountpoint, parents, true)
+      await rejectRecord(slot)
+      if (await emptySlot(slot) !== exists) fail(`slot changed during preparation: ${slot}`)
+      if (!exists) await heldCommand(lock, "btrfs", ["subvolume", "create", slot])
+      note("btrfs-prepare", `${exists ? "reused empty" : "created"} slot ${slot}`)
     }
-  }
+    for (const { slot } of slots) console.log(slot)
+  }).catch(error => fail(error.message))
+}
+
+/** Resolve once in the CLI adapter; the imported operation is independent of argv. */
+function slotLibrary() {
+  return import(basename(scriptDir) === "bin" ? "../etc/slot-lib/slots.ts" : "../seedctl/slots.ts")
 }
 
 /** Direct installation with an exclusive, durable completion/failure record. */
@@ -1288,60 +1193,16 @@ async function btrfsInstallCommand(args) {
   const method = setting(values, "method") || "auto"
   if (!["auto", "copy", "reflink", "snapshot"].includes(method)) fail(`unknown install method: ${method}`)
   const from = await directory(setting(values, "from"), "source tree")
-  const { mountpoint, uuid } = await mountedTopLevel(positionals[0])
-  const schemePath = subvolPath("root", date, flavor, arch)
-  const slot = await checkSlotPath(mountpoint, schemePath)
-  await rejectSourceMounts(from)
-  await rejectSourceOverlap(from, slot, mountpoint)
-  await rejectInstallRecord(slot)
-  const exists = await inspectEmptySlot(slot)
-  if (method === "snapshot") {
-    if (exists) fail("snapshot requires an absent slot; use auto/copy/reflink for a prepared empty slot")
-    await run("btrfs", ["subvolume", "show", from])
-    const sourceMounts = JSON.parse(await commandOutput("findmnt", ["--json", "--target", from, "--output", "FSTYPE,UUID"])).filesystems
-    if (!uuid || sourceMounts?.length !== 1 || sourceMounts[0].fstype !== "btrfs" || sourceMounts[0].uuid !== uuid) {
-      fail("snapshot source must be on the same btrfs filesystem as MOUNT")
-    }
-    if (await commandOutput("btrfs", ["subvolume", "list", "-o", from])) {
-      fail("snapshot source contains nested subvolumes; snapshots are not recursive")
-    }
-  }
-
-  await createSlotParents(mountpoint, schemePath)
-  await checkSlotPath(mountpoint, schemePath)
-  const record = installRecordPath(slot)
-  const metadata = { version: 1, status: "installing", method, source: from, slot, started: new Date().toISOString() }
-  // wx refuses even a dangling symlink and serializes cooperating installers.
-  await writeFile(record, `${JSON.stringify(metadata, null, 2)}\n`, { flag: "wx", mode: 0o600 })
+  const top = await directory(positionals[0], "mount")
+  const { installMountedSlot } = await slotLibrary()
+  let result
   try {
-    // Recheck after taking the record: never merge into a newly occupied slot.
-    const nowExists = await inspectEmptySlot(slot)
-    if (nowExists !== exists) fail("slot changed during installation preflight")
-    if (method === "snapshot") {
-      await run("btrfs", ["subvolume", "snapshot", from, slot])
-    } else {
-      if (!exists) await run("btrfs", ["subvolume", "create", slot])
-      const reflink = method === "copy" ? "never" : method === "reflink" ? "always" : "auto"
-      await run("cp", ["--archive", "--preserve=xattr", `--reflink=${reflink}`, "--", `${from}/.`, slot])
-    }
-    metadata.status = "complete"
-    metadata.finished = new Date().toISOString()
-    await writeFile(record, `${JSON.stringify(metadata, null, 2)}\n`)
+    result = await installMountedSlot({ top, from, name: date, flavor, arch, method, lane: "repart" })
   } catch (error) {
-    note("btrfs-install", `incomplete slot retained at ${slot}; inspect ${record}; no cleanup or retry performed`)
-    metadata.status = "failed"
-    metadata.error = error.message
-    // If this update fails, the exclusive record still blocks reuse. Preserve
-    // both errors rather than hiding the operation that originally failed.
-    try {
-      await writeFile(record, `${JSON.stringify(metadata, null, 2)}\n`)
-    } catch (recordError) {
-      throw new AggregateError([error, recordError], `installation and failure-record update failed: ${record}`)
-    }
-    throw error
+    fail(error.message)
   }
-  note("btrfs-install", `installed ${from} into ${slot} (${method}); completion record ${record}`)
-  console.log(slot)
+  note("btrfs-install", `installed ${from} into ${result.path} (${method}); completion record ${result.record}`)
+  console.log(result.path)
 }
 
 /** Flat dispatch: one command word, one function. */

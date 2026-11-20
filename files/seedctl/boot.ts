@@ -2,9 +2,10 @@
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { constants, type Stats } from 'node:fs'
-import { copyFile, lstat, mkdir, open, readFile } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, open, readdir, readFile, statfs } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { arches, command, type Arch } from './devices.ts'
+import { equal, flush } from './slots.ts'
 
 const component = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/
 export function entryId(id: string): string {
@@ -50,7 +51,10 @@ export function parseEntry(text: string, arch: Arch): { kernel: string; linux: s
     const line = raw.trim()
     if (!line || line.startsWith('#')) continue
     const [, key, value = ''] = /^(\S+)(?:\s+(.*))?$/.exec(line) ?? []
-    if (key === 'initrd') { initrds.push(payloadPath(value)); continue }
+    if (key === 'initrd') {
+      if (initrds.length >= 32) throw new Error('too many type-1 initrd files')
+      initrds.push(payloadPath(value)); continue
+    }
     if (!['title', 'version', 'machine-id', 'sort-key', 'architecture', 'linux', 'options'].includes(key) || single.has(key)) {
       throw new Error(`unsupported or repeated type-1 directive: ${line}`)
     }
@@ -87,14 +91,24 @@ export type BootArtifact = BootFile & { input: string }
 export type Bundle = {
   id: string; kernel: string; entry: BootFile; entryBytes: Buffer;
   payloads: BootArtifact[]; loaders: BootArtifact[];
+  image: { modules: string; kernel: BootFile; loader: BootFile };
 }
+
+const maxArtifact = 1024 ** 3 // bounded profile; VFAT cannot store arbitrarily large payloads
+const textDigest = (text: string | Buffer): Digest => ({ bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') })
 
 async function digest(file: string): Promise<Digest> {
   const hash = createHash('sha256')
   let bytes = 0
-  const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW)
+  const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
-    for await (const chunk of fd.createReadStream({ autoClose: false })) { hash.update(chunk); bytes += chunk.length }
+    const st = await fd.stat()
+    if (!st.isFile() || st.size > maxArtifact) throw new Error(`not a bounded regular boot artifact: ${file}`)
+    for await (const chunk of fd.createReadStream({ autoClose: false })) {
+      hash.update(chunk); bytes += chunk.length
+      if (bytes > st.size) throw new Error(`boot artifact grew while hashing: ${file}`)
+    }
+    if (bytes !== st.size) throw new Error(`boot artifact changed size: ${file}`)
   } finally { await fd.close() }
   if (!bytes) throw new Error(`empty boot artifact: ${file}`)
   return { bytes, sha256: hash.digest('hex') }
@@ -107,21 +121,27 @@ export async function inspectBundle(source: string, staged: string, id: string, 
   if ((await lstat(entryFile)).size > 64 * 1024) throw new Error(`unreasonably large entry: ${entryFile}`)
   const entryBytes = await readFile(entryFile)
   const { kernel, linux, initrds } = parseEntry(new TextDecoder('utf-8', { fatal: true }).decode(entryBytes), arch)
-  await confined(source, `usr/lib/modules/${kernel}`, 'directory')
-  const payloads = await Promise.all([linux, ...initrds].map(async path => {
+  const modules = `usr/lib/modules/${kernel}`
+  await confined(source, modules, 'directory')
+  const payloads: BootArtifact[] = []
+  for (const path of [linux, ...initrds]) {
     const input = await confined(staged, path, 'file')
-    return { path, input, ...await digest(input) }
-  }))
-  let matches = false
+    payloads.push({ path, input, ...await digest(input) })
+    if (payloads.reduce((n, file) => n + file.bytes, 0) > 2 * maxArtifact) throw new Error('boot payloads exceed 2 GiB profile limit')
+  }
+  let imageKernel: BootFile | undefined
   for (const candidate of [`boot/vmlinuz-${kernel}`, `usr/lib/modules/${kernel}/vmlinuz`]) {
     if (!(await exists(join(source, candidate)))) continue
     const original = await digest(await confined(source, candidate, 'file'))
-    if (original.sha256 === payloads[0].sha256) { matches = true; break }
+    if (original.sha256 === payloads[0].sha256 && original.bytes === payloads[0].bytes) {
+      imageKernel = { path: candidate, ...original }; break
+    }
   }
-  if (!matches) throw new Error(`staged linux bytes do not match the immutable source kernel ${kernel}`)
+  if (!imageKernel) throw new Error(`staged linux bytes do not match the image kernel ${kernel}: ${source}`)
   const efi = arches[arch].efi
   const bootLoader = `usr/lib/systemd/boot/efi/systemd-boot${efi}.efi`
-  const input = await confined(source, (await exists(join(source, `${bootLoader}.signed`))) ? `${bootLoader}.signed` : bootLoader, 'file')
+  const loaderPath = (await exists(join(source, `${bootLoader}.signed`))) ? `${bootLoader}.signed` : bootLoader
+  const input = await confined(source, loaderPath, 'file')
   // Check the PE/COFF machine field. This is not a Secure Boot signature check.
   const fd = await open(input, constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
@@ -136,8 +156,32 @@ export async function inspectBundle(source: string, staged: string, id: string, 
   const loader = await digest(input)
   const loaders: BootArtifact[] = [`EFI/systemd/systemd-boot${efi}.efi`, `EFI/BOOT/BOOT${efi.toUpperCase()}.EFI`]
     .map(path => ({ path, input, ...loader }))
-  const entry = { path: entryPath, bytes: entryBytes.length, sha256: createHash('sha256').update(entryBytes).digest('hex') }
-  return { id, kernel, entry, entryBytes, payloads, loaders }
+  const entry = { path: entryPath, ...textDigest(entryBytes) }
+  return { id, kernel, entry, entryBytes, payloads, loaders, image: { modules, kernel: imageKernel, loader: { path: loaderPath, ...loader } } }
+}
+
+type Manifest = { id: string; kernel: string; entry: BootFile; artifacts: BootFile[]; image: Bundle['image'] }
+export function manifest(bundle: Bundle): Manifest {
+  return { id: bundle.id, kernel: bundle.kernel, entry: bundle.entry,
+    artifacts: [...bundle.payloads, ...bundle.loaders].map(({ path, bytes, sha256 }) => ({ path, bytes, sha256 })), image: bundle.image }
+}
+
+export async function inspectPreparedBoot(parent: string, slot: string, boot: string, entry: string, arch: Arch): Promise<Bundle> {
+  const original = await inspectBundle(parent, boot, entry, arch)
+  const child = await inspectBundle(slot, boot, entry, arch)
+  if (!equal(manifest(original), manifest(child))) throw new Error('candidate boot closure does not match its RO parent (kernel paths, bytes or loader differ)')
+  return child
+}
+
+export async function espCapacity(esp: string, bundle: Bundle): Promise<{ espAvailable: number; espMinimum: number }> {
+  const { bavail, bsize } = await statfs(esp)
+  const espAvailable = bavail * bsize
+  const files = [bundle.entry, ...bundle.payloads, ...bundle.loaders]
+  const dirs = new Set(['loader/entries', 'loader'])
+  for (const file of files) for (let p = dirname(file.path); p !== '.'; p = dirname(p)) dirs.add(p)
+  const espMinimum = files.reduce((n, file) => n + Math.ceil(file.bytes / bsize) * bsize, (dirs.size + 4) * bsize + 64 * 1024)
+  if (espAvailable < espMinimum) throw new Error(`insufficient ESP space: ${espAvailable} available, at least ${espMinimum} required (estimate)`)
+  return { espAvailable, espMinimum }
 }
 
 /** Exclusive file creation; useful for FAT staging and same-directory transactions. */
@@ -147,8 +191,17 @@ export async function writeNew(path: string, value: Buffer | string, mode = 0o64
 }
 
 /** Stage outside the loader's discovery suffix. Leave all written paths on any failure. */
-export async function stageEsp(esp: string, bundle: Bundle, attempt: string): Promise<{ entry: string; pin: string; pinText: string }> {
+type Staged = { entry: string; pin: string; pinText: string }
+export function stagingNames(id: string, attempt: string): Staged {
+  return { entry: `loader/entries/.seedctl-${attempt}.tmp`, pin: `loader/.seedctl-${attempt}.tmp`, pinText: `# seedctl first install\ntimeout 5\ndefault ${id}\n` }
+}
+
+export async function stageEsp(esp: string, bundle: Bundle, attempt: string, rebind: () => Promise<void>): Promise<Staged> {
+  await rebind()
+  if ((await readdir(esp)).length) throw new Error('ESP is not blank')
+  await espCapacity(esp, bundle)
   for (const artifact of [...bundle.payloads, ...bundle.loaders]) {
+    await rebind()
     const dest = join(esp, artifact.path)
     await mkdir(dirname(dest), { recursive: true })
     const parent = dirname(artifact.path)
@@ -156,14 +209,28 @@ export async function stageEsp(esp: string, bundle: Bundle, attempt: string): Pr
     await copyFile(artifact.input, dest, constants.COPYFILE_EXCL)
     await checkArtifact(esp, artifact)
   }
+  await rebind()
   await mkdir(join(esp, 'loader/entries'), { recursive: true })
-  const entry = `loader/entries/.seedctl-${attempt}.tmp`
-  const pin = `loader/.seedctl-${attempt}.tmp`
-  const pinText = `# seedctl first install\ntimeout 5\ndefault ${bundle.id}\n`
+  const { entry, pin, pinText } = stagingNames(bundle.id, attempt)
   await writeNew(join(esp, 'loader/entries.srel'), 'type1\n')
   await writeNew(join(esp, entry), bundle.entryBytes)
   await writeNew(join(esp, pin), pinText)
+  await flush(esp)
+  await rebind()
+  await verifyStaged(esp, bundle, { entry, pin, pinText })
   return { entry, pin, pinText }
+}
+
+export function stagedFiles(bundle: Bundle, staged: Staged): BootFile[] {
+  return [...manifest(bundle).artifacts, { ...bundle.entry, path: staged.entry },
+    { path: staged.pin, ...textDigest(staged.pinText) }, { path: 'loader/entries.srel', ...textDigest('type1\n') }]
+}
+
+export async function verifyStaged(esp: string, bundle: Bundle, staged: Staged): Promise<void> {
+  for (const file of stagedFiles(bundle, staged)) await checkArtifact(esp, file)
+  if (await exists(join(esp, 'loader/loader.conf')) || !(await readdir(join(esp, 'loader/entries'))).every(name => name === staged.entry.split('/').at(-1))) {
+    throw new Error('published loader entry or pin found during staging')
+  }
 }
 
 export async function checkArtifact(root: string, expected: BootFile): Promise<void> {

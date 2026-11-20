@@ -22,6 +22,11 @@ def install(tmp_path: Path) -> tuple[Path, dict[str, str], Path]:
     (prefix / "etc").mkdir()
     shutil.copy2(ROOT / "files/repart/repart.ts", prefix / "bin/repart")
     shutil.copytree(ROOT / "files/repart/defs", prefix / "etc/defs")
+    library = prefix / "etc/slot-lib"
+    library.mkdir()
+    (library / "package.json").write_text('{"type":"module"}')
+    for name in ("slots", "devices", "btrfs", "offline"):
+        shutil.copy2(ROOT / f"files/seedctl/{name}.ts", library)
     (prefix / "bin/repart").chmod(0o755)
     mock_bin = tmp_path / "mock-bin"
     mock_bin.mkdir()
@@ -415,7 +420,13 @@ volumes = json.loads(registry.read_text())
 if a[:2] == ['inspect-internal', 'rootid']:
     print(os.environ.get('MOCK_ROOTID', '5'))
 elif a[:2] == ['subvolume', 'show']:
-    sys.exit(0 if a[2] in volumes else 1)
+    if a[2] not in volumes: sys.exit(1)
+    def uuid(i): return f'baad0000-0000-0000-0000-{i:012d}'
+    i = volumes.index(a[2])
+    parent = uuid(0) if i > 0 else '-'
+    print(f'{a[2]}\\nName: {pathlib.Path(a[2]).name}\\nUUID: {uuid(i)}\\nParent UUID: {parent}\\nReceived UUID: -\\nSubvolume ID: {256+i}')
+elif a[:2] == ['subvolume', 'get-default']:
+    print('ID 5 (FS_TREE)')
 elif a[:2] == ['property', 'get']:
     print(os.environ.get('MOCK_RO', 'ro=false'))
 elif a[:2] == ['subvolume', 'list']:

@@ -10,6 +10,8 @@ const usage = `Usage: seedctl COMMAND [options]
   plan             Inspect a mounted blank target and first-install inputs.
   provision        Install and select the first root/UEFI pair on that target.
   replicate        Deliver one immutable Btrfs snapshot, without installing a slot.
+  slot             Snapshot a writable slot, or configure an offline seed candidate.
+  boot stage       Stage files for a configured seed candidate without selecting it.
   identity         Preview or arm first boot on an offline clone.
   firstboot        List, preview or reset selected settings on an offline clone.
 
@@ -37,7 +39,7 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
   --tag          Optional destination slot suffix, e.g. workshop. Does not set hostname.
   --json         Output the checked plan or the selected-pair receipt as JSON.
 ${cmd === 'provision' ? '  --confirm      Exact GPT disk UUID printed by plan (root required).\n' : ''}
-Keep source, bundle and target mounts quiescent. Requires btrfs, flock and repart
+Keep source, bundle and target mounts quiescent. Requires btrfs, flock and sync
 in PATH. No format, mount, firmware variables, BIOS bootloader, or retry. Existing
 target data is refused; the new writable clone gets a replacement /etc/fstab.
 ${cmd === 'plan' ? 'Plan is observational; it does not send a stream, write a plan file or prove boot.' : 'An interruption retains evidence under TOP/.seedctl-first-install/; inspect the\ncheckpoint and any pending selectors before booting. Success does not prove boot.'}`
@@ -46,6 +48,24 @@ const helpArg = { type: 'boolean', short: 'h' } as const
 const jsonArg = { type: 'boolean' } as const
 const pathArg = { type: 'string' } as const
 const selectorArg = { type: 'string', multiple: true } as const
+const installHelp = `Usage: seedctl slot install --top DIR --from RO --generation YYYYMMDD \\
+       --flavor NAME --arch amd64|arm64 [--tag TAG] [--json]
+
+Make a writable same-filesystem snapshot of an explicit RO subvolume below an
+exact writable Btrfs ID-5 mount. No ESP, OS tree, format or selector change.
+The slot must be absent. Returns the slot and adjacent completion record.`
+const configureHelp = `Usage: seedctl slot configure --disk DEVICE --top DIR --esp DIR \\
+       --slot DIR --profile seed-first-install [--json]
+
+Configure a fresh, unselected slot from seedctl slot install. Use caller-mounted
+ID-5 and vfat ESP on the same seed GPT disk. Replaces fstab, masks the healer,
+and arms first boot (discards clone identity state). Does not write to the ESP.`
+const stageHelp = `Usage: seedctl boot stage --disk DEVICE --top DIR --esp DIR \\
+       --slot DIR --boot BUNDLE --entry EXACT.conf [--json]
+
+Verify a configured candidate and its RO parent, and stage a type-1 bundle on a
+blank ESP. Leaves Btrfs default ID 5 and no published entry or loader pin. The
+fallback EFI binary is firmware-discoverable. No EFI variables or boot test.`
 const replicateHelp = `Usage: seedctl replicate --source SNAPSHOT --top DIR --into RELATIVE-DIR \\
        (--full | --parent SNAPSHOT --received-parent SNAPSHOT) \\
        [--compress any|none|ALGORITHM[:LEVEL]] [--dry-run] [--json]
@@ -138,6 +158,45 @@ async function replicateCommand(args: string[]): Promise<void> {
   ].join('\n'))
 }
 
+async function preparedCommand(cmd: 'slot' | 'boot', args: string[]): Promise<void> {
+  const [verb, ...rest] = args
+  if ((!verb || verb === '--help' || verb === '-h') && !rest.length) return console.log(cmd === 'slot' ? `${installHelp}\n\n${configureHelp}` : stageHelp)
+  const install = cmd === 'slot' && verb === 'install', config = cmd === 'slot' && verb === 'configure', stage = cmd === 'boot' && verb === 'stage'
+  if (!install && !config && !stage) throw new Error(`see seedctl ${cmd} --help`)
+  const { values, tokens } = parseArgs({ args: rest, tokens: true, options: {
+    json: jsonArg, help: helpArg, top: pathArg,
+    ...(install ? { from: pathArg, generation: pathArg, flavor: pathArg, arch: pathArg, tag: pathArg } :
+      { disk: pathArg, esp: pathArg, slot: pathArg, ...(config ? { profile: pathArg } : { boot: pathArg, entry: pathArg }) }),
+  } })
+  if (values.help) return console.log(install ? installHelp : config ? configureHelp : stageHelp)
+  uniqueOptions(tokens)
+  const parsed: Record<string, unknown> = values
+  const required = (name: string): string => {
+    const v = parsed[name]
+    if (typeof v !== 'string' || !v) throw new Error(`missing --${name}`)
+    return v
+  }
+  const top = required('top')
+  const { installSlot, configurePrepared, stagePrepared } = await import('./prepared.ts')
+  if (install) {
+    const done = await installSlot({ top, from: required('from'), generation: required('generation'), flavor: required('flavor'), arch: required('arch') as Arch,
+      tag: typeof parsed.tag === 'string' ? parsed.tag : undefined })
+    return console.log(values.json ? JSON.stringify(done, null, 2) : [
+      `Installed ${done.path} (RW; ID ${done.slot.id}, UUID ${done.slot.uuid})`,
+      `FS ${done.fsUuid}; RO parent ${done.sourcePath} (local UUID ${done.source.uuid})`,
+      `Btrfs default unchanged (${done.defaultBefore} → ${done.defaultAfter}); boot selectors not touched.`,
+      `Record: ${done.recordPath}`,
+    ].join('\n'))
+  }
+  const mounts = { top, disk: required('disk'), esp: required('esp'), slot: required('slot') }
+  if (config) {
+    const done = await configurePrepared({ ...mounts, profile: required('profile') })
+    return console.log(values.json ? JSON.stringify(done, null, 2) : `Configured ${done.slotPath} (${done.slotUuid}); identity armed, selectors unchanged.\nRecord: ${done.recordPath}`)
+  }
+  const done = await stagePrepared({ ...mounts, boot: required('boot'), entry: required('entry') })
+  console.log(values.json ? JSON.stringify(done, null, 2) : `Prepared ${done.id} for ${done.slotPath}; not selected or boot-tested.\nRecord: ${done.recordPath}`)
+}
+
 async function firstbootCommand(args: string[]): Promise<void> {
   const [mode, ...rest] = args
   if ((!mode || mode === '--help' || mode === '-h') && !rest.length) return console.log(firstbootHelp)
@@ -167,6 +226,7 @@ async function main(args: string[]): Promise<void> {
   if (cmd === 'firstboot') return firstbootCommand(rest)
   if (cmd === 'identity') return identityCommand(rest)
   if (cmd === 'replicate') return replicateCommand(rest)
+  if (cmd === 'slot' || cmd === 'boot') return preparedCommand(cmd, rest)
   if (cmd === 'status') {
     const { values } = parseArgs({ args: rest, options: { live: { type: 'boolean' }, json: jsonArg, help: helpArg } })
     if (values.help) return console.log(statusHelp)

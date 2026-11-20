@@ -1,12 +1,11 @@
 /** Checked replication of one trusted local Btrfs snapshot to a mounted filesystem. */
-import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, open, realpath, rename, type FileHandle } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
-import { btrfsSegment, childExit, filesystem, sourceSnapshot, transfer, type Filesystem, type Snapshot, type StreamIdentity } from './btrfs.ts'
-import { below, command, commandEnv, mountAt, mounts, rejectDescendants, type Mount } from './devices.ts'
-import { dirFlags, directoryIdentity, fdMount, fdPath, leafStat } from './offline.ts'
+import { btrfsSegment, filesystem, sourceSnapshot, transfer, type Filesystem, type Snapshot, type StreamIdentity } from './btrfs.ts'
+import { below, command, mountAt, mounts, rejectDescendants, type Mount } from './devices.ts'
+import { dirFlags, directoryIdentity, fdPath, leafStat, withTopLock } from './offline.ts'
 
 type Transport = { mode: 'full' } | { mode: 'incremental'; parent: string; receivedParent: string }
 export type ReplicateOptions = Transport & { source: string; top: string; into: string; compress: string }
@@ -58,24 +57,6 @@ async function targetTop(top: string, required: string): Promise<Target> {
     throw new Error('--top must be an exact writable Btrfs subvolid=5 mount')
   }
   return { top, mount, fs: await filesystem(mount), compression: requireCompression(mount, required) }
-}
-
-/** Acquire an inode-scoped Linux advisory lock. The child inherits the same open file description. */
-export async function withReplicationLock<T>(top: string, operation: (lock: FileHandle) => Promise<T>): Promise<T> {
-  const lock = await open(top, dirFlags)
-  try {
-    const id = await fdMount(lock)
-    const check = async () => {
-      if (mountAt(await mounts(), top).id !== id) throw new Error('target mount changed while acquiring the lock')
-      await directoryIdentity(lock, top, id)
-    }
-    await check()
-    const child = spawn('flock', ['--exclusive', '--nonblock', '3'], { env: commandEnv, stdio: ['ignore', 'ignore', 'inherit', lock.fd] })
-    try { await childExit(child, 'flock') }
-    catch (error) { throw new Error(`could not acquire exclusive seedctl target lock: ${(error as Error).message}`, { cause: error }) }
-    await check()
-    return await operation(lock)
-  } finally { await lock.close() }
 }
 
 /** Every directory component must be ordinary, local and not writable by an untrusted user. */
@@ -190,7 +171,7 @@ async function record(path: string, value: unknown) {
 export async function replicate(opts: ReplicateOptions): Promise<ReplicationReceipt & { attempt: string; receiptPath: string }> {
   if (process.geteuid?.() !== 0) throw new Error('replicate apply requires root; use --dry-run to inspect')
   const plan = await inspectReplication(opts)
-  return withReplicationLock(opts.top, async lock => {
+  return withTopLock(opts.top, async lock => {
     await recheckTarget(plan)
     if (!equal(plan, await inspectReplication(opts))) throw new Error('reviewed replication input changed before claim')
     const attempt = randomUUID()

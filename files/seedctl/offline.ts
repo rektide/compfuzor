@@ -1,8 +1,10 @@
 /** Linux descriptor and mount guards for quiescent, explicitly named offline trees. */
 import { constants, type BigIntStats } from 'node:fs'
+import { spawn } from 'node:child_process'
 import { lstat, open, readFile, readlink, realpath, stat, type FileHandle } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve } from 'node:path'
-import { command, mountAt, mounts, rejectDescendants } from './devices.ts'
+import { command, commandEnv, mountAt, mounts, rejectDescendants } from './devices.ts'
+import { childExit } from './btrfs.ts'
 
 export const dirFlags: number = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
 export const fdPath = (fd: FileHandle) => `/proc/self/fd/${fd.fd}`
@@ -33,6 +35,30 @@ export async function directoryIdentity(dir: FileHandle, expected: string, mount
     throw new Error(`directory changed or is an alias: ${expected}`)
   }
   return pinned
+}
+
+export async function checkTopLock(lock: FileHandle, top: string, mountId: string): Promise<void> {
+  if (mountAt(await mounts(), top).id !== mountId) throw new Error('target mount changed while holding the lock')
+  await directoryIdentity(lock, top, mountId)
+}
+
+/** Shared inode lock on the open ID-5 directory, not on a pathname or a marker. */
+export async function withTopLock<T>(top: string, operation: (lock: FileHandle) => Promise<T>): Promise<T> {
+  const lock = await open(top, dirFlags)
+  try {
+    const id = await fdMount(lock)
+    await checkTopLock(lock, top, id)
+    const child = spawn('flock', ['--exclusive', '--nonblock', '3'], { env: commandEnv, stdio: ['ignore', 'ignore', 'inherit', lock.fd] })
+    try { await childExit(child, 'flock') }
+    catch (error) { throw new Error(`could not acquire exclusive seedctl target lock: ${(error as Error).message}`, { cause: error }) }
+    await checkTopLock(lock, top, id)
+    return await operation(lock)
+  } finally { await lock.close() }
+}
+
+/** A mutating child keeps the advisory lock even if its TS caller is killed. */
+export async function heldCommand(lock: FileHandle, tool: string, args: string[]): Promise<void> {
+  await childExit(spawn(tool, args, { env: commandEnv, stdio: ['ignore', 'ignore', 'inherit', lock.fd] }), tool)
 }
 
 async function offlineMount(root: string) {

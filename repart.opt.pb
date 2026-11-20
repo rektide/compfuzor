@@ -9,6 +9,7 @@
       - btrfs-progs
       - coreutils
       - fdisk
+      - mount
       - nodejs
       - systemd
       - util-linux
@@ -27,7 +28,18 @@
       - defs/format.d
       - defs/seed.d
       - defs/bdr.d
+      - slot-lib
     ETC_FILES:
+      - name: slot-lib/package.json
+        content: '{"type":"module"}'
+      - name: slot-lib/slots.ts
+        content: "{{ lookup('file', '../../files/seedctl/slots.ts') }}"
+      - name: slot-lib/devices.ts
+        content: "{{ lookup('file', '../../files/seedctl/devices.ts') }}"
+      - name: slot-lib/btrfs.ts
+        content: "{{ lookup('file', '../../files/seedctl/btrfs.ts') }}"
+      - name: slot-lib/offline.ts
+        content: "{{ lookup('file', '../../files/seedctl/offline.ts') }}"
       - name: defs/universal.d/00-grub.conf
         content: "{{ lookup('file', '../../files/repart/defs/universal.d/00-grub.conf') }}"
       - name: defs/universal.d/10-esp.conf
