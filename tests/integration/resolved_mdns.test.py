@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the role's NSS processor and real block-in-file adoption off-host."""
+"""Exercise NSS adoption and rendering of optional mDNS policy off-host."""
 
 from pathlib import Path
 import shutil
@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
+from jinja2 import Environment, StrictUndefined
 import yaml
 
 
@@ -14,6 +15,29 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRATCH = ROOT / ".test-agent" / "resolved-mdns"
 ROLE = yaml.safe_load((ROOT / "resolved-mdns.etc.pb").read_text())[0]["vars"]
 PROCESSOR = next(f["content"] for f in ROLE["ETC_FILES"] if f["name"] == "nss-hosts.py")
+
+
+class ResolvedMdnsPolicy(unittest.TestCase):
+    def render(self, name, **settings):
+        artifact = next(f["content"] for f in ROLE["ETC_FILES"] if f["name"] == name)
+        env = Environment(undefined=StrictUndefined, trim_blocks=True)
+        return env.from_string(artifact).render(**(ROLE | settings))
+
+    def test_scope_and_smb_are_opt_in(self):
+        for name in ("lan-scope.nft", "compfuzor-smb.dnssd"):
+            with self.subTest(name=name):
+                self.assertEqual(self.render(name).strip(), "")
+
+    def test_lan_scope_does_not_filter_unicast_dns_or_forwarding(self):
+        policy = self.render("lan-scope.nft", MDNS_NFT_INTERFACE="eno1")
+        self.assertIn('iifname != "eno1" udp dport 5353', policy)
+        self.assertIn('oifname != "eno1" meta skuid "systemd-resolve" udp sport 5353', policy)
+        self.assertNotIn("hook forward", policy)
+        self.assertNotIn("flush ruleset", policy)
+
+    def test_existing_smb_instance_renders_dns_sd_service(self):
+        spec = self.render("compfuzor-smb.dnssd", MDNS_SMB_INSTANCE="WORKHORSE")
+        self.assertEqual(spec.splitlines(), ["[Service]", "Name=WORKHORSE", "Type=_smb._tcp", "Port=445"])
 
 
 class ResolvedMdnsNss(unittest.TestCase):

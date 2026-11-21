@@ -1,7 +1,7 @@
 ---
 # Supersedes systemd-resolved-multicast.etc.pb and systemd-mdns.etc.pb.
 # Their retirement is deliberate operator work; do not run both policy owners.
-# Baseline only: no Avahi packages; application DNS-SD migrations are separate.
+# No implicit service advertisements. SMB migration is an explicit opt-in.
 - hosts: all
   vars:
     TYPE: resolved-mdns
@@ -11,6 +11,8 @@
     # Empty renders the artifacts but must not activate system policy. On
     # unmanaged links resolved can default mDNS to yes when globally enabled.
     MDNS_LINKS: []
+    MDNS_NFT_INTERFACE: ""
+    MDNS_SMB_INSTANCE: ""
     PKGS: [systemd-resolved, libnss-resolve, python3]
     ENV:
       MDNS_LINKS_JSON: "{{ MDNS_LINKS | to_json }}"
@@ -24,8 +26,48 @@
           [Network]
           MulticastDNS=yes
 
-          [Link]
-          Multicast=yes
+      - name: lan-scope.nft
+        content: |
+          {% if MDNS_NFT_INTERFACE %}
+          destroy table inet compfuzor_mdns
+          table inet compfuzor_mdns {
+            chain input {
+              type filter hook input priority filter; policy accept;
+              iifname != "{{ MDNS_NFT_INTERFACE }}" udp dport 5353 counter drop
+            }
+            chain output {
+              type filter hook output priority filter; policy accept;
+              oifname != "{{ MDNS_NFT_INTERFACE }}" meta skuid "systemd-resolve" udp sport 5353 counter drop
+            }
+          }
+          {% endif %}
+      - name: compfuzor-mdns-lan.service
+        content: |
+          [Unit]
+          Description=Bound systemd-resolved mDNS traffic to the selected LAN link
+          DefaultDependencies=no
+          After=local-fs.target systemd-sysusers.service nftables.service
+          Before=systemd-resolved.service shutdown.target
+          Conflicts=shutdown.target
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/usr/sbin/nft -f /etc/systemd/resolved-mdns-lan.nft
+          ExecReload=/usr/sbin/nft -f /etc/systemd/resolved-mdns-lan.nft
+      - name: lan-scope-required.conf
+        content: |
+          [Unit]
+          Requires=compfuzor-mdns-lan.service
+          After=compfuzor-mdns-lan.service
+      - name: compfuzor-smb.dnssd
+        content: |
+          {% if MDNS_SMB_INSTANCE %}
+          [Service]
+          Name={{ MDNS_SMB_INSTANCE }}
+          Type=_smb._tcp
+          Port=445
+          {% endif %}
       - name: nss-hosts.py
         content: |
           #!/usr/bin/env python3
@@ -70,7 +112,7 @@
           exit 1
           {% endif %}
           if systemctl is-active --quiet avahi-daemon.service avahi-daemon.socket; then
-            echo 'resolved-mdns: Avahi is active; retain it with avahi-lan.etc.pb or retire it before switching' >&2
+            echo 'resolved-mdns: retire the active Avahi service and socket before switching' >&2
             exit 1
           fi
           # No sudo when already root (same rationale as the apt lane): the
@@ -83,11 +125,25 @@
           # be supported by the receiver's block-in-file (provisioned first).
           "$bif" --help | grep -- --adopt >/dev/null
           python3 {{ (ETC ~ '/nss-hosts.py') | quote }} /etc/nsswitch.conf >/dev/null
+          {% if MDNS_NFT_INTERFACE %}
+          $SUDO_CMD /usr/sbin/nft -c -f {{ (ETC ~ '/lan-scope.nft') | quote }}
+          {% endif %}
+          {% if MDNS_SMB_INSTANCE %}
+          ss -H -ltn 'sport = :445' | grep -q LISTEN
+          {% endif %}
           {% for link in MDNS_LINKS %}
           test -f /etc/systemd/network/{{ link.network_file | quote }} || \
             test -f /run/systemd/network/{{ link.network_file | quote }} || \
             test -f /usr/lib/systemd/network/{{ link.network_file | quote }}
           {% endfor %}
+          {% if MDNS_NFT_INTERFACE %}
+          $SUDO_CMD install -D -m 0644 {{ (ETC ~ '/lan-scope.nft') | quote }} /etc/systemd/resolved-mdns-lan.nft
+          $SUDO_CMD install -D -m 0644 {{ (ETC ~ '/compfuzor-mdns-lan.service') | quote }} /etc/systemd/system/compfuzor-mdns-lan.service
+          $SUDO_CMD install -D -m 0644 {{ (ETC ~ '/lan-scope-required.conf') | quote }} /etc/systemd/system/systemd-resolved.service.d/80-compfuzor-mdns-lan.conf
+          {% endif %}
+          {% if MDNS_SMB_INSTANCE %}
+          $SUDO_CMD install -D -m 0644 {{ (ETC ~ '/compfuzor-smb.dnssd') | quote }} /etc/systemd/dnssd/compfuzor-smb.dnssd
+          {% endif %}
           $SUDO_CMD install -D -m 0644 {{ (ETC ~ '/80-compfuzor-mdns.conf') | quote }} \
             /etc/systemd/resolved.conf.d/80-compfuzor-mdns.conf
           {% for link in MDNS_LINKS %}
@@ -110,13 +166,13 @@
             exit 1
           fi
           test -f /etc/systemd/resolved.conf.d/80-compfuzor-mdns.conf
+          {% if MDNS_NFT_INTERFACE %}
+          sudo systemctl daemon-reload
+          sudo systemctl reload-or-restart compfuzor-mdns-lan.service
+          {% endif %}
           {% if MDNS_LINKS | length > 0 %}
-          # Reload definitions, then reconfigure ONLY declared trusted links.
-          # Never restart networkd or the host networking service.
+          # Reload reconfigures links whose .network files changed.
           sudo networkctl reload
-          {% for link in MDNS_LINKS %}
-          sudo networkctl reconfigure {{ link.interfaces | map('quote') | join(' ') }}
-          {% endfor %}
           {% endif %}
           sudo systemctl enable systemd-resolved.service
           # reload-or-restart uses reload on modern resolved and a controlled
@@ -130,8 +186,8 @@
           grep -E '^[[:space:]]*hosts[[:space:]]*:' /etc/nsswitch.conf
     README: |
       Hostname mDNS baseline; no Avahi daemon, libraries or libnss-mdns selected.
-      Existing Avahi packages are NOT purged automatically. Retain existing
-      Avahi DNS-SD integrations with avahi-lan.etc.pb instead of running both.
+      Existing Avahi packages are not purged automatically. Retire its service,
+      socket and D-Bus activation before enabling this policy.
 
       Set MDNS_LINKS to explicit networkd .network owners and real interfaces.
       With no declared links, installation and application of the policy are
@@ -140,8 +196,18 @@
       Untrusted links must have MulticastDNS=no in their owning manager.
       An explicit allowlist of .network files does not disable mDNS on other
       links: resolved can default unmanaged links to yes when globally enabled.
-      Do not apply on a mixed host without separate policy for those links.
+      On mixed hosts set MDNS_NFT_INTERFACE to the one allowed interface to
+      install an independent nftables table: input UDP/5353 and resolved's UDP/5353
+      output are restricted regardless of networkd ownership, including new links.
+      Resolved may still display mDNS scopes on unmanaged links. This does not
+      change unicast DNS or forwarding. Preserve this table in site firewall
+      policy; if a separate administrator flushes the ruleset, reload
+      compfuzor-mdns-lan.service. Do not apply without a non-LAN exclusion policy.
       For NetworkManager use its persistent per-connection resolved integration.
+
+      Set MDNS_SMB_INSTANCE only for an existing SMB service to migrate its
+      _smb._tcp port 445 advertisement from Avahi. Resolved's static .dnssd is
+      not tied to Samba after installation; remove it if Samba is retired.
 
       Requires block-in-file with --adopt on PATH (or CONFIG_BLOCK_IN_FILE),
       installed before this policy. The existing hosts line is adopted in place,
@@ -175,7 +241,7 @@
     - name: Reject resolved responder policy while Avahi owns mDNS
       ansible.builtin.assert:
         that: resolved_mdns_avahi.rc != 0
-        fail_msg: Retain Avahi with avahi-lan.etc.pb or retire its service and activation socket before switching.
+        fail_msg: Retire Avahi's service and activation socket before switching.
       when: resolved_mdns_avahi is not skipped
     - name: "Compfuzor: validate explicit trusted networkd owners"
       ansible.builtin.assert:
@@ -185,5 +251,11 @@
           - item.interfaces | length > 0
           - item.interfaces | select('match', '^[A-Za-z0-9_-][A-Za-z0-9_.:-]*$') | list | length == item.interfaces | length
       loop: "{{ MDNS_LINKS }}"
+    - name: Validate optional LAN guard and SMB migration
+      ansible.builtin.assert:
+        that:
+          - not MDNS_NFT_INTERFACE or MDNS_NFT_INTERFACE is match('^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$')
+          - not MDNS_NFT_INTERFACE or (MDNS_LINKS | map(attribute='interfaces') | flatten | unique | list) == [MDNS_NFT_INTERFACE]
+          - not MDNS_SMB_INSTANCE or MDNS_SMB_INSTANCE is match('^[A-Za-z0-9][A-Za-z0-9_. -]{0,62}$')
   tasks:
     - import_tasks: tasks/compfuzor.includes

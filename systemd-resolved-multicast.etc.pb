@@ -1,4 +1,6 @@
 ---
+# Legacy policy: use resolved-mdns.etc.pb for explicit links, NSS and scoped
+# activation. Do not install this alongside it; an empty IFACES matches all.
 - hosts: all
   vars:
     TYPE: systemd-resolved-multicast
