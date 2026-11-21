@@ -1,0 +1,7 @@
+[
+  {"key":{"type":1,"name":"pds.test1.voodoowarez.com"},"address":[192,168,1,9]},
+  {"key":{"type":1,"name":"plc.test1.voodoowarez.com"},"address":[192,168,1,9]},
+  {"key":{"type":1,"name":"jetstream.test1.voodoowarez.com"},"address":[192,168,1,9]},
+  {"key":{"type":1,"name":"slingshot.test1.voodoowarez.com"},"address":[192,168,1,9]},
+  {"key":{"type":1,"name":"alice.test1.voodoowarez.com"},"address":[192,168,1,9]}
+]

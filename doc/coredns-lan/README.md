@@ -6,6 +6,8 @@ resource: /doc/coredns-lan/README.md
 status: active
 modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-21}
 sources:
+  - resource: 'opencode://ses_e08121957ffeCSbfV30r9eOVa3'
+    title: Supply independently installable LAN resolver and explicit test1 client records
   - resource: 'opencode://ses_e0495c131ffezjN6HrC1pdGN6K'
     title: Implement and verify the independently bound LAN DNS service
   - resource: https://github.com/coredns/coredns/releases/tag/v1.15.0
@@ -91,6 +93,29 @@ the service.
   TTLs at one hour, negative TTLs at five minutes, and does not cache SERVFAIL.
   Cache misses require a reachable upstream. This is a single resolver, not HA,
   and it does not serve unrelated internal DNS zones.
+
+## Optional Linux client drop-ins
+
+Choose either profile on a client running systemd-resolved. Run the chosen install command from the Compfuzor checkout, then reload the client resolver.
+
+- **LAN DNS:** [`70-lan-dns.conf`](/files/resolved-clients/70-lan-dns.conf) sets `192.168.1.2` as the global resolver with the catch-all route `~.`. More-specific per-link routes (e.g. Tailscale) still win. Check `resolvectl status` for competing `~.` routes. This profile needs connectivity to `.2` for ordinary DNS.
+
+  ```sh
+  sudo install -Dm644 files/resolved-clients/70-lan-dns.conf /etc/systemd/resolved.conf.d/70-lan-dns.conf
+  ```
+
+- **Explicit test1 records only (systemd 261+):** [`70-test1.rr`](/files/resolved-clients/70-test1.rr) supplies local A records for the PDS, PLC, Jetstream, Slingshot and `alice` handle. Unrelated DNS continues through the client's existing resolver. New handles need an entry or the LAN DNS profile. If both profiles are installed, these exact local records take precedence; update or remove them when the testnet IP moves.
+
+  ```sh
+  sudo install -Dm644 files/resolved-clients/70-test1.rr /etc/systemd/resolve/static.d/70-test1.rr
+  ```
+
+```sh
+sudo systemctl reload systemd-resolved
+resolvectl query -4 pds.test1.voodoowarez.com  # expect 192.168.1.9
+```
+
+To revert, remove only the file you installed and reload again. Neither profile sets mDNS options.
 
 ## Verify and stop
 
