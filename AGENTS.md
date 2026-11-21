@@ -3,6 +3,11 @@
 Compfuzor playbooks are Ansible playbooks (`.pb`); each generates a subsystem's
 config/scripts under a type-derived dir, then optionally installs them.
 
+Keep site and host values in `~/.ansible/private/<profile>.yml` (mode `0600`).
+Symlink that file into the checkout's gitignored `private/` directory and pass
+`-e @private/<profile>.yml`. Commit reusable playbooks and templates; keep the
+private YAML as the source of truth for each installation.
+
 ## Invoking locally
 
 Playbooks are `- hosts: all` and SSH to `localhost` without an inventory. Always
@@ -69,4 +74,3 @@ Guard undefined lookups before testing them: `(X|default('')) is string`, not
 both failure classes break whole renders, not just the declaring playbook.
 To render nested declaration data, use the `template_value` lookup (task-level
 templar); the `resolve` filter silently swallows MarkerError in rich task scopes.
-

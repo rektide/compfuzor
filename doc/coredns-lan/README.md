@@ -96,26 +96,13 @@ the service.
 
 ## Optional Linux client drop-ins
 
-Choose either profile on a client running systemd-resolved. Run the chosen install command from the Compfuzor checkout, then reload the client resolver.
-
-- **LAN DNS:** [`70-lan-dns.conf`](/files/resolved-clients/70-lan-dns.conf) sets `192.168.1.2` as the global resolver with the catch-all route `~.`. More-specific per-link routes (e.g. Tailscale) still win. Check `resolvectl status` for competing `~.` routes. This profile needs connectivity to `.2` for ordinary DNS.
-
-  ```sh
-  sudo install -Dm644 files/resolved-clients/70-lan-dns.conf /etc/systemd/resolved.conf.d/70-lan-dns.conf
-  ```
-
-- **Explicit test1 records only (systemd 261+):** [`70-test1.rr`](/files/resolved-clients/70-test1.rr) supplies local A records for the PDS, PLC, Jetstream, Slingshot and `alice` handle. Unrelated DNS continues through the client's existing resolver. New handles need an entry or the LAN DNS profile. If both profiles are installed, these exact local records take precedence; update or remove them when the testnet IP moves.
-
-  ```sh
-  sudo install -Dm644 files/resolved-clients/70-test1.rr /etc/systemd/resolve/static.d/70-test1.rr
-  ```
+Use [`resolved-clients.etc.pb`](/resolved-clients.etc.pb) with one private vars file per instance. Store each YAML under `~/.ansible/private/` and symlink it into `private/`. Set `INSTANCE`, `RESOLVED_CLIENT_MODE`, and `RESOLVED_CLIENT_ADDRESS`. `upstream` renders a global DNS server and catch-all `~.` route; `records` (systemd 261+) also takes `RESOLVED_CLIENT_ZONE` and `RESOLVED_CLIENT_HOSTS` and renders one exact A record per hostname. More-specific VPN routes still win over `~.`; static records take precedence over upstream answers.
 
 ```sh
-sudo systemctl reload systemd-resolved
-resolvectl query -4 pds.test1.voodoowarez.com  # expect 192.168.1.9
+ansible-playbook -i 'localhost,' -c local resolved-clients.etc.pb -e @private/<profile>.yml
 ```
 
-To revert, remove only the file you installed and reload again. Neither profile sets mDNS options.
+The default run stages the drop-in under `/etc/opt/resolved-clients-<instance>/`. Add `-e RESOLVED_CLIENT_ACTIVATE=true` to install it under `/etc/systemd/` and reload resolved when changed. To revert, remove the selected drop-in and reload resolved. The existing [`resolved-mdns.etc.pb`](/resolved-mdns.etc.pb) manages Zeroconf separately.
 
 ## Verify and stop
 
