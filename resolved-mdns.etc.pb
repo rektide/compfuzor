@@ -8,8 +8,8 @@
     INSTANCE: main
     # Explicit networkd owners, not interface/config globs. Example:
     # MDNS_LINKS: [{network_file: 20-lan.network, interfaces: [enp1s0]}]
-    # Empty is intentionally safe: no link is implicitly trusted. NetworkManager
-    # connections need equivalent persistent policy in their own manager.
+    # Empty renders the artifacts but must not activate system policy. On
+    # unmanaged links resolved can default mDNS to yes when globally enabled.
     MDNS_LINKS: []
     PKGS: [systemd-resolved, libnss-resolve, python3]
     ENV:
@@ -62,9 +62,17 @@
           print(result)
     BINS:
       - name: install-policy.sh
-        run: "{{ INSTALL_RUN_BYPASS is not deftruthy and SYSTEMD_INSTALL_BYPASS is not deftruthy and LINKS_BYPASS is not deftruthy }}"
+        run: "{{ MDNS_LINKS | length > 0 and INSTALL_RUN_BYPASS is not deftruthy and SYSTEMD_INSTALL_BYPASS is not deftruthy and LINKS_BYPASS is not deftruthy }}"
         content: |
           set -euo pipefail
+          {% if not MDNS_LINKS %}
+          echo 'resolved-mdns: refusing to install with no explicit networkd links' >&2
+          exit 1
+          {% endif %}
+          if systemctl is-active --quiet avahi-daemon.service avahi-daemon.socket; then
+            echo 'resolved-mdns: Avahi is active; retain it with avahi-lan.etc.pb or retire it before switching' >&2
+            exit 1
+          fi
           # No sudo when already root (same rationale as the apt lane): the
           # image's sudoers secure_path lacks /usr/local/bin, so a sudo'd
           # block-in-file (shebang #!/usr/bin/env node) loses the node bind
@@ -90,9 +98,17 @@
             $SUDO_CMD "$bif" --name resolved-mdns-hosts --adopt '^[ \t]*hosts[ \t]*:' \
               --comment '#' --input - --output /etc/nsswitch.conf
       - name: apply-policy.sh
-        run: "{{ INSTALL_RUN_BYPASS is not deftruthy and SYSTEMD_INSTALL_BYPASS is not deftruthy and LINKS_BYPASS is not deftruthy and SYSTEMD_THUNK_BYPASS is not deftruthy }}"
+        run: "{{ MDNS_LINKS | length > 0 and INSTALL_RUN_BYPASS is not deftruthy and SYSTEMD_INSTALL_BYPASS is not deftruthy and LINKS_BYPASS is not deftruthy and SYSTEMD_THUNK_BYPASS is not deftruthy }}"
         content: |
           set -euo pipefail
+          {% if not MDNS_LINKS %}
+          echo 'resolved-mdns: refusing to apply with no explicit networkd links' >&2
+          exit 1
+          {% endif %}
+          if systemctl is-active --quiet avahi-daemon.service avahi-daemon.socket; then
+            echo 'resolved-mdns: refusing to activate a competing mDNS responder alongside Avahi' >&2
+            exit 1
+          fi
           test -f /etc/systemd/resolved.conf.d/80-compfuzor-mdns.conf
           {% if MDNS_LINKS | length > 0 %}
           # Reload definitions, then reconfigure ONLY declared trusted links.
@@ -114,13 +130,17 @@
           grep -E '^[[:space:]]*hosts[[:space:]]*:' /etc/nsswitch.conf
     README: |
       Hostname mDNS baseline; no Avahi daemon, libraries or libnss-mdns selected.
-      Existing Avahi packages are NOT purged automatically. DNS-SD application
-      compatibility, printer/audio discovery, and firewall changes are separate.
+      Existing Avahi packages are NOT purged automatically. Retain existing
+      Avahi DNS-SD integrations with avahi-lan.etc.pb instead of running both.
 
       Set MDNS_LINKS to explicit networkd .network owners and real interfaces.
-      No links are trusted by default. Drop-ins work for owners in /etc, /run or
-      /usr/lib; verify the selected .network actually owns each declared link.
-      Untrusted links must retain MulticastDNS=no in their owning manager.
+      With no declared links, installation and application of the policy are
+      disabled. Drop-ins work for owners in /etc, /run or /usr/lib; verify the
+      selected .network actually owns each declared link.
+      Untrusted links must have MulticastDNS=no in their owning manager.
+      An explicit allowlist of .network files does not disable mDNS on other
+      links: resolved can default unmanaged links to yes when globally enabled.
+      Do not apply on a mixed host without separate policy for those links.
       For NetworkManager use its persistent per-connection resolved integration.
 
       Requires block-in-file with --adopt on PATH (or CONFIG_BLOCK_IN_FILE),
@@ -141,6 +161,22 @@
       ansible.builtin.fail:
         msg: "resolved-mdns: USERMODE is unsupported; this is system network/NSS policy"
       when: USERMODE is deftruthy
+    - name: Check for an active or socket-activated Avahi owner
+      ansible.builtin.command: systemctl is-active --quiet avahi-daemon.service avahi-daemon.socket
+      register: resolved_mdns_avahi
+      check_mode: false
+      changed_when: false
+      failed_when: resolved_mdns_avahi.rc not in [0, 3, 4]
+      when:
+        - MDNS_LINKS | length > 0
+        - INSTALL_RUN_BYPASS is not deftruthy
+        - SYSTEMD_INSTALL_BYPASS is not deftruthy
+        - LINKS_BYPASS is not deftruthy
+    - name: Reject resolved responder policy while Avahi owns mDNS
+      ansible.builtin.assert:
+        that: resolved_mdns_avahi.rc != 0
+        fail_msg: Retain Avahi with avahi-lan.etc.pb or retire its service and activation socket before switching.
+      when: resolved_mdns_avahi is not skipped
     - name: "Compfuzor: validate explicit trusted networkd owners"
       ansible.builtin.assert:
         that:
