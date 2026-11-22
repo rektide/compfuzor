@@ -12,7 +12,7 @@
     RUST_COPY: true
     BINS:
       - name: install-isols-aliases.sh
-        phase: post
+        phase: main
         scope: [system]
         content: |
           for view in tree explain watch; do
