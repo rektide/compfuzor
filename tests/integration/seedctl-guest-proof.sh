@@ -93,6 +93,7 @@ if [[ $mode == install ]]; then
     emit layout
   fi
   stage=inspect
+  printf 'Checking the live source and saving the deployment plan\n'
   "$seed" inspect --disk "$b" --from live --generation "$generation" --tag "$tag" --save-plan --store "$store" --json >"$work/inspect.json"
   emit inspect
   id=$(value inspect saved.id)
@@ -101,13 +102,15 @@ if [[ $mode == install ]]; then
   "$seed" plan show "$id" --store "$store" >"$work/plan-show.json"
   emit plan-show
   for stage in received ready selected; do
+    printf 'Applying saved plan %s through %s\n' "$id" "$stage"
     "$seed" provision --plan "$id" --confirm "$gpt" --until "$stage" --store "$store" --json >"$work/$stage.json"
     emit "$stage"
     test "$(value "$stage" phase)" = "$stage"
     test "$(value "$stage" planId)" = "$id"
     test "$(value "$stage" mountsReleased)" = true
     if compgen -G '/run/seedctl-mount-*' >/dev/null; then exit 1; fi
-    test -z "$(lsblk -nrpo MOUNTPOINTS "$b" | sed '/^$/d')"
+    mounted=$(lsblk -nrpo MOUNTPOINTS "$b" | sed '/^$/d')
+    test -z "$mounted"
   done
 else
   stage=selected-readback

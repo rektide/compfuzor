@@ -33,7 +33,7 @@ proof=tests/integration/seedctl-guest-proof.py
 install=$(python3 "$proof" install --evidence clean-build --work-dir "$work" \
   --a /absolute/cold-golden-A.raw --a-serial SEED-PROOF-A \
   --b "$work/blank.raw" --b-serial SEED-PROOF-B \
-  --generation 20261122 --tag proof-g1 --timeout 2400)
+  --generation 20261122 --tag proof-g1 --timeout 7200)
 jq . "$install/verdict.json"
 ```
 
@@ -44,7 +44,8 @@ Any existing B is protected by the copy. Update the resulting
 `$install/B.raw`, not the blank input; the output B includes its actual first
 boot and initialized machine identity. A uses one reviewed plan and one
 attempt through `received → ready → selected`, with managed mounts released at
-each boundary. Allow time for a full send under TCG. Allow local disk space
+each boundary. Use a longer explicit timeout for large full sends under TCG;
+the same per-VM limit covers the initial boot and all install boundaries. Allow local disk space
 for sparse copies and guest writes; reflinks are used when available.
 
 For [update and rollback](/doc/mkosi/seedctl-update.md), use `probe` against
