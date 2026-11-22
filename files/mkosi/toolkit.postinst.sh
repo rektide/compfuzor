@@ -31,7 +31,7 @@ if [ -n "${MKOSI_TOOLKIT_MISE_VERSION:-}${MKOSI_TOOLKIT_MISE_SHA256:-}${MKOSI_TO
     printf '%s  %s\n' "$MKOSI_TOOLKIT_NODE_SHA256" "$tmp/node.tar.xz" | sha256sum -c -
     node_dir="/opt/compfuzor-toolkit/mise/installs/node/$node_version"
     install -d "$BUILDROOT$node_dir"
-    tar -xJf "$tmp/node.tar.xz" --strip-components=1 -C "$BUILDROOT$node_dir"
+    tar -xJf "$tmp/node.tar.xz" --no-same-owner --strip-components=1 -C "$BUILDROOT$node_dir"
 else
     url="$(curl -fsSL --noproxy '*' -o /dev/null -w '%{url_effective}' https://github.com/jdx/mise/releases/latest)"
     ver="${url##*/tag/}"; ver="${ver#v}"
