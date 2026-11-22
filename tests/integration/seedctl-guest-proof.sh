@@ -43,8 +43,9 @@ value() {
 stage=disk-inventory
 b=/dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_$b_serial
 test -b "$b"
-lsblk -o NAME,TYPE,PKNAME,FSTYPE,SERIAL,PTUUID,PARTUUID
-actual=$(lsblk -dnro TYPE,SERIAL | awk '$1=="disk" || $1=="loop" {print $1, $2}' | sort)
+lsblk -w 160 -o NAME,TYPE,PKNAME,FSTYPE,SERIAL,PTUUID,PARTUUID
+# Ignore guest-created RAM-backed zram swap, not other disks or host-style loops.
+actual=$(lsblk -dnro KNAME,TYPE,SERIAL | awk '$1 !~ /^zram[0-9]+$/ && ($2=="disk" || $2=="loop") {print $2, $3}' | sort)
 if [[ $mode == install ]]; then
   a_serial=$5 generation=$6 tag=$7 layout=$8
   expected=$(printf 'disk %s\n' "$a_serial" "$b_serial" | sort)
@@ -53,7 +54,10 @@ else
   expected="disk $b_serial"
   live_serial=$b_serial
 fi
-test "$actual" = "$expected"
+if [[ $actual != "$expected" ]]; then
+  printf 'Expected disk inventory:\n%s\nObserved:\n%s\n' "$expected" "$actual"
+  exit 1
+fi
 
 stage=live-root
 "$node" --input-type=module - "$live_serial" >"$work/live.json" <<'JS'
