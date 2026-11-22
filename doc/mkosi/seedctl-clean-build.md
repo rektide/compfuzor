@@ -54,12 +54,14 @@ package installed in its own tree. Both bundles are separately checked by
 `seedctl`'s real parser and closure inspector. These checks do not establish
 successful EFI boot or lifecycle behavior.
 
-The root password is locked on purpose. No local keyboard login or personal
-keys are baked. The later in-machine desktop provisioning playbook chain
+The root password is locked on purpose. No passwords or personal keys are
+baked. Any unattended guest test needs its own probe/access policy on a
+scratch clone, not a credential written to the immutable parent. The later
+in-machine desktop provisioning playbook chain
 (including source builds such as Umbriel and Vicinae) did not run; it isn't
 part of the mkosi tree profile. The pinned toolkit lane supplies the standard
 public `mise` binary and private Node path, but extracts verified Node directly
-rather than asking mise to resolve and fetch it. The signed archive records
+rather than asking mise to resolve and fetch it. The Node archive records
 the upstream packager's UID; the install stage verifies the runtime binary
 against the same archive and makes that subtree root-owned before taking
 either snapshot. On mkosi 27.1 the image wrapper
@@ -159,6 +161,38 @@ sender RO siblings and A's retained `replication/g1-ro`; downstream B's receive
 must match G1's stream identity for the incremental transfer. Filesystem and
 subvolume identities differ if a scratch volume is recreated; use the exact
 recorded epochs for a test run, not an example from earlier qualification.
+
+### Recorded clean run
+
+The 2026-11-22 run is `.test-agent/seed-clean-build/run.NJWsWp/`. About
+363 GiB was available at the start. The isolated Ansible render used the
+unmodified `3e3e5d07` checkout; the only source substitution was the newer
+toolkit postinst, rendered with `24.22.3` exactly as at the declared fix
+commit. The final mkosi invocation used signed snapshot metadata and the
+`locked-cache` lane. The initial online desktop package transaction stalled
+with 2,031 archives not yet present after the dependency solve. The prefetch
+receipt records all 2,031 SHA-256-checked files; neither retry reused a root
+cache. The disposable install-stage attempts kept under `first-install-attempt/`
+and `second-install-attempt/` were not used as inputs.
+
+Mkosi completed with 2,115 installed desktop packages; G2 had 2,116 (one
+additional kernel package, no removals). Its native generic initrd package
+transaction recorded 95 packages, including build-only inputs later stripped.
+The two Type-1 manifests validate both kernel paths and ordered initrds;
+the G1 manifest also matches against G2 unchanged. The sibling origin was
+`b1567176-bb0b-d649-9dce-3e7fcd5368a7`. The two scratch transfer receipts
+record a 7,138,774,482-byte full G1 stream and a **119,605,939-byte incremental
+G2 stream**, both plain Btrfs protocol 2. The latter's actual header names G1
+stream UUID `3cfdaf28-50b2-8e45-8c2c-4bff1a912bdc` as parent and preserves G2
+stream UUID `953915d9-5e2f-a34b-91e7-4dbdb9c396be` on the RO receive. Both
+kernel module trees match their SHA-256 inventories on that receive.
+
+Seedctl provisioned `A.raw` and read back Btrfs default ID `257`
+(`root/desktop/amd64/20261122-clean`) and sole ESP pin
+`debian-7.3.4+deb14-amd64.conf`. Its retained RO `replication/g1-ro` has
+the same G1 stream identity. Use the existing hashes rather than guessing
+whether a later writable clone still matches the golden disk. Ansible syntax,
+four focused toolkit tests, and document checks also passed.
 
 The installation phase mounts only loops backed by the two new run-local
 sparse images in a private namespace and detaches them before returning.

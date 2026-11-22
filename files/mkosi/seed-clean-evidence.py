@@ -113,6 +113,9 @@ def main(work, render_commit):
     incremental = json.loads((evidence / "incremental-receive.json").read_text())
     full = json.loads((evidence / "full-receive.json").read_text())
     pair = json.loads((evidence / "A.pair.json").read_text())
+    if (incremental["plan"]["mode"] != "incremental" or incremental["transport"]["protocol"] != 2 or
+            incremental["transport"]["streamIdentity"]["parent"]["uuid"] != full["received"]["receivedUuid"]):
+        raise ValueError("Incremental stream receipt does not name the full G1 receive as its parent")
     generations = {}
     package_sets = []
     for gen, kernel in [("g1", k1), ("g2", k2)]:
@@ -128,6 +131,7 @@ def main(work, render_commit):
                                                    if gen == "g2" else []),
                          "archiveBase": base, "initrdInheritedFromG1": gen == "g2", "hostTools": versions,
                          "cachePolicy": cache_policy,
+                         "generationLayer": "one verified Trixie .deb via dpkg in an offline chroot" if gen == "g2" else "mkosi desktop-tree",
                          "transportReceipt": {"path": str(prefetch), "sha256": sha256(prefetch)} if prefetch.exists() else None})
         boot_manifest = evidence / f"{gen}.boot-manifest.json"
         generations[gen] = {"senderSnapshot": str(work / "sender" / f"{gen}-ro"),
@@ -146,7 +150,7 @@ def main(work, render_commit):
                                  "A": {"raw": {"path": str(image), "bytes": image.stat().st_size, "sha256": sha256(image)},
                                        "mountedStatus": str(evidence / "A.status.json"),
                                        "retainedParent": "replication/g1-ro", "pair": pair},
-                                 "qualificationReceive": {"full": full, "incremental": incremental},
+                                 "qualificationReceive": {"rawPath": str(work / "receive.raw"), "full": full, "incremental": incremental},
                                  "guestBootsQualified": False, "bitReproducibilityTested": False})
 
 
