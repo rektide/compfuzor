@@ -34,6 +34,19 @@ writable. The updater consumes both original RO sender roots without writing
 them. The harness keeps logs in private directories; do not publish images,
 machine identifiers, or raw guest logs.
 
+## Clean run checkpoints
+
+`golden-A-check.log` verifies SHA-256 for both the build's golden A and the
+read-only input reflink. `install-clean.stdout` names
+`clean-build-install-1l_fbmim/`. The `a-install` guest identified A's actual
+root ID 257 and EFI-selected G1 kernel, laid out B from a blank disk, and saved
+live plan
+`install-v1-aee2d4067c060fbeafe229ab393021a42b62ec523dc75779d5bf082190d2b63d`
+for target GPT `d7e36023-b47b-4f77-bc11-dd7abccabfe0`. Its send UUID
+`3cfdaf28-50b2-8e45-8c2c-4bff1a912bdc` is the original G1 sender from the
+build handoff; the plan selects `root/desktop/amd64/20261122-qualification-g1`
+and `debian-7.3.4+deb14-amd64.conf`. That plan alone is not boot evidence.
+
 ## Observed preflight boundaries
 
 - The first clean run never started a VM: QEMU could not open a copy of a
