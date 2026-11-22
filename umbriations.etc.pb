@@ -16,6 +16,10 @@
         script:
           shell: /bin/sh
           body: 'export PATH="$HOME/.local/bin:$PATH"; exec umbriations popup toggle'
+        # Current Umbriel releases accept `spawn <command>`, not the
+        # older `spawn:<command>` spelling emitted by Compfuzor's adapter.
+        umbriel:
+          native: 'spawn PATH="$HOME/.local/bin:$PATH" umbriations popup toggle'
     KEYBINDING_TARGETS: [umbriel, niri]
     KEYBINDINGS:
       umbriations-popup-toggle:
