@@ -108,7 +108,9 @@ esac
 printf '%s\\n' "$*" >> "$TRACE"
 ''')
     for path in (root / "bin").glob("*.sh"):
-        run("bash", "-n", path)
+        # compfuzor-catalog.sh is a compatibility alias to the JS runner.
+        if path.resolve().suffix == ".sh":
+            run("bash", "-n", path)
     installer = root / "bin/install-user.sh"
     run(installer, env=env)
     assert installed.is_symlink() and installed.resolve() == unit.resolve()
