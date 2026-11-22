@@ -1,5 +1,5 @@
 ---
-# Native command declaration only; the application is installed separately.
+# Umbriations desktop shortcut; the application is installed separately.
 - hosts: all
   vars:
     TYPE: umbriations
@@ -11,10 +11,17 @@
     KEYBINDING_PRODUCER: umbriations
     KEYBINDING_ACTIONS:
       umbriations-popup-toggle:
-        exec: [umbriations, popup, toggle]
-    # On both desktops Mod+O already toggles the compositor overview.
-    # Keep the named action, but do not deliver anything to receivers until
-    # another chord is approved and the application is installed.
-    KEYBINDING_TARGETS: []
+        # Session launchers need not inherit the interactive shell's PATH.
+        # Prefer the user-installed app and its journal reader on both desktops.
+        script:
+          shell: /bin/sh
+          body: 'export PATH="$HOME/.local/bin:$PATH"; exec umbriations popup toggle'
+    KEYBINDING_TARGETS: [umbriel, niri]
+    KEYBINDINGS:
+      umbriations-popup-toggle:
+        action: umbriations-popup-toggle
+        keys: [Super+A]
+        title: Toggle Umbriations activity history
+        options: {repeat: false}
   tasks:
     - import_tasks: tasks/compfuzor.includes
