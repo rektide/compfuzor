@@ -6,6 +6,8 @@ resource: /doc/mkosi/seedctl-update.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-20}
 sources:
+  - resource: 'opencode://ses_dfa813a0fffeSbeEapk5PwNA6f'
+    title: Host cold-copy rehearsal with a volatile guest probe and private receipt channel
   - resource: 'opencode://ses_e04d0feeefferFVI3mB26hQcXh'
     title: Same-machine updater, interrupted-write tests and disposable OVMF rehearsal
   - resource: /design/seedctl/pair-qualification0.gpt62ast.md
@@ -38,14 +40,20 @@ seedctl status "${h[@]}" --json
 
 ## Rehearse the bridge, then select
 
-With the original offline and detached, attach its **prepared** cold copy to the maintenance system. Only on this copy set the Btrfs default to `.binding.next.slot.id` using `btrfs subvolume set-default ID COPY-TOP`; leave `loader/loader.conf` and the old entry untouched. Flush, unmount and detach the copy. Boot **only the copy** in OVMF with its normal pin. In the guest, mount exact RO ID-5 and ESP views of the boot disk. A RO bind of the actual vfat view to a clean directory works when `/efi` is stacked over an automount. Run from a trusted guest shell/service after userspace startup:
+With the original offline and detached, give the host command its trusted, **prepared** whole-disk raw file and the reviewed GPT UUID and candidate from `ready.json`. Never pass a physical device, a copied directory, a running VM disk, or an image still attached to a loop. Run without sudo on an x86-64 Linux maintenance host. The input must be a private, singly linked regular file you own; create a mode `0700` working directory on private local storage (preferably encrypted, with space for a full copy if reflinks are unavailable).
 
 ```bash
-seedctl update bridge-probe --top "$clone_ro_top" --esp "$clone_ro_esp" \
-  --candidate "$candidate" --run "$unique_rehearsal_name" > bridge.json
+seedctl update rehearse --image "$prepared_raw" --confirm "$gpt" \
+  --candidate "$candidate" --work-dir "$private_work"
 ```
 
-Also check the workload/services and device behavior that you rely on. The [guest probe](/tests/integration/seedctl-update-guest.sh) is a minimal reproducible example, not your workload test. Save the verdict, shut down the copy and remove it from use. Copy out the JSON receipt only, not identity bytes; if using a serial service, send the receipt over the private serial capture. The receipt verifies EFI's actual entry, real kernel and new RW slot, and privately compares both device profiles. It binds target epoch, immutable RO inputs, both boot manifests and a boot-sensitive root projection (`/usr`, `/boot`, most of `/etc` and root executable links). Device values are compared separately; derived runtime files such as `ld.so.cache` and the systemd `.updated` stamp are outside this projection. The writer rechecks the projection, prepared slot generation, and both endpoints; a stale receipt is rejected. It is **trusted operator evidence, not a cryptographic attestation**. Do not synthesize a receipt or substitute a copied directory or serial-modified pin for the bridge boot. Accept `ovmf-rehearsed-v1` explicitly only when OVMF and your checks are an appropriate compatibility policy for the intended hardware/software. It is not physical firmware or Secure Boot qualification.
+From a source checkout use `node files/seedctl/cli.ts` in place of `seedctl`; a previously rendered kit must be refreshed. Host prerequisites: `guestfish` (with a functional unprivileged libguestfs appliance and a readable compatible kernel/modules), GNU `cp`, `losetup`, QEMU x86-64 and Debian-style `OVMF_CODE_4M.fd` / `OVMF_VARS_4M.fd` in `/usr/share/OVMF`, and your normal private `/run/user/UID` directory. If the appliance cannot launch, test the host's libguestfs installation independently, without the prepared image. The optional `--timeout SECONDS` sets the OVMF boot limit (default 600); the appliance has its own limit.
+
+The command opens the input read-only and checks its selectors before and after. The original and clone are never attached to the host kernel or to the same VM; the offline Btrfs selector change runs in a separate libguestfs appliance against only the clone. The boot VM gets only that clone, fresh OVMF variables, NVMe and **no network**. The command checks the entire clone ESP is unchanged before boot and does not override the entry or kernel command line. On a compatible guest (systemd 256 or newer, SMBIOS credentials and `systemd-debug-generator` enabled, `multi-user.target` reached, `/usr/local/bin/seedctl` installed, and `efi.mount` available), a QEMU SMBIOS credential adds just a volatile timer and one-shot probe. Nothing is installed into the guest's projected files or the ESP. The probe reads exact RO ID-5 and ESP views and sends only the real `seedctl update bridge-probe` JSON over a dedicated private virtio serial port (requires old-kernel `virtio_console` support). Host validation requires a fresh matching guest verdict and QEMU-reported guest poweroff; QEMU exit zero alone does not pass.
+
+Success prints absolute `receipt` and `selectors` paths. Keep `bridge.json` (the guest receipt) private and use it as `--proof`; `selectors.json` records original selector readbacks and the clone's preboot selector state. The command deletes its clone, firmware variables and raw serial capture; a refused or interrupted run publishes no receipt. Do not use an incomplete work directory after an uncatchable kill or power loss; remove only that abandoned private run directory. The command cannot exclude an uncooperative concurrent writer; keeping the source offline and quiescent is mandatory.
+
+The receipt verifies EFI's actual entry, real kernel and new RW slot, and privately compares both device profiles. It binds target epoch, immutable RO inputs, both boot manifests and a boot-sensitive root projection (`/usr`, `/boot`, most of `/etc` and root executable links). The writer rechecks the projection, prepared slot generation, and both endpoints; a stale receipt is rejected. This is **trusted operator evidence, not cryptographic attestation**. It is not a workload test, a physical firmware or Secure Boot qualification. Separately check the services and device behavior you rely on. For a guest without the volatile service capability, a trusted in-guest invocation of `seedctl update bridge-probe --top RO-ID5 --esp RO-ESP --candidate ID --run NAME` on an isolated clone remains possible; the [milestone guest probe](/tests/integration/seedctl-update-guest.sh) is a fixture example, not a production installation step. Never synthesize a receipt or modify the pin to capture one.
 
 Reacquire the untouched original with the same reviewed IDs. When satisfied:
 
