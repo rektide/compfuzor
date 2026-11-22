@@ -20,7 +20,8 @@ sources:
 
 This build replaces the older minimal fixture for qualification. It uses the
 repo's rendered **`desktop-tree`** mkosi profile, its Btrfs subvolume output,
-all its desktop pkgsets, and the shared guest toolkit. `desktop-tree` is an
+all its desktop pkgsets, and the [shared guest toolkit](/doc/mkosi/toolkit.md).
+`desktop-tree` is an
 OS tree, not a deployed disk. A is made from that tree with the seedctl GPT
 layout, first-install pair writer, and retained read-only receive. G2 is an
 incremental transport source, not a standalone second mkosi build.
@@ -58,7 +59,10 @@ keys are baked. The later in-machine desktop provisioning playbook chain
 (including source builds such as Umbriel and Vicinae) did not run; it isn't
 part of the mkosi tree profile. The pinned toolkit lane supplies the standard
 public `mise` binary and private Node path, but extracts verified Node directly
-rather than asking mise to resolve and fetch it. On mkosi 27.1 the image wrapper
+rather than asking mise to resolve and fetch it. The signed archive records
+the upstream packager's UID; the install stage verifies the runtime binary
+against the same archive and makes that subtree root-owned before taking
+either snapshot. On mkosi 27.1 the image wrapper
 also schedules the default `oci` dependency; it is an unused sibling output,
 not a source for A or G2.
 

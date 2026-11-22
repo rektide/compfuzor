@@ -24,6 +24,12 @@ printf '7794643cf4560de2a7e3b069e8ca8511ad2a568d652ea285f0fe051f79bc9e99  %s\n' 
 test -f "$root/usr/lib/modules/$k1/modules.dep"
 test -d "$root/var/lib/dpkg"
 test -z "$(btrfs subvolume list -o "$root")"
+# The pinned render commit pre-dates --no-same-owner on the verified Node
+# tar extraction. Match root-owned install metadata before either snapshot.
+runtime=$root/opt/compfuzor-toolkit/mise/installs/node/24.22.3
+test -f "$runtime/bin/node"
+cmp -- "$runtime/bin/node" "$node"
+chown -hR 0:0 -- "$runtime"
 mkdir -- "$w/sender" "$w/bundle-g1" "$w/bundle-g2" "$w/evidence"
 g1=$w/sender/g1-ro
 g2=$w/sender/g2-ro
@@ -62,7 +68,7 @@ install -m 0644 -- "$root/boot$linux" "$w/bundle-g1/debian/$k1/linux"
 btrfs subvolume snapshot -r "$root" "$g1"
 btrfs subvolume snapshot "$root" "$g2"
 install -m 0644 -- "$g2deb" "$g2/var/tmp/g2.deb"
-env DEBIAN_FRONTEND=noninteractive INITRD=No chroot "$g2" dpkg --install /var/tmp/g2.deb
+unshare --net env TMPDIR=/tmp DEBIAN_FRONTEND=noninteractive INITRD=No chroot "$g2" dpkg --install /var/tmp/g2.deb
 rm -- "$g2/var/tmp/g2.deb"
 install -m 0644 -- "$g2/boot/vmlinuz-$k2" "$w/bundle-g2/debian/$k2/linux"
 
@@ -101,9 +107,9 @@ const [repo, root, bundle, entry] = process.argv.slice(2);
 const {inspectBundle, manifest} = await import(pathToFileURL(`${repo}/files/seedctl/boot.ts`));
 console.log(JSON.stringify(manifest(await inspectBundle(root, bundle, entry, 'amd64')), null, 2));
 JS
-    for part in "$bundle/debian/$kernel/"*.initrd "$bundle/debian/$kernel/"*.cpio*; do
-        [[ -f $part ]] || continue
-        lsinitramfs "$part" > "$w/evidence/$gen.${part##*/}.contents.txt"
+    for input in "${initrds[@]}"; do
+        part=${input##*/}
+        lsinitramfs "$bundle/debian/$kernel/$part" > "$w/evidence/$gen.$part.contents.txt"
     done
     awk -v k="/modules/$kernel/" 'index($0,k) && /\/btrfs\.ko([.].*)?$/{fs=1} index($0,k) && /\/nvme\.ko([.].*)?$/{disk=1} END{exit !(fs && disk)}' \
         "$w/evidence/$gen.kernel-modules.initrd.contents.txt"
@@ -140,16 +146,18 @@ cleanup() {
 trap cleanup EXIT
 mnt() { mkdir -- "$3"; mount -o "$1" -- "$2" "$3"; mounts+=("$3"); }
 attach() {
-    [[ -f $1 && ! -L $1 && $(stat -c %h "$1") == 1 ]]
-    loop=$(losetup --find --show --nooverlap "$2" "$1")
-    loops+=("$loop"); images+=("$1")
+    local image=$1
+    shift
+    [[ -f $image && ! -L $image && $(stat -c %h "$image") == 1 ]]
+    loop=$(losetup --find --show --nooverlap "$@" "$image")
+    loops+=("$loop"); images+=("$image")
     udevadm settle
 }
 set -o noclobber
 : > "$w/receive.raw"
 truncate -s 24G "$w/receive.raw"
 mkfs.btrfs --nodiscard -q "$w/receive.raw"
-attach "$w/receive.raw" --read-write
+attach "$w/receive.raw"
 receive=$w/receive-top
 mnt subvolid=5,compress=zstd:3,noatime "$loop" "$receive"
 mkdir -- "$receive/replication"

@@ -88,7 +88,7 @@ build)
             ;;
         *) exit 2 ;;
     esac
-    export PATH="$w/host-node/bin:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$w/tmp"
+    export PATH="$w/host-node/bin:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$w/tmp" LC_ALL=C
     export REPART_DIR="$w/host-repart" MKOSI_DATE=20261122
     exec unshare --mount --propagation private "$w/src/mkosi-git/bin/image.sh" desktop-tree \
         --mirror=https://snapshot.debian.org --snapshot="$snapshot" --workspace-directory="$w/build-workspace" \
