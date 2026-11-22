@@ -1,0 +1,61 @@
+---
+type: Report
+title: Clean seedctl A-to-B and same-machine OVMF qualification
+description: Guest and offline selector evidence for derivatives of clean-build run NJWsWp.
+resource: /tests/integration/seedctl-clean-qualification.gpt62sol.md
+status: draft
+generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
+sources:
+  - resource: 'opencode://ses_dfa710edbffeVfs38NZ9hMvn3v'
+    title: Clean-build handoff, guest proof runs and offline update evidence
+  - resource: /tests/integration/seedctl-guest-proof.md
+    title: Saved-plan and independent boot harness and its artifact format
+  - resource: /doc/mkosi/seedctl-update.md
+    title: One-command cold-copy rehearsal and proof-backed selector policy
+---
+
+# Clean seedctl guest qualification
+
+This downstream run uses the clean-build handoff
+`.test-agent/seed-clean-build/run.NJWsWp/handoff.json`. Its build source is
+`fbcbeca07e12ac78f93ae370c2728e23e288c4a8`; the declared 32 GiB golden A SHA-256
+is `b0ff0cb947d6512c083598e5150f7bda14a02fb4bef8a81b3815dd531677456d`.
+The update input is the handoff's G2 RO sender with its G1 RO sibling as
+incremental parent, and the handoff's unmodified G2 ESP bundle. The A/B VMs
+use different stable NVMe serials (`CLEAN-NJWSWP-A`, `CLEAN-NJWSWP-B`), new
+OVMF variables per boot, no NIC, and the normal ESP pin. This host has no
+`/dev/kvm`; all VMs used QEMU TCG. No older fixture is evidence for this run.
+
+Private artifacts are in `.test-agent/seedctl-guest-proof/clean.NJWsWp.g0nmK0/`
+in the checkout. `handoff-copy.json` is the build handoff; `offline.sh` and
+`downstream.sh` are the run-local replay commands. The golden A was reflinked
+before testing. A blank sparse B, and only derivatives of these images, were
+writable. The updater consumes both original RO sender roots without writing
+them. The harness keeps logs in private directories; do not publish images,
+machine identifiers, or raw guest logs.
+
+## Observed preflight boundaries
+
+- The first clean run never started a VM: QEMU could not open a copy of a
+  mode-0400 input read-write. The harness now makes only its destination copy
+  mode 0600. `install.stdout` names this failed run.
+- The next clean run booted A through EFI, reached the volatile root probe,
+  and cleanly powered off after a false inventory rejection. The guest's
+  swap used `/dev/zram0`, which `lsblk` reports as type `disk`. The harness
+  now ignores only kernel zram devices, not undeclared non-zram disks or
+  loops. `install-retry.stdout` names this failed run; the channel is
+  `FAIL disk-inventory`, not a boot qualification.
+- Unprivileged libguestfs preflight failed with the host's active 7.1 kernel:
+  its module metadata was not readable by the unprivileged account. The
+  available 6.17 Liquorix kernel's compressed modules also failed to load
+  in supermin's minimal initrd. A private copy of the 6.17 modules, decompressed
+  and indexed with `depmod -b`, passed a separate blank-disk
+  `guestfish` read/write/shutdown with `SUPERMIN_KERNEL`,
+  `SUPERMIN_KERNEL_VERSION`, and `SUPERMIN_MODULES` pointing to it. See
+  `appliance-check/plain.stdout`. This only qualifies the appliance setup,
+  not the update bridge. No host packages or module files were changed.
+
+## Scope
+
+This is an amd64 OVMF disk-pair proof, not a physical boot, Secure Boot,
+desktop workload, storage power-cut or bit-reproducibility test.
