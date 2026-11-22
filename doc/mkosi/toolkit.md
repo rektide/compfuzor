@@ -6,6 +6,10 @@ resource: /doc/mkosi/toolkit.md
 status: draft
 modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-20}
 sources:
+  - resource: 'opencode://ses_dfa80fa4cffe1L6IEG1cdOyK6R'
+    title: Read-only diagnosis of an attached two-LUN USB device and comparison of disk-binding paths
+  - resource: 'opencode://ses_e0beb1e55ffeJ20lDaEciOpJeK'
+    title: Clean-build walkthrough and operator guidance on ambiguous USB aliases
   - resource: 'opencode://ses_e04e5e096ffebvxZCZN2WfrSeK'
     title: Paired first-install selector and recovery, saved stops, and B-alone OVMF rehearsal
   - resource: 'opencode://ses_e0511467effecChHYPyVag8ntc'
@@ -137,6 +141,18 @@ views. It does not send the running writable `/`. If the source receipt, EFI
 evidence, running/default pair, parent or ESP is missing or ambiguous, use the
 explicit mounted lane. A different chassis disk, copied image, changed bytes,
 wrong target, active use or occupied destination is not accepted.
+
+**USB sticks that expose two disks:** If `status --disk` reports “weak or
+ambiguous hardware identity”, inspect both whole disks with `lsblk -S` and
+resolve the exact `/dev/disk/by-id/` link with `readlink -e`. One observed
+stick exposed a 59.6 GiB data disk and a 32 MiB companion under the same
+model and serial; the shared ATA alias resolved to the small companion.
+The current [disk matcher](/files/seedctl/disk.ts) refuses a saved plan for
+this device. Separate USB LUN suffixes distinguish the two current handles,
+but do not satisfy its reattachment check. Supplying mounts to `status` does
+not cure the ambiguity. An unsaved explicit plan checks mounts and GPT by a
+different path: its success is not evidence of durable disk identity or a
+reason to bypass the saved-plan refusal.
 
 With the explicit mounts and `args` from the next section:
 
