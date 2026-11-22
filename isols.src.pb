@@ -13,7 +13,6 @@
     BINS:
       - name: install-isols-aliases.sh
         phase: main
-        scope: [system]
         content: |
           for view in tree explain watch; do
               dest="$GLOBAL_BINS_DIR/isols-$view"
