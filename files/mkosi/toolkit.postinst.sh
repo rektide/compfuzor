@@ -11,12 +11,33 @@ esac
 
 # Same mise release installation as the console tier. Keep mise public for
 # subsequent desktop provisioning; Node and its mise state are toolkit-private.
-url="$(curl -fsSL --noproxy '*' -o /dev/null -w '%{url_effective}' https://github.com/jdx/mise/releases/latest)"
-ver="${url##*/tag/}"; ver="${ver#v}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-curl -fsSL --noproxy '*' "https://github.com/jdx/mise/releases/download/v${ver}/mise-v${ver}-linux-${mise_arch}.tar.gz" \
-    | tar -xz -C "$tmp"
+ver=${MKOSI_TOOLKIT_MISE_VERSION:-}
+node_version="COMPFUZOR_TOOLKIT_NODE_VERSION"
+node_dir=
+if [ -n "${MKOSI_TOOLKIT_MISE_VERSION:-}${MKOSI_TOOLKIT_MISE_SHA256:-}${MKOSI_TOOLKIT_NODE_SHA256:-}" ]; then
+    # A pinned build must never silently fall back to `latest` or a major.
+    : "${MKOSI_TOOLKIT_MISE_VERSION:?}" "${MKOSI_TOOLKIT_MISE_SHA256:?}" "${MKOSI_TOOLKIT_NODE_SHA256:?}"
+    for version in "$ver" "$node_version"; do
+        printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+    done
+    curl -fsSL --noproxy '*' -o "$tmp/mise.tar.gz" \
+        "https://github.com/jdx/mise/releases/download/v${ver}/mise-v${ver}-linux-${mise_arch}.tar.gz"
+    printf '%s  %s\n' "$MKOSI_TOOLKIT_MISE_SHA256" "$tmp/mise.tar.gz" | sha256sum -c -
+    tar -xzf "$tmp/mise.tar.gz" -C "$tmp"
+    curl -fsSL --noproxy '*' -o "$tmp/node.tar.xz" \
+        "https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-${mise_arch}.tar.xz"
+    printf '%s  %s\n' "$MKOSI_TOOLKIT_NODE_SHA256" "$tmp/node.tar.xz" | sha256sum -c -
+    node_dir="/opt/compfuzor-toolkit/mise/installs/node/$node_version"
+    install -d "$BUILDROOT$node_dir"
+    tar -xJf "$tmp/node.tar.xz" --no-same-owner --strip-components=1 -C "$BUILDROOT$node_dir"
+else
+    url="$(curl -fsSL --noproxy '*' -o /dev/null -w '%{url_effective}' https://github.com/jdx/mise/releases/latest)"
+    ver="${url##*/tag/}"; ver="${ver#v}"
+    curl -fsSL --noproxy '*' "https://github.com/jdx/mise/releases/download/v${ver}/mise-v${ver}-linux-${mise_arch}.tar.gz" \
+        | tar -xz -C "$tmp"
+fi
 install -D -m 0755 "$tmp/mise/bin/mise" "${BUILDROOT:?}/usr/local/bin/mise"
 install -D -m 0644 "$tmp/mise/man/man1/mise.1" "$BUILDROOT/usr/local/share/man/man1/mise.1"
 
@@ -33,9 +54,10 @@ toolkit_mise() {
         /usr/local/bin/mise --no-config --no-env --no-hooks --yes \
         --cd /opt/compfuzor-toolkit "$@"
 }
-node_version="COMPFUZOR_TOOLKIT_NODE_VERSION"
-toolkit_mise install "node@$node_version"
-node_dir="$(toolkit_mise where "node@$node_version")"
+if [ -z "$node_dir" ]; then
+    toolkit_mise install "node@$node_version"
+    node_dir="$(toolkit_mise where "node@$node_version")"
+fi
 case "$node_dir" in
     /opt/compfuzor-toolkit/mise/installs/node/*) ;;
     *) echo "toolkit: unexpected Node install path: $node_dir" >&2; exit 1 ;;
