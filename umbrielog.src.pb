@@ -18,6 +18,12 @@
     SRC: "{{ GIT_DIR }}"
     UMBRIEL_RS_REV: 30fb116e1ed9c8337e1dbf78f1fe58991d9262c3
     KUBELESS_REV: 88d1ff016245a9f2ccaeaa9e6f50f71b95d33926
+    # USERMODE selects the existing SRCS_DIR root (normally ~/src).
+    UMBRIEL_RS_REPO: "{{ SRCS_DIR }}/umbriel-rs"
+    KUBELESS_REPO: "{{ SRCS_DIR }}/kubeless"
+    _umbrielog_siblings:
+      - {name: umbriel-rs, repo: "{{ UMBRIEL_RS_REPO }}", revision: "{{ UMBRIEL_RS_REV }}"}
+      - {name: kubeless, repo: "{{ KUBELESS_REPO }}", revision: "{{ KUBELESS_REV }}"}
     UMBRIELOG_RUST_TOOLCHAIN: nightly-2026-10-14
 
     SYSTEMD_SERVICE: umbriel-activity
@@ -106,30 +112,31 @@
 
       ## Source setup
 
-      The producer's Cargo path dependencies require exact sibling revisions.
-      The public remotes checked did not supply both pins. Set these variables
-      in `~/.ansible/private/umbrielog.yml` (mode 0600), using Git URLs or absolute
-      paths to repositories that can supply the commits:
+      By default the producer's dependencies are fetched from `umbriel-rs`
+      and `kubeless` under Compfuzor's user `SRCS_DIR` (normally `~/src`).
+      A non-colocated jj workspace needs `jj` on PATH so the playbook can
+      find its Git store. Only the pinned Git commits are built; uncommitted
+      working-copy changes are not used. The required Umbriel Rust pin is
+      `{{ UMBRIEL_RS_REV }}`; the Kubeless pin is `{{ KUBELESS_REV }}`.
+
+      No private profile is needed for that layout. For other locations, use
+      `UMBRIEL_RS_REPO` and/or `KUBELESS_REPO` in an optional private profile
+      (see `AGENTS.md`). Each accepts an absolute local path, including a Git
+      store, or a Git URL that can supply the pin. The public remotes checked
+      did not supply both pins.
 
       ```yaml
       UMBRIEL_RS_REPO: /path/to/umbriel-rs
       KUBELESS_REPO: /path/to/kubeless.git
       ```
 
-      The Umbriel Rust pin is `{{ UMBRIEL_RS_REV }}`; the Kubeless pin is
-      `{{ KUBELESS_REV }}`. For a non-colocated jj checkout, use the Git backend
-      path printed by `jj git root` from that checkout. The inputs are Git
-      object sources only: development files and working-copy changes are not
-      built. Point another host at mirrors that contain the same commits.
-
       ## Install as the desktop user
 
-      From the Compfuzor checkout (see `AGENTS.md` for private profiles):
+      From the Compfuzor checkout:
 
       ```sh
-      ln -s "$HOME/.ansible/private/umbrielog.yml" private/umbrielog.yml
       rustup toolchain install {{ UMBRIELOG_RUST_TOOLCHAIN }}
-      ansible-playbook -i 'localhost,' -c local umbrielog.src.pb -e @private/umbrielog.yml
+      ansible-playbook -i 'localhost,' -c local umbrielog.src.pb
       "$HOME/src/umbrielog-git/bin/install-user.sh"
       ```
 
@@ -156,33 +163,48 @@
       The journal can contain application IDs and window titles; review your
       journal access and retention before enabling the producer.
 
-  pre_tasks:
-    - name: Require Git sources for the exact Cargo sibling commits
-      ansible.builtin.assert:
-        that:
-          - (UMBRIEL_RS_REPO | default('') | trim | length) > 0
-          - (KUBELESS_REPO | default('') | trim | length) > 0
-        fail_msg: >-
-          Set UMBRIEL_RS_REPO and KUBELESS_REPO to Git repositories containing
-          {{ UMBRIEL_RS_REV }} and {{ KUBELESS_REV }}, respectively. A local Git
-          path (including the backend path from jj git root) or a mirror URL works.
-      when: REPO_BYPASS is deffalsy and GIT_BYPASS is deffalsy
-
   tasks:
     - import_tasks: tasks/compfuzor.includes
+
+    - name: Resolve local pinned Cargo sources (including non-colocated jj stores)
+      ansible.builtin.shell: |
+        case "$CF_SOURCE" in
+          /*)
+            if git -C "$CF_SOURCE" cat-file -e "$CF_PIN^{commit}" 2>/dev/null; then
+              printf '%s\n' "$CF_SOURCE"
+            elif [ -d "$CF_SOURCE/.jj" ] &&
+                 store=$(jj --ignore-working-copy -R "$CF_SOURCE" git root) &&
+                 git --git-dir="$store" cat-file -e "$CF_PIN^{commit}"; then
+              printf '%s\n' "$store"
+            else
+              printf >&2 'umbrielog: %s cannot supply %s; check the repo path, the pin, and (for jj workspaces) that jj is on PATH\n' "$CF_SOURCE" "$CF_PIN"
+              exit 1
+            fi
+            ;;
+          '') printf >&2 'umbrielog: empty Git source for %s\n' "$CF_PIN"; exit 1 ;;
+          *) printf '%s\n' "$CF_SOURCE" ;; # URL: let Git fetch the pinned commit.
+        esac
+      environment:
+        CF_SOURCE: "{{ item.repo }}"
+        CF_PIN: "{{ item.revision }}"
+      loop: "{{ _umbrielog_siblings }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: _umbrielog_resolved_sources
+      changed_when: false
+      check_mode: false
+      when: REPO_BYPASS is deffalsy and GIT_BYPASS is deffalsy
 
     # REPOS derives destination names from URL basenames. These two need
     # fixed sibling names even when sourced from a Git backend named .git.
     - name: Check out pinned Cargo siblings into the deployment
       ansible.builtin.git:
-        repo: "{{ item.repo }}"
-        dest: "{{ DIR }}/source/{{ item.name }}"
-        version: "{{ item.revision }}"
-        refspec: "+{{ item.revision }}:refs/compfuzor/pin"
+        repo: "{{ item.stdout }}"
+        dest: "{{ DIR }}/source/{{ item.item.name }}"
+        version: "{{ item.item.revision }}"
+        refspec: "+{{ item.item.revision }}:refs/compfuzor/pin"
         update: "{{ GIT_UPDATE | default(true) | bool }}"
-      loop:
-        - {name: umbriel-rs, repo: "{{ UMBRIEL_RS_REPO }}", revision: "{{ UMBRIEL_RS_REV }}"}
-        - {name: kubeless, repo: "{{ KUBELESS_REPO }}", revision: "{{ KUBELESS_REV }}"}
+      loop: "{{ _umbrielog_resolved_sources.results }}"
       loop_control:
-        label: "{{ item.name }} @ {{ item.revision }}"
+        label: "{{ item.item.name }} @ {{ item.item.revision }}"
       when: REPO_BYPASS is deffalsy and GIT_BYPASS is deffalsy

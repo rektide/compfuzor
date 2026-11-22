@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
+from urllib.parse import unquote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,11 +23,12 @@ def run(*args, env=None, check=True):
 
 
 def fixture_repo(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
     run("git", "init", "-q", "-b", "main", path)
     (path / "marker").write_text("pinned\n")
     run("git", "-C", path, "add", "marker")
     run("git", "-C", path, "-c", "user.name=Test", "-c", "user.email=test@invalid",
-        "commit", "-qm", "Pin")
+        "commit", "-qm", f"Pin {path.name}")
     pin = run("git", "-C", path, "rev-parse", "HEAD").stdout.strip()
     (path / "marker").write_text("uncommitted developer work\n")
     return pin
@@ -46,22 +48,25 @@ def exercise(scratch):
     home = scratch / "home"
     home.mkdir()
     env = dict(os.environ, HOME=str(home), ANSIBLE_NOCOLOR="1")
+    # With a disposable HOME, host mise shims can lose their trust state.
+    env["PATH"] = f"/usr/local/bin:/usr/bin:{env['PATH']}"
     for key in ("DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
                 "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
         env.pop(key, None)
 
-    sources = {name: scratch / (name + "-input") for name in ("umbrielog", "umbriel-rs", "kubeless")}
+    projects = home / "src"
+    sources = {"umbrielog": scratch / "umbrielog-input", "umbriel-rs": projects / "umbriel-rs",
+               "kubeless": scratch / "kubeless-git-backend"}
     pins = {name: fixture_repo(path) for name, path in sources.items()}
+    # Real non-colocated jj workspace backed by a different Git directory.
+    run("jj", "git", "init", "--git-repo", sources["kubeless"], projects / "kubeless", env=env)
     flags = ["ansible-playbook", "-i", "localhost,", "-c", "local", "umbrielog.src.pb",
              "-e", "ansible_python_interpreter=/usr/bin/python3", "-e", f"HOMEDIR={home}"]
-    missing = run(*flags, env=env, check=False)
-    assert missing.returncode and "Set UMBRIEL_RS_REPO and KUBELESS_REPO" in missing.stdout
 
     profile = scratch / "profile.json"
     profile.write_text(json.dumps({
         "REPO": str(sources["umbrielog"]), "GIT_VERSION": pins["umbrielog"],
-        "UMBRIEL_RS_REPO": str(sources["umbriel-rs"]), "UMBRIEL_RS_REV": pins["umbriel-rs"],
-        "KUBELESS_REPO": str(sources["kubeless"] / ".git"), "KUBELESS_REV": pins["kubeless"],
+        "UMBRIEL_RS_REV": pins["umbriel-rs"], "KUBELESS_REV": pins["kubeless"],
     }))
     flags += ["-e", f"@{profile}"]
     run(*flags, env=env)
@@ -72,6 +77,11 @@ def exercise(scratch):
         checkout = root / "source" / name
         assert run("git", "-C", checkout, "rev-parse", "HEAD").stdout.strip() == pin
         assert (checkout / "marker").read_text() == "pinned\n"
+    backend = run("git", "-C", root / "source/kubeless", "remote", "get-url", "origin")
+    origin = backend.stdout.strip()
+    if origin.startswith("file://"):
+        origin = unquote(urlsplit(origin).path)
+    assert Path(origin).resolve() == (sources["kubeless"] / ".git").resolve()
 
     unit = root / "etc" / UNIT
     rendered = unit.read_text().splitlines()
