@@ -3,7 +3,7 @@ type: Report
 title: Clean seedctl A-to-B and same-machine OVMF qualification
 description: Guest and offline selector evidence for derivatives of clean-build run NJWsWp.
 resource: /tests/integration/seedctl-clean-qualification.gpt62sol.md
-status: draft
+status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 sources:
   - resource: 'opencode://ses_dfa710edbffeVfs38NZ9hMvn3v'
@@ -34,7 +34,7 @@ writable. The updater consumes both original RO sender roots without writing
 them. The harness keeps logs in private directories; do not publish images,
 machine identifiers, or raw guest logs.
 
-## Clean run checkpoints
+## Clean run checkpoints: install and first boot passed; update blocked
 
 `golden-A-check.log` verifies SHA-256 for both the build's golden A and the
 read-only input reflink. `install-clean.stdout` names
@@ -61,6 +61,64 @@ instead of replaying the 7.1 GB receive. The A VM took about 35 minutes
 under TCG. `install-tcg-deadline.log` records a bounded safety extension of
 the host wait while the transfer was in flight; QEMU actually shut down
 within the original 40-minute limit.
+
+`g1.stdout` names `clean-build-probe-4zxsq8kp/`. Its real B-alone G1
+verdict (`verdict.json`) used fresh firmware variables and a different NVMe
+serial from A. The actual root ID **257**, root UUID
+`97bc0d3f-8772-6645-9e4e-bf23c0ba89a9`, slot
+`root/desktop/amd64/20261122-qualification-g1`, kernel
+`7.3.4+deb14-amd64`, and actual EFI entry
+`debian-7.3.4+deb14-amd64.conf` matched the A selection. A and B had distinct
+initialized machine IDs, GPT IDs, filesystem IDs, root slot IDs by UUID,
+and ESP partition IDs. B's independent PASS followed a recheck of both
+normal selectors and was followed by QMP-confirmed guest shutdown.
+
+The direct `update receive` from the original clean G2/G1 roots refused
+before writing the target: the original sender's G1 creation/send
+transaction was `1312960`, but the B receive from A retained that G1's
+stream UUID with A's local send transaction `15`. Both coordinates are
+required to identify a Btrfs incremental parent. Neither changing B's
+metadata nor relaxing the transaction check would verify this delta. The
+run used a separate derivative of the actual A that installed B as a
+relay. It receives the original clean G2 incrementally from the original
+G1 on A's matching parent, then sends on to B with that same A-local G1
+parent. The first relay-to-B send also refused without sending a stream:
+Linux rejected the send ioctl on a read-only loop mount (`EROFS`). The
+relay is therefore mounted writable on its disposable backing file, while
+both source **subvolumes** remain read-only. No selector changes or
+transport acceptance were inferred from either refused B attempt.
+
+The corrected relay passed both native incremental sends. See
+`offline-relay.fgcDfq/replayed-g2.json` and
+`offline-prepare.X4f69L/received.json`. B accepted **119,564,131 bytes**,
+recorded the clean G2 stream UUID `953915d9-5e2f-a34b-91e7-4dbdb9c396be`,
+and advanced the independent RO tip to `replication/g2-ro`. Its next
+command, `update prepare`, refused during device-policy preflight:
+
+```text
+seedctl: same-machine-v1: /etc/wpa_supplicant: network layout not supported
+```
+
+Both clean sender roots contain only three `wpasupplicant` package-owned
+helper scripts there (`action_wpa.sh`, `functions.sh`, `ifupdown.sh`). All
+three match the dpkg-recorded conffile checksums in both roots. The policy
+nevertheless refuses any nonempty `/etc/wpa_supplicant`, before creating a
+candidate. A separate cold, read-only `after-refusal.json` confirms root
+default 257, unchanged G1 ESP pin, a checked matching pair, no pending
+switch, no candidates, and the newer independent RO tip. There is no
+prepared image for `update rehearse`, no bridge receipt, no G2 selection or
+normal G2 boot, and no rollback boot or cross-slot continuity verdict.
+The G1 probe confirmed initialized identity; offline evidence lists modes
+for existing machine ID, D-Bus alias, hosts, locale, and SSH host keys,
+without publishing their values. Neither network policy nor the projected
+roots were edited to force a pass.
+
+**Next action:** agree whether to support verified vendor helpers (while
+still rejecting unknown/modified supplicant files), or build a clean test
+profile whose package choices satisfy the existing policy. The host and
+the installed guest's `bridge-probe` both use that policy; a host-only
+relaxation would not qualify the guest. Review the real desktop network
+configuration before generalizing either choice.
 
 ## Observed preflight boundaries
 
