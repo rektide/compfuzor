@@ -47,6 +47,21 @@ for target GPT `d7e36023-b47b-4f77-bc11-dd7abccabfe0`. Its send UUID
 build handoff; the plan selects `root/desktop/amd64/20261122-qualification-g1`
 and `debian-7.3.4+deb14-amd64.conf`. That plan alone is not boot evidence.
 
+The A guest then sent **7,136,162,879 bytes** (plain Btrfs protocol 2).
+`a-install-received.json`, `a-install-ready.json` and
+`a-install-selected.json` agree on the plan and attempt
+`c511689b-4ce5-4318-ae48-e3fd2368525b`, and each reports mount teardown.
+The guest emitted its run-specific PASS and QMP recorded a guest poweroff.
+The host checker initially refused at the **post-A, pre-B** comparison:
+`current.entry` is the `loader/entries/...` path, while firmware reports
+the basename, which is represented by `current.pin`. The checker now
+validates both fields separately. Verified the retained A receipts with
+the corrected comparison, then used `probe` on the exact provisioned B
+instead of replaying the 7.1 GB receive. The A VM took about 35 minutes
+under TCG. `install-tcg-deadline.log` records a bounded safety extension of
+the host wait while the transfer was in flight; QEMU actually shut down
+within the original 40-minute limit.
+
 ## Observed preflight boundaries
 
 - The first clean run never started a VM: QEMU could not open a copy of a
