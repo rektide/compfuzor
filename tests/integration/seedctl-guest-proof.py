@@ -171,14 +171,15 @@ def first_install(records, args):
                 result['attempt'] == last['attempt'] and result['received'] == last['received'],
                 f'A: {boundary} diverged from the saved plan/attempt/receive or left mounts')
     pair = last['current']
-    require(pair['slot'] == intent['slot'] and pair['entry'] == pair['pin'] == intent['boot']['id'] and pair['kernel'] == live['kernel'],
+    require(pair['slot'] == intent['slot'] and pair['entry'] == intent['boot']['entry']['path'] and
+            pair['pin'] == intent['boot']['id'] and pair['kernel'] == live['kernel'],
             'A: selection differs from reviewed slot/entry/kernel')
     return plan_id, last['attempt'], pair_tuple(pair, gpt, 'first')
 
 
 def pair_tuple(pair, gpt, selection):
     return {'diskGpt': gpt, 'rootId': pair['rootId'], 'rootUuid': pair['slotUuid'], 'slot': pair['slot'],
-            'kernel': pair['kernel'], 'entry': pair['entry'], 'selection': selection}
+            'kernel': pair['kernel'], 'entry': pair['pin'], 'selection': selection}
 
 
 def verify_boot(records, expected, serial):
@@ -191,7 +192,8 @@ def verify_boot(records, expected, serial):
     checked = status['checked']['selected']
     require(checked and checked['selectorsMatch'] is True, f'B: selected pair readback failed: {status["notes"]}')
     pair = checked['pair']
-    require(live['serial'] == serial and live['diskGpt'] == status['disk']['identity']['gpt'] and pair['pin'] == live['entry'],
+    require(live['serial'] == serial and live['diskGpt'] == status['disk']['identity']['gpt'] and pair['pin'] == live['entry'] and
+            pair['entry'] == f'loader/entries/{live["entry"]}',
             'B: wrong disk or EFI boot entry differs from normal pin')
     observed = pair_tuple(pair, live['diskGpt'], selection)
     for key, value in observed.items():

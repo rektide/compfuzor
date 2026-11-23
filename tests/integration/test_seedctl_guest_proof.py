@@ -32,3 +32,19 @@ def test_verdict_saves_exact_named_records(tmp_path):
     channel.write_text(FRAME + 'DATA live {"rootId":257}\n' + FRAME + 'PASS\n')
     assert PROOF.read_channel(channel, 'new-run', 'b-g2') == {'live': {'rootId': 257}}
     assert (tmp_path / 'b-g2-live.json').is_file()
+
+
+def test_boot_compares_firmware_entry_id_not_the_esp_path():
+    entry = 'debian-test.conf'
+    pair = dict(rootId=257, slotUuid='slot-id', slot='root/guest/amd64/g1', kernel='test', pin=entry,
+                entry=f'loader/entries/{entry}')
+    expected = dict(diskGpt='disk-gpt', rootId=257, rootUuid='slot-id', slot=pair['slot'], kernel='test',
+                    entry=entry, selection='first')
+    live = dict(expected, serial='DISK-B', machineIdSha256='machine-hash', fsUuid='fs-id', espPartUuid='esp-id')
+    status = {'evidence': {'pair': dict(pending=None, switching=None, active=None, current={'firstPair': True})},
+              'checked': {'selected': dict(selectorsMatch=True, pair=pair)}, 'notes': [],
+              'disk': {'identity': {'gpt': 'disk-gpt'}}}
+    assert PROOF.verify_boot({'live': live, 'status': status}, expected, 'DISK-B')['entry'] == entry
+    live['entry'] = pair['entry']
+    with pytest.raises(PROOF.ProofError, match='entry differs'):
+        PROOF.verify_boot({'live': live, 'status': status}, expected, 'DISK-B')
