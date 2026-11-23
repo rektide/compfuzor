@@ -160,6 +160,40 @@ qualify the full unmodified desktop profile. `vendor-proof-v4/sender-delta.log`
 records only those three symlinks to `/dev/null`, the same toolkit file
 change, and the two parent directory timestamps.
 
+The unchanged one-command `seedctl update rehearse` then **passed** on the
+V4 private cold prepared copy. `vendor-proof-v4/rehearsal/bridge-9IZbgR/`
+contains the real `bridge.json` and `selectors.json` for candidate
+`cea506a1-fd2c-4d96-b683-b76281983f7e`. The clone booted root ID **259**
+(UUID `58f3efeb-8e81-794b-a78a-8519a9f1eae1`) with the actual G1 kernel
+`7.3.4+deb14-amd64` and EFI entry `debian-7.3.4+deb14-amd64.conf`. The
+guest reported `deviceConfig: matched`; QMP confirmed guest shutdown.
+Before and after the rehearsal, the private input still had G1 root default
+257 and the same G1 pin. The clone was set to root 259 with a byte-identical
+ESP before boot. No diagnostic wrapper or injected test policy was used for
+the passing bridge receipt.
+
+`update select` used that receipt with `--policy ovmf-rehearsed-v1` on the
+untouched prepared B derivative. `offline-select.3CIZL7/forward.json`
+records `selected`/`forward`; the subsequent B-alone boot used fresh OVMF
+vars and the normal pin. Rollback used a reflink of the exact image that
+had just booted G2, not the preboot image. Both independent guest proofs
+checked the EFI-selected entry, root ID/UUID, kernel, the selected pair's
+closure, and privately compared both slots' device profile:
+
+| Independent B boot | Slot | Root ID | Kernel | Actual EFI entry | Private comparison |
+| --- | --- | ---: | --- | --- | --- |
+| `clean-derivative-probe-hedattij` (G2) | `root/desktop/amd64/20261123-vendor-helpers-v4` | 259 | `6.12.107+deb13-amd64` | `debian-6.12.107+deb13-amd64.conf` | `next` matched `old` |
+| `clean-derivative-probe-fdqtvc8u` (rolled-back G1) | `root/desktop/amd64/20261122-qualification-g1` | 257 | `7.3.4+deb14-amd64` | `debian-7.3.4+deb14-amd64.conf` | `old` matched `next` |
+
+Both probes matched the original B's machine identity, GPT, root
+filesystem and EFI partition. The comparison checked supported device
+configuration, aliases, host keys, modes and absence without publishing
+their values. In the rollback guest it loaded the tested policy from the
+read-only view of the received G2 slot; G1's own toolkit was not changed.
+`offline-rollback.qdiOia/after.json` shows the G1 selectors checked and
+committed, no pending switch, and the newer independent RO tip still at
+`replication/g2-vendor-helpers-v4-ro`. Both guests powered off cleanly.
+
 For consumption, rebuild from the pinned inputs with the fix or render a
 fresh, separately identified candidate before `prepare`, as this test did.
 A host-only upgrade is insufficient: the candidate's installed guest kit
