@@ -34,12 +34,12 @@ function sameHardware(a: Medium, b: Medium) {
   return a.kind === 'hardware' && b.kind === 'hardware' &&
     ((a.wwn !== null && a.wwn === b.wwn) || (a.serial !== null && a.serial === b.serial && a.model === b.model))
 }
-function linuxDev(n: bigint): string {
+export function linuxDev(n: bigint): string {
   return `${((n >> 8n) & 4095n) | ((n >> 32n) & ~4095n)}:${(n & 255n) | ((n >> 12n) & ~255n)}`
 }
 type Loop = { name: string; 'back-file': string; 'back-ino': number | string; 'back-maj:min': string;
   offset: number; sizelimit: number; autoclear: boolean; 'maj:min': string }
-async function loopMedium(b: Block): Promise<{ medium: Medium; backingPath: string }> {
+export async function loopMedium(b: Block): Promise<{ medium: Medium; backingPath: string }> {
   // Parse BACK-INO from raw text, not JSON numbers that could round a u64.
   const cols = 'MAJ:MIN,BACK-MAJ:MIN,BACK-INO,OFFSET,SIZELIMIT,AUTOCLEAR,BACK-FILE'
   const lines = (await command('losetup', ['--list', '--noheadings', '--raw', '--output', cols])).split('\n')

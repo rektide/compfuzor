@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { chmod, mkdtemp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { guestPoweroff, guestReceipt, rehearseBridge } from '../../files/seedctl/bridge-rehearse.ts'
+import { openBridgeSource } from '../../files/seedctl/bridge-source.ts'
 import { bridgeBinding, bridgeReceipt, bridgeVerdict, readyDigest, storedUpdateReady, updateReady, verifyBridgeReceipt } from '../../files/seedctl/pair.ts'
 
 const ID = '00000000-0000-4000-8000-000000000001'
@@ -28,6 +29,32 @@ const json = JSON.stringify(guest, null, 2)
 test('private channel accepts the run-specific guest verdict separately from the host proof', () => {
   assert.deepEqual(guestReceipt(frame(json), run, ready), guest)
   assert.deepEqual(guestReceipt(frame(json).replace(/\n/g, '\r\n'), run, ready), guest)
+})
+
+test('requires one source and rejects raw scratch with a block disk', { skip: !process.getuid?.() }, async () => {
+  const opts = { workDir: '/nonexistent', confirm: ID, candidate: ID, timeout: '1' }
+  await assert.rejects(rehearseBridge(opts), /exactly one/)
+  await assert.rejects(rehearseBridge({ ...opts, image: 'file', disk: '/dev/null' }), /exactly one/)
+  await assert.rejects(rehearseBridge({ ...opts, image: 'file', scratchFormat: 'invalid' }), /scratch-format must be/)
+  await assert.rejects(rehearseBridge({ ...opts, disk: '/dev/null', scratchFormat: 'raw' }), /only supported with --image/)
+})
+
+test('backing path stays on the opened inode when the user path is replaced', { skip: !process.getuid?.() }, async () => {
+  const root = resolve('.test-agent/seed-bridge-tool')
+  await mkdir(root, { mode: 0o700, recursive: true })
+  const wd = await mkdtemp(join(root, 'source-test-'))
+  const image = join(wd, 'image.raw')
+  try {
+    await writeFile(image, Buffer.alloc(512, 1), { mode: 0o600 })
+    const source = await openBridgeSource({ image, confirm: ID, uid: process.getuid!(), wd,
+      signal: new AbortController().signal, run: async () => '' })
+    try {
+      await rename(image, join(wd, 'old.raw'))
+      await writeFile(image, Buffer.alloc(512, 2), { mode: 0o600 })
+      assert.equal((await readFile(source.pinned))[0], 1)
+      await assert.rejects(source.stable(), /source image changed/)
+    } finally { await source.close() }
+  } finally { await rm(wd, { recursive: true }) }
 })
 
 test('refuses missing, fake, ambiguous, stale and mismatched bridge evidence', () => {

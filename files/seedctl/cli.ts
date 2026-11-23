@@ -59,7 +59,8 @@ const hostArch = (): Arch => (process.arch === 'x64' ? 'amd64' : process.arch) a
 const updateHelp = `Usage (outputs JSON):
   seedctl update receive  HANDLES --source RO-SNAPSHOT --parent SENDER-RO-PARENT
   seedctl update prepare  HANDLES --boot BUNDLE --entry FILE.conf --slot YYYYMMDD[-TAG]
-  seedctl update rehearse --image COLD.raw --confirm GPT-DISK-UUID --candidate ID --work-dir PRIVATE [--timeout SECONDS]
+  seedctl update rehearse (--image COLD.raw | --disk OFFLINE-RO-DEVICE) --confirm GPT-DISK-UUID --candidate ID
+                          --work-dir PRIVATE [--scratch-format qcow2|raw] [--timeout SECONDS]
   seedctl update bridge-probe --top RO-TOP --esp RO-ESP --candidate ID --run NAME
   seedctl update select   HANDLES --candidate ID --proof BRIDGE.json --policy ovmf-rehearsed-v2
   seedctl update rollback HANDLES
@@ -67,7 +68,7 @@ const updateHelp = `Usage (outputs JSON):
 HANDLES: --disk DEVICE --top RW-ID5 --esp RW-ESP --confirm GPT-DISK-UUID
 Use offline mounts (noatime recommended), retain both endpoints and the independent
 RO tip. No formatting, mounting, first-boot reset, reclamation or firmware writes.
-Rehearse accepts only a trusted, cold private raw file, never a block device.
+Rehearse uses a disposable qcow2 overlay by default. Raw scratch is --image only.
 bridge-probe is the rehearsal's guest-only verdict, not a selectable proof. See doc/mkosi/seedctl-update.md.
 After an interrupted switch use status and explicit recover finish|restore.`
 
@@ -77,11 +78,11 @@ async function updateCommand(args: string[]): Promise<void> {
   const probe = verb === 'bridge-probe'
   const rehearse = verb === 'rehearse'
   const extras: Record<string, string[]> = { receive: ['source', 'parent'], prepare: ['boot', 'entry', 'slot'],
-    rehearse: ['image', 'confirm', 'candidate', 'work-dir'], 'bridge-probe': ['candidate', 'run'], select: ['candidate', 'proof', 'policy'], rollback: [] }
+    rehearse: ['confirm', 'candidate', 'work-dir'], 'bridge-probe': ['candidate', 'run'], select: ['candidate', 'proof', 'policy'], rollback: [] }
   if (!Object.hasOwn(extras, verb)) throw new Error(updateHelp)
   const keys = rehearse ? extras[verb] : ['top', 'esp', ...(probe ? [] : ['disk', 'confirm']), ...extras[verb]]
   const { values, tokens } = parseArgs({ args: rest, tokens: true, options: {
-    ...Object.fromEntries(keys.map(k => [k, pathArg])), ...(rehearse ? { timeout: pathArg } : {}), json: jsonArg, help: helpArg,
+    ...Object.fromEntries(keys.map(k => [k, pathArg])), ...(rehearse ? { timeout: pathArg, image: pathArg, disk: pathArg, 'scratch-format': pathArg } : {}), json: jsonArg, help: helpArg,
   } })
   if (values.help) return console.log(updateHelp)
   uniqueOptions(tokens)
@@ -90,7 +91,8 @@ async function updateCommand(args: string[]): Promise<void> {
   keys.forEach(get)
   if (rehearse) {
     const { rehearseBridge } = await import('./bridge-rehearse.ts')
-    return console.log(JSON.stringify(await rehearseBridge({ image: get('image'), confirm: get('confirm'), candidate: get('candidate'),
+    const optional = (key: string) => v[key] === undefined ? undefined : get(key)
+    return console.log(JSON.stringify(await rehearseBridge({ image: optional('image'), disk: optional('disk'), scratchFormat: optional('scratch-format'), confirm: get('confirm'), candidate: get('candidate'),
       workDir: get('work-dir'), timeout: typeof v.timeout === 'string' ? get('timeout') : '600' }), null, 2))
   }
   const { receiveUpdate, prepareUpdate, selectUpdate, rollbackUpdate, probeBridge } = await import('./update.ts')
