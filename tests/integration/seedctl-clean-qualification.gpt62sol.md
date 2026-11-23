@@ -145,6 +145,20 @@ is a read-only `rsync -aHAXnic` comparison. The original G2 ESP bundle,
 kernel/initrds, clean sender snapshots, and G1 boot evidence were unchanged.
 The V3 receive bound the real clean relay G1 parent; `prepare` accepted it
 as candidate `d2d472b4-cfa0-436e-995d-8d38868927dc` without changing selectors.
+The stock one-command rehearsal refused at the guest `probe` stage. A
+second diagnostic trial only routed the same volatile probe's stderr to a
+private serial log; it booted the expected candidate root and confirmed the
+specific refusal was `bridge boot-sensitive root inputs drifted`. No proof
+was taken from either trial. The clean desktop starts services that write
+under `/etc`: Samba's `smbd` pre-start regenerates the AppArmor share
+snippet, and TuneD writes its selected-profile and modprobe files. V4 is a
+separately rendered test profile that masks `smbd.service`, `tuned.service`
+and `tuned-ppd.service` before snapshot/receive/prepare. Nothing was excluded
+from the projection to make those changes pass; the masks are in the
+projection. The V4 result does not exercise these services, and does not
+qualify the full unmodified desktop profile. `vendor-proof-v4/sender-delta.log`
+records only those three symlinks to `/dev/null`, the same toolkit file
+change, and the two parent directory timestamps.
 
 For consumption, rebuild from the pinned inputs with the fix or render a
 fresh, separately identified candidate before `prepare`, as this test did.
