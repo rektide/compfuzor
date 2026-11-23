@@ -276,6 +276,10 @@ generated-file writes present, not the preboot selected image. It passed
 in **5.360 s** (offline mounts and status included). `rollback.path` →
 `rollback.json` and `after.json` record an old pair selected, both entry
 closures kept, no pending switch and the independent RO tip unrewound.
+The cold RW generation was **83**; status before rollback read **100**.
+Two more private copies of this booted G2 also passed interrupted-rollback
+`recover restore` after the old pin flush and `recover finish` after the
+old root flush (`fault.path` → `postboot-restore.*`, `postboot-finish.*`).
 
 Separately the v2 maintenance kit could read and roll back a private
 reflink of the historical V4 booted G2 image with a v1 committed receipt
