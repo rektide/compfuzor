@@ -97,8 +97,9 @@
       - payload: `{{SRC}}/{{AGYCLI_STAGED}}` (data contract:
         `etc/get-urls.json`; `bin/get-urls.sh` re-fetches)
       - manifest: `etc/manifest.json`, the one this pass resolved
-      - install: `bin/install.sh` — sha512 against the manifest, then the
-        `antigravity` member lands as `bin/agy` (0755)
+      - install: `bin/install.sh` — the deployment's install entry point:
+        sha512 against the manifest, then the `antigravity` member lands as
+        `bin/agy` (0755)
       - on PATH: {{GLOBAL_BINS_DIR}}/agy -> {{BINS_DIR}}/agy
 
       Re-run the playbook to track the feed. Staged payloads accumulate per
