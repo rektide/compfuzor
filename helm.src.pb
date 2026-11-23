@@ -12,6 +12,7 @@
           make build
       - name: install.sh
         content: |
-          ln -sfv $(pwd)/repo/bin/helm $GLOBAL_BINS_DIR/
+          install -m 0755 "$(pwd)/repo/bin/helm" "$GLOBAL_BINS_DIR/.helm.new"
+          mv -fT "$GLOBAL_BINS_DIR/.helm.new" "$GLOBAL_BINS_DIR/helm"
   tasks:
     - import_tasks: tasks/compfuzor.includes

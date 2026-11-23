@@ -14,7 +14,7 @@
 #      + ~20 lower-level libs. Slow (30+ min first run), idempotent after.
 #   2. build.sh      (--no-deps):   rebuilds only watchman against the deps
 #      already installed under $DIR/. Fast for iteration.
-#   3. install.sh: symlinks the binary into $GLOBAL_BINS_DIR.
+#   3. install.sh: installs the binary into $GLOBAL_BINS_DIR.
 #
 # No CMAKE subsystem — getdeps runs its own cmake internally with the correct
 # -DCMAKE_PREFIX_PATH auto-wired from the installed deps.
@@ -38,7 +38,7 @@
 #    it'll be overwritten on git pull — re-apply if boost fails to build.
 - hosts: all
   vars:
-    REPO: https://github.com/facebook/watchman
+    REPO: https://github.com/meta/watchman
     BINS:
       - name: build-deps.sh
         # Manual first run (slow). getdeps skips already-installed deps on
@@ -68,7 +68,8 @@
         basedir: false
         generated: |
           [ -n "${INSTALL_BIN-}" ] || INSTALL_BIN="watchman-facebook"
-          ln -sfv "$DIR/watchman/bin/watchman" "$GLOBAL_BINS_DIR/${INSTALL_BIN}"
+          install -m 0755 "$DIR/watchman/bin/watchman" "$GLOBAL_BINS_DIR/.${INSTALL_BIN}.new"
+          mv -fT "$GLOBAL_BINS_DIR/.${INSTALL_BIN}.new" "$GLOBAL_BINS_DIR/${INSTALL_BIN}"
     # Only build tooling needed at the system level — getdeps builds all
     # fbcode deps (folly, fizz, fbthrift, etc.) and lower-level libs (openssl,
     # zlib, zstd, ...) from pinned source under $DIR/scratch/.

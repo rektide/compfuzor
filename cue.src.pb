@@ -11,6 +11,7 @@
       - name: install.sh
         generatedAt: false
         content: |
-          ln -sfv $(pwd)/repo/cue-cli ${GLOBAL_BINS_DIR}/cue
+          install -m 0755 "$(pwd)/repo/cue-cli" "${GLOBAL_BINS_DIR}/.cue.new"
+          mv -fT "${GLOBAL_BINS_DIR}/.cue.new" "${GLOBAL_BINS_DIR}/cue"
   tasks:
     - import_tasks: tasks/compfuzor.includes
