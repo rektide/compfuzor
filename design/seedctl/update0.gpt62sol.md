@@ -6,6 +6,8 @@ resource: /design/seedctl/update0.gpt62sol.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-20}
 sources:
+  - resource: 'opencode://ses_df9473b47ffeBpmjQRK58D1fUk'
+    title: Mark the milestone's projection and proof path as historical
   - resource: 'opencode://ses_e04d0feeefferFVI3mB26hQcXh'
     title: Implementation, scratch runs and checked qualification evidence
   - resource: /design/seedctl/pair-qualification0.gpt62ast.md
@@ -23,6 +25,11 @@ sources:
 The pair writer still owns `TOP/.seedctl/pair/current.json` and the only `pending.json`. The new receipt schema retains the old and new closures and the checked bridge receipt. Forward order is new root, publish staged entry, then new pin. Rollback is old pin, then old root. A saved terminal decision can only be finalized, not reversed by recovery; restoring an interrupted write is distinct from making a new rollback. Offline status shows the observed selectors independently and distinguishes current closure, previous closure, retained transport tip, and boot evidence. The pin and phase record still span two filesystems; this is a checked, recoverable sequence rather than an atomic commit.
 
 ## Reproduction
+
+This section reproduces the historical v1 milestone at its original revision.
+Current `seedctl` does not accept that receipt for forward selection. See the
+[v2 operator procedure](/doc/mkosi/seedctl-update.md#rehearse-the-bridge-then-select)
+and the [clean desktop follow-up](/tests/integration/seedctl-clean-qualification.gpt62sol.md#cold-bound-v2-derivative-without-service-masks).
 
 From the repository, with loop support, sudo, the E fixture, GNU tar, QEMU/OVMF, and the named alternate host kernel and modules installed:
 
