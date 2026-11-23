@@ -6,6 +6,13 @@
     # Upstream's binary is `jj`. The rust lane otherwise defaults RUST_BIN to
     # TYPE ("jujutsu"), a binary upstream does not build.
     RUST_BIN: jj
+    # jj bootstraps the archive runner. Keep a runnable copy outside its checkout.
+    RUST_COPY: dated
+    README: |
+      `bin/install-rust.sh` installs `jj` as a regular file in `GLOBAL_BINS_DIR`
+      and retains each distinct build beside it as `jj-<UTC timestamp>-<hash>`.
+      Run a dated executable directly for recovery, even if the build tree is gone.
+      Reruns reuse matching snapshots; removal of older builds is manual.
     ETC_FILES:
       - name: watchman.toml
         content: |

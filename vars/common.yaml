@@ -645,6 +645,46 @@ SUBSYSTEM:
             _copy="${RUST_COPY:-}"
             _all="${RUST_ALL:-}"
             case "${_copy,,}" in
+                dated)
+                    # For bootstrap/recovery tools: both the live command and
+                    # every retained build must run independently of the checkout.
+                    _cf_rust_install() (
+                        local src=$1 dest=$2 stage
+                        [[ -f "$src" && -x "$src" ]] || { echo "not an executable: $src" >&2; exit 1; }
+                        stage=$(mktemp -d -- "$(dirname -- "$dest")/.install-dated.XXXXXXXX")
+                        trap 'rm -rf -- "$stage"' EXIT
+                        install -m 0755 -- "$src" "$stage/new"
+                        _retain() {
+                            local file=$1 hash stamp saved
+                            hash=$(sha256sum < "$file")
+                            for saved in "$dest"-????????T??????Z-"${hash:0:12}"; do
+                                if [[ ! -L "$saved" && -f "$saved" && $(stat -c %a -- "$saved") == 755 ]] && cmp -s -- "$file" "$saved"; then
+                                    return 0
+                                fi
+                            done
+                            stamp=$(date -u +%Y%m%dT%H%M%SZ)
+                            saved="$dest-$stamp-${hash:0:12}"
+                            # Publish complete bytes without clobbering an existing name.
+                            install -m 0755 -- "$file" "$stage/backup"
+                            ln -T -- "$stage/backup" "$saved"
+                            rm -- "$stage/backup"
+                            printf 'retained %s\n' "$saved"
+                        }
+                        if [[ -e "$dest" ]]; then
+                            [[ -f "$dest" ]] || { echo "not a file: $dest" >&2; exit 1; }
+                            if ! cmp -s -- "$dest" "$stage/new"; then
+                                install -m 0755 -- "$dest" "$stage/previous"
+                                _retain "$stage/previous"
+                            fi
+                        fi
+                        _retain "$stage/new"
+                        if [[ ! -L "$dest" && -f "$dest" && $(stat -c %a -- "$dest") == 755 ]] && cmp -s -- "$dest" "$stage/new"; then
+                            exit 0
+                        fi
+                        mv -Tf -- "$stage/new" "$dest"
+                        printf 'installed %s\n' "$dest"
+                    )
+                    ;;
                 1|true|yes|on)
                     _cf_rust_install() {
                         # --remove-destination: a previous symlink install would

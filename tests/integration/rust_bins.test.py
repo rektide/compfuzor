@@ -139,3 +139,36 @@ def test_install_rust_accepts_truthy_copy_and_locked() -> None:
         assert (tmp / "cargo.log").read_text().splitlines() == [
             "cargo:build --release --locked",
         ]
+
+
+def test_dated_installs_survive_rebuild_and_checkout_loss() -> None:
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+        tmp = Path(directory)
+        _, installer = render_build_rust(tmp)
+        deploy = tmp / "payload"
+        src = deploy / "repo/target/release/tool"
+        src.parent.mkdir(parents=True)
+        dest = tmp / "global/tool"
+        dest.parent.mkdir()
+        env = stub_env(tmp, deploy) | {"GLOBAL_BINS_DIR": str(dest.parent), "RUST_BIN": "tool", "RUST_COPY": "dated"}
+        old = tmp / "old-build"
+        old.write_text("#!/bin/sh\necho old\n")
+        old.chmod(0o755)
+        dest.symlink_to(old)
+        src.write_text("#!/bin/sh\necho new\n")
+        src.chmod(0o700)
+
+        run(str(installer), cwd=tmp, env=env)
+        snapshots = set(dest.parent.glob("tool-????????T??????Z-*"))
+        assert len(snapshots) == 2
+        assert all(not p.is_symlink() for p in snapshots | {dest})
+        assert len({p.stat().st_ino for p in snapshots | {src, dest}}) == 4
+        run(str(installer), cwd=tmp, env=env)
+        assert set(dest.parent.glob("tool-*")) == snapshots
+        old.unlink()
+        src.unlink()
+        failure = subprocess.run([str(installer)], cwd=tmp, env=env, capture_output=True)
+        assert failure.returncode != 0
+        assert run(str(dest), cwd=tmp) == "new"
+        assert {run(str(p), cwd=tmp) for p in snapshots} == {"old", "new"}
