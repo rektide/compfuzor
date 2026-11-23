@@ -58,30 +58,37 @@ const endpoint: Schema<Endpoint> = record({ slotPath: relativePath, parentPath: 
   boot: bootManifest, pinStyle: literal('first', 'update') })
 export const firstEndpoint = (p: PairIntent): Endpoint => ({ slotPath: p.slotPath, parentPath: p.parentPath, slot: p.slot, parent: p.parent, boot: p.boot, pinStyle: 'first' })
 export const bridgePolicy = 'ovmf-rehearsed-v2' as const
+type BridgeInputs = { profile: typeof sameMachine; target: Epoch; arch: Arch; candidate: string; old: Endpoint; next: Endpoint; nextParentGeneration: string }
+export type BridgeBinding = BridgeInputs & { policy: typeof bridgePolicy }
+type LegacyBinding = BridgeInputs & { policy: 'ovmf-rehearsed-v1'; projection: string }
 const bindingFields = { profile: literal(sameMachine), target: media, arch: literal('amd64', 'arm64'),
   candidate: uuid, old: endpoint, next: endpoint, nextParentGeneration: u64 }
-export const bridgeBinding = record({ policy: literal(bridgePolicy), ...bindingFields })
-export type BridgeBinding = ReturnType<typeof bridgeBinding>
-const legacyBinding = record({ policy: literal('ovmf-rehearsed-v1'), ...bindingFields, projection: sha256 })
+export const bridgeBinding: Schema<BridgeBinding> = record({ policy: literal(bridgePolicy), ...bindingFields })
+const legacyBinding: Schema<LegacyBinding> = record({ policy: literal('ovmf-rehearsed-v1'), ...bindingFields, projection: sha256 })
+type ObservedBoot = { kernel: string; entry: string; rootId: number; slotUuid: string; deviceConfig: 'matched'; boot: 'pass' }
 const observation = { kernel: text(/^[A-Za-z0-9._+-]+$/), entry: text(/^[A-Za-z0-9._+-]+$/), rootId: integer(256), slotUuid: uuid,
   deviceConfig: literal('matched'), boot: literal('pass') }
 const runId = text(/^bridge-[a-f0-9-]{36}$/)
-export const bridgeVerdict = record({ version: literal(2), kind: literal('seed-bridge-guest'), run: runId, readySha256: sha256, checkedAt: dateText,
+export type BridgeVerdict = { version: 2; kind: 'seed-bridge-guest'; run: string; readySha256: string; checkedAt: string;
+  observed: ObservedBoot & { espPartUuid: string; rootFsUuid: string; userspace: 'multi-user.target' } }
+export const bridgeVerdict: Schema<BridgeVerdict> = record({ version: literal(2), kind: literal('seed-bridge-guest'), run: runId, readySha256: sha256, checkedAt: dateText,
   observed: record({ ...observation, espPartUuid: uuid, rootFsUuid: uuid, userspace: literal('multi-user.target') }) })
-export type BridgeVerdict = ReturnType<typeof bridgeVerdict>
-export const bridgeReceipt = record({ version: literal(2), kind: literal('seed-bridge-rehearsal'), binding: bridgeBinding,
+export type BridgeReceipt = { version: 2; kind: 'seed-bridge-rehearsal'; binding: BridgeBinding;
+  cold: { run: string; slotGeneration: string; readySha256: string }; guest: BridgeVerdict }
+export const bridgeReceipt: Schema<BridgeReceipt> = record({ version: literal(2), kind: literal('seed-bridge-rehearsal'), binding: bridgeBinding,
   cold: record({ run: runId, slotGeneration: u64, readySha256: sha256 }), guest: bridgeVerdict })
-export type BridgeReceipt = ReturnType<typeof bridgeReceipt>
 // Legacy evidence is history for already journaled pairs, never authority for a new switch.
-const legacyReceipt = record({ version: literal(1), kind: literal('seed-bridge-boot'), binding: legacyBinding,
+type LegacyReceipt = { version: 1; kind: 'seed-bridge-boot'; binding: LegacyBinding; run: string; checkedAt: string; observed: ObservedBoot }
+const legacyReceipt: Schema<LegacyReceipt> = record({ version: literal(1), kind: literal('seed-bridge-boot'), binding: legacyBinding,
   run: text(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, 100), checkedAt: dateText, observed: record(observation) })
 const version = (v: unknown) => (v as { version?: unknown } | null)?.version
-type JournalBridge = BridgeReceipt | ReturnType<typeof legacyReceipt>
+type JournalBridge = BridgeReceipt | LegacyReceipt
 const journalBridge: Schema<JournalBridge> = (v, p) => version(v) === 1 ? legacyReceipt(v, p) : bridgeReceipt(v, p)
-export const updateReady = record({ version: literal(2), kind: literal('seed-update-ready'), binding: bridgeBinding, slotGeneration: u64 })
-export type UpdateReady = ReturnType<typeof updateReady>
-const legacyReady = record({ version: literal(1), kind: literal('seed-update-ready'), binding: legacyBinding, slotGeneration: u64 })
-export const storedUpdateReady: Schema<UpdateReady | ReturnType<typeof legacyReady>> = (v, p) => version(v) === 1 ? legacyReady(v, p) : updateReady(v, p)
+export type UpdateReady = { version: 2; kind: 'seed-update-ready'; binding: BridgeBinding; slotGeneration: string }
+type LegacyReady = Omit<UpdateReady, 'version' | 'binding'> & { version: 1; binding: LegacyBinding }
+export const updateReady: Schema<UpdateReady> = record({ version: literal(2), kind: literal('seed-update-ready'), binding: bridgeBinding, slotGeneration: u64 })
+const legacyReady: Schema<LegacyReady> = record({ version: literal(1), kind: literal('seed-update-ready'), binding: legacyBinding, slotGeneration: u64 })
+export const storedUpdateReady: Schema<UpdateReady | LegacyReady> = (v, p) => version(v) === 1 ? legacyReady(v, p) : updateReady(v, p)
 export type PairCurrent = { version: 2; kind: 'seed-pair-current'; attempt: string; selected: 'old' | 'next'; bridge: JournalBridge; fallbacks: Endpoint[]; at: string; bootTest: 'not run' }
 const activeSchema: Schema<PairCurrent> = record({ version: literal(2), kind: literal('seed-pair-current'), attempt: uuid, selected: literal('old', 'next'),
   bridge: journalBridge, fallbacks: array(endpoint, 0, 6), at: dateText, bootTest: literal('not run') })
@@ -90,10 +97,10 @@ const switchSchema: Schema<SwitchIntent> = record({ version: literal(2), kind: l
   before: sha256, after: activeSchema, publishEntry: literal(true, false), slotGeneration: nullable(u64) })
 type Resolution = { version: 2; attempt: string; disposition: 'restored'; at: string }
 const resolution: Schema<Resolution> = record({ version: literal(2), attempt: uuid, disposition: literal('restored'), at: dateText })
-export const pinText = (p: Endpoint) => p.pinStyle === 'first' ? stagingNames(p.boot.id, '').pinText : `# seedctl same-machine update\ntimeout 5\ndefault ${p.boot.id}\n`
+export const pinText = (p: Endpoint): string => p.pinStyle === 'first' ? stagingNames(p.boot.id, '').pinText : `# seedctl same-machine update\ntimeout 5\ndefault ${p.boot.id}\n`
 const fileText = (path: string, value: string) => ({ path, bytes: Buffer.byteLength(value), sha256: createHash('sha256').update(value).digest('hex') })
 const outcomeDigest = (value: object) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
-export const readyDigest = (value: UpdateReady) => outcomeDigest(updateReady(value))
+export const readyDigest = (value: UpdateReady): string => outcomeDigest(updateReady(value))
 export const currentEndpoint = (p: PairCurrent): Endpoint => p.bridge.binding[p.selected]
 export const previousEndpoint = (p: PairCurrent): Endpoint => p.bridge.binding[p.selected === 'old' ? 'next' : 'old']
 
@@ -206,8 +213,7 @@ export async function inspectSwitch(top: string, esp: string, p: SwitchIntent, e
   return actual
 }
 
-function verifyBoot(obs: BridgeVerdict['observed'] | ReturnType<typeof legacyReceipt>['observed'],
-  { old, next }: JournalBridge['binding']): void {
+function verifyBoot(obs: ObservedBoot, { old, next }: BridgeInputs): void {
   if (obs.kernel !== old.boot.kernel || obs.entry !== old.boot.id || obs.rootId !== next.slot.id || obs.slotUuid !== next.slot.uuid) {
     throw new Error('guest bridge verdict does not match the required kernel, EFI entry and new root')
   }

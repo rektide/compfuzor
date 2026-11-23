@@ -7,7 +7,7 @@ import { chmod, copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, realpa
 import { join } from 'node:path'
 import { arches, types } from './devices.ts'
 import { stagingNames, type BootFile } from './boot.ts'
-import { bridgeReceipt, bridgeVerdict, pinText, readyDigest, storedUpdateReady, verifyBridgeVerdict, type PairVolume, type UpdateReady } from './pair.ts'
+import { bridgeReceipt, bridgeVerdict, pinText, readyDigest, storedUpdateReady, verifyBridgeVerdict, type BridgeVerdict, type PairVolume, type UpdateReady } from './pair.ts'
 import { sha256, uuid } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
 
@@ -71,7 +71,7 @@ function runTool(tool: string, args: string[], cwd: string, timeout: number, sig
   })
 }
 
-export function guestReceipt(channel: string, run: string, ready: UpdateReady) {
+export function guestReceipt(channel: string, run: string, ready: UpdateReady): BridgeVerdict {
   const frame = `SEEDCTL-BRIDGE ${run}`
   const data = channel.replace(/\r\n/g, '\n')
   const begin = `${frame} BEGIN\n`, end = `${frame} PASS\n`
