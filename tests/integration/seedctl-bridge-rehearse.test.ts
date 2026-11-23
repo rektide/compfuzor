@@ -3,7 +3,7 @@ import { chmod, mkdtemp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { guestPoweroff, guestReceipt, rehearseBridge } from '../../files/seedctl/bridge-rehearse.ts'
-import { bridgeBinding, bridgeReceipt, bridgeVerdict, readyDigest, updateReady, verifyBridgeReceipt } from '../../files/seedctl/pair.ts'
+import { bridgeBinding, bridgeReceipt, bridgeVerdict, readyDigest, storedUpdateReady, updateReady, verifyBridgeReceipt } from '../../files/seedctl/pair.ts'
 
 const ID = '00000000-0000-4000-8000-000000000001'
 const checksum = 'a'.repeat(64)
@@ -49,8 +49,13 @@ test('only a v2 receipt with both cold and guest evidence can authorize forward 
   const proof = bridgeReceipt({ version: 2, kind: 'seed-bridge-rehearsal', binding, cold, guest })
   assert.doesNotThrow(() => verifyBridgeReceipt(proof, ready))
   assert.throws(() => verifyBridgeReceipt(proof, { ...ready, slotGeneration: '3' }), /exact cold prepared inputs/)
+  const legacyBinding = { ...binding, policy: 'ovmf-rehearsed-v1', projection: checksum }
+  const legacyReady = { ...ready, version: 1, binding: legacyBinding }
+  assert.deepEqual(storedUpdateReady(legacyReady), legacyReady)
+  assert.throws(() => updateReady(legacyReady), /unsupported/)
+  const { espPartUuid, rootFsUuid, userspace, ...legacyObserved } = guest.observed
   for (const value of [guest, { ...proof, cold: null }, { ...proof, guest: null },
-    { version: 1, kind: 'seed-bridge-boot', binding, run, checkedAt: guest.checkedAt, observed: guest.observed }]) {
+    { version: 1, kind: 'seed-bridge-boot', binding: legacyBinding, run, checkedAt: guest.checkedAt, observed: legacyObserved }]) {
     assert.throws(() => bridgeReceipt(value), /unsupported/)
   }
 })
