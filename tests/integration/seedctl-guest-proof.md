@@ -38,7 +38,8 @@ jq . "$install/verdict.json"
 ```
 
 `--evidence` is the operator's provenance declaration, not build attestation.
-Use `--evidence fixture` for pre-existing fixtures. Blank B is laid out in A;
+Use `--evidence fixture` for pre-existing fixtures and `clean-derivative`
+for a separately versioned change to clean build inputs. Blank B is laid out in A;
 use `--prelaid` to skip layout for an already formatted *empty* seed GPT.
 Any existing B is protected by the copy. Update the resulting
 `$install/B.raw`, not the blank input; the output B includes its actual first

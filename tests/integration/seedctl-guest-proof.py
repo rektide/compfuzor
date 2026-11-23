@@ -221,7 +221,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument('--work-dir', required=True, type=Path, help='private mode-0700 output parent')
-    common.add_argument('--evidence', required=True, choices=('clean-build', 'fixture'), help='declared input provenance')
+    common.add_argument('--evidence', required=True, choices=('clean-build', 'clean-derivative', 'fixture'),
+                        help='declared input provenance')
     common.add_argument('--b', required=True, type=Path, help='cold raw B input (read-only; boot a copy)')
     common.add_argument('--b-serial', required=True, type=token(r'[A-Za-z0-9_-]{1,20}'))
     common.add_argument('--timeout', type=int, default=1200, help='per guest, in seconds')

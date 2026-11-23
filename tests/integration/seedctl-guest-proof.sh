@@ -129,10 +129,14 @@ else
     "$node" --input-type=module - "$top" "$work/status.json" >"$work/continuity.json" <<'JS'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { verifySameMachine } from '/opt/compfuzor-toolkit/seedctl/same-machine.ts'
+import { pathToFileURL } from 'node:url'
 const [top, status] = process.argv.slice(2)
 const { selected, bridge: { binding } } = JSON.parse(await readFile(status, 'utf8')).evidence.pair.active
 const other = selected === 'next' ? 'old' : 'next'
+// After rollback the running generation may have an older verifier. Use the
+// same candidate kit that issued the bridge proof, through its read-only view.
+const verifier = join(top, binding.next.slotPath, 'opt/compfuzor-toolkit/seedctl/same-machine.ts')
+const { verifySameMachine } = await import(pathToFileURL(verifier).href)
 await verifySameMachine(join(top, binding[other].slotPath), join(top, binding[selected].slotPath), true)
 console.log(JSON.stringify({ policy: binding.profile, result: 'matched', selected, comparedTo: other }))
 JS
