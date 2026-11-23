@@ -7,9 +7,8 @@
 # explicitly select shared material without changing the receiver audience.
 # Retiring .user.pb was filename consolidation, not system-first placement.
 #
-# This deployment hosts the Niri KEYBINDING_CONSUMERS profile ONLY. It
-# declares no KEYBINDING_ACTIONS/KEYBINDINGS of its own and installs no
-# bindings itself: it advertises an owned consumer description. Producers
+# This deployment hosts the Niri KEYBINDING_CONSUMERS profile and selected
+# native config fragments. It declares no bindings of its own. Producers
 # (e.g. vicinae.src.pb) select that registry identity through install-keybindings.sh
 # and accept bindings into the durable membership this profile owns.
 #
@@ -41,6 +40,8 @@
     PREFIX_DIR: "{{ ansible_env.XDG_DATA_HOME | default(ansible_env.HOME ~ '/.local/share', true) }}/compfuzor/etc"
     ETC: "{{DIR}}"
     ACTION_AUDIENCES: {default: user}
+    ETC_FILES:
+      - umbriations-popup.kdl
     # Root/membership/material paths are all invocation-time XDG defaults:
     # root config.kdl + .keybindings/ + keybindings/ under ~/.config/niri.
     # No baseline (see header); placement/registration default to link so
@@ -52,6 +53,10 @@
           default: "{{ETC}}/keybinding-niri.json"
         contexts:
           user: {scope: user, root: config, subpath: niri}
+        native_sources:
+          - id: umbriations-popup-window-rule
+            path: "{{ETC}}/umbriations-popup.kdl"
+            placement: {strategy: link, path: config.d/umbriations-popup.kdl}
     BINS:
       # User aggregate. The authored body performs conservative root
       # adoption/migration FIRST; the shared child runner then executes the

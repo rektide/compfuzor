@@ -82,6 +82,7 @@
       # bound as the consumer profile's template_file, so a MISSING live
       # root is seeded from this exact shape by the runtime as well.
       - config.toml
+      - umbriations-popup.toml
       # Optional keybind fragments, one small file per concern (the root
       # template's optional.files lists them; opt in/out there):
       # niri home-row workspace cluster -> built-in umbriel actions.
@@ -128,6 +129,10 @@
         template_file: "{{ETC}}/config.toml"
         registration: link
         placement: link
+        native_sources:
+          - id: umbriations-popup-window-rule
+            path: "{{ETC}}/umbriations-popup.toml"
+            placement: {strategy: link, path: config.d/umbriations-popup.toml}
     # Consumer-owned late patch layer: the Umbriel chord policy for the
     # producer-owned vicinae clipboard binding. patch: true keeps it dormant
     # (whenPresent) while the vicinae producer is absent or disabled; it

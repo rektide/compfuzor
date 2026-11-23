@@ -1,0 +1,5 @@
+// Only the Win+A popup opens floating; the ordinary viewer keeps its defaults.
+window-rule {
+    match app-id=r#"^org\.rektide\.Umbriations\.Popup$"#
+    open-floating true
+}
