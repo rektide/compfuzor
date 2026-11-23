@@ -219,8 +219,10 @@ the old EFI entry and kernel on the new root, and its receipt authorized
 selection on the untouched prepared B. B booted G2 alone (ID 259, kernel
 `6.12.107+deb13-amd64`) under its normal pin with all three stock services
 running. Rollback from that booted disk accepted the ordinary generated
-files written by Samba and TuneD. The older V4 run with three service masks
-is retained as historical v1 evidence; those masks are not a v2 requirement.
+files written by Samba and TuneD, and B booted G1 alone again (ID 257,
+kernel `7.3.4+deb14-amd64`). Both normal boots preserved machine identity
+and declared device configuration. The older V4 run with three service
+masks is retained as historical v1 evidence; those masks are not a v2 requirement.
 See the [operator procedure](/doc/mkosi/seedctl-update.md#rehearse-the-bridge-then-select).
 
 The [downstream guest run](/tests/integration/seedctl-clean-qualification.gpt62sol.md) booted a copy of A, installed B from one saved plan, and booted B alone. Keep A's retained G1 if it will continue distributing updates. When A sends its received G1 to B, the stream UUID is preserved, but B sees **A's send transaction**, not the original builder's. Consequently B rejected a direct G1→G2 delta from the builder. The verified route was builder → A (or its cold copy) → B, with each sender using its own matching G1 parent. Both source subvolumes stayed read-only; the relay used a writable filesystem mount so Linux could start the send. This allowed B to receive G2 without changing its selected G1 slot.

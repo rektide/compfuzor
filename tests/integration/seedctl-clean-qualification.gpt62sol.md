@@ -281,6 +281,19 @@ Two more private copies of this booted G2 also passed interrupted-rollback
 `recover restore` after the old pin flush and `recover finish` after the
 old root flush (`fault.path` → `postboot-restore.*`, `postboot-finish.*`).
 
+The rolled-back image then booted B alone under fresh OVMF variables in
+**356.540 s**. `clean-derivative-probe-r478rxic/verdict.json` records the
+actual G1 kernel `7.3.4+deb14-amd64`, EFI entry
+`debian-7.3.4+deb14-amd64.conf`, and root ID 257 / UUID
+`97bc0d3f-8772-6645-9e4e-bf23c0ba89a9`, with the same disk, ESP, root
+filesystem and machine identity as the initial B-alone boot. The declared
+device comparison matched in the opposite direction (old matched next) and
+QMP confirmed guest poweroff. The volatile verifier read the v2 journal
+with the checked G2 toolkit through a read-only view; the old G1 kit was
+not replaced. The real bridge probe also refused this normal G1 boot: the
+old kernel and EFI entry were right for the bridge, but the actual root
+was the old slot. It emitted no bridge verdict.
+
 Separately the v2 maintenance kit could read and roll back a private
 reflink of the historical V4 booted G2 image with a v1 committed receipt
 (`legacy.path` → `rollback.json`, `after.json`). This is journal
