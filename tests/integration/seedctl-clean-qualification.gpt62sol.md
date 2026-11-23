@@ -34,7 +34,7 @@ writable. The updater consumes both original RO sender roots without writing
 them. The harness keeps logs in private directories; do not publish images,
 machine identifiers, or raw guest logs.
 
-## Clean run checkpoints: install and first boot passed; update blocked
+## Original clean run: install and first boot passed; update refused
 
 `golden-A-check.log` verifies SHA-256 for both the build's golden A and the
 read-only input reflink. `install-clean.stdout` names
@@ -113,12 +113,44 @@ for existing machine ID, D-Bus alias, hosts, locale, and SSH host keys,
 without publishing their values. Neither network policy nor the projected
 roots were edited to force a pass.
 
-**Next action:** agree whether to support verified vendor helpers (while
-still rejecting unknown/modified supplicant files), or build a clean test
-profile whose package choices satisfy the existing policy. The host and
-the installed guest's `bridge-probe` both use that policy; a host-only
-relaxation would not qualify the guest. Review the real desktop network
-configuration before generalizing either choice.
+## Versioned clean derivative: narrower device-policy checks
+
+The host and candidate use the revised policy from `f2dc336e`. It checks the
+actual archive payload, not the mutable dpkg conffile database: the clean
+build's locked `wpasupplicant` `2:2.11-7` amd64 `.deb` matched SHA-256
+`9047c31efebe502440b7f3ed7099efc7a34061aca03ef3f500ad958261d5c5c4`.
+The three helper paths, trusted SHA-256 values, and exact modes are pinned.
+Each root is checked independently. The code neither executes nor copies
+these helpers; it still refuses extra paths, links, changed bytes, metadata
+changes, and Wi-Fi configuration.
+
+Two intermediate received derivatives were refused before candidate staging.
+V1 exposed only an empty `root:root` `0700` `var/lib/iwd/hotspot` in the
+observed no-NIC G1, not a profile. The supported exception checks the private
+parent and empty child without copying either. V2 exposed OpenSSH's actual
+`ssh_host_mldsa44_ed25519_key` pair; the policy now preserves only this exact
+additional pair name under the existing byte, ownership, permissions and
+complete-pair checks. The updater still refuses iwd profiles and unknown SSH
+host key layouts. The private `vendor-proof-v1/` and `vendor-proof-v2/`
+logs preserve those two results.
+
+V3 is **not an unmodified clean build**: it was rendered as
+`g2-vendor-helpers-v3-ro` before prepare, on a private A relay derived from the
+clean G2 receive. The only changed regular file was
+`opt/compfuzor-toolkit/seedctl/same-machine.ts`, SHA-256
+`23729aab86cea5faf923839b8fcbf8631c4255f4bf020fc20433a7e8d782d4f1`
+→ `ab430f0a5e14c8ee9fd5ab7ac6ccdf69ea708496658c6036f27a1751908c07b3`;
+its containing directory timestamp changed. `vendor-proof-v3/sender-delta.log`
+is a read-only `rsync -aHAXnic` comparison. The original G2 ESP bundle,
+kernel/initrds, clean sender snapshots, and G1 boot evidence were unchanged.
+The V3 receive bound the real clean relay G1 parent; `prepare` accepted it
+as candidate `d2d472b4-cfa0-436e-995d-8d38868927dc` without changing selectors.
+
+For consumption, rebuild from the pinned inputs with the fix or render a
+fresh, separately identified candidate before `prepare`, as this test did.
+A host-only upgrade is insufficient: the candidate's installed guest kit
+runs `bridge-probe`. Do not edit a prepared projection or reuse its old
+proof after changing the candidate.
 
 ## Observed preflight boundaries
 
