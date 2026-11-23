@@ -6,6 +6,8 @@ resource: /doc/mkosi/seedctl-update.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-20}
 sources:
+  - resource: 'opencode://ses_dfa710edbffeVfs38NZ9hMvn3v'
+    title: Locked Debian vendor-helper evidence and clean derivative qualification
   - resource: 'opencode://ses_dfa813a0fffeSbeEapk5PwNA6f'
     title: Host cold-copy rehearsal with a volatile guest probe and private receipt channel
   - resource: 'opencode://ses_e04d0feeefferFVI3mB26hQcXh'
@@ -85,9 +87,34 @@ The pair owner lives in `TOP/.seedctl/pair/`; transport lives separately in `TOP
 | Input | Policy |
 | --- | --- |
 | `/etc/machine-id`, `/var/lib/dbus/machine-id` | A nonzero initialized ID is mandatory. Preserve the ID exactly; preserve optional matching D-Bus file or a supported absolute/relative machine-ID alias. No first-boot marker. |
-| SSH host keys; `/var/lib/systemd/credential.secret` | Preserve optional standard RSA/ECDSA/Ed25519/DSA host-key pairs and optional credential secret. Reject half-pairs. Private leaves must be owner-only; the updater copies bytes privately with restrictive temporary permissions, then preserves the validated final mode. It never logs key contents or makes a content fingerprint of these leaves in receipts. |
+| SSH host keys; `/var/lib/systemd/credential.secret` | Preserve optional RSA/ECDSA/Ed25519/DSA and ML-DSA-44/Ed25519 (`ssh_host_mldsa44_ed25519_key`) host-key pairs and optional credential secret. Reject half-pairs and unknown host-key names. Private leaves must be owner-only; the updater copies bytes privately with restrictive temporary permissions, then preserves the validated final mode. It never logs key contents or makes a content fingerprint of these leaves in receipts. |
 | Hostname, hosts, locale | Preserve optional `/etc/hostname`, `/etc/hosts`, `/etc/locale.conf`, and `/etc/default/locale` (also accepts the Debian alias to `/etc/locale.conf`). |
-| Network | Preserve ordinary `/etc/network/interfaces`, simple `interfaces.d` leaves, top-level systemd-networkd `.network`/`.netdev`/`.link` and NetworkManager `.nmconnection` profiles (owner-only). No includes outside the declared files, custom keys, Wi-Fi state stores, drop-ins, netplan or arbitrary config trees. Audit the image and machine for layouts outside this allowlist; known unsupported active directories are refused. |
+| Network | Preserve ordinary `/etc/network/interfaces`, simple `interfaces.d` leaves, top-level systemd-networkd `.network`/`.netdev`/`.link` and NetworkManager `.nmconnection` profiles (owner-only). No includes outside the declared files, custom keys, separate Wi-Fi state stores, drop-ins, netplan or arbitrary config trees. `/var/lib/iwd/hotspot` may be an empty, local, root-owned `0700` placeholder within a `root:root` `0700` iwd directory; profiles in either are refused. The exact Debian supplicant helpers described below are image-owned. Neither the helpers nor the empty iwd scaffolding are copied. |
 | Other | Optional missing leaves remain missing; they do not inherit image defaults on the new slot. Paths must be local `root:root` regular single-link files with safe modes, or the two specified aliases. No arbitrary symlink following, ACL/xattr transfer for device files, or inherited runtime entropy/journal migration. Incoming images with a random seed or populated persistent journals are refused. Regenerate the seed `fstab` from the reviewed disk and ensure the Btrfs healer mask. Arbitrary account state, secrets in other paths and application data need their own management. |
 
 The keep set covers paired RW slots, their RO origins, entry and payload closures, dependent candidates, known fallbacks, control files and the independent RO tip. The sender's common snapshot path/UUID is reported in the tip. Unknown objects are **not** a delete list. New ESP files are disjoint or exact hash matches; no entry collision or canonical loader replacement is accepted. Budget counts already occupied bytes (including old/new/fallback files as present), missing files rounded to FAT clusters, temporary pin/entry needs and directory slack; actual staging still checks space and readback. There is no automatic reclamation. If the candidate does not fit, leave the rollback in place and provision more headroom or review retention separately; do not remove the only rollback. Retention history is bounded to six named fallback endpoints in addition to current and previous.
+
+### Debian supplicant helpers and toolkit revisions
+
+In each root independently, `/etc/wpa_supplicant` may be absent, empty,
+or contain precisely `action_wpa.sh`, `functions.sh`, and `ifupdown.sh`.
+The directory must be ordinary local `root:root` mode `0755`. The three
+files must be local, single-link `root:root` regular files with the exact
+package modes (`0755`, `0644`, `0755`) and SHA-256 values pinned in
+[`same-machine.ts`](/files/seedctl/same-machine.ts). The approved payload
+is from [Debian snapshot `20261121T000000Z`, `wpasupplicant` `2:2.11-7` amd64](https://snapshot.debian.org/archive/debian/20261121T000000Z/pool/main/w/wpa/wpasupplicant_2.11-7_amd64.deb),
+locked `.deb` SHA-256 `9047c31efebe502440b7f3ed7099efc7a34061aca03ef3f500ad958261d5c5c4`.
+Verify the whole `.deb` against the trusted dependency lock before deriving
+per-file hashes with `dpkg-deb --fsys-tarfile` and `tar -xOf`; do not derive
+accepted checksums from a machine's installed files or conffile database.
+The updater neither executes nor copies these helpers. Changed bytes, extra
+files (including supplicant configuration and credentials), unsafe modes,
+links, and unreviewed package revisions still refuse.
+
+Refresh the maintenance-host toolkit **and** put the revised toolkit into
+the incoming OS **before** `update prepare`; the candidate's own toolkit
+runs `bridge-probe`. Rebuild from the pinned inputs or render the fix into
+a separately named incoming generation, record its delta, then snapshot
+and receive that new version. Do not patch the prepared projection or
+rewrite a ready record: a changed projection requires fresh preparation
+and proof. Keep pre-existing golden inputs and prior evidence intact.

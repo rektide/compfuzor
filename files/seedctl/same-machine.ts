@@ -14,12 +14,22 @@ const alias = 'var/lib/dbus/machine-id'
 const locale = ['etc/locale.conf', 'etc/default/locale']
 const fixed = ['etc/machine-id', 'etc/hostname', 'etc/hosts', ...locale, 'etc/network/interfaces', 'var/lib/systemd/credential.secret', alias]
 const sets = [
-  ['etc/ssh', /^ssh_host_(?:rsa|ecdsa|ed25519|dsa)_key(?:\.pub)?$/],
+  ['etc/ssh', /^ssh_host_(?:rsa|ecdsa|ed25519|dsa|mldsa44_ed25519)_key(?:\.pub)?$/],
   ['etc/systemd/network', /^[\w.-]+\.(?:network|netdev|link)$/],
   ['etc/network/interfaces.d', /^[\w-]+$/],
   ['etc/NetworkManager/system-connections', /^[\w.-]+\.nmconnection$/],
 ] as const
-const disallowedNetwork = ['etc/netplan', 'etc/wpa_supplicant', 'var/lib/iwd', 'etc/NetworkManager/conf.d', 'etc/systemd/networkd.conf.d']
+const disallowedNetwork = ['etc/netplan', 'etc/NetworkManager/conf.d', 'etc/systemd/networkd.conf.d']
+const wpaDir = 'etc/wpa_supplicant'
+const iwdDir = 'var/lib/iwd', iwdHotspot = `${iwdDir}/hotspot`
+// Debian snapshot 20261121T000000Z; wpasupplicant 2:2.11-7 amd64.
+// Locked .deb SHA-256: 9047c31efebe502440b7f3ed7099efc7a34061aca03ef3f500ad958261d5c5c4.
+// Derived from the package payload, never a root's mutable conffile database.
+const wpaHelpers = {
+  'action_wpa.sh': [0o755, 'fdfb11ca5fb9231397d25275c5c2d1c3a9b0e091bd103d33946ecf4672b3e85b'],
+  'functions.sh': [0o644, '5e1009c23a7a49a28421dc4623f3c42f46e223648e9dcbb9e6206fdd7a69eda8'],
+  'ifupdown.sh': [0o755, '9d493c00b36cf074070ac84890390dea850b99108856c25a7e945b46c19664b7'],
+} as const
 type Leaf = null | { link: string } | { bytes: Buffer; mode: number }
 
 const privateFile = (p: string) => p.endsWith('/credential.secret') || /ssh_host_.*_key$/.test(p) || p.endsWith('.nmconnection')
@@ -29,7 +39,7 @@ async function tree<T>(root: string, write: boolean, use: (api: {
   names: (rel: string) => Promise<string[]>; get: (rel: string) => Promise<Leaf>; set: (rel: string, leaf: Leaf) => Promise<void>;
 }) => Promise<T>, allowLiveReadOnlyAlias = false): Promise<T> {
   return withOfflineRoot(root, write, true, async t => {
-    const inDir = async <V>(rel: string, create: boolean, run: (p: string) => Promise<V>): Promise<V | null> => {
+    const inDir = async <V>(rel: string, create: boolean, run: (p: string, mode: bigint) => Promise<V>): Promise<V | null> => {
       const parts = rel === '.' ? [] : rel.split('/')
       const path = join(root, ...parts)
       await t.check()
@@ -44,12 +54,12 @@ async function tree<T>(root: string, write: boolean, use: (api: {
         // The incoming journal root can be a distribution-created setgid
         // systemd-journal directory. We only list it and never copy from it.
         if (st.uid !== 0n || (st.gid !== 0n && rel !== 'var/log/journal') || st.dev !== t.dev || (st.mode & 0o022n)) throw invalid(rel)
-        return await run(fdPath(fd))
+        if (rel === wpaDir && (st.mode & 0o7777n) !== 0o755n) throw invalid(rel)
+        return await run(fdPath(fd), st.mode & 0o7777n)
       } finally { await fd.close() }
     }
-    const names = async (rel: string) => (await inDir(rel, false, p => readdir(p)))?.sort() ?? []
-    const get = async (rel: string): Promise<Leaf> => await inDir(dirname(rel), false, async p => {
-      const path = `${p}/${rel.split('/').at(-1)}`
+    const read = async (p: string, name: string, rel: string): Promise<Leaf> => {
+      const path = `${p}/${name}`
       const st = await leafStat(path)
       if (!st) return null
       if (st.dev !== t.dev || st.uid !== 0n || st.gid !== 0n || st.nlink !== 1n) throw invalid(rel)
@@ -69,7 +79,9 @@ async function tree<T>(root: string, write: boolean, use: (api: {
         if (bytesRead !== Number(st.size) || !sameLeaf(st, await fd.stat({ bigint: true }))) throw invalid(rel, 'file changed')
         return { bytes: bytes.subarray(0, bytesRead), mode: Number(st.mode & 0o777n) }
       } finally { await fd.close() }
-    })
+    }
+    const names = async (rel: string) => (await inDir(rel, false, p => readdir(p)))?.sort() ?? []
+    const get = async (rel: string) => inDir(dirname(rel), false, p => read(p, rel.split('/').at(-1)!, rel))
     const set = async (rel: string, leaf: Leaf) => {
       if (!write) throw new Error('internal: preservation tree opened for observation')
       await inDir(dirname(rel), leaf !== null, async p => {
@@ -86,6 +98,33 @@ async function tree<T>(root: string, write: boolean, use: (api: {
         }
         await rename(tmp, path)
       })
+    }
+    await inDir(wpaDir, false, async p => {
+      const found = (await readdir(p)).sort(), expected = Object.keys(wpaHelpers).sort()
+      if (found.length === 0) return
+      if (found.length !== expected.length || found.some((name, i) => name !== expected[i])) {
+        throw invalid(wpaDir, 'expected only the complete set of supported Debian package helpers; Wi-Fi configuration is not supported')
+      }
+      for (const [name, [mode, sha256]] of Object.entries(wpaHelpers)) {
+        const rel = `${wpaDir}/${name}`, file = await read(p, name, rel)
+        if (!file || !('bytes' in file) || file.mode !== mode || createHash('sha256').update(file.bytes).digest('hex') !== sha256) {
+          throw invalid(rel, 'does not match the pinned Debian package helper bytes and mode')
+        }
+      }
+    })
+    // Debian's iwd creates an empty hotspot state directory even on a
+    // machine with no NIC. Never accept, read or migrate any actual profile.
+    const iwd = await names(iwdDir)
+    if (iwd.length) {
+      if (iwd.length !== 1 || iwd[0] !== 'hotspot') throw invalid(iwdDir, 'iwd profiles are not supported')
+      for (const rel of [iwdDir, iwdHotspot]) {
+        if (!await inDir(rel, false, async (p, mode) => {
+          if (mode !== 0o700n || (rel === iwdHotspot && (await readdir(p)).length)) {
+            throw invalid(rel, 'expected empty private iwd hotspot scaffold, not a profile')
+          }
+          return true
+        })) throw invalid(rel, 'iwd hotspot scaffold changed')
+      }
     }
     return use({ names, get, set })
   }, allowLiveReadOnlyAlias)
