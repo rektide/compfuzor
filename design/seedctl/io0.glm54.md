@@ -28,7 +28,7 @@ sources:
 
 **Every seedctl command should take one closed request document and return one versioned result document.** Today a command takes flags, prints either text or JSON in a shape of its own, and reports a refusal as a line on stderr and exit 1. The tool is safe to run by hand and awkward to run by program. This design makes the programmatic interface the primary one and the flags a shorthand for it.
 
-The operator chose the scope: the runners are agents working step by step, shell and Python harnesses, and Ansible tasks; today's printed shapes may change; and the design is to be followed by implementation of the full model, including one entrypoint that takes a request file. This document is the specification for that work. The side document on contributing [tasks](/design/seedctl/tasks0.glm54.md) and the note on [folding in target-sync](/design/seedctl/scope0.glm54.md) are companions, not prerequisites.
+The operator chose the scope: the runners are agents working step by step, shell and Python harnesses, and Ansible tasks; today's printed shapes may change; and the design is to be followed by implementation of the full model, including one entrypoint that takes a request file. This document is the specification for that work. The side document on contributing [tasks](/design/seedctl/tasks0.glm54.md) is where `next` comes from; the note on [folding in target-sync](/design/seedctl/scope0.glm54.md) is a companion.
 
 ## What stands today
 
@@ -160,6 +160,8 @@ This replaces today's split between `receiptPath` and `receiptRelativePath`, and
 
 A template is never executed implicitly. Each template is tested against its request schema, with a declared list of the fields it may leave out.
 
+`next` is not written into the commands. It is derived from **task definitions**: documents that name an ordered set of request kinds and bind each step's fields to the task's inputs or to earlier results. The [tasks side document](/design/seedctl/tasks0.glm54.md) defines them. That keeps the order of each pipeline in one place, and makes a result and the definition a script read agree by construction.
+
 ### Results
 
 - **Every result gets a closed decoder**, built from the same combinators the saved records use (`plan-schema.ts`).
@@ -219,7 +221,7 @@ Each slice is one landed stage with its own tests. None carries a time estimate.
 1. **Schema as data.** Express the combinators in `plan-schema.ts` as a small data language, so one description yields the decoder, a canonical form, a skeleton and JSON Schema. Existing record schemas are re-expressed on it without changing a byte on disk.
 2. **Envelope and exit codes.** One emitter in front of every command, the `Refusal` type with codes, `--json` honoured everywhere, text rendered from the envelope, and exit 2 for `usage`.
 3. **Result schemas.** A closed decoder per result, the shape fixes, the new fields, and round-trip tests against the receipts already recorded under `.test-agent/`.
-4. **Requests.** One request schema per command. Flags build the document, so there is one validation path and one message style. `next` templates are added and tested.
+4. **Requests.** One request schema per command. Flags build the document, so there is one validation path and one message style. `next` is derived from the first task definitions, `first-install` and `same-machine-update`, and tested.
 5. **`run`, `schema`, `request`.** The managed worker takes the same request document that `run` does.
 6. **Command table.** Help, usage and flag parsing derive from the request schemas. This is the declarative dispatcher from the [shape assessment](/design/seedctl/shape0.glm54.md#dispatcher), arrived at from the data side.
 
