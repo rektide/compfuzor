@@ -6,6 +6,8 @@ resource: /tests/integration/seedctl-clean-qualification.gpt62sol.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 sources:
+  - resource: 'opencode://ses_df9473b47ffeBpmjQRK58D1fUk'
+    title: Cold-bound v2 rehearsal on a toolkit-only derivative of the clean desktop
   - resource: 'opencode://ses_dfa710edbffeVfs38NZ9hMvn3v'
     title: Clean-build handoff, guest proof runs and offline update evidence
   - resource: /tests/integration/seedctl-guest-proof.md
@@ -199,6 +201,65 @@ fresh, separately identified candidate before `prepare`, as this test did.
 A host-only upgrade is insufficient: the candidate's installed guest kit
 runs `bridge-probe`. Do not edit a prepared projection or reuse its old
 proof after changing the candidate.
+
+## Cold-bound v2 derivative, without service masks
+
+The follow-up uses private run directory
+`.test-agent/seedctl-guest-proof/cold-v2.NJWsWp.Zb9ZCY/`. A was a reflink of
+the verified clean relay; B was a fresh reflink of the original B-alone G1
+probe, not of V3 or V4. A read-only `rsync -aHAXnic --delete` comparison
+(`render.path` → `sender-delta.log`, from rendered to original) found only
+the required toolkit updates: `cli.ts`, `pair.ts`, `same-machine.ts`,
+`update.ts`, and the host-rehearsal module and guest script added to the kit.
+Neither Samba nor TuneD was masked or reconfigured. The original clean
+G2 kernel, initrds, ESP bundle and package payloads were reused. No physical
+device or prior artifact was mounted writable.
+
+The rendered kit used the implementation checkpoint `db15c025`; the later
+`5d3bba01` annotations satisfy isolated TypeScript declarations and do not
+change the executed checks or the on-disk schema.
+
+`prepare.path` points to the receive and ready records. The real incremental
+receive transferred **119,688,498 bytes** from the matching relay G1 parent
+to `replication/g2-cold-v2-ro`. V2 prepared candidate
+`82d07452-a783-43aa-bb3f-3eb652c6905d` at root ID **259** and generation
+**83**, while leaving both original G1 selectors unchanged.
+
+The unmodified one-command rehearsal passed in **478.986 s** under TCG.
+`rehearse.json` points to `rehearsal/bridge-7f0b55e4-28ac-44e7-a6a9-0e108f50a95d/`'s
+`bridge.json` and `selectors.json`. Before the guest started, the host
+rechecked the prepared evidence and closure, put root ID 259 on the cold
+copy, and read back the same whole-ESP bytes. The original stayed at ID 257
+with the G1 pin through both reads. The v2 guest verdict matched the host's
+run and ready fingerprint, reached `multi-user.target`, and reported the
+actual entry `debian-7.3.4+deb14-amd64.conf`, kernel `7.3.4+deb14-amd64`,
+root ID 259 / UUID `d390e34c-eb3a-cf49-9d22-209e59434f50`, and the EFI
+ESP partition and Btrfs filesystem IDs from the ready target. Supported
+identity and device configuration matched privately; QMP confirmed guest
+shutdown. The rehearsal did not change the guest's stock service policy.
+
+`update select --policy ovmf-rehearsed-v2` consumed the real receipt on the
+same untouched `B-prepared.raw` supplied to rehearsal (**5.163 s**, including
+offline mounts and status readbacks). `select.path` → `forward.json` records
+`selected`/`forward`, ID 259 and the new entry. On a separate reflink of
+that image's *preselection* state, `refusals.log` records four proof
+refusals (wrong kernel, wrong EFI entry, wrong root ID, and the guest JSON
+without cold evidence). The focused framed-channel tests also reject each
+wrong observation independently. With the unedited real proof, writing a
+new ordinary `/var/lib/cold-candidate-edit` in the candidate and flushing
+made select refuse as modified after preparation. Each case read back the
+same default root, pin, entry bytes and committed journal and no pending
+intent. The refusal test did not alter the original used for selection.
+On that changed derivative even a new `rehearse` refused at the cold
+slot/generation check, before guest startup; it emitted no receipt and
+left its private work directory empty (`rehearse-refusal.stderr`).
+
+Separately the v2 maintenance kit could read and roll back a private
+reflink of the historical V4 booted G2 image with a v1 committed receipt
+(`legacy.path` → `rollback.json`, `after.json`). This is journal
+compatibility evidence, not additional stock-service boot evidence. The
+native first-install/selector-fault suite passed (`native.log`), and the
+four privileged device-policy tests passed including the locked `.deb`.
 
 ## Observed preflight boundaries
 
