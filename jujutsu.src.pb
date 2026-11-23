@@ -3,6 +3,9 @@
   vars:
     REPO: https://github.com/jj-vcs/jj
     RUST: True
+    # Upstream's binary is `jj`. The rust lane otherwise defaults RUST_BIN to
+    # TYPE ("jujutsu"), a binary upstream does not build.
+    RUST_BIN: jj
     ETC_FILES:
       - name: watchman.toml
         content: |
