@@ -61,14 +61,14 @@ const updateHelp = `Usage (outputs JSON):
   seedctl update prepare  HANDLES --boot BUNDLE --entry FILE.conf --slot YYYYMMDD[-TAG]
   seedctl update rehearse --image COLD.raw --confirm GPT-DISK-UUID --candidate ID --work-dir PRIVATE [--timeout SECONDS]
   seedctl update bridge-probe --top RO-TOP --esp RO-ESP --candidate ID --run NAME
-  seedctl update select   HANDLES --candidate ID --proof BRIDGE.json --policy ovmf-rehearsed-v1
+  seedctl update select   HANDLES --candidate ID --proof BRIDGE.json --policy ovmf-rehearsed-v2
   seedctl update rollback HANDLES
 
 HANDLES: --disk DEVICE --top RW-ID5 --esp RW-ESP --confirm GPT-DISK-UUID
 Use offline mounts (noatime recommended), retain both endpoints and the independent
 RO tip. No formatting, mounting, first-boot reset, reclamation or firmware writes.
 Rehearse accepts only a trusted, cold private raw file, never a block device.
-Only run bridge-probe inside the booted disposable copy. See doc/mkosi/seedctl-update.md.
+bridge-probe is the rehearsal's guest-only verdict, not a selectable proof. See doc/mkosi/seedctl-update.md.
 After an interrupted switch use status and explicit recover finish|restore.`
 
 async function updateCommand(args: string[]): Promise<void> {

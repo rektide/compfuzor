@@ -1,11 +1,9 @@
 /** A narrow offline device policy. No first-boot arm, and no secret material in evidence. */
-import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, open, readdir, readlink, rename, symlink, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { writeNew } from './boot.ts'
-import { commandEnv } from './devices.ts'
 import { dirFlags, directoryIdentity, fdMount, fdPath, leafStat, sameLeaf, withOfflineRoot } from './offline.ts'
 import { flush, ordinaryParents } from './slots.ts'
 
@@ -187,23 +185,4 @@ export async function preserveMachine(current: string, next: string, rebind: () 
 
 export async function preflightMachine(current: string, source: string): Promise<void> {
   await Promise.all([capture(current), capture(source, true)])
-}
-
-/** Boot-sensitive mutable projection; device values are compared privately, not hashed into the receipt. */
-export async function bridgeProjection(root: string): Promise<string> {
-  const exclude = [...fixed, 'etc/ssh/ssh_host_*', 'etc/systemd/network', 'etc/network/interfaces.d', 'etc/NetworkManager/system-connections',
-    'etc/adjtime', 'etc/resolv.conf', 'etc/.pwd.lock', 'etc/.updated', 'etc/ld.so.cache']
-  const paths = ['usr', 'boot', 'etc']
-  for (const p of ['bin', 'sbin', 'lib', 'lib64', 'lib32', 'libx32']) if (await leafStat(join(root, p))) paths.push(p)
-  // PAX metadata binds capabilities/ACLs too; exclude time fields that change
-  // merely by reading or copying. Names and archive order are deterministic.
-  const child = spawn('tar', ['--create', '--file=-', '--sort=name', '--one-file-system', '--numeric-owner', '--mtime=@0',
-    '--format=pax', '--pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime', '--acls', '--xattrs', '--xattrs-include=*',
-    ...exclude.map(p => `--exclude=${p}`), '-C', root, '--', ...paths], { env: { ...commandEnv, TAR_OPTIONS: undefined, POSIXLY_CORRECT: undefined }, stdio: ['ignore', 'pipe', 'ignore'] })
-  const exit = new Promise<number | null>((ok, fail) => { child.once('error', fail); child.once('close', ok) })
-  const hash = createHash('sha256')
-  await Promise.all([(async () => { for await (const b of child.stdout) hash.update(b) })(), exit.then(code => {
-    if (code !== 0) throw new Error('could not bind boot-sensitive root inputs (GNU tar failed)')
-  })])
-  return hash.digest('hex')
 }

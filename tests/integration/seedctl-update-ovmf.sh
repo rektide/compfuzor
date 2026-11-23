@@ -2,16 +2,24 @@
 # Only fresh local scratch images; namespaces and loops belong to each invocation.
 set -euo pipefail
 umask 077
-action=${1:?setup|g1|prepare|bridge-setup|bridge|select|g2|rollback|g1-again|delta|faults}
+action=${1:?setup|g1|prepare|bridge|select|g2|rollback|g1-again|delta|faults}
 w=$(realpath "$2")
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 node=${NODE_BIN:-node}
 case "$w" in "$repo"/.test-agent/seedctl-update/*) ;; *) echo 'Use private scratch under .test-agent/seedctl-update' >&2; exit 2 ;; esac
 image() { [ -f "$1" ] && [ ! -L "$1" ]; }
 case "$action" in
-g1|bridge|g2|g1-again)
+bridge)
+  image "$w/target.raw"
+  mkdir -m 0700 "$w/rehearsal"
+  "$node" "$repo/files/seedctl/cli.ts" update rehearse --image "$w/target.raw" \
+    --confirm "$(jq -er .binding.target.diskUuid "$w/ready-g2.json")" \
+    --candidate "$(jq -er .binding.candidate "$w/ready-g2.json")" --work-dir "$w/rehearsal" > "$w/rehearse.json"
+  cp -- "$(jq -er .receipt "$w/rehearse.json")" "$w/bridge.json"
+  exit
+  ;;
+g1|g2|g1-again)
   img=target.raw
-  [ "$action" != bridge ] || img=bridge.raw
   image "$w/$img"
   ovmf=${OVMF_DIR:-/usr/share/OVMF}
   cp "$ovmf/OVMF_VARS_4M.fd" "$w/$action-vars.fd"
@@ -24,12 +32,6 @@ g1|bridge|g2|g1-again)
   timeout 600 qemu-system-x86_64 "${args[@]}"
   grep -q "SEED4_PASS=$action" "$w/$action-serial.log"
   grep -q 'SEED4_EXIT=0' "$w/$action-serial.log"
-  if [ "$action" = bridge ]; then
-    # The first guest line can share an OVMF terminal-escape prefix.
-    sed -n '/SEED4_BRIDGE_RECEIPT_BEGIN\r\?$/,/^SEED4_BRIDGE_RECEIPT_END\r\?$/p' "$w/$action-serial.log" |
-      sed '1d;$d;s/\r$//' > "$w/bridge.json"
-    jq -e '.observed.boot == "pass"' "$w/bridge.json" >/dev/null
-  fi
   exit
   ;;
 esac
@@ -115,20 +117,11 @@ case "$action" in
     seed status "${common[@]}" --json > "$w/ready-status.json"
     # Detach original before cloning; device UUIDs are deliberately identical.
     ;;
-  bridge-setup)
-    [ ! -e "$w/bridge.raw" ]
-    cp --reflink=always "$w/target.raw" "$w/bridge.raw"
-    cp --reflink=always "$w/target.raw" "$w/forward-fixture.raw"
-    target bridge
-    before=$(sha256sum "$esp/loader/loader.conf")
-    # The only intentionally unjournaled root mutation: on the disposable copy.
-    btrfs subvolume set-default "$(jq -er .binding.next.slot.id "$w/ready-g2.json")" "$top"
-    [ "$before" = "$(sha256sum "$esp/loader/loader.conf")" ]
-    sync -f "$top"
-    ;;
   select)
+    [ ! -e "$w/forward-fixture.raw" ]
+    cp --reflink=always "$w/target.raw" "$w/forward-fixture.raw"
     target target
-    seed update select "${handles[@]}" --candidate "$(jq -er .binding.candidate "$w/ready-g2.json")" --proof "$w/bridge.json" --policy ovmf-rehearsed-v1 > "$w/forward.json"
+    seed update select "${handles[@]}" --candidate "$(jq -er .binding.candidate "$w/ready-g2.json")" --proof "$w/bridge.json" --policy ovmf-rehearsed-v2 > "$w/forward.json"
     seed status "${common[@]}" --json > "$w/forward-status.json"
     ;;
   rollback)
@@ -164,7 +157,7 @@ case "$action" in
     original=$3 direction=$4 point=$5 recovery=$6 pos=$7
     target test
     id=$(jq -er .binding.candidate "$original/ready-g2.json")
-    select=(update select "${handles[@]}" --candidate "$id" --proof "$original/bridge.json" --policy ovmf-rehearsed-v1)
+    select=(update select "${handles[@]}" --candidate "$id" --proof "$original/bridge.json" --policy ovmf-rehearsed-v2)
     rollback=(update rollback "${handles[@]}")
     args=("${select[@]}")
     [ "$direction" != rollback ] || args=("${rollback[@]}")
@@ -177,7 +170,8 @@ case "$action" in
         if [ "$point" = missing-old ]; then rm -- "$esp/$old_file"; fi
         if [ "$point" = drift ]; then
           candidate=$(jq -er .binding.next.slotPath "$original/ready-g2.json")
-          printf 'projection drift\n' > "$top/$candidate/usr/local/share/seed4-modified"
+          printf 'ordinary cold candidate write\n' > "$top/$candidate/usr/local/share/seed4-modified"
+          sync -f "$top"
           pattern='drift|modified'
         fi
         if [ "$point" = full-esp ]; then

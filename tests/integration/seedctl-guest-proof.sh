@@ -122,7 +122,25 @@ else
   # /efi can have stacked autofs and vfat mounts. status needs one exact view.
   mount --bind /efi "$esp"
   mount -o remount,bind,ro "$esp"
-  "$seed" status --disk "$b" --top "$top" --esp "$esp" --json >"$work/status.json"
+  # A G1 rollback boot can retain an older kit that cannot read the v2
+  # journal. Run the accepted update's reader from its RO view for evidence.
+  status_cmd=("$seed")
+  current=$top/.seedctl/pair/current.json
+  if [[ -f $current ]]; then
+    kit=$(
+      "$node" --input-type=module - "$current" <<'JS'
+import { readFile } from 'node:fs/promises'
+const active = JSON.parse(await readFile(process.argv[2], 'utf8'))
+if (active.version === 2 && active.bridge?.version === 2) {
+  const path = active.bridge.binding.next.slotPath
+  if (!/^root\/[A-Za-z0-9_-]+\/(amd64|arm64)\/[A-Za-z0-9._+-]+$/.test(path) || /(?:^|\/)\.{1,2}$/.test(path)) throw new Error('invalid v2 update slot')
+  console.log(path)
+}
+JS
+    )
+    if [[ -n $kit ]]; then status_cmd=("$node" "$top/$kit/opt/compfuzor-toolkit/seedctl/cli.ts"); fi
+  fi
+  "${status_cmd[@]}" status --disk "$b" --top "$top" --esp "$esp" --json >"$work/status.json"
   emit status
   if [[ $(value status evidence.pair.active) != null ]]; then
     stage=device-continuity

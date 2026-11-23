@@ -26,18 +26,18 @@ def pair(guest):
     return tuple(guest[k] for k in ["kernel", "entry", "root", "id", "uuid"])
 
 
-boots = {phase: boot(phase) for phase in ["g1", "bridge", "g2", "g1-again"]}
-g1, bridge, g2, restored = boots.values()
+boots = {phase: boot(phase) for phase in ["g1", "g2", "g1-again"]}
+g1, g2, restored = boots.values()
 assert pair(g1) == pair(restored)
-assert pair(g1)[:2] == pair(bridge)[:2]
-assert pair(g2)[2:] == pair(bridge)[2:]
 assert g1["kernel"] != g2["kernel"] and g1["id"] != g2["id"] and g1["uuid"] != g2["uuid"]
-assert all(x["deviceConfig"] == "matched privately" for x in [bridge, g2, restored])
+assert all(x["deviceConfig"] == "matched privately" for x in [g2, restored])
 proof = receipt("bridge")
-assert proof["observed"]["boot"] == "pass" and proof["observed"]["deviceConfig"] == "matched"
-assert proof["binding"] == receipt("ready-g2")["binding"]
-assert (proof["observed"]["kernel"], proof["observed"]["entry"], proof["observed"]["rootId"], proof["observed"]["slotUuid"]) == (
-    bridge["kernel"], bridge["entry"], bridge["id"], bridge["uuid"])
+ready, cold, guest = receipt("ready-g2"), proof["cold"], proof["guest"]
+obs = guest["observed"]
+assert obs["boot"] == "pass" and obs["deviceConfig"] == "matched" and obs["userspace"] == "multi-user.target"
+assert proof["binding"] == ready["binding"] and cold["slotGeneration"] == ready["slotGeneration"]
+assert cold["run"] == guest["run"] and cold["readySha256"] == guest["readySha256"]
+assert (obs["kernel"], obs["entry"], obs["rootId"], obs["slotUuid"]) == (*pair(g1)[:2], *pair(g2)[3:])
 for phase, selected, ret in [("forward", g2, g1), ("rollback", restored, g2)]:
     disk = receipt(f"{phase}-status")
     assert disk["truth"]["espState"]["pin"] == selected["entry"]
@@ -53,6 +53,6 @@ assert delta["parent"]["receivedUuid"] == delta["sender"]["streamUuid"] and delt
 assert receipt("final-status")["checked"]["selected"]["pair"]["slotUuid"] == restored["uuid"]
 faults = re.findall(r"^SEED4_FAULT_PASS=(\S+)$", (work / "faults.log").read_text(), re.M)
 assert len(set(faults)) == 11
-print(json.dumps({"boots": boots, "bridge": {"run": proof["run"], "candidate": proof["binding"]["candidate"]},
+print(json.dumps({"boots": boots, "bridge": {"run": guest["run"], "candidate": proof["binding"]["candidate"]},
                   "deliveredAfterRollback": {"bytes": delta["bytes"], "used": delta["used"]["streamUuid"],
                                              "stream": delta["sender"]["streamUuid"]}, "faults": faults}, indent=2))

@@ -6,8 +6,8 @@ import type { Stats } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { arches, types } from './devices.ts'
-import { stagingNames } from './boot.ts'
-import { bridgeReceipt, updateReady, verifyBridgeReceipt, type BridgeBinding } from './pair.ts'
+import { stagingNames, type BootFile } from './boot.ts'
+import { bridgeReceipt, bridgeVerdict, pinText, readyDigest, storedUpdateReady, verifyBridgeVerdict, type PairVolume, type UpdateReady } from './pair.ts'
 import { sha256, uuid } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
 
@@ -71,7 +71,7 @@ function runTool(tool: string, args: string[], cwd: string, timeout: number, sig
   })
 }
 
-export function guestReceipt(channel: string, run: string, binding: BridgeBinding): string {
+export function guestReceipt(channel: string, run: string, ready: UpdateReady) {
   const frame = `SEEDCTL-BRIDGE ${run}`
   const data = channel.replace(/\r\n/g, '\n')
   const begin = `${frame} BEGIN\n`, end = `${frame} PASS\n`
@@ -83,11 +83,47 @@ export function guestReceipt(channel: string, run: string, binding: BridgeBindin
   }
   const exact = data.slice(begin.length, -end.length)
   if (Buffer.byteLength(exact) > maxProof) throw new Error('oversize guest bridge receipt')
-  let proof
-  try { proof = bridgeReceipt(JSON.parse(exact)) } catch { throw new Error('invalid guest bridge receipt schema') }
-  if (proof.run !== run) throw new Error('guest receipt run mismatch')
-  verifyBridgeReceipt(proof, binding)
-  return exact
+  let guest
+  try { guest = bridgeVerdict(JSON.parse(exact)) } catch { throw new Error('invalid or unsupported guest bridge verdict') }
+  verifyBridgeVerdict(guest, ready, run)
+  return guest
+}
+
+type ColdCheck = { command: string; expected: string }
+const hash = (s: string) => createHash('sha256').update(s).digest('hex')
+const readFileChecks = (file: BootFile, root = '', path = file.path): ColdCheck[] => [
+  { command: `is-file ${root}/${path} followsymlinks:false`, expected: 'true' },
+  { command: `checksum sha256 ${root}/${path}`, expected: file.sha256 },
+]
+
+/** Recheck the reviewed closure on the cold copy without reading or exporting device secrets. */
+function coldClosure({ binding: { old, next, candidate, nextParentGeneration }, slotGeneration }: UpdateReady) {
+  const esp = [old, next].flatMap((p, i) => [
+    ...readFileChecks(p.boot.entry, '', i === 0 ? p.boot.entry.path : stagingNames(next.boot.id, candidate).entry),
+    ...p.boot.artifacts.flatMap(f => readFileChecks(f)),
+  ])
+  esp.push({ command: 'checksum sha256 /loader/entries.srel', expected: hash('type1\n') })
+  const root = [[old.slotPath, old.boot], [old.parentPath, old.boot], [next.slotPath, old.boot],
+    [next.slotPath, next.boot], [next.parentPath, next.boot]] as const
+  const deps = root.flatMap(([path, { image }]) => [
+    { command: `is-dir /${path}/${image.modules} followsymlinks:false`, expected: 'true' },
+    ...readFileChecks(image.kernel, `/${path}`), ...readFileChecks(image.loader, `/${path}`),
+  ])
+  const volumes = [ { path: old.slotPath, volume: old.slot }, { path: old.parentPath, volume: old.parent },
+    { path: next.slotPath, volume: next.slot, generation: slotGeneration },
+    { path: next.parentPath, volume: next.parent, generation: nextParentGeneration } ]
+  return { esp, deps, volumes }
+}
+
+function checkColdVolume(output: string, path: string, v: PairVolume, generation?: string) {
+  const fields = new Map(output.split('\n').map(line => {
+    const colon = line.indexOf(':')
+    return [line.slice(0, colon).trim(), line.slice(colon + 1).trim()]
+  }))
+  if (fields.get('path') !== path || fields.get('Name') !== v.name || fields.get('Subvolume ID') !== String(v.id) || fields.get('UUID') !== v.uuid ||
+      (fields.get('Parent UUID') || null) !== v.parentUuid || (fields.get('Received UUID') || null) !== v.receivedUuid ||
+      fields.get('Gen at creation') !== v.creationTransid || fields.get('Flags') !== (v.readOnly ? 'readonly' : '') ||
+      (generation && fields.get('Generation') !== generation)) throw new Error('cold clone slot, immutable parent or prepared generation differs from ready evidence')
 }
 
 export function guestPoweroff(qmp: string): boolean {
@@ -190,13 +226,12 @@ export async function rehearseBridge(o: Options): Promise<{ run: string; receipt
           ids.some((k, i) => lines[5 + i * 2]?.toLowerCase() !== (k === 'root' ? arches.amd64.root : types[k]))) throw new Error('source GPT differs from confirmed amd64 seed layout')
       if (lines[16] !== 'false') throw new Error('source pair has a pending switch')
       let ready
-      try { ready = updateReady(JSON.parse(lines.slice(17).join('\n'))) } catch { throw new Error('source has no valid ready record for candidate') }
+      try { ready = storedUpdateReady(JSON.parse(lines.slice(17).join('\n'))) } catch { throw new Error('source has no valid ready record for candidate') }
+      if (ready.version !== 2) throw new Error('legacy ready candidate; prepare and rehearse a new candidate')
       const b = ready.binding, rootDefault = Number(lines[15])
-      const expectedPin = b.old.pinStyle === 'first' ? stagingNames(b.old.boot.id, '').pinText :
-        `# seedctl same-machine update\ntimeout 5\ndefault ${b.old.boot.id}\n`
       if (b.arch !== 'amd64' || b.target.diskUuid !== confirm || b.candidate !== candidate ||
           ids.some((k, i) => b.target[k].partuuid !== lines[6 + i * 2]?.toLowerCase()) || rootDefault !== b.old.slot.id || rootDefault === b.next.slot.id ||
-          createHash('sha256').update(expectedPin).digest('hex') !== lines[14]) throw new Error('ready binding or original selectors differ')
+          hash(pinText(b.old)) !== lines[14]) throw new Error('ready binding or original selectors differ')
       return { ready, selectors: { rootDefault, pin: b.old.boot.id, pinSha256: sha256(lines[14]) }, espDigest: sha256(lines[13]) }
     }
     const before = await scan()
@@ -204,14 +239,31 @@ export async function rehearseBridge(o: Options): Promise<{ run: string; receipt
     await runTool('cp', ['--reflink=auto', '--sparse=always', '--', pinned, 'clone.raw'], scratch, 3600, signal)
     await stableImage()
     const rootId = before.ready.binding.next.slot.id, original = before.selectors
+    const closure = coldClosure(before.ready), sep = '\nSEEDCTL-COLD\n'
+    const epochChecks = ids.flatMap((id, i) => {
+      const part = before.ready.binding.target[id], device = `/dev/sda${i + 1}`
+      return [{ command: `part-get-gpt-guid /dev/sda ${i + 1}`, expected: part.partuuid },
+        { command: `vfs-uuid ${device}`, expected: part.uuid ?? '' },
+        { command: `blockdev-getsize64 ${device}`, expected: String(part.bytes) }]
+    })
+    const cold = (await fish('--ro', 'clone.raw', [
+      'part-get-disk-guid /dev/sda', ...epochChecks.map(c => c.command), 'checksum-device sha256 /dev/sda2',
+      esp, ...closure.esp.map(c => c.command), 'umount-all', top, ...closure.deps.map(c => c.command),
+      ...closure.volumes.flatMap(v => ['echo SEEDCTL-COLD', `btrfs-subvolume-show /${v.path}`]),
+      'echo SEEDCTL-COLD', `cat /.seedctl/update/${candidate}/ready.json`,
+    ])).split(sep)
+    const expected = [confirm, ...epochChecks.map(c => c.expected), before.espDigest, ...[...closure.esp, ...closure.deps].map(c => c.expected)]
+    if (cold.length !== closure.volumes.length + 2 || !sameData(cold[0].toLowerCase().split('\n'), expected)) throw new Error('cold clone disk or reviewed boot closure differs from ready evidence')
+    for (const [i, v] of closure.volumes.entries()) checkColdVolume(cold[i + 1], v.path, v.volume, v.generation)
+    if (!sameData(storedUpdateReady(JSON.parse(cold.at(-1)!)), before.ready)) throw new Error('cold clone ready record differs from original')
     const changed = (await fish('--rw', 'clone.raw', [
-      'checksum-device sha256 /dev/sda2', 'mount-vfs subvolid=5,noatime btrfs /dev/sda4 /', 'btrfs-subvolume-get-default /',
+      'mount-vfs subvolid=5,noatime btrfs /dev/sda4 /', 'btrfs-subvolume-get-default /',
       `btrfs-subvolume-set-default ${rootId} /`, 'btrfs-subvolume-get-default /', 'umount-all', 'sync', 'checksum-device sha256 /dev/sda2',
     ])).trim().split('\n')
-    if (!sameData(changed, [before.espDigest, `${original.rootDefault}`, `${rootId}`, before.espDigest])) throw new Error('clone selectors or ESP failed readback')
+    if (!sameData(changed, [`${original.rootDefault}`, `${rootId}`, before.espDigest])) throw new Error('clone selectors or ESP failed readback')
     const run = `bridge-${randomUUID()}`
     const channel = await bootBridge(scratch, run, candidate, Number(o.timeout), signal)
-    const proof = guestReceipt(channel, run, before.ready.binding)
+    const guest = guestReceipt(channel, run, before.ready)
     const after = await scan()
     await stableImage()
     if (!sameData(before, after)) throw new Error('original selectors or ready record changed')
@@ -219,9 +271,11 @@ export async function rehearseBridge(o: Options): Promise<{ run: string; receipt
     await discard(socketDir)
     signal.throwIfAborted()
     const receipt = join(out, 'bridge.json'), selectors = join(out, 'selectors.json')
+    const proof = bridgeReceipt({ version: 2, kind: 'seed-bridge-rehearsal', binding: before.ready.binding,
+      cold: { run, slotGeneration: before.ready.slotGeneration, readySha256: readyDigest(before.ready) }, guest })
     await writeFile(selectors, JSON.stringify({ run, confirm, candidate, original: { before: original, after: after.selectors, unchanged: true },
       cloneBeforeBoot: { ...original, rootDefault: rootId, espUnchanged: true }, qemu: { guestPoweroff: true, network: 'none' } }, null, 2) + '\n', privateMode)
-    await writeFile(receipt, proof, privateMode)
+    await writeFile(receipt, JSON.stringify(proof, null, 2) + '\n', privateMode)
     signal.throwIfAborted()
     success = true
     return { run, receipt, selectors }

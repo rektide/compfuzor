@@ -3,11 +3,11 @@ import { chmod, mkdtemp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { guestPoweroff, guestReceipt, rehearseBridge } from '../../files/seedctl/bridge-rehearse.ts'
-import { bridgeBinding, bridgeReceipt } from '../../files/seedctl/pair.ts'
+import { bridgeBinding, bridgeReceipt, bridgeVerdict, readyDigest, updateReady, verifyBridgeReceipt } from '../../files/seedctl/pair.ts'
 
 const ID = '00000000-0000-4000-8000-000000000001'
 const checksum = 'a'.repeat(64)
-const part = { partuuid: ID, uuid: null, bytes: 1048576 }
+const part = { partuuid: ID, uuid: ID, bytes: 1048576 }
 const slot = { id: 257, name: 'g1', uuid: ID, parentUuid: ID, receivedUuid: null, sendUuid: ID, creationTransid: '1', readOnly: false }
 const artifact = { path: 'loader/entries/old.conf', sha256: checksum, bytes: 1 }
 const boot = { id: 'old.conf', kernel: '7.1-old', entry: artifact, artifacts: Array.from({ length: 4 }, () => artifact),
@@ -15,25 +15,44 @@ const boot = { id: 'old.conf', kernel: '7.1-old', entry: artifact, artifacts: Ar
 const old = { slotPath: 'root/seed/amd64/g1', parentPath: 'replication/g1', slot, parent: { ...slot, readOnly: true }, boot, pinStyle: 'first' }
 const next = { ...old, slotPath: 'root/seed/amd64/g2', parentPath: 'replication/g2', slot: { ...slot, id: 259 },
   boot: { ...boot, id: 'new.conf', kernel: '7.2-new' }, pinStyle: 'update' }
-const binding = bridgeBinding({ policy: 'ovmf-rehearsed-v1', profile: 'same-machine-v1', target: { diskUuid: ID, bios: part, esp: part, swap: part, root: part },
-  arch: 'amd64', candidate: ID, old, next, nextParentGeneration: '1', projection: checksum })
-const run = 'bridge-fixture'
-const proof = bridgeReceipt({ version: 1, kind: 'seed-bridge-boot', binding, run, checkedAt: '2026-11-22T00:01:02Z',
-  observed: { kernel: boot.kernel, entry: boot.id, rootId: next.slot.id, slotUuid: next.slot.uuid, deviceConfig: 'matched', boot: 'pass' } })
+const binding = bridgeBinding({ policy: 'ovmf-rehearsed-v2', profile: 'same-machine-v1', target: { diskUuid: ID, bios: part, esp: part, swap: part, root: part },
+  arch: 'amd64', candidate: ID, old, next, nextParentGeneration: '1' })
+const ready = updateReady({ version: 2, kind: 'seed-update-ready', binding, slotGeneration: '2' })
+const run = `bridge-${ID}`, readySha256 = readyDigest(ready)
+const guest = bridgeVerdict({ version: 2, kind: 'seed-bridge-guest', run, readySha256, checkedAt: '2026-11-22T00:01:02Z',
+  observed: { kernel: boot.kernel, entry: boot.id, rootId: next.slot.id, slotUuid: next.slot.uuid, espPartUuid: ID, rootFsUuid: ID,
+    userspace: 'multi-user.target', deviceConfig: 'matched', boot: 'pass' } })
 const frame = (s: string, runId = run) => `SEEDCTL-BRIDGE ${runId} BEGIN\n${s}\nSEEDCTL-BRIDGE ${runId} PASS\n`
-const json = JSON.stringify(proof, null, 2)
+const json = JSON.stringify(guest, null, 2)
 
-test('private receipt channel emits only the real guest JSON payload', () => {
-  assert.equal(guestReceipt(frame(json), run, binding), json + '\n')
-  assert.equal(guestReceipt(frame(json).replace(/\n/g, '\r\n'), run, binding), json + '\n')
+test('private channel accepts the run-specific guest verdict separately from the host proof', () => {
+  assert.deepEqual(guestReceipt(frame(json), run, ready), guest)
+  assert.deepEqual(guestReceipt(frame(json).replace(/\n/g, '\r\n'), run, ready), guest)
 })
 
 test('refuses missing, fake, ambiguous, stale and mismatched bridge evidence', () => {
   const bad = ['', `SEEDCTL-BRIDGE ${run} FAIL probe\n`, frame('{}'), frame(json, 'bridge-other'), frame(json) + frame(json),
-    frame(JSON.stringify({ ...proof, run: 'bridge-other' })), frame(JSON.stringify({ ...proof, binding: { ...binding, projection: 'b'.repeat(64) } })),
-    ...[ { entry: next.boot.id }, { kernel: next.boot.kernel }, { rootId: old.slot.id }, { slotUuid: 'f' + ID.slice(1) } ].map(change =>
-      frame(JSON.stringify({ ...proof, observed: { ...proof.observed, ...change } }))), frame(json + ' '.repeat(128 * 1024))]
-  for (const channel of bad) assert.throws(() => guestReceipt(channel, run, binding))
+    frame(JSON.stringify({ ...guest, run: `bridge-${ID.replace(/1$/, '2')}` })), frame(JSON.stringify({ ...guest, readySha256: 'b'.repeat(64) })),
+    frame(json + ' '.repeat(128 * 1024))]
+  for (const channel of bad) assert.throws(() => guestReceipt(channel, run, ready))
+})
+
+for (const change of [{ entry: next.boot.id }, { kernel: next.boot.kernel }, { rootId: old.slot.id }, { slotUuid: 'f' + ID.slice(1) },
+  { espPartUuid: 'f' + ID.slice(1) }, { rootFsUuid: 'f' + ID.slice(1) }, { userspace: 'initrd.target' }]) {
+  test(`wrong observed ${Object.keys(change)[0]} cannot earn a bridge verdict`, () => {
+    assert.throws(() => guestReceipt(frame(JSON.stringify({ ...guest, observed: { ...guest.observed, ...change } })), run, ready))
+  })
+}
+
+test('only a v2 receipt with both cold and guest evidence can authorize forward selection', () => {
+  const cold = { run, slotGeneration: ready.slotGeneration, readySha256 }
+  const proof = bridgeReceipt({ version: 2, kind: 'seed-bridge-rehearsal', binding, cold, guest })
+  assert.doesNotThrow(() => verifyBridgeReceipt(proof, ready))
+  assert.throws(() => verifyBridgeReceipt(proof, { ...ready, slotGeneration: '3' }), /exact cold prepared inputs/)
+  for (const value of [guest, { ...proof, cold: null }, { ...proof, guest: null },
+    { version: 1, kind: 'seed-bridge-boot', binding, run, checkedAt: guest.checkedAt, observed: guest.observed }]) {
+    assert.throws(() => bridgeReceipt(value), /unsupported/)
+  }
 })
 
 test('QEMU exit or reset is not a guest poweroff', () => {
