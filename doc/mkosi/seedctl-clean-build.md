@@ -6,6 +6,10 @@ resource: /doc/mkosi/seedctl-clean-build.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 sources:
+  - resource: 'opencode://ses_e0beb1e55ffeJ20lDaEciOpJeK'
+    title: Linked downstream boot evidence and documented the incremental-parent consequence of a seed relay
+  - resource: /tests/integration/seedctl-clean-qualification.gpt62sol.md
+    title: Clean booted-seed deployment, B-alone verdict, and actual Btrfs relay receipts
   - resource: 'opencode://ses_dfa813a11ffeXWuc3UZh6fbajO'
     title: Clean desktop-tree mkosi build, archive verification, native transfers, and handoff
   - resource: /doc/mkosi/toolkit.md
@@ -202,3 +206,7 @@ maintainer scripts, and image timestamps are not normalized for byte-for-byte
 output and no bit reproducibility is claimed. No Secure Boot, ARM64, physical
 USB or physical power-loss qualification was attempted. The caller owns guest
 boot, A→B provisioning, bridge testing, and update/rollback verdicts.
+
+### Updating B after A installs it
+
+The [downstream guest run](/tests/integration/seedctl-clean-qualification.gpt62sol.md) booted a copy of A, installed B from one saved plan, and booted B alone. Keep A's retained G1 if it will continue distributing updates. When A sends its received G1 to B, the stream UUID is preserved, but B sees **A's send transaction**, not the original builder's. Consequently B rejected a direct G1→G2 delta from the builder. The verified route was builder → A (or its cold copy) → B, with each sender using its own matching G1 parent. Both source subvolumes stayed read-only; the relay used a writable filesystem mount so Linux could start the send. This allowed B to receive G2 without changing its selected G1 slot.
