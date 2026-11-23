@@ -6,6 +6,8 @@ resource: /doc/mkosi/seedctl-update.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-20}
 sources:
+  - resource: 'opencode://ses_df91d0651ffeU73r0ALcwkT9HG'
+    title: Pinned qcow2 scratch and offline whole-disk rehearsal qualification
   - resource: 'opencode://ses_df9473b47ffeBpmjQRK58D1fUk'
     title: Cold-bound v2 rehearsal and stock desktop qualification
   - resource: 'opencode://ses_dfa710edbffeVfs38NZ9hMvn3v'
@@ -28,7 +30,7 @@ Update an existing seedctl-owned disk offline. The writer keeps the old boot ent
 
 - Shut down the target. Use a maintenance system with current `seedctl` and Btrfs tools. Mount the exact target ID-5 Btrfs top read-write with `subvolid=5,compress=zstd:3,noatime` and its vfat ESP read-write (e.g. `umask=0077`). Use a private mount namespace if possible. Do not leave any other views, swap, automounts or VMs using the disk. Seedctl does not acquire or release these mounts. Use a stable whole-disk device path and verify the GPT UUID from `status` before setting `gpt` below. Never attach a raw clone with the same disk/filesystem IDs to the same kernel while the target is attached.
 - Start from a committed first pair with a common received RO parent, or an existing same-machine update journal. Historical `.seedctl-first-install` v1 is read-only and is not adopted by this lane. Prepare a distinct RO snapshot and staged, cmdline-less type-1 bundle with a generic initrd. Keep the exact old kernel image **and usable modules** in the incoming image. Both canonical systemd-boot loaders must remain byte-identical; a loader upgrade is outside this lane. The build is separate from deployment.
-- Build a private, cold whole-disk image of the target for rehearsal; it contains the machine's identity and secrets. Keep both the image and logs private, ideally on encrypted local storage. Boot the copy with networking off and fresh firmware variables. Do not boot clones with this identity on a network or publish them. Arm/reset identity only for **new** machines, not here.
+- Plan to rehearse from the offline prepared disk or a private cold whole-disk raw image of it. Both contain machine identity and secrets. Keep the scratch and evidence private, ideally on encrypted local storage. Do not boot duplicates of this identity on a network or publish them. Arm/reset identity only for **new** machines, not here.
 
 ```bash
 umask 077
@@ -44,24 +46,59 @@ seedctl status "${h[@]}" --json
 
 ## Rehearse the bridge, then select
 
-With the original offline and detached, give the host command its trusted, **prepared** whole-disk raw file and the reviewed GPT UUID and candidate from `ready.json`. Never pass a physical device, a copied directory, a running VM disk, or an image still attached to a loop. Run without sudo on an x86-64 Linux maintenance host. The input must be a private, singly linked regular file you own; create a mode `0700` working directory on private local storage (preferably encrypted, with space for a full copy if reflinks are unavailable).
+Use either the trusted, **prepared** whole disk or its byte-for-byte raw image. Confirm the reviewed GPT UUID and candidate from `ready.json`. Run `rehearse` **without sudo** on an x86-64 Linux maintenance host; create a mode `0700` working directory you own. The default is a transient qcow2 **whole-disk** overlay created by the command. You do not supply the overlay. There is no fallback to a raw copy, nor any commit, merge or pivot into the original.
+
+### Private raw image
+
+Keep the original detached. `--image` takes a private, singly linked raw regular file you own (no symlink, block device, running VM, attached loop, or qcow2 input). A read-only mode such as `0400` is fine. Point to the original raw file as before:
 
 ```bash
 seedctl update rehearse --image "$prepared_raw" --confirm "$gpt" \
   --candidate "$candidate" --work-dir "$private_work"
 ```
 
-From a source checkout use `node files/seedctl/cli.ts` in place of `seedctl`; a previously rendered kit must be refreshed. Host prerequisites: `guestfish` (with a functional unprivileged libguestfs appliance and a readable compatible kernel/modules), GNU `cp`, `losetup`, QEMU x86-64 and Debian-style `OVMF_CODE_4M.fd` / `OVMF_VARS_4M.fd` in `/usr/share/OVMF`, and your normal private `/run/user/UID` directory. If the appliance cannot launch, test the host's libguestfs installation independently, without the prepared image. The optional `--timeout SECONDS` sets the OVMF boot limit (default 600); the appliance has its own limit.
+Add `--scratch-format raw` to explicitly request the old independent raw clone. This option is **only** for `--image`; with GNU `cp` it reflinks when supported by both source and workspace, otherwise it makes a sparse copy. Allow space for the occupied source extents and time for a full read/copy on a non-reflink setup.
 
-**Before boot**, `rehearse` pins the original read-only and checks its selectors before and after the test. In an isolated libguestfs appliance it compares the cold copy to the ready record: disk/partition/filesystem IDs and sizes, old/new slots and RO parents, the prepared RW and new RO generations, staged entry and boot payload bytes, and the image kernel, loader and module directory for each required boot combination. It changes only the copy's default root and verifies the ESP stays byte-identical. The boot VM sees only the clone, fresh OVMF variables, NVMe and **no network**; nothing overrides the EFI entry or kernel command line.
+### Offline whole disk
+
+`--disk` takes an absolute `/dev` whole-disk node (512-byte logical sectors) or a stable alias such as `/dev/disk/by-id/...`, not a partition. After preparation, unmount the ESP and Btrfs views, turn off any target swap, remove mappers/holders, stop all VMs and other raw consumers, and disable automount/autoactivation for the target. Do not leave another attachment with the same GPT/partition/filesystem IDs. Attach the target exclusively to the maintenance host; no other host or VM may use it. Do not unplug, repartition, or change the alias or device access until rehearsal ends. If you cannot keep it offline or grant narrow read-only access, use a cold private image instead.
+
+An administrator must put the reviewed whole disk and all its partitions in kernel read-only mode and give only the rehearsal UID temporary read access to the **whole-disk node**. For example, on a normal ACL-capable `/dev`, after verifying the canonical node and that the UID has no pre-existing ACL on it:
+
+```bash
+disk=/dev/disk/by-id/REVIEWED-WHOLE-DISK
+node=$(readlink -e -- "$disk")
+lsblk -o NAME,TYPE,MAJ:MIN,RO,LOG-SEC,PTUUID,MOUNTPOINTS -- "$node"
+# Stop here unless this is the reviewed GPT, all users are offline, and no partition is mounted.
+sudo blockdev --setro "$node"
+lsblk -o NAME,TYPE,RO,LOG-SEC -- "$node"  # all RO=1; confirm 512-byte logical sectors
+getfacl -p -- "$node"
+sudo setfacl -n -m "u:$(id -u):r--" -- "$node"  # preserve existing ACL mask; verify effective access
+seedctl update rehearse --disk "$disk" --confirm "$gpt" \
+  --candidate "$candidate" --work-dir "$private_work"
+# On success or failure, verify the same attachment before revoking the temporary access:
+sudo setfacl -x "u:$(id -u)" -- "$node"
+```
+
+If a partition still reports writable, set only that reviewed partition read-only or stop. Do not add the UID to `disk`, widen node permissions, grant access to all partitions, or run the probe/VM with elevated privileges. Revoke the grant even after interruption; leave kernel RO in place until the administrator deliberately reopens the target for maintenance or detaches it. Prefer a dedicated maintenance UID; the grant exposes the whole disk's secrets to that UID and is not a sandbox against another process under it.
+
+Rehearsal holds a Linux read-only exclusive block claim until its scratch is deleted. A mount, swap or stacked holder of the whole disk or a partition conflicts with the claim even across mount namespaces. It checks the canonical node, alias, attachment sequence and partition topology, kernel RO state and any visible mounts/swap/holders, other attachments with matching udev IDs, and a live Btrfs filesystem with the same UUID. The claim is not a lock against a privileged or uncooperative **nonexclusive** raw opener, shared storage from another host, or a rogue process writing the regular file underneath a loop. The offline and no-alias requirements are operator responsibilities as well as preflight checks. Do not turn a busy disk read-only as a substitute for shutting it down.
+
+### Host prerequisites and what is checked
+
+From a source checkout use `node files/seedctl/cli.ts` in place of `seedctl`; a previously rendered kit must be refreshed. Install `guestfish` (functional unprivileged libguestfs appliance with readable compatible kernel/modules), `qemu-img` (also needed for read-only source inspection in raw scratch mode), QEMU x86-64 and Debian-style `/usr/share/OVMF/{OVMF_CODE_4M,OVMF_VARS_4M}.fd`, util-linux `losetup`, and GNU `cp` for raw scratch. Whole-disk admission also needs modern Linux sysfs `diskseq` and util-linux `lsblk --properties-by udev` with settled udev device information; use `blockdev` and ACL tools for the access setup above. A private `/run/user/UID` and working same-UID `/proc/PID/fd` access are required. If the appliance cannot launch, test it independently, without the prepared source. The optional `--timeout SECONDS` sets the OVMF boot limit (default 600); the appliance has its own limit.
+
+Qcow2 starts small and grows with guest writes (including filesystem and boot bookkeeping). The appliance cache, firmware variables, and private receipt channel also use workspace space. Reads still hit the backing source, so slow disks, TCG CPU, appliance startup, and the proof's readbacks can dominate total time. Prefer private encrypted local storage. You may point `--work-dir` at a mode `0700` subdirectory of a private, **already provisioned**, size-limited tmpfs if you have room for both scratch and the VM; `seedctl` does not mount or allocate RAM for scratch. Check available space and swap policy; move the final receipt off volatile storage before selecting. See [qualification measurements](/tests/integration/seedctl-rehearse-overlay.gpt62sol.md).
+
+**Before boot**, `rehearse` pins the original read-only and reads it only through that descriptor's proc path, never by reopening the supplied image or disk path. The overlay names that pin as a raw backing; the guestfish disk format and QEMU block graph are explicit, with only scratch writable. In an isolated libguestfs appliance it compares the cold scratch view to the ready record: disk/partition/filesystem IDs and sizes, old/new slots and RO parents, the prepared RW and new RO generations, staged entry and boot payload bytes, and the image kernel, loader and module directory for each required boot combination. It changes only the scratch default root and verifies the ESP stays byte-identical. The boot VM sees only the virtual scratch disk, fresh OVMF variables, NVMe and **no network**; nothing overrides the EFI entry or kernel command line.
 
 **After boot**, a volatile systemd timer and one-shot probe require `multi-user.target`, check actual `uname` release, EFI-selected entry and ESP, and the mounted Btrfs root ID/UUID. The probe verifies the relevant closures and privately compares the two slots' declared identity and device configuration. It does not compare a tree-wide `/etc` or `/usr` checksum to preboot state; the system can perform normal startup writes. The compatible guest needs systemd 256 or newer with SMBIOS credentials and `systemd-debug-generator`, the v2 guest toolkit at `/usr/local/bin/seedctl`, `efi.mount`, and old-kernel `virtio_console` support. Nothing is installed in the guest or ESP during rehearsal. The host requires a run-matched verdict over its private virtio channel and a QMP-confirmed guest poweroff; QEMU exit zero is not enough.
 
-Success prints absolute `receipt` and `selectors` paths. Keep `bridge.json` private: its v2 `cold` section binds the checked preparation and run, and its separate `guest` section records what actually booted. The ready fingerprint binds metadata, not secret contents. `selectors.json` records the original readbacks and the clone's preboot selectors. `rehearse` deletes its clone, firmware variables and raw channel; it publishes no usable receipt on refusal or an interrupted run. Keep the source offline and quiescent; the command cannot exclude uncooperative writers. Do not use a work directory abandoned by an uncatchable kill or power loss.
+Success prints absolute `receipt` and `selectors` paths. Keep `bridge.json` private: its v2 `cold` section binds the checked preparation and run, and its separate `guest` section records what actually booted. The ready fingerprint binds metadata, not secret contents. `selectors.json` records the original pre/post readbacks, the scratch disk's preboot selectors, and scratch allocation/creation observations. `rehearse` deletes its overlay or clone, firmware variables and raw channel; it publishes no usable receipt on refusal or a catchable interruption. After SIGKILL or power loss, stop any orphaned workers, discard the abandoned private run directory and start fresh. Never attempt to reuse its overlay or trust any partial receipt.
 
 This is **trusted operator evidence, not cryptographic attestation**, workload testing, physical firmware or Secure Boot qualification. Use only the proof emitted by the one-command rehearsal, never a hand-edited receipt, a direct `bridge-probe` verdict or a v1 receipt. There is no bypass for guests without the supported probe. Legacy v1 ready records require a fresh preparation and rehearsal. Existing committed v1 journals remain readable and eligible for rollback with the current kit; a pending v1 forward switch that did not commit can only be restored, not finished as a new selection. Use current maintenance tooling to read v2 journals; a rolled-back OS may retain an older reader.
 
-Reacquire the untouched original with the same reviewed IDs. When satisfied:
+Reacquire the untouched original with the same reviewed IDs. For a block source, revoke the temporary read grant and return the device to normal maintenance access before setting up the read-write views. When satisfied:
 
 ```bash
 seedctl update select "${w[@]}" --candidate "$candidate" \
