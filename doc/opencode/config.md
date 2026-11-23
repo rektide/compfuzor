@@ -6,6 +6,8 @@ resource: /doc/opencode/config.md
 status: active
 generated: {by: 'model:openai/gpt-6-astra', at: 2026-10-31}
 sources:
+  - resource: opencode://ses_df5652e5dffecTQ5GGixtjdpSh
+    title: Link current deployment-level facilities to the proposed runtime design for session-local agent assignments
   - resource: opencode://ses_e6f388578ffemMmH20EsZweC2I
     title: Human-approved modernization; parent chooses two recipes in one definition, integrates adoption and native actions, and verifies isolated delivery and Context7
   - resource: /design/opencode-config/cleanup0.gpt61sol.md
@@ -77,6 +79,11 @@ Normal unit/binary installation does not publish OpenCode configuration.
 Application activation is separate. Valid CLI edits reload in supported V2 TUIs;
 server changes may need the deployment's managed `bin/restart.sh`. File assembly
 does not establish the loaded configuration or current MCP connections.
+
+The [named ambient-agent proposal](/design/compfuzor-runtime/ambient-agents0.gpt62sol.md)
+addresses a separate boundary: admitting an individual central session's named
+children and allocating resources to them. The deployment facets do not
+implement that session-local runtime design.
 
 ## Facet layout and merge rules
 
