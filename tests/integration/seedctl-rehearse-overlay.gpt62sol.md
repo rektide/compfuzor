@@ -43,6 +43,15 @@ standalone boot VM explicitly connects a read-only `raw` node (over `file` or
 `host_device`) to the `qcow2` node it presents as NVMe. The original and its
 partitions are not additional guest disks.
 
+The corrected loop trace (`loop-final.RGirhU/opens.trace`) shows the CLI take
+`O_RDONLY|O_EXCL|O_NONBLOCK|O_NOFOLLOW` on the canonical loop. Appliance QEMU
+opens the raw backing via `O_RDONLY` on the procfd, and its selector writer
+uses `format=qcow2` and opens only the scratch disk read-write. Standalone
+QEMU's graph uses `host_device` → `raw` → `qcow2`: its backing open is
+`O_RDONLY` on the same procfd and its `clone.qcow2` open is `O_RDWR`. The block
+enumeration tools may open nodes for kernel metadata; neither guestfish's
+QEMU nor the boot QEMU opens the original loop by name.
+
 To reproduce the block lane, start with an expendable whole-file copy of the
 verified prepared fixture and its ready JSON. Attach the copy with
 `sudo losetup --find --show --read-only --partscan "$disposable"`, wait for
@@ -56,14 +65,30 @@ file. Compare source readbacks and the remaining files in each run directory.
 After detaching the loop and revoking the ACL, `cmp` the disposable copy and
 the detached fixture to verify byte-for-byte source isolation.
 
-The preliminary cold-image run did produce a real v2 OVMF receipt
-(`image.s3X5tv/result.json`): normal G1 pin `debian-7.3.4+deb14-amd64.conf`,
-kernel `7.3.4+deb14-amd64`, prepared root ID 259, matching device config,
-`multi-user.target` and QMP-confirmed guest shutdown. The boot VM itself
-used the procfd-backed qcow2 graph. Initial scratch allocation was 200,704 bytes,
-and postboot allocation was 53,415,936 bytes; total TCG wall time was 609.780 s
-with concurrent host load. The receipt demonstrates the boot path, not the
-corrected original-readback chain above.
+## End-to-end v2 receipts
+
+All three final traced lanes produced real v2 OVMF receipts: normal G1 pin
+`debian-7.3.4+deb14-amd64.conf`, kernel `7.3.4+deb14-amd64`, prepared root ID
+259 / UUID `d390e34c-eb3a-cf49-9d22-209e59434f50`, matching device config,
+`multi-user.target` and QMP-confirmed guest shutdown. The run IDs and ready
+digests matched, the original root stayed at 257 with the same pin, and the
+scratch preboot ESP matched the original. After success each work directory
+contained only the two receipt files, and the detached block-source copy
+compared byte-for-byte equal to the fixture. The traces confirmed source
+opens through the pin in all four appliances for each qcow2 lane and both
+original-readback appliances for the raw lane, with no read-write backing
+open. The raw boot VM opened only the independent raw scratch disk.
+
+| Lane | Private artifact directory | Total TCG wall time | Scratch creation | Initial → postboot `st_blocks × 512` |
+| --- | --- | ---: | ---: | ---: |
+| Default qcow2, raw file | `final.BmYOzh/image` | 810.023 s | 77 ms | 200,704 → 57,085,952 bytes |
+| Explicit raw clone, raw file | `final.BmYOzh/raw` | 869.743 s | 34,631 ms | 34,357,661,696 → 34,357,661,696 bytes (includes shared extents) |
+| Default qcow2, whole loop disk | `loop-final.RGirhU` | 714.517 s | 444 ms | 200,704 → 54,595,584 bytes |
+
+Paths are relative to private `.test-agent/seed-rehearse-overlay/`; each
+`result.json` points to its `bridge.json` and `selectors.json`. These timings
+include syscall tracing and concurrent host work; they are not a throughput
+comparison or a prediction of the boot timeout needed on other hosts.
 
 ## Admission and cleanup checks
 
@@ -77,6 +102,8 @@ passed 14 cases, including replaced image pathname vs. still-pinned inode,
 source/format gating, invalid v2 observations, and QMP shutdown checks.
 The complete unprivileged seedctl Node suite had 35 passes, no failures,
 and four privilege-dependent skips. `node_modules/.bin/tsgo --noEmit` passed.
+During the traced loop rehearsal, a separate `O_RDONLY|O_EXCL` opener
+of the same whole loop got `EBUSY`, confirming the claim outlived admission.
 
 With the real v2 image and an actual newly created `clone.qcow2`, an injected
 `qemu-img info` failure and a SIGTERM during creation both left no receipt and
