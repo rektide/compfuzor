@@ -6,6 +6,8 @@ resource: /doc/mkosi/seedctl-clean-build.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 sources:
+  - resource: 'opencode://ses_df9473b47ffeBpmjQRK58D1fUk'
+    title: V2 cold-rehearsal and independent stock-service boot evidence
   - resource: 'opencode://ses_e0beb1e55ffeJ20lDaEciOpJeK'
     title: Linked downstream boot evidence and documented the incremental-parent consequence of a seed relay
   - resource: /tests/integration/seedctl-clean-qualification.gpt62sol.md
@@ -209,6 +211,16 @@ boot, A→B provisioning, bridge testing, and update/rollback verdicts.
 
 ### Updating B after A installs it
 
-**Boot verdict:** The unmodified clean build passed A→B provision and B-alone first boot. The full update and rollback passed on a named derivative, V4. In the desktop image, Samba and TuneD rewrote boot-checked configuration during rehearsal; the host could not accept a receipt for a different configuration. V4 includes the updated toolkit and masks `smbd.service`, `tuned.service` and `tuned-ppd.service` before preparation. Under its normal EFI pin, B booted G2 (root 259, `6.12.107+deb13-amd64`) and rolled back to G1 (root 257, `7.3.4+deb14-amd64`), preserving the machine identity and declared device configuration. Running these services through an update remains unqualified. See the [guest receipts and derivative inventory](/tests/integration/seedctl-clean-qualification.gpt62sol.md) and [operator procedure](/doc/mkosi/seedctl-update.md#debian-supplicant-helpers-and-toolkit-revisions).
+**Boot verdict:** The unmodified clean build passed A→B provision and B-alone
+first boot. The [cold-bound v2 follow-up](/tests/integration/seedctl-clean-qualification.gpt62sol.md#cold-bound-v2-derivative-without-service-masks)
+uses a fresh derivative with only the updated toolkit: Samba and TuneD are
+neither masked nor reconfigured. The real one-command rehearsal passed with
+the old EFI entry and kernel on the new root, and its receipt authorized
+selection on the untouched prepared B. B booted G2 alone (ID 259, kernel
+`6.12.107+deb13-amd64`) under its normal pin with all three stock services
+running. Rollback from that booted disk accepted the ordinary generated
+files written by Samba and TuneD. The older V4 run with three service masks
+is retained as historical v1 evidence; those masks are not a v2 requirement.
+See the [operator procedure](/doc/mkosi/seedctl-update.md#rehearse-the-bridge-then-select).
 
 The [downstream guest run](/tests/integration/seedctl-clean-qualification.gpt62sol.md) booted a copy of A, installed B from one saved plan, and booted B alone. Keep A's retained G1 if it will continue distributing updates. When A sends its received G1 to B, the stream UUID is preserved, but B sees **A's send transaction**, not the original builder's. Consequently B rejected a direct G1→G2 delta from the builder. The verified route was builder → A (or its cold copy) → B, with each sender using its own matching G1 parent. Both source subvolumes stayed read-only; the relay used a writable filesystem mount so Linux could start the send. This allowed B to receive G2 without changing its selected G1 slot.

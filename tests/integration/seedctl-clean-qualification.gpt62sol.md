@@ -254,12 +254,47 @@ On that changed derivative even a new `rehearse` refused at the cold
 slot/generation check, before guest startup; it emitted no receipt and
 left its private work directory empty (`rehearse-refusal.stderr`).
 
+G2 then booted alone via the normal pin and fresh OVMF variables
+(**283.817 s**). `clean-derivative-probe-o02q87kp/verdict.json` records
+actual kernel `6.12.107+deb13-amd64`, EFI entry
+`debian-6.12.107+deb13-amd64.conf`, root ID 259 / UUID
+`d390e34c-eb3a-cf49-9d22-209e59434f50`, matching disk/ESP/Btrfs IDs,
+private continuity (next matched old) and QMP guest poweroff. The run-local
+volatile probe only observed services and file metadata, without starting,
+masking, overriding or reconfiguring services. On G2, `smbd`, `tuned` and
+`tuned-ppd` were loaded and `active/running`, each with `Result=success`
+and `ExecMainStatus=0`. The generated Samba AppArmor share snippet was
+absent cold and 194 bytes after boot; TuneD's `active_profile` and
+`profile_mode` went from zero to 9 and 7 bytes respectively, and
+`/etc/modprobe.d/tuned.conf` was rewritten from 674 to zero bytes.
+See `cold-generated.log` and the `qualification-*` marks in the private
+G2 serial log. The G2-only boot is not a valid bridge: the actual guest
+bridge probe refused that new-kernel/new-entry tuple and emitted no verdict.
+
+Rollback used a reflink of **that booted G2 disk**, with its ordinary
+generated-file writes present, not the preboot selected image. It passed
+in **5.360 s** (offline mounts and status included). `rollback.path` →
+`rollback.json` and `after.json` record an old pair selected, both entry
+closures kept, no pending switch and the independent RO tip unrewound.
+
 Separately the v2 maintenance kit could read and roll back a private
 reflink of the historical V4 booted G2 image with a v1 committed receipt
 (`legacy.path` → `rollback.json`, `after.json`). This is journal
-compatibility evidence, not additional stock-service boot evidence. The
+compatibility evidence, not additional stock-service boot evidence. A
+private V4 ready copy refused new rehearsal before guest startup
+(`rehearse-legacy-refusal.stderr`). The
 native first-install/selector-fault suite passed (`native.log`), and the
 four privileged device-policy tests passed including the locked `.deb`.
+
+All twelve native update fault/refusal cases passed on separate cold copies
+of the prepared and selected v2 image, using the real one-command proof
+(`native-fault.path` → `faults.log`). Missing ESP boot bytes, stale cold
+candidate and a full ESP refused without selector changes. Renaming the
+old kernel's module directory **in G2**, while preserving both endpoints'
+own boot inputs, specifically refused rollback. Forward and rollback
+SIGKILLs covered their selector prefixes, finish and restore, terminal
+decision refusal and a third pin state. These are process-failure tests,
+not power-cut simulations.
 
 ## Observed preflight boundaries
 
