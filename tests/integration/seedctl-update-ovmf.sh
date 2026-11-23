@@ -143,7 +143,7 @@ case "$action" in
   faults)
     for row in 'forward missing-old' 'forward full-esp' 'forward drift' 'forward after-root-flush finish 1' \
       'forward after-pin-stage-flush restore 2' 'forward after-receipt-flush finish 3' \
-      'rollback missing-old' 'rollback full-esp' 'rollback after-pin-flush restore 1' \
+      'rollback missing-old' 'rollback missing-bridge' 'rollback full-esp' 'rollback after-pin-flush restore 1' \
       'rollback after-root-flush finish 2' 'rollback after-pin-flush third 1'; do
       read -r direction point recovery pos <<< "$row"
       scratch=$(mktemp -d "$w/fault-$direction-$point.XXXXXX")
@@ -165,9 +165,15 @@ case "$action" in
     before=$(selectors)
     old_file=$(jq -er '.binding.old.boot.artifacts[0].path' "$original/ready-g2.json")
     case "$point" in
-      missing-old|full-esp|drift)
+      missing-old|missing-bridge|full-esp|drift)
         pattern='endpoint|artifact|ENOENT'
         if [ "$point" = missing-old ]; then rm -- "$esp/$old_file"; fi
+        if [ "$point" = missing-bridge ]; then
+          candidate=$(jq -er .binding.next.slotPath "$original/ready-g2.json")
+          old_modules=$(jq -er .binding.old.boot.image.modules "$original/ready-g2.json")
+          mv -- "$top/$candidate/$old_modules" "$top/$candidate/$old_modules.missing"
+          sync -f "$top"
+        fi
         if [ "$point" = drift ]; then
           candidate=$(jq -er .binding.next.slotPath "$original/ready-g2.json")
           printf 'ordinary cold candidate write\n' > "$top/$candidate/usr/local/share/seed4-modified"

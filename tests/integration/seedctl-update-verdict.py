@@ -52,7 +52,7 @@ assert delta["used"]["streamUuid"] == receipt("received-g2")["tip"]["sender"]["s
 assert delta["parent"]["receivedUuid"] == delta["sender"]["streamUuid"] and delta["parent"]["readOnly"]
 assert receipt("final-status")["checked"]["selected"]["pair"]["slotUuid"] == restored["uuid"]
 faults = re.findall(r"^SEED4_FAULT_PASS=(\S+)$", (work / "faults.log").read_text(), re.M)
-assert len(set(faults)) == 11
+assert len(set(faults)) == 12
 print(json.dumps({"boots": boots, "bridge": {"run": guest["run"], "candidate": proof["binding"]["candidate"]},
                   "deliveredAfterRollback": {"bytes": delta["bytes"], "used": delta["used"]["streamUuid"],
                                              "stream": delta["sender"]["streamUuid"]}, "faults": faults}, indent=2))
