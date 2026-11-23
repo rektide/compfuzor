@@ -43,6 +43,28 @@ standalone boot VM explicitly connects a read-only `raw` node (over `file` or
 `host_device`) to the `qcow2` node it presents as NVMe. The original and its
 partitions are not additional guest disks.
 
+To reproduce the block lane, start with an expendable whole-file copy of the
+verified prepared fixture and its ready JSON. Attach the copy with
+`sudo losetup --find --show --read-only --partscan "$disposable"`, wait for
+udev, and grant the executing non-root UID `r--` on **that loop node only**.
+Use that node (or a root-created alias to it under `/dev`) in the operator
+command. Use `--image` on the detached fixture for the two file lanes, adding
+`--scratch-format raw` only for the regression lane. Run one at a time if
+resource-constrained. For syscall evidence run each command under
+`strace -f -qq -s 512 -e trace=open,openat,openat2,execve` with a private log
+file. Compare source readbacks and the remaining files in each run directory.
+After detaching the loop and revoking the ACL, `cmp` the disposable copy and
+the detached fixture to verify byte-for-byte source isolation.
+
+The preliminary cold-image run did produce a real v2 OVMF receipt
+(`image.s3X5tv/result.json`): normal G1 pin `debian-7.3.4+deb14-amd64.conf`,
+kernel `7.3.4+deb14-amd64`, prepared root ID 259, matching device config,
+`multi-user.target` and QMP-confirmed guest shutdown. The boot VM itself
+used the procfd-backed qcow2 graph. Initial scratch allocation was 200,704 bytes,
+and postboot allocation was 53,415,936 bytes; total TCG wall time was 609.780 s
+with concurrent host load. The receipt demonstrates the boot path, not the
+corrected original-readback chain above.
+
 ## Admission and cleanup checks
 
 [`seedctl-rehearse-loop.sh`](/tests/integration/seedctl-rehearse-loop.sh)
@@ -53,11 +75,16 @@ after admission (the pin still referred to the original). The negative cases
 printed no receipt and left the work directory empty. The focused Node suite
 passed 14 cases, including replaced image pathname vs. still-pinned inode,
 source/format gating, invalid v2 observations, and QMP shutdown checks.
-`node_modules/.bin/tsgo --noEmit` passed.
+The complete unprivileged seedctl Node suite had 35 passes, no failures,
+and four privilege-dependent skips. `node_modules/.bin/tsgo --noEmit` passed.
 
 With the real v2 image and an actual newly created `clone.qcow2`, an injected
 `qemu-img info` failure and a SIGTERM during creation both left no receipt and
 empty work directories (`cleanup.BCIy4j` in the private evidence root below).
+In a separate 16 MiB read-only loop test, `qemu-io` wrote a 4 KiB pattern to
+disposable scratch and read it back there. A raw read through the pinned loop
+still returned zeros, and a full SHA-256 check of its backing file matched
+(`isolation.PXlc90/isolation.log`).
 
 ## Creation cost on this Btrfs host
 
