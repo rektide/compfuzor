@@ -120,9 +120,11 @@ function mock() {
     writes.push([side, ...args]);
     if (args[0] === 'link' && args[1] === 'add') {
       assert.deepEqual(args.slice(-4), ['type', 'ipvlan', 'mode', 'l2']);
-      table.set(args[5], { up: false, kind: 'ipvlan', alias: args[7] });
+      table.set(args[5], { up: false, kind: 'ipvlan' });
     } else if (args[0] === 'link' && args[1] === 'set') {
-      table.get(args[3])!.up = true;
+      const link = table.get(args[3])!;
+      if (args.includes('alias')) link.alias = args[args.indexOf('alias') + 1];
+      link.up = args.includes('up');
     } else if (args[0] === 'link' && args[1] === 'del') {
       assert.ok(table.delete(args[3]));
     } else if (args[0] === 'address' && args[1] === 'add') {

@@ -39,8 +39,10 @@ async function installAddress(run: Runner, side: Side, name: string, address: st
 
 async function installChild(run: Runner, inv: Inventory, role: typeof childRoles[number]) {
   const name = device(role);
-  await run('node', ['ip', 'link', 'add', 'link', parentDevice, 'name', name, 'alias', ownership, 'type', 'ipvlan', 'mode', 'l2']);
-  await run('node', ['ip', 'link', 'set', 'dev', name, 'up']);
+  await run('node', ['ip', 'link', 'add', 'link', parentDevice, 'name', name, 'type', 'ipvlan', 'mode', 'l2']);
+  // IPvlan creation can succeed without applying IFLA_IFALIAS on NEWLINK.
+  // Set it on the existing link so subsequent ownership checks see the tag.
+  await run('node', ['ip', 'link', 'set', 'dev', name, 'alias', ownership, 'up']);
   await installAddress(run, 'node', name, inv[role].address, inv[role].metric);
 }
 
