@@ -4,8 +4,10 @@ title: Compfuzor Toolkit
 description: Toolkit entry point and reading map for host-configuration playbooks and subsystems.
 resource: /README.md
 status: active
-modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-21}
+modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-24}
 sources:
+  - resource: opencode://ses_df34f1b93fferuUVPPEqI72dyQ
+    title: Add the cozimer playbook, an external debug reader for the Zim lane's assembled files
   - resource: opencode://ses_e0495c131ffezjN6HrC1pdGN6K
     title: Add the standalone LAN-only caching CoreDNS deploy and verification guide
   - resource: opencode://ses_e29ea7a8bffeXbpW67JklWns6i
@@ -78,6 +80,10 @@ filesystems, services, packages, and kernel state.
   compiler-less native build via a Zig target linker.
 - [Optional Rust binary delivery](/design/rust-delivery/seed0.gpt61s.md): a
   proposed artifact-transfer alternative, distinct from local `RUST_COPY` installs.
+- [Zim assembly reader](/cozimer.src.pb): `cozimer` lists the marked blocks of
+  an assembled `zimenv`/`zimrc` and follows one back to its provider. A debug
+  tool for the Zim lane that lives in its own repository; the playbook's
+  embedded README covers reading its output.
 
 ## Browser automation
 
