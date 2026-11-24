@@ -3,11 +3,11 @@ type: Experiment
 title: Observe the default and explicitly bound TCP source from the lab peer
 description: Use the same testnet to compare the peer's actual TCP observations for an unbound socket and a socket explicitly bound to a lower-ranked address.
 resource: /doc/ipvlan-testnet/peer-source.md
-status: proposed
+status: tested
 generated: { by: 'model:openai/gpt-6.2-astra', at: 2026-11-24 }
 sources:
   - resource: 'opencode://ses_df4865193ffeb0LIiWP8E8PMRy'
-    title: Test the host egress selection seen by a real TCP peer
+    title: Verify the default and both explicitly bound IPvlan source addresses at a real TCP peer
   - resource: /examples/ipvlan-testnet/observe-source.ts
     title: Node TypeScript source observer with a bounded listener and client
 ---
@@ -52,4 +52,6 @@ inlab node -- node "$fixture" probe --outer "$outer" --peer "$peer" --bind "$ali
 Each probe prints what the peer saw or exits nonzero. The peer exits after
 the second connection, or after 30 seconds if you abandon the experiment.
 Use Ctrl-C in the peer terminal to end it early. Neither probe reconfigures
-any interface. No run of this fixture is claimed by the initial staged review.
+any interface. In the approved run on 2026-11-24 the peer reported
+`198.18.1.8` by default, `198.18.1.2` for the DNS bind, and `198.18.1.9`
+for a third probe bound to the test alias (`--count 3` on the server).

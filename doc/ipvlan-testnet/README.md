@@ -9,7 +9,7 @@ sources:
   - resource: "opencode://ses_df3c8b274ffe1AX0eetuZqf8OY"
     title: Scratch-only staging, rootless topology implementation, and ranked scenario
   - resource: "opencode://ses_df4865193ffeb0LIiWP8E8PMRy"
-    title: Independent pre-activation review, systemd mode correction, and TCP source probe
+    title: Independent review and approved rootless run verifying route withdrawal, TCP source selection, and teardown
   - resource: https://github.com/systemd/systemd/blob/v262/src/shared/ipvlan-util.c
     title: Case-sensitive systemd 262 IPvlan mode values
 ---
@@ -171,13 +171,20 @@ peer sees](peer-source.md) for a default connection and one bound to an alias.
 
 ## Evidence and limits
 
-- The earlier ignored one-shot shell prototype was exercised separately. It
-  does not verify this TypeScript lifecycle or the current synthetic inventory.
-- The non-activating verification is syntax, staged preview artifacts, and
-  automated tests that model the `ip` operations without opening a network
-  namespace. The new kit's actual `up`/`exec`/`check`/`down`, same-session
-  replay and host-before/after checks remain pending operator approval.
-  Run the static/mocked checks with `node --test tests/ipvlan-testnet/preview.test.ts`.
+- **Verified 2026-11-24**, using the staged TypeScript CLI (runtime commit
+  `6dc5134d`). Two checks in the same rootless session withdrew the IPvlan
+  links one by one. Both times the kernel selected node (100), test (500),
+  DNS (600), then parent (1024); restoring the links restored node. All three
+  aliases exchanged packets with the peer, which also reported `.8` for an
+  unbound TCP connection and `.2` and `.9` for explicitly bound ones.
+  `down` left the lab inactive and removed its session directory. Workhorse's
+  physical address prefixes, IPv4 routes and networkd files matched preflight.
+- When replaying on an older staged CLI, restage from this revision or later:
+  rootless `nsenter` must preserve the already-mapped credentials; iproute2
+  reports an unaddressed IPv4 link as `[]`; and IPvlan ownership tags must be
+  set after link creation. The networkd files and inventory did not change
+  during these fixes. Run the mocked regression checks separately with
+  `node --test tests/ipvlan-testnet/preview.test.ts`.
 - This is network namespace isolation, **not** a filesystem or IPC sandbox.
   `exec` sees the operator's files and filesystem Unix sockets, including
   host `/run`; use trusted test commands only. The kit never invokes
