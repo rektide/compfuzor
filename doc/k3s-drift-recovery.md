@@ -155,11 +155,8 @@ tailscaled, so the LAN pin is preferred.
 
 ### Service aliases must not own the LAN prefix
 
-The [production IPvlan playbook and workhorse handoff](networkd/ipvlan.md)
-keep all three static addresses at `/22` with metric-ranked routes. The
-[IPvlan testnet](ipvlan-testnet/README.md) demonstrates that behavior with
-synthetic addresses. The `/32` same-interface procedure below is a different
-deployment, not a prerequisite for either.
+Workhorse uses `/32` service aliases on `eno1`. The [IPvlan playbook](networkd/ipvlan.md)
+and [testnet](ipvlan-testnet/README.md) describe a separate design.
 
 Keep the k3s node pin's full LAN prefix (`NODE_IP_CIDR`) when it should
 also be the host's preferred source for on-link peers. `--node-ip` selects
@@ -172,10 +169,10 @@ setting `AddPrefixRoute=no` on an alias with the same subnet prefix is not
 enough: if the alias is added first, Linux can still mark the node address
 secondary and not create its connected route.
 
-For the `/32` alternative on workhorse, keep `.8/22` in `~/.ansible/k3s` and
+On workhorse, keep `.8/22` in `~/.ansible/k3s` and
 explicitly set `ADDRESS_ONLY: true` in both the `.2` DNS and `.9` test
 extra-address profiles. They are host aliases, not Kubernetes Service IPs.
-Only if choosing that alternative, render both private profiles, then
+To reproduce the alias configuration, render both private profiles, then
 run their generated `bin/apply.sh` scripts from a **local console** (applying
 reloads networkd and can briefly interrupt network services):
 
@@ -183,7 +180,7 @@ reloads networkd and can briefly interrupt network services):
 (
   set -e
   for profile in test1-workhorse-ip dns-workhorse-ip; do
-    ansible-playbook -i ~/.ansible/k3s -c local --limit workhorse \
+    ansible-playbook -i 'localhost,' -c local \
       systemd-iface-extra-addr.etc.pb -e "@private/$profile.yml" -e BINS_RUN_BYPASS=True
   done
   /etc/opt/systemd-iface-extra-addr-eno1-test1/bin/apply.sh

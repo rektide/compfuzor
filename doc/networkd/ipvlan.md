@@ -1,7 +1,7 @@
 ---
 type: Runbook
 title: Ranked LAN addresses on a DHCP parent
-description: Reproduce the workhorse IPvlan setup from ordinary Compfuzor host profiles and migrate existing extra-address declarations with rollback.
+description: Optional migration from same-prefix host aliases to ranked IPvlan interfaces on a DHCP parent.
 resource: /doc/networkd/ipvlan.md
 status: draft
 updated: {by: 'model:openai/gpt-6.2-astra', at: 2026-11-24}
@@ -16,10 +16,10 @@ sources:
 
 # Ranked LAN addresses on a DHCP parent
 
-On workhorse, NFS trusts `192.168.1.8`. Three addresses on one `eno1` had
-only one kernel-connected `/22` route, sourced from `.2`. The fix gives
-each static address its own L2 IPvlan: `.8` metric 100, `.9` metric 500,
-`.2` metric 600. DHCP stays on `eno1`. See the [live NFS diagnosis](../nfs/nanomachine.md#diagnosing-a-mounted-share-that-returns-permission-denied).
+Workhorse uses [same-interface `/32` service aliases](../nfs/nanomachine.md#diagnosing-a-mounted-share-that-returns-permission-denied).
+The procedure below was prepared for the previous three-`/22` configuration
+and was never activated there. It describes an optional deployment with a
+separate connected route per address.
 
 ## Review on workhorse
 

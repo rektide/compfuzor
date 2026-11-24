@@ -10,7 +10,7 @@ generated:
 updated: {by: model:openai/gpt-6.2-astra, at: 2026-11-24}
 sources:
   - resource: opencode://ses_df4865193ffeb0LIiWP8E8PMRy
-    title: Confirm source-based NFSv4.2 access on the live export after workhorse resume
+    title: Confirm source-based NFSv4.2 access and verify the live /32 service-alias fix
   - resource: opencode://ses_ec3b9dd3effe33r8JIOsc5WGTJ
     title: Nanomachine share inspection, share-set staging, workhorse client mounts via nanomachine.lan, automount interaction verification, and tuning
   - resource: /nfs-export.srv.pb
@@ -275,6 +275,13 @@ After correcting the client's source, verify it **at the server** with
 `ss -Htn 'sport = :2049'`. Then check for a fresh successful operation on the
 existing mount and an end to the repeating lease errors. A successful TCP
 port probe or a cached directory listing alone doesn't establish recovery.
+
+Workhorse now keeps `.8/22` on `eno1` and configures its `.2` DNS and `.9`
+test addresses as `/32` with `ADDRESS_ONLY: true` in their existing private
+extra-address profiles. After networkd reloaded, the LAN route selected `.8`,
+nanomachine saw all three established NFS connections from `.8`, and both
+`stat --cached=never /mnt/bitblaster` and a directory read succeeded as the
+regular user. DNS answered on `.2` and `.9` was reachable from nanomachine.
 
 ## Automount interaction
 
