@@ -11,6 +11,8 @@ sources:
     title: Resolve the archived project identity and replay the smoke from a committed harness
   - resource: 'opencode://ses_df43f568cffe6tc6rDBhQ3UxE4'
     title: Review provenance, deployment boundaries, and dependency reuse
+  - resource: 'opencode://ses_df2f89281ffeXn1jXgxAsp6lhk'
+    title: Calibrate fresh provisioning and command-scoped selection through the existing mise lane
   - resource: 'opencode://ses_df300d5c9ffeShR1Y6Fwvf70DI'
     title: Render, build, install, and verify the pinned compositor in an isolated browser
   - resource: https://github.com/pithings/wland/blob/18e3423dde289597ce53ccabf95ac51cef4f651f/README.md
@@ -157,6 +159,16 @@ clean node --test test/{client,core-abi,engine,headless}.test.ts
 | JavaScript/client | Node 26.6.0, pnpm 12.16.1 and the frozen dev dependency graph for this package build. The installed page is served as static assets, with no `node_modules` or Node server required. | [mise-languages](/mise-languages.etc.pb), [mise-pnpm](/mise-pnpm.etc.pb), and [pnpm.opt](/pnpm.opt.pb) cover tool delivery; their defaults do not promise these exact versions. Node is needed for the optional private npm CLI/SDK use. Bun is for the separate web demo and upstream Chromium E2E driver, not for this build or smoke. |
 | App/Xwayland | One Wayland client; the smoke compiles the Zig `shm` fixture and uses no system Wayland client libraries, D-Bus or desktop services. | Real apps bring their own dependencies; `foot` and Weston are in `WORKSTATION_WAYLAND` in [the package catalog](/vars/pkgs.yaml). For X11 only, use Xwayland and [xwayland-satellite](/xwayland-satellite.src.pb); the catalog already lists Xwayland. GTK/real applications may need a private session bus. None of these are reasons to install them for the compositor build. |
 | Tests | Zig native tests; Node/TypeScript for JS tests and typecheck. The browser proof additionally needs Debian Chromium, `bwrap`, `unshare` (`util-linux`), `ip` (`iproute2`), and working unprivileged namespaces. | `util-linux` and `iproute2` are already cataloged. [Chrome packaging](/chrome.repo.pb) and [Playwright](/playwright-mcp.src.pb) are adjacent, not substitutes for the exact Debian Chromium executable and namespace permissions used by this check. Browser/sandbox availability is a smoke prerequisite, not a deployment dependency. Firefox, the full upstream E2E matrix, real apps, X11, and GPU/device tests were not run. |
+
+### Optional toolchain provisioning with mise
+
+The playbook continues to accept the exact tools directly on `PATH`; mise is
+not required by the relay or by the playbook. The [mise calibration](/design/pithings-wland/mise-calibration0.gpt61t.md)
+verified that the existing `MISE_VERSIONS` lane downloads all three pins into
+an empty scratch store and that `mise exec` selects them with auto-install
+disabled. A fresh HOME and XDG directories alone do not stop mise from reading
+ancestor configuration. The calibration used `MISE_CEILING_PATHS` and disabled
+mise system-package provisioning.
 
 ## Verified on 2026-11-24
 
