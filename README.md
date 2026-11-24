@@ -4,8 +4,10 @@ title: Compfuzor Toolkit
 description: Toolkit entry point and reading map for host-configuration playbooks and subsystems.
 resource: /README.md
 status: active
-modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-24}
+modified: {by: 'model:openai/gpt-6.2-sol', at: 2026-11-25}
 sources:
+  - resource: "opencode://ses_defd949f0ffeIQkDOYYxfngZ76"
+    title: Add the standalone btrfs-backup source playbook to the storage reading map
   - resource: opencode://ses_df34f1b93fferuUVPPEqI72dyQ
     title: Add the cozimer playbook, an external debug reader for the Zim lane's assembled files
   - resource: opencode://ses_e0495c131ffezjN6HrC1pdGN6K
@@ -63,6 +65,8 @@ filesystems, services, packages, and kernel state.
 - [Btrfs image delivery and root slots](/doc/btrfs/README.md): portable mkosi
   trees, installation into repart-compatible slots, image maintenance tools,
   and the boundary between installation and boot activation.
+- [btrfs-backup source playbook](/btrfs-backup.src.pb): build and install the
+  CLI for incremental Btrfs subvolume backups. Jobs and retention stay manual.
 - [Rust cache and age-based reclamation](/doc/rust-storage/README.md): independent
   user-scoped sccache and cargo-sweep deployments, inert rendering, explicit
   tool installation, and approved persistent sweep timers.
