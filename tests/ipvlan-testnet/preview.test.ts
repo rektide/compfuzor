@@ -107,8 +107,10 @@ function mock() {
       linkinfo: { info_kind: link.kind, info_data: link.kind === 'ipvlan' ? { mode: 'l2' } : {} },
     })));
     if (key === '-j -4 address show') {
-      const addr = table.get(args.at(-1)!)?.address;
-      return JSON.stringify([{ addr_info: addr ? [{ local: host(addr), prefixlen: Number(addr.split('/')[1]) }] : [] }]);
+      const link = table.get(args.at(-1)!);
+      if (!link) throw new Error('Device does not exist');
+      const addr = link.address;
+      return JSON.stringify(addr ? [{ addr_info: [{ local: host(addr), prefixlen: Number(addr.split('/')[1]) }] }] : []);
     }
     if (key === '-j -4 route show') return JSON.stringify(args.at(-1) === 'default' ? [] : routes());
     if (key === '-j -4 route get') {

@@ -23,8 +23,11 @@ function expectedLink(link: Link | undefined, name: string, kind: 'veth' | 'ipvl
 
 async function addressState(run: Runner, side: Side, name: string, cidr: string) {
   const [link] = await json<Addr[]>(run, side, ['-4', 'address', 'show', 'dev', name]);
-  const existing = link?.addr_info.map(info => `${info.local}/${info.prefixlen}`);
-  if (!existing || (existing.length && (existing.length !== 1 || existing[0] !== cidr))) {
+  // ip -j -4 omits a known link entirely until it has an IPv4 address.
+  // A missing device instead makes ip fail, which the runner propagates.
+  if (!link) return false;
+  const existing = link.addr_info.map(info => `${info.local}/${info.prefixlen}`);
+  if (existing.length && (existing.length !== 1 || existing[0] !== cidr)) {
     throw new Error(`unexpected IPv4 addresses on ${name}; use a fresh session for a changed inventory`);
   }
   return !!existing.length;
