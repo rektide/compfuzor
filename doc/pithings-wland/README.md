@@ -5,7 +5,12 @@ description: A pinned user-mode source build and isolated Wayland-to-browser smo
 resource: /doc/pithings-wland/README.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-24}
+updated: {by: 'model:openai/gpt-6.2-sol', at: 2026-11-24}
 sources:
+  - resource: 'opencode://ses_df43fa544ffehzXC9klK06a73k'
+    title: Resolve the archived project identity and replay the smoke from a committed harness
+  - resource: 'opencode://ses_df43f568cffe6tc6rDBhQ3UxE4'
+    title: Review provenance, deployment boundaries, and dependency reuse
   - resource: 'opencode://ses_df300d5c9ffeShR1Y6Fwvf70DI'
     title: Render, build, install, and verify the pinned compositor in an isolated browser
   - resource: https://github.com/pithings/wland/blob/18e3423dde289597ce53ccabf95ac51cef4f651f/README.md
@@ -35,6 +40,10 @@ static host `bin/wlandr` and the matching client assets and npm SDK under
 `dist/`. The launcher runs the native relay with that web root, Xwayland off by
 default, and its HTTP bind fixed to `127.0.0.1`. It takes relay flags, not the
 upstream Node CLI's `serve`/`run` verbs. No global `wland` or `wlandr` is exported.
+
+Use a fresh deployment prefix. The install step checks that build outputs
+exist, not that they came from the current pin, and copies over the existing
+tree in place. It is not a safe unattended upgrade or rollback procedure.
 
 **No authentication.** Anyone who gains the WebSocket session can see the apps,
 their keystrokes, and clipboard. A host loopback listener is not private from
@@ -171,6 +180,14 @@ connection errors in Chromium are expected: neither bus exists in the sandbox.
 Local evidence is under `~/.cache/opencode/tmp/pithings-wland.UzP0Sv/`:
 `render.log`, `build.log`, `install.log`, `zig-test.log`, `typecheck.log`,
 `node-test.log`, `e2e.log`, and `smoke.h7LTAe/{relay.log,chromium.log,simple-shm.png}`.
+
+An independent replay used `git archive` to bind the harness to commit
+`b78d9b5e` and reused the verified installed bundle. The first replay of the
+original harness hit its five-second Chromium startup deadline. After allowing
+15 seconds for the first DevTools response only, the archived harness passed
+with both namespace isolation and the overall deadline unchanged. Replay
+evidence, including the archived file hashes and screenshot, is under
+`~/.cache/opencode/tmp/pithings-wland-replay.tpXN4E/`.
 
 ## Next slices
 
