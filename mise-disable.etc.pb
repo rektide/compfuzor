@@ -13,13 +13,13 @@
 # This playbook is the aggregator for that list: add a tool to
 # MISE_DISABLE_TOOLS and rerun; nothing else changes. First entry: jj.
 #
-# Behavior inspected on mise 2026.9.18 against an isolated config (recheck
-# when mise moves; the bin verifies its own writes regardless):
+# Behavior inspected on mise 2026.9.18 (recheck when mise moves; the bin
+# verifies its own writes regardless):
 #   - @system still RUNS when a binary is on PATH; with none it fails "No
-#     executable found for configured tool". A system-pinned tool gets no
-#     shim, and the shim left by an earlier real pin stays until a reshim --
-#     a stale shim falls through to a system binary behind it, and errors
-#     "not a valid shim" when nothing is on PATH.
+#     executable found for configured tool".
+#   - The shim of a tool mise has INSTALLED outlives its pin: mise shims
+#     every installed tool. Undeclared, that shim passes through to whatever
+#     is on PATH behind it, and errors "not a valid shim" when nothing is.
 #   - `mise unset` removes ENV entries, not tools. The tool form is
 #     `mise use -g --remove <tool>`: an exact key match (`jj` leaves
 #     `npm:jjui`), it prints `removed:` on a no-match too, and it leaves the
@@ -27,9 +27,13 @@
 #   - `mise settings set disable_tools 'a,b'` writes the whole array in one
 #     edit; a JSON-shaped value is comma-split into garbage. `settings` edits
 #     do not reshim (only `mise use` does).
-#   - `mise reshim` rebuilds the WHOLE shim set from the configs above the
-#     directory it runs in: from a deployment directory it drops the shims of
-#     tools declared only above the operator's usual directories.
+#   - A reshim (`mise reshim`, or `mise use` on its own) rebuilds the shim
+#     set from EVERY INSTALLED tool -- declared in a config or not -- and
+#     nothing else, so where it runs does not matter (mise src/shims.rs:
+#     get_desired_shims -> list_installed_versions). It drops the shims of a
+#     tool it fails to see as installed and adds one for a tool it newly can.
+#     A disabled tool is not shimmed, however installed: its next reshim
+#     drops that shim for good.
 #   - an exported MISE_DISABLE_TOOLS outranks the file for `settings get`.
 #
 # Ordering in provision lists: after mise.opt.pb (the binary must exist).
@@ -82,9 +86,8 @@
           # it: every mise read below describes what the global config says.
           unset MISE_DISABLE_TOOLS
           # Controlled cwd as in the siblings: mise stacks the CALLER's
-          # project configs on the machine config and reshims for them; from
-          # the deployment dir the reads and the reshim below describe the
-          # global config alone.
+          # project configs on the machine config, so the reads below must
+          # not run somewhere a project config could answer.
           cd "{{DIR}}"
           if ! command -v mise >/dev/null 2>&1; then
             echo "mise-disable: mise is not on PATH; run mise.opt.pb first" >&2
@@ -95,7 +98,7 @@
             exit 1
           fi
           if [ -z "${HOME:-}" ]; then
-            echo "mise-disable: HOME is not set; pin removal reshims from the HOME vantage (see below)" >&2
+            echo "mise-disable: HOME is not set; pin removal runs from HOME (see below)" >&2
             exit 1
           fi
           want_json='{{ MISE_DISABLE_TOOLS | to_json }}'
@@ -180,12 +183,14 @@
           # Writes, in the order that keeps every intermediate state honest:
           # pins first (a removed pin on a still-enabled tool only means
           # "not declared"), then the list, then the shims.
-          # Pin removal goes through `mise use`, which reshims on its own from
-          # the configs above ITS working directory. From here that would
-          # drop the shims of tools declared only above the operator's usual
-          # directories; from HOME it sees the global config and
-          # ~/.tool-versions. Every read above stays at the deployment
-          # directory, where the caller's project configs cannot answer.
+          # Pin removal goes through `mise use`, which does more than edit
+          # the file: it rebuilds shims and runtime symlinks for the toolset
+          # at ITS working directory. Run it from HOME, where the operator
+          # runs it by hand, so what it rebuilds is what they would get
+          # themselves. (The shim set is the same from either place: it
+          # follows installs, not configs.) Every read above stays at the
+          # deployment directory, where the caller's project configs cannot
+          # answer.
           while IFS= read -r entry; do
             [ -n "$entry" ] || continue
             echo "mise-disable: replacing the ${entry}@system pin with a disable (the deprecated form of this claim)"
@@ -249,14 +254,12 @@
             bin="$(printf '%s' "$entry" | sed -e 's/^[^:]*://' -e 's|.*/||')"
             shim="$shims_dir/$bin"
             if [ -e "$shim" ] || [ -L "$shim" ]; then
-              # `settings` edits do not reshim: a tool disabled here keeps the
-              # shim its real pin created. Take out exactly that one, and only
-              # once the disable is confirmed. Never a full `mise reshim` from
-              # here: it rebuilds the WHOLE shim set from the configs above
-              # this directory, dropping shims of tools declared only above
-              # the operator's usual directories (measured on a live machine:
-              # ~/.tool-versions-only clojure, deno and java would lose
-              # theirs, with no other copy on PATH).
+              # `settings` edits do not reshim, so a tool disabled here keeps
+              # its shim until the next one -- which would remove it: mise
+              # does not shim a disabled tool, however installed. Take out
+              # exactly that one now, and only once the disable is confirmed.
+              # One symlink, rather than a full `mise reshim` of a directory
+              # every shell searches: the smaller act, to the same end.
               if jq -e --arg e "$entry" 'index($e) != null' <<<"$missing" >/dev/null; then
                 echo "mise-disable: ${shim} left in place: the disable is not confirmed" >&2
                 status=1
@@ -320,10 +323,10 @@
         - any other `[tools]` pin on a listed tool stops the run before
           any write -- a disabled tool's pin is inert. Force:
           COMPFUZOR_MISE_DISABLE_FORCE=1;
-        - verifies through mise that the list stands, then prunes the
-          tool's own stale shim. It never runs a full `mise reshim` from
-          the deployment directory: that would also drop shims of tools
-          declared only in configs above your usual directories;
+        - verifies through mise that the list stands, then removes the
+          tool's own stale shim. mise would drop it at its next reshim (a
+          disabled tool is not shimmed, however installed); this does not
+          wait for one;
         - reports what each tool resolves to outside mise, and warns when
           nothing provides it.
       - Provision lists place this right after mise.opt.pb. The tool
