@@ -10,7 +10,7 @@ sources:
   - resource: 'opencode://ses_df43fa544ffehzXC9klK06a73k'
     title: Integrate the serial review and clarify deployment boundaries
   - resource: 'opencode://ses_df43f568cffe6tc6rDBhQ3UxE4'
-    title: Verify the lead implementation and identify upstream ownership of activation gaps
+    title: Verify the build and backend checks and identify upstream ownership of activation gaps
   - resource: 'opencode://ses_df43f7bc6ffel5klhm5MJaioCp'
     title: Build and exercise the pinned WLANd CLI in a disposable localhost deployment
   - resource: https://github.com/cosbit/wland/blob/f43c170ee26ea711f89b816226985210b5c710a4/docs/mvp.md
@@ -41,7 +41,8 @@ at it.
 ## Disposable localhost render and build
 
 Run as a normal user. From the Compfuzor repository, set `revision` to a
-Compfuzor revision containing `wland.src.pb`, and `toolchain_bin` to the absolute
+Compfuzor revision containing `wland.src.pb` (and `tests/wland/` for the optional
+dnsmasq check), and `toolchain_bin` to the absolute
 `bin` directory of an existing `cargo`/`rustc` toolchain (not profile-dependent
 shims). A C compiler must also be available. Extract a clean work tree without
 private overlays:
@@ -110,12 +111,23 @@ clean "$wland" plan tests/fixtures/phase1-valid.json --secrets "$state/secrets" 
 clean "$wland" apply tests/fixtures/phase1-valid.json \
   --simulate --state-dir "$state" --format json
 stat -c '%a %n' "$state/active/rendered/"*.conf
-clean dnsmasq --test --conf-file="$state/active/rendered/dnsmasq.conf"
 ```
 
-The last command is optional and only syntax-checks the candidate file; it does
-not start dnsmasq. The rendered `hostapd.conf` contains the resolved passphrase
-and must be kept at mode `0600`. Do not print it when using real secrets.
+The rendered `hostapd.conf` contains the resolved passphrase and must be kept
+at mode `0600`. Do not print it when using real secrets.
+
+Optionally check the dnsmasq parser against the positive and negative test
+fixtures and the fresh simulated candidate:
+
+```bash
+clean python3 "$root/cf/tests/wland/dnsmasq-check.py" \
+  "$state/active/rendered/dnsmasq.conf"
+```
+
+Exit `77` means dnsmasq is missing and the check was skipped, not passed. Use
+only trusted simulated WLANd output here; `dnsmasq --test` is not a sandbox
+for arbitrary configs. The check starts no listener and does not change
+service state; diagnostics may be logged.
 
 ## Verification on 2026-11-24
 
