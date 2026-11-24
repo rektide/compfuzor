@@ -21,6 +21,17 @@
     BINS:
       - name: ipvlan.py
         raw: true
+      - name: handoff.py
+        raw: true
+      - name: migrate.sh
+        compose: false
+        content: |
+          cmd=(/usr/bin/python3 -I "$DIR/bin/handoff.py" "$DIR/etc/ipvlan.json" "$DIR/etc/ipvlan-handoff.json")
+          if [[ "${1:-plan}" == switch ]]; then
+            exec /usr/bin/systemd-run --unit=cf-ipvlan-switch-{{ INSTANCE }} --collect --wait --pipe \
+              --property=RuntimeMaxSec=3min --property=TimeoutStopSec=5s -- "${cmd[@]}" "$@"
+          fi
+          exec "${cmd[@]}" "$@"
       - name: preflight.sh
         compose: false
         content: 'exec /usr/bin/python3 "$DIR/bin/ipvlan.py" "$DIR/etc/ipvlan.json" preflight "$@"'
@@ -62,6 +73,11 @@
       retire them, remove links, roll back, or start/enable any services.
       The LINKS records are copy-only and not part of generic installation.
 
+      For an existing extra-address deployment, `bin/migrate.sh plan` reviews
+      the optional IPVLAN_HANDOFF in this profile. See doc/networkd/ipvlan.md
+      for the one-time switch and automatic rollback. Regular `apply.sh` never
+      runs the migration.
+
   tasks:
     - name: Validate the private IPvlan profile and compute inert artifacts
       ansible.builtin.command:
@@ -85,7 +101,7 @@
 
     - name: Set validated IPvlan artifacts and copy-only LINKS plan inputs
       ansible.builtin.set_fact:
-        ETC_FILES: "{{ (_ipvlan_render.stdout | from_json)['files'] }}"
+        ETC_FILES: "{{ (_ipvlan_render.stdout | from_json)['files'] + [{'name': 'ipvlan-handoff.json', 'content': (IPVLAN_HANDOFF | default({}) | to_nice_json)}] }}"
         LINKS: "{{ (_ipvlan_render.stdout | from_json)['links'] }}"
 
     - import_tasks: tasks/compfuzor.includes

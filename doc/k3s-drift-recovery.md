@@ -155,11 +155,11 @@ tailscaled, so the LAN pin is preferred.
 
 ### Service aliases must not own the LAN prefix
 
-For an alternative that keeps each address at `/22` and ranks a separate
-kernel route for each logical interface, use the [IPvlan testnet](ipvlan-testnet/README.md).
-Review the lab and its [teardown and host baseline](ipvlan-testnet/host-preflight.md)
-before starting it. The `/32` same-interface procedure below is a different
-host deployment; do **not** run it to try the lab.
+The [production IPvlan playbook and workhorse handoff](networkd/ipvlan.md)
+keep all three static addresses at `/22` with metric-ranked routes. The
+[IPvlan testnet](ipvlan-testnet/README.md) demonstrates that behavior with
+synthetic addresses. The `/32` same-interface procedure below is a different
+deployment, not a prerequisite for either.
 
 Keep the k3s node pin's full LAN prefix (`NODE_IP_CIDR`) when it should
 also be the host's preferred source for on-link peers. `--node-ip` selects
@@ -172,9 +172,10 @@ setting `AddPrefixRoute=no` on an alias with the same subnet prefix is not
 enough: if the alias is added first, Linux can still mark the node address
 secondary and not create its connected route.
 
-On workhorse, keep `.8/22` in `~/.ansible/k3s`; the `.2` DNS address and
-`.9` test address are host aliases in `~/.ansible/private/`, not Kubernetes
-Service IPs. They keep the same IPs. Render both private profiles, then
+For the `/32` alternative on workhorse, keep `.8/22` in `~/.ansible/k3s` and
+explicitly set `ADDRESS_ONLY: true` in both the `.2` DNS and `.9` test
+extra-address profiles. They are host aliases, not Kubernetes Service IPs.
+Only if choosing that alternative, render both private profiles, then
 run their generated `bin/apply.sh` scripts from a **local console** (applying
 reloads networkd and can briefly interrupt network services):
 
