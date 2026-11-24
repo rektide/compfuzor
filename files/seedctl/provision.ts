@@ -126,7 +126,7 @@ const checkpointName = 'checkpoint.json'
 const transportFacts = record({ protocol: literal(2), bytes: integer(1) })
 export type Stop = { version: 1; phase: 'received' | 'ready'; planId: string; attempt: string; received: PairVolume;
   transport: { protocol: 2; bytes: number }; pair: PairIntent | null }
-const decodeStop: Schema<Stop> = record({ version: literal(1), phase: literal('received', 'ready'), planId: text(/^install-v1-[a-f0-9]{64}$/), attempt: uuid,
+export const decodeStop: Schema<Stop> = record({ version: literal(1), phase: literal('received', 'ready'), planId: text(/^install-v1-[a-f0-9]{64}$/), attempt: uuid,
   received: pairVolume, transport: transportFacts, pair: nullable(pairIntent) })
 export async function checkContinuation(opts: InstallOptions, t: Target, planId: string, until: Until, acknowledged: InstallGate['acknowledged']): Promise<Stop | null> {
   if (!await exists(join(opts.top, ...installDir))) return null
