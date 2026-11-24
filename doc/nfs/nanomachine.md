@@ -7,7 +7,10 @@ status: draft
 generated:
   by: model:openai/gpt-6.1-sol#high
   at: 2026-10-14
+updated: {by: model:openai/gpt-6.2-astra, at: 2026-11-24}
 sources:
+  - resource: opencode://ses_df4865193ffeb0LIiWP8E8PMRy
+    title: Confirm source-based NFSv4.2 access on the live export after workhorse resume
   - resource: opencode://ses_ec3b9dd3effe33r8JIOsc5WGTJ
     title: Nanomachine share inspection, share-set staging, workhorse client mounts via nanomachine.lan, automount interaction verification, and tuning
   - resource: /nfs-export.srv.pb
@@ -255,6 +258,23 @@ Not staged, deliberately:
 - **kat**: nested inside `/mnt/bitblaster`, so it is already reachable through
   the bitblaster export; a separate overlapping export would be an
   anti-pattern.
+
+## Diagnosing a mounted share that returns permission denied
+
+On 2026-11-24, `/mnt/bitblaster` was still mounted and the Btrfs disk was
+online. The lease manager was reporting error 13. `ip -4 route get
+192.168.1.7` and reserved-port connections in `ss -tan` both showed the
+workstation using `.2`, although `findmnt` still showed `clientaddr=.8`.
+On the server, `/var/lib/nfs/etab` allowed `.8` and loopback for this export.
+Two NFSv4.2 metadata requests with the same UID (1000), reserved TCP source
+port and destination confirmed the distinction: `.2` was denied during RPC
+authentication; `.8` resolved `/mnt/bitblaster` and was granted directory
+READ and LOOKUP. The listed mount `clientaddr` is not a transport-source pin.
+
+After correcting the client's source, verify it **at the server** with
+`ss -Htn 'sport = :2049'`. Then check for a fresh successful operation on the
+existing mount and an end to the repeating lease errors. A successful TCP
+port probe or a cached directory listing alone doesn't establish recovery.
 
 ## Automount interaction
 
