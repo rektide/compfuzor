@@ -5,7 +5,12 @@ description: A user-scoped Compfuzor build of cosbit/wland, and the boundary bet
 resource: /doc/wland/README.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-24}
+updated: {by: 'model:openai/gpt-6.2-sol', at: 2026-11-24}
 sources:
+  - resource: 'opencode://ses_df43fa544ffehzXC9klK06a73k'
+    title: Integrate the serial review and clarify deployment boundaries
+  - resource: 'opencode://ses_df43f568cffe6tc6rDBhQ3UxE4'
+    title: Verify the lead implementation and identify upstream ownership of activation gaps
   - resource: 'opencode://ses_df43f7bc6ffel5klhm5MJaioCp'
     title: Build and exercise the pinned WLANd CLI in a disposable localhost deployment
   - resource: https://github.com/cosbit/wland/blob/f43c170ee26ea711f89b816226985210b5c710a4/docs/mvp.md
@@ -29,6 +34,9 @@ Even after copying the binary, the pin's
 [`RefusingSystemExecutor`](https://github.com/cosbit/wland/blob/f43c170ee26ea711f89b816226985210b5c710a4/backend/wland/apply.rs)
 rejects real network-changing actions. A successful simulated transaction does
 not demonstrate working hostapd, DHCP, routing, or firewall activation.
+Do not feed files from the simulated `active/rendered` tree into live services.
+The installed executable is user-writable; do not point a privileged service
+at it.
 
 ## Disposable localhost render and build
 
@@ -143,15 +151,12 @@ build failure.
 | Smoke and runtime | Linux and its libc; `rtnetlink`/`nl80211` for live link and radio inspection; an existing D-Bus bus for `daemon`/`phy`; Python/pytest and `dbus-daemon` are test-only for the fixture suite. `backend/wland/observe.rs` probes `ip` from `iproute2` and uses read-only `systemctl is-active` checks. |
 | Host integration, not installed | `hostapd` 2.10+ with WPA2/SAE, `dnsmasq` 2.89+, `nftables` 1.0+, working Linux AP/bridge/netfilter support, and the upstream system-bus policy and state/secret layout. These are upstream test baselines, not minimum versions enforced by the binary. [`hostapd.srv.pb`](/hostapd.srv.pb) already provides an independent service; it is not a WLANd adapter. Existing networkd and resolver pieces are not substitutes for WLANd's desired-state backends. |
 
-1. **Sol: nftables first-apply and repeat-apply validation in a disposable
-   namespace.** The failure above is the highest-confidence integration gap.
-   Address clean-slate candidate validity and establish ownership, coexistence
-   with other tables, and rollback before integrating the upstream adapter. The
-   renderer emits default-drop chains, so a passing candidate check alone does
-   not prove coexistence with an existing firewall.
-2. **Terra: a dnsmasq candidate-check lane.** There is already a passing fixture
-   and an upstream namespace test using `dnsmasq --test`. Use the distribution
-   binary (`dnsmasq-base` on Debian) without a default listener or system unit.
+The nftables candidate and transaction semantics belong upstream. Fix and test
+first apply, repeat apply, rule ownership, and rollback there rather than
+precreating tables in Compfuzor. The renderer emits default-drop base chains,
+so a passing syntax check or distinct table names do not prove coexistence.
 
-Neither item warrants a source-package rebuild or enabling a service just to
-unblock the WLANd binary.
+The dnsmasq check is a parser guardrail, not a service playbook. Use the distro
+binary (`dnsmasq-base` on Debian); `--test` says nothing about port conflicts,
+binding, leases, or DNS responses. See the [dependency map](ecosystem.md) for
+follow-up evidence and remaining activation gates.
