@@ -8,7 +8,7 @@ generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-24}
 updated: {by: 'model:openai/gpt-6.2-sol', at: 2026-11-24}
 sources:
   - resource: 'opencode://ses_df43fa544ffehzXC9klK06a73k'
-    title: Resolve the archived project identity and replay the smoke from a committed harness
+    title: Resolve the archived project identity and verify the committed smoke and optional mise-fed build
   - resource: 'opencode://ses_df43f568cffe6tc6rDBhQ3UxE4'
     title: Review provenance, deployment boundaries, and dependency reuse
   - resource: 'opencode://ses_df2f89281ffeXn1jXgxAsp6lhk'
@@ -170,6 +170,30 @@ disabled. A fresh HOME and XDG directories alone do not stop mise from reading
 ancestor configuration. The calibration used `MISE_CEILING_PATHS` and disabled
 mise system-package provisioning.
 
+To opt in, add these values to the scratch Ansible profile before rendering:
+
+```yaml
+MISE_VERSIONS: {zig: '0.16.0', node: '26.6.0', pnpm: '12.16.1'}
+TOOL_VERSIONS_LINK_BYPASS: true
+```
+
+Use the same `clean` environment as above, with only the system directories
+on `PATH` (including an existing `mise`), and add `MISE_CEILING_PATHS="$root"`
+and `MISE_SYSTEM_DEPS=ignore` to the `env -i` command. After rendering:
+
+```bash
+clean "$deploy/bin/build-mise.sh"
+clean env MISE_AUTO_INSTALL=0 MISE_EXEC_AUTO_INSTALL=0 \
+  mise -C "$deploy" exec -- "$deploy/bin/build.sh"
+clean "$deploy/bin/install.sh"
+```
+
+The first command writes the deployment's `mise.toml` and provisions its tools
+in the scratch XDG store without linking a pin into the source checkout. The
+install orchestrator also invokes the provisioner; with the tools already
+present this was an up-to-date check. For the browser smoke, set `node_bin` to
+the `bin` directory of Node 26.6.0 in that store.
+
 ## Verified on 2026-11-24
 
 On Debian forky/sid x86-64: Ansible core 2.22.0b2 syntax check and local render
@@ -201,10 +225,19 @@ with both namespace isolation and the overall deadline unchanged. Replay
 evidence, including the archived file hashes and screenshot, is under
 `~/.cache/opencode/tmp/pithings-wland-replay.tpXN4E/`.
 
+The optional mise path also passed a fresh Ansible render (`107` OK, no
+failures), source build, and install in a new prefix seeded with a copy of the
+calibrated tool store. The exact-version gates passed and the installed relay
+and Wasm matched both the build outputs and the direct-PATH build above. The
+isolated Chromium smoke passed on retry; the first attempt timed out waiting
+for the initial DevTools response, even with the longer startup deadline. See
+`~/.cache/opencode/tmp/pithings-wland-mise.Def6Qy/` for `render.log`,
+`provision.log`, `build.log`, `install.log`, `e2e.log`, and `e2e-retry.log`.
+
 ## Next slices
 
-1. Verify exact Zig/Node/pnpm selection on a clean machine through existing
-   mise tooling if unattended builds are needed; do not add dependency playbooks
-   just to provide already available tools.
-2. Repeat the same isolated smoke on Linux arm64 before claiming verified
-   runtime support for the second architecture shipped in `dist/`.
+No missing build dependency needs a new Compfuzor playbook. Repeat the
+isolated smoke on Linux arm64 before claiming verified runtime support for
+the second architecture shipped in `dist/`. If repeatable upgrades become a
+requirement, verify revision-bound staged bundles before replacing installs
+in place.
