@@ -37,6 +37,9 @@
 #
 # !!! Pick an address OUTSIDE the DHCP pool (or reserve it router-side) !!!
 # Two owners of one address is a silent, nasty failure mode.
+# Use ADDRESS_ONLY=True for service/listener addresses that shouldn't own
+# the connected LAN route. Keep one subnet-bearing static address for that
+# route if LAN clients need a stable preferred source (e.g. NFS exports).
 #
 # Inventory-driven deploy example (`NODE_IP_CIDR` lives with k3s_node_ip):
 #   ansible-playbook -i ~/.ansible/k3s -c local \
@@ -61,15 +64,26 @@
     # NODE_IP_CIDR belongs in host inventory beside k3s's NODE_IP so this
     # playbook and k3s.srv.pb cannot drift apart.
     ADDRESS_CIDR: "{{NODE_IP_CIDR|default('192.168.1.8/22')}}"
+    # Keep only the local address for a service/listener. Use /32 as well as
+    # AddPrefixRoute=no: a same-prefix /22 can still make the real route
+    # owner's address secondary even if the alias itself adds no route.
+    ADDRESS_ONLY: false
 
     _addr: "{{ADDRESS_CIDR.split('/')[0]}}"
+    _effective_cidr: "{{ (_addr ~ '/32') if (ADDRESS_ONLY | bool) else ADDRESS_CIDR }}"
 
     ETC_FILES:
       - name: extra-addr.conf
         content: |
           # static secondary address ({{NAME}}); DHCP stays authoritative
+          {% if ADDRESS_ONLY | bool %}
+          [Address]
+          Address={{_effective_cidr}}
+          AddPrefixRoute=no
+          {% else %}
           [Network]
-          Address={{ADDRESS_CIDR}}
+          Address={{_effective_cidr}}
+          {% endif %}
 
     LINKS:
       - src: "{{ETC}}/extra-addr.conf"
@@ -82,7 +96,7 @@
     README: |
       # systemd-iface-extra-addr ({{INSTANCE}}): static secondary IPv4 beside DHCP
 
-      A networkd drop-in merges `Address={{ADDRESS_CIDR}}` into the interface's
+      A networkd drop-in merges `Address={{_effective_cidr}}` into the interface's
       governing config (discovered: `{{NETWORK_FILE}}.network`, extended via
       `{{NETWORKD_CONFIG_DIR}}/{{NETWORK_FILE}}.network.d/{{NAME}}.conf`).
       Nothing about the interface is replaced: DHCP keeps the default route,
@@ -113,6 +127,13 @@
       Pick an address OUTSIDE the DHCP pool, or reserve it router-side.
       Two owners of one address is a silent, nasty failure mode.
 
+      For a service/listener alias, set `ADDRESS_ONLY: true` in its profile.
+      This uses only the IP portion of `ADDRESS_CIDR`, installing it as a `/32`
+      with `AddPrefixRoute=no`. The address stays local and bindable; LAN
+      reachability uses the interface's existing subnet route. Keep the full
+      prefix on the intended LAN source address (e.g. the k3s node pin) and
+      check `ip -4 route get <lan-peer>` for the selected source.
+
       ## Files
 
       - `etc/extra-addr.conf` -- drop-in source (delivered as a readable
@@ -128,9 +149,8 @@
           # Apply the secondary static address drop-in for {{IFACE}}:
           #   deliver drop-in (LINKS copy) -> reload networkd -> reconfigure -> verify.
           #
-          # Idempotent: when the drop-in file, the static address, and the
-          # DHCP default route are all already in place, exits without
-          # touching the lease (no reconfigure churn on re-runs).
+          # Idempotent only if the installed bytes and live address match
+          # this render (including prefix length and prefix-route flag).
           #
           # VERIFY WITH `ip`, NOT ifconfig: net-tools ifconfig reads
           # SIOCGIFADDR, which reports only the kernel-primary address --
@@ -140,13 +160,32 @@
           #   ip route show default
           #   networkctl status {{IFACE}}
           set -e
-          DROPIN={{NETWORKD_CONFIG_DIR}}/{{NETWORK_FILE}}.network.d/{{NAME}}.conf
+          DROPIN={{ (NETWORKD_CONFIG_DIR ~ '/' ~ NETWORK_FILE ~ '.network.d/' ~ NAME ~ '.conf') | quote }}
+          SOURCE={{ (ETC ~ '/extra-addr.conf') | quote }}
+          IFACE={{ IFACE | quote }}
+          CIDR={{ _effective_cidr | quote }}
 
-          if [ -f "$DROPIN" ] \
-            && ip -4 addr show {{IFACE}} | grep -q "{{_addr}}" \
-            && ip -4 route show default dev {{IFACE}} | grep -q '^default '; then
-            echo "OK (already applied): drop-in present, {{_addr}} + DHCP default route live"
-            ip -4 -brief addr show {{IFACE}}
+          ready() {
+            ip -o -4 addr show dev "$IFACE" | awk -v cidr="$CIDR" \
+                -v address_only={{ (ADDRESS_ONLY | bool) | ternary(1, 0) }} '
+              BEGIN { split(cidr, wanted, "/") }
+              $3 == "inet" {
+                split($4, actual, "/")
+                if (actual[1] == wanted[1]) {
+                  if ($4 == cidr && (/ noprefixroute( |$)/ == address_only)) found = 1
+                  else stale = 1
+                }
+              }
+              END { exit !(found && !stale) }
+            ' || return 1
+            {% if DHCP_REQUIRED | bool %}
+            ip -4 route show default proto dhcp dev "$IFACE" | grep -q '^default '
+            {% endif %}
+          }
+
+          if cmp -s "$SOURCE" "$DROPIN" && ready; then
+            echo "OK (already applied): drop-in and $CIDR match on $IFACE"
+            ip -4 -brief addr show "$IFACE"
             exit 0
           fi
 
@@ -157,7 +196,7 @@
           # No unmanaged-copy fallback: a render with LINKS_BYPASS ships no
           # runtime, and delivering outside LINKS audit/remove reach would
           # leave a drop-in nothing tracks.
-          sudo install -d -m 0755 {{NETWORKD_CONFIG_DIR}}/{{NETWORK_FILE}}.network.d
+          sudo install -d -m 0755 "${DROPIN%/*}"
           if [ -x "${DIR}/bin/links.mjs" ]; then
               "${DIR}/bin/links.mjs" apply --id "system:${DROPIN}"
           else
@@ -166,28 +205,21 @@
           fi
           sudo chmod 0644 "$DROPIN"
           sudo networkctl reload
-          sudo networkctl reconfigure {{IFACE}}
-          # Reconfigure briefly drops the DHCP lease. Do not report success
-          # until both the static address and DHCP-owned default route return.
-          ready=false
+          sudo networkctl reconfigure "$IFACE"
+          # Wait for the exact address and, where required, DHCP's default.
           for _ in $(seq 1 30); do
-            if ip -4 addr show {{IFACE}} | grep -q "{{_addr}}" \
-              && ip -4 route show default dev {{IFACE}} | grep -q '^default '; then
-              ready=true
-              break
+            if ready; then
+              echo "OK: $CIDR assigned on $IFACE"
+              ip -4 -brief addr show "$IFACE"
+              ip -4 route show default
+              exit 0
             fi
             sleep 1
           done
-          if [ "$ready" != true ]; then
-            echo "ERROR: {{IFACE}} did not regain both {{_addr}} and its DHCP default route" >&2
-            ip -4 -brief addr show {{IFACE}} >&2 || true
-            ip -4 route show default dev {{IFACE}} >&2 || true
-            exit 1
-          fi
-          echo "OK: {{_addr}} assigned on {{IFACE}}; DHCP default route restored"
-          echo
-          ip -4 -brief addr show {{IFACE}}
-          ip route show default
+          echo "ERROR: $IFACE did not converge on $CIDR and required route state" >&2
+          ip -4 -o addr show dev "$IFACE" >&2 || true
+          ip -4 route show default dev "$IFACE" >&2 || true
+          exit 1
 
   tasks:
     - name: read networkctl state for {{INSTANCE}} (discovery input)

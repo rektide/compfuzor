@@ -4,8 +4,10 @@ title: LAN-only caching CoreDNS
 description: Render, activate, verify, and stop the standalone LAN resolver without switching client DNS.
 resource: /doc/coredns-lan/README.md
 status: active
-modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-21}
+modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-24}
 sources:
+  - resource: 'opencode://ses_df4865193ffeb0LIiWP8E8PMRy'
+    title: Configure LAN DNS addresses without claiming the host's LAN subnet route
   - resource: 'opencode://ses_e08121957ffeCSbfV30r9eOVa3'
     title: Supply independently installable LAN resolver and explicit test1 client records
   - resource: 'opencode://ses_e0495c131ffezjN6HrC1pdGN6K'
@@ -29,7 +31,11 @@ Use a Linux systemd host (x86-64 or arm64), a preassigned LAN address outside
 the DHCP pool or reserved to this host, and a trusted DNS-over-TLS upstream
 reachable over TCP/853 with the host's system CA roots. For a networkd host,
 [`systemd-iface-extra-addr.etc.pb`](/systemd-iface-extra-addr.etc.pb) can manage
-the secondary address independently.
+the secondary address independently. Set `ADDRESS_ONLY: true` in the **address
+profile** to keep this listener IP from owning the host's connected subnet
+route. This does not change `LAN_DNS_CIDR`, the separate client allowlist.
+See the [node IP runbook](/doc/k3s-drift-recovery.md#service-aliases-must-not-own-the-lan-prefix)
+for the interaction with other addresses on the interface.
 
 Keep deploy values in `~/.ansible/private/<profile>.yml` (`0600`) and symlink
 that file under the checkout's ignored `private/` directory. Example values

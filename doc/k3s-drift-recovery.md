@@ -4,8 +4,12 @@ title: k3s embedded-etcd IP-drift recovery & prevention
 description: Why DHCP node-IP drift breaks single-server k3s etcd, the tools that recover it, and the static-pin + drift-guard deployment that prevents it.
 tags: [k3s, etcd, systemd-networkd, recovery]
 status: stable
+resource: /doc/k3s-drift-recovery.md
 generated: { by: agent:opencode-calm-squid, at: 2026-09-22 }
+updated: { by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-24 }
 sources:
+  - resource: 'opencode://ses_df4865193ffeb0LIiWP8E8PMRy'
+    title: Separate LAN service aliases from the k3s node and the host's LAN source address
   - id: k3s-docs
     resource: https://docs.k3s.io/cli/etcd-snapshot
     title: k3s CLI reference -- etcd-snapshot / backup-restore / ha-embedded
@@ -148,6 +152,42 @@ re-registering the node under the DHCP address.
 Tailscale addresses (e.g. `100.76.116.2`) belong in `TLS_SANS` for remote
 API access; making one the node-ip would chain kube availability to
 tailscaled, so the LAN pin is preferred.
+
+### Service aliases must not own the LAN prefix
+
+Keep the k3s node pin's full LAN prefix (`NODE_IP_CIDR`) when it should
+also be the host's preferred source for on-link peers. `--node-ip` selects
+the Kubernetes node identity, not the source of unbound host traffic. For
+additional addresses used by [LAN DNS](/doc/coredns-lan/README.md) or other
+listeners, set `ADDRESS_ONLY: true` in each private extra-address profile.
+The playbook renders a `/32` with `AddPrefixRoute=no`. This keeps the alias
+bindable without making it a candidate to own the LAN subnet route. Merely
+setting `AddPrefixRoute=no` on an alias with the same subnet prefix is not
+enough: if the alias is added first, Linux can still mark the node address
+secondary and not create its connected route.
+
+On workhorse, keep `.8/22` in `~/.ansible/k3s`; the `.2` DNS address and
+`.9` test address are host aliases in `~/.ansible/private/`, not Kubernetes
+Service IPs. They keep the same IPs. Render both private profiles, then
+run their generated `bin/apply.sh` scripts from a **local console** (applying
+reloads networkd and can briefly interrupt network services):
+
+```sh
+(
+  set -e
+  for profile in test1-workhorse-ip dns-workhorse-ip; do
+    ansible-playbook -i ~/.ansible/k3s -c local --limit workhorse \
+      systemd-iface-extra-addr.etc.pb -e "@private/$profile.yml" -e BINS_RUN_BYPASS=True
+  done
+  /etc/opt/systemd-iface-extra-addr-eno1-test1/bin/apply.sh
+  /etc/opt/systemd-iface-extra-addr-eno1-dns/bin/apply.sh
+)
+```
+
+Verify the connected route and use `ip -4 route get 192.168.1.7` to check
+for `src 192.168.1.8` (without a temporary host-route workaround in place).
+The default route should still be from DHCP. No k3s restart or NFS server
+allowlist change is needed for this migration.
 
 ### Inventory-driven deployment
 
