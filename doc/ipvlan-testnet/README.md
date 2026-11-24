@@ -30,6 +30,7 @@ services, or links. The scratch root must already exist, be user-owned and
 install/build step. From the checkout, as an ordinary user:
 
 ```sh
+mkdir -p .test-agent
 SCRATCH=$(mktemp -d "$PWD/.test-agent/ipvlan-testnet.XXXXXX")
 ansible-playbook -i 'localhost,' -c local ipvlan-testnet.opt.pb \
   --check -e "IPVLAN_TESTNET_SCRATCH=$SCRATCH"
@@ -51,7 +52,9 @@ namespace or a keeper, contacts network services, queries host network
 inventory, or puts anything in the system network config directories.
 
 Review the exact inventory, file bytes, and manifest/digests before approving
-any run. The kit is `$STAGE/{README.md,bin/*}`. The review tree is:
+any run. The kit is `$STAGE/{README.md,bin/*}`; links to companion guides in
+the staged README resolve from `doc/ipvlan-testnet/` in the checkout. The
+review tree is:
 
 ```text
 PLAN.json                                    all paths, desired ranking, digests, teardown
@@ -91,8 +94,10 @@ benchmark `/22`, distinct usable addresses, and strictly increasing integer
 metrics (node < test < DNS < parent). `--inventory` selects that JSON; it
 never reads a live host inventory.
 
-For runtime, Linux must permit unprivileged user and network namespaces and
-provide veth and IPvlan. Use util-linux `unshare`, `nsenter`, `flock`, iproute2
+For runtime, Linux must permit unprivileged user and network namespaces. To
+avoid intentional module loading, the CLI checks that veth and IPvlan are
+built in (`modules.builtin`) or already loaded (visible in `/sys/module`); it
+will not load them. Use util-linux `unshare`, `nsenter`, `flock`, iproute2
 with JSON output, address metrics and `ip link ... netns NETNSFILE` support,
 and `ping` (iputils flags). The isolation check compares the caller's
 `/proc/self/ns` captured before unshare with the keeper namespaces, not
@@ -165,6 +170,7 @@ change the ranked interfaces from a separate `exec` while `check` is running.
   automated tests that model the `ip` operations without opening a network
   namespace. The new kit's actual `up`/`exec`/`check`/`down`, same-session
   replay and host-before/after checks remain pending operator approval.
+  Run the static/mocked checks with `node --test tests/ipvlan-testnet/preview.test.ts`.
 - This is network namespace isolation, **not** a filesystem or IPC sandbox.
   `exec` sees the operator's files and filesystem Unix sockets, including
   host `/run`; use trusted test commands only. The kit never invokes

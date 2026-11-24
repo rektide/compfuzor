@@ -18,7 +18,7 @@ export const host = (cidr: string) => cidr.split('/')[0];
 
 function record(value: unknown, keys: string[], name: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
-      Object.keys(value).sort().join(',') !== [...keys].sort().join(',')) {
+      Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) {
     throw new Error(`${name} must contain exactly: ${keys.join(', ')}`);
   }
   return value as Record<string, unknown>;
@@ -175,4 +175,10 @@ export function parseCli(argv: string[]): Options | undefined {
   if ([output, inventory, stateDir].includes('')) throw new Error('file and directory arguments cannot be empty');
   if (action === 'render' && !output) throw new Error('render requires --output NEW_DIR');
   return { command: action, name, stateDir, inventory, output: output && resolve(output), run: values['run-isolated'] ?? false, side, child };
+}
+
+export function requireApproval(options: Options) {
+  if (['up', 'exec', 'apply', 'check'].includes(options.command) && !options.run) {
+    throw new Error(`${options.command} requires --run-isolated after plan review and approval`);
+  }
 }

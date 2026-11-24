@@ -1,9 +1,9 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, lstat, mkdir, open, readFile, readlink, realpath, rmdir, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
-import { constants as os } from 'node:os';
+import { constants as os, release } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Options, Side } from './model.ts';
@@ -36,6 +36,20 @@ export async function privateDirectory(path: string) {
     throw new Error(`expected a private (0700) directory owned by the current user: ${path}`);
   }
   return path;
+}
+
+export async function requireDriver(kind: 'veth' | 'ipvlan') {
+  // RTM_NEWLINK can request a missing driver from the host kernel. Do not
+  // deliberately trigger module loading; require a visible module or builtin.
+  try { await access(`/sys/module/${kind}`); return; }
+  catch (error) { if (!isMissing(error)) throw error; }
+  const builtins = await readFile(`/lib/modules/${release()}/modules.builtin`, 'utf8').catch(error => {
+    if (isMissing(error)) return '';
+    throw error;
+  });
+  if (!builtins.split('\n').some(path => path.endsWith(`/${kind}.ko`))) {
+    throw new Error(`${kind} is not visible as loaded or built in; the lab will not load host kernel modules`);
+  }
 }
 
 export async function statePaths(options: Options, preview = false): Promise<State | undefined> {
@@ -181,15 +195,18 @@ export async function stop(state: State) {
   await rmdir(state.dir);
 }
 
-function immediate(command: string, args: string[], inherited: number[] = []) {
-  const result = spawnSync(command, args, {
-    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe', ...inherited], timeout: 3000,
+function capture(command: string, args: string[], inherited: number[] = []) {
+  return new Promise<string>((ok, fail) => {
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe', ...inherited], timeout: 3000 });
+    let stdout = '', stderr = '';
+    child.stdout?.setEncoding('utf8').on('data', text => { stdout += text; });
+    child.stderr?.setEncoding('utf8').on('data', text => { stderr += text; });
+    child.once('error', fail);
+    child.once('close', (code, signal) => {
+      if (code === 0) ok(stdout);
+      else fail(new Error(`${command} ${args.join(' ')} failed (${code ?? signal}): ${stderr.trim() || 'no stderr'}`));
+    });
   });
-  if (result.error || result.status !== 0) {
-    throw new Error(`${command} ${args.join(' ')} failed (${result.status ?? result.signal}): ${result.stderr?.trim() || 'no stderr'}`,
-      { cause: result.error });
-  }
-  return result.stdout;
 }
 
 async function pin(pid: number, kind: keyof Identity, expected: string) {
@@ -211,6 +228,7 @@ export async function keeper(origin: Identity, entry: string) {
 
   const peer = spawn('unshare', ['--net', '--', process.execPath, entry, '__peer', JSON.stringify(node.ns)],
     { stdio: ['pipe', 'pipe', 'inherit'] });
+  let stopping = false;
   const server = createServer(socket => {
     socket.setTimeout(1500, () => socket.destroy());
     socket.on('error', () => socket.destroy());
@@ -224,13 +242,14 @@ export async function keeper(origin: Identity, entry: string) {
     });
   });
   function shutdown() {
+    stopping = true;
     if (server.listening) server.close();
     peer.stdin.end();
   }
   process.once('SIGTERM', shutdown);
   process.once('SIGHUP', shutdown);
   process.once('SIGINT', shutdown);
-  peer.once('exit', () => { if (server.listening) server.close(); });
+  peer.once('exit', shutdown);
   // Listen before touching links. If the launcher was interrupted and its session directory
   // removed, binding under the pinned directory FD fails, even if a newer up reuses the name.
   try {
@@ -249,21 +268,29 @@ export async function keeper(origin: Identity, entry: string) {
     });
     const listening = new Promise<void>((ok, fail) => {
       server.once('error', fail);
-      server.listen(path, ok);
+      server.listen(path, () => {
+        if (stopping) shutdown();
+        ok();
+      });
     });
     const [, peerId] = await Promise.all([listening, ready]);
     const target = { pid: peer.pid ?? -1, ns: peerId };
     assertSession({ ...session, peer: target }, origin);
     const fd = await pin(target.pid, 'net', target.ns.net);
     try {
-      immediate('ip', ['link', 'add', parentDevice, 'type', 'veth', 'peer', 'name', peerDevice]);
-      immediate('ip', ['link', 'set', 'dev', peerDevice, 'netns', fdPath(3)], [fd.fd]);
-      immediate('ip', ['link', 'set', 'dev', 'lo', 'up']);
-      immediate('ip', ['link', 'set', 'dev', parentDevice, 'up']);
+      function setup(command: string, args: string[], fds: number[] = []) {
+        if (stopping) throw new Error('keeper stopped before topology was ready');
+        return capture(command, args, fds);
+      }
+      await setup('ip', ['link', 'add', parentDevice, 'type', 'veth', 'peer', 'name', peerDevice]);
+      await setup('ip', ['link', 'set', 'dev', peerDevice, 'netns', fdPath(3)], [fd.fd]);
+      await setup('ip', ['link', 'set', 'dev', 'lo', 'up']);
+      await setup('ip', ['link', 'set', 'dev', parentDevice, 'up']);
       for (const dev of ['lo', peerDevice]) {
-        immediate('nsenter', [`--net=${fdPath(3)}`, '--', 'ip', 'link', 'set', 'dev', dev, 'up'], [fd.fd]);
+        await setup('nsenter', [`--net=${fdPath(3)}`, '--', 'ip', 'link', 'set', 'dev', dev, 'up'], [fd.fd]);
       }
     } finally { await fd.close(); }
+    if (stopping) throw new Error('keeper stopped before topology was ready');
     session.peer = target;
   } catch (error) { shutdown(); throw error; }
 }
@@ -281,6 +308,7 @@ export async function inside(expected: Identity, argv: string[]) {
   if (!valid(expected) || !same(expected, await identity()) || uid() !== 0 || !argv[0]) {
     throw new Error('refusing to run without the intended user/net namespace');
   }
+  if (typeof process.execve !== 'function') throw new Error('namespace entry needs Linux Node 24+ with process.execve');
   const program = argv[0];
   const candidates = program.includes('/') ? [resolve(program)] :
     (process.env.PATH ?? '/usr/bin:/bin').split(delimiter).map(path => resolve(path, program));
@@ -290,7 +318,7 @@ export async function inside(expected: Identity, argv: string[]) {
       if (!(await lstat(await realpath(path))).isFile()) continue;
     } catch { continue; }
     process.execve(path, argv, process.env);
-    return;
+    throw new Error(`execve returned for ${path}`);
   }
   process.exitCode = 127;
   throw new Error(`command not found: ${program}`);
@@ -314,7 +342,7 @@ async function withTarget<T>(session: Session, side: Side, entry: string, argv: 
 
 export function captured(session: Session, entry: string): Runner {
   return (side, argv) => withTarget(session, side, entry, argv,
-    (args, fds) => Promise.resolve(immediate('nsenter', args, fds)));
+    (args, fds) => capture('nsenter', args, fds));
 }
 
 export function inherited(command: string, args: string[], fds: number[] = []) {

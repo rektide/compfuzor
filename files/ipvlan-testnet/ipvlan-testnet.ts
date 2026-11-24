@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import { applyRanked, checkRanked } from './ranked.ts';
-import { defaultInventory, device, loadInventory, networkdFiles, parentDevice, parseCli, peerDevice, rankedRoles, usage } from './model.ts';
+import { defaultInventory, device, loadInventory, networkdFiles, parentDevice, parseCli, peerDevice, rankedRoles,
+  requireApproval, usage } from './model.ts';
 import type { Inventory, Options } from './model.ts';
 import { captured, enter, inherited, inside, keeper, nonRootLinux, peer, privateDirectory, showState, start,
-  statePaths, stateRoot, status, stop } from './session.ts';
+  requireDriver, statePaths, stateRoot, status, stop } from './session.ts';
 
 const entry = fileURLToPath(import.meta.url);
 const print = (value: unknown) => console.log(JSON.stringify(value, null, 2));
 const emit = (value: object) => console.log(JSON.stringify(value));
+const sha256 = (content: string | Buffer) => createHash('sha256').update(content).digest('hex');
 
 async function preview(options: Options, inventory: Inventory) {
   const state = await statePaths(options, true);
@@ -20,11 +22,14 @@ async function preview(options: Options, inventory: Inventory) {
   const content = { 'inventory.json': `${JSON.stringify(inventory, null, 2)}\n`, ...networkdFiles(inventory) };
   const files = Object.entries(content).map(([relativePath, text]) => ({
     path: output ? join(output, relativePath) : relativePath,
-    sha256: createHash('sha256').update(text).digest('hex'),
+    sha256: sha256(text),
   }));
+  const kitDir = dirname(entry);
+  const kitPaths = ['ipvlan-testnet.ts', 'model.ts', 'ranked.ts', 'session.ts', 'ranked.json'].map(file => join(kitDir, file));
+  if (basename(kitDir) === 'bin') kitPaths.push(join(dirname(kitDir), 'README.md'));
   const plan = {
     mode: 'preview-only',
-    kit: dirname(entry),
+    kit: { entry, files: await Promise.all(kitPaths.map(async path => ({ path, sha256: sha256(await readFile(path)) }))) },
     inventorySource: options.inventory ? resolve(options.inventory) : fileURLToPath(defaultInventory),
     session: options.name,
     topology: { rootless: true, node: ['lo', parentDevice], peer: ['lo', peerDevice],
@@ -37,6 +42,7 @@ async function preview(options: Options, inventory: Inventory) {
       state: state ?? '$XDG_RUNTIME_DIR/ipvlan-testnet-<boot-id>/<session> (or choose --state-dir before review)',
       activation: 'up, exec, apply and check require --run-isolated; review and user go-ahead come first',
       networkd: 'not supported by the runtime: rendered files are never installed or loaded',
+      drivers: 'veth and ipvlan must be built in or already loaded; the kit does not load modules',
       hostDestinations: [],
     },
     recovery: [
@@ -68,13 +74,13 @@ async function main(argv: string[]) {
   const options = parseCli(input);
   if (!options) { console.log(usage); return; }
   const { command } = options;
-  if (['up', 'exec', 'apply', 'check'].includes(command) && !options.run) {
-    throw new Error(`${command} requires --run-isolated after plan review and approval`);
-  }
+  requireApproval(options);
   nonRootLinux();
   if (command === 'plan' || command === 'render') return preview(options, await loadInventory(options.inventory));
   // Validate input before touching runtime state or starting processes.
   const inventory = command === 'apply' || command === 'check' ? await loadInventory(options.inventory) : undefined;
+  if (command === 'up') await requireDriver('veth');
+  if (inventory) await requireDriver('ipvlan');
   const state = await statePaths(options);
   if (!state) throw new Error('no session state path');
   const available = await stateRoot(state, command === 'up');
