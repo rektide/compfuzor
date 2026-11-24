@@ -333,7 +333,9 @@ async function withTarget<T>(session: Session, side: Side, entry: string, argv: 
   try {
     const net = await pin(target.pid, 'net', target.ns.net);
     try {
-      const args = [`--user=${fdPath(3)}`, `--net=${fdPath(4)}`, '--', process.execPath, entry,
+      // --map-root-user already maps the caller's UID/GID to 0 inside. Its
+      // one-ID mapping denies setgroups; don't ask nsenter to change groups.
+      const args = ['--preserve-credentials', `--user=${fdPath(3)}`, `--net=${fdPath(4)}`, '--', process.execPath, entry,
         '__inside', JSON.stringify(target.ns), ...argv];
       return await run(args, [user.fd, net.fd]);
     } finally { await net.close(); }
