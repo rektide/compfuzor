@@ -54,12 +54,12 @@ function connectCDP(browser: ChildProcess) {
       pending.get(message.id)?.(message);
     }
   });
-  return (method: string, params: object = {}, sessionId?: string): Promise<any> => new Promise((resolve, reject) => {
+  return (method: string, params: object = {}, sessionId?: string, timeoutMs = 5_000): Promise<any> => new Promise((resolve, reject) => {
     const id = ++next;
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(`No CDP response to ${method}`));
-    }, 5_000);
+    }, timeoutMs);
     pending.set(id, message => {
       pending.delete(id);
       clearTimeout(timer);
@@ -96,7 +96,8 @@ try {
     '--window-size=800,600', `--user-data-dir=${process.env.HOME}/chromium`, 'about:blank',
   ], process.env, true);
   send = connectCDP(browser);
-  console.log(await send('Browser.getVersion'));
+  // Cold Chromium startup can take longer than an established CDP command.
+  console.log(await send('Browser.getVersion', {}, undefined, 15_000));
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const navigation = await send('Page.navigate', { url }, sessionId);
