@@ -101,4 +101,6 @@ and answered `/_ping` over a private Unix socket without a running engine.
 Compose UI passed 123 tests and its type check. Its built home and shell
 pages, and the built Welcome page and JavaScript, returned HTTP 200 on
 loopback. The Appstore build passed three tests and packaged all 23 catalog
-entries. These checks did not exercise the live UI-to-engine path.
+entries. The locked Xe Connect release build produced a CLI that reported
+`xe-connect 0.1.0`. These checks did not exercise live UI-to-engine operations
+or Xe Connect peer pairing.
