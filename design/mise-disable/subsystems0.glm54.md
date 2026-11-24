@@ -1,7 +1,7 @@
 ---
 type: Primer
 title: mise-disable — the constituent subsystems behind one playbook
-description: What carries mise-disable.etc.pb, in compfuzor's own terms — the mise model it drives, the static frame, the bin template and its run lane, the one static subsystem it triggers, the sibling idiom, the invocation contract, the authoring hazards, and the verification substrate — each with where it lives, its role here, and what was verified about it on this machine. Opens with what actually broke (an NFS export, not mise) and records the one-carrier guidance on the env channel. A primer for a recommendation on how to arrive ready to write.
+description: What carries mise-disable.etc.pb, in compfuzor's own terms — the mise model it drives, the static frame, the bin template and its run lane, the one static subsystem it triggers, the sibling idiom, the invocation contract, the authoring hazards, and the verification substrate — each with where it lives, its role here, and what was verified about it on this machine. Opens with what actually broke (an NFS export, not mise) and records the one-carrier guidance on the env channel. A primer for a recommendation on how to arrive ready to write. Records the live apply of 2026-11-24 with its evidence, and a second misdiagnosis corrected — a reshim's shim set follows installs, not the directory it runs from.
 resource: /design/mise-disable/subsystems0.glm54.md
 status: draft
 generated: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-23}
@@ -9,7 +9,7 @@ updated: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-24}
 tags: [compfuzor, mise, playbook, subsystems, primer, mise-disable]
 sources:
   - resource: opencode://ses_df5c7fe5affeZ8X0VjWAYQ1Tnu
-    title: compfuzor mise-disable session — built mise-disable.etc.pb, probed mise 2026.9.18 in isolation, rendered and exercised the bin, traced the outage to an NFS export, wrote and revised this primer
+    title: compfuzor mise-disable session — built mise-disable.etc.pb, probed mise 2026.9.18 in isolation, rendered and exercised the bin, traced the outage to an NFS export, applied the playbook to the live machine, corrected its reshim model, wrote and revised this primer
   - resource: /mise-disable.etc.pb
     title: The playbook being explained
   - resource: /mise-languages.etc.pb
@@ -41,11 +41,17 @@ sources:
   - resource: /AGENTS.md
     title: Local invocation contract, bypass flags, Jinja-in-shell authoring hazards
   - resource: /.test-agent/mise-disable/try.sh
-    title: Isolated harness for a rendered bin — 55 checks, including where mise runs
+    title: Isolated harness for a rendered bin — 55 checks on the bin's own behavior; it says nothing about what a reshim does to real tools
   - resource: /.test-agent/mise-disable/assert.sh
     title: Render-time guards and the list shapes try.sh cannot reach — 18 checks
   - resource: /.test-agent/mise-disable/active-tasks.awk
     title: Receipt filter — the frame stages that executed
+  - resource: /.test-agent/mise-disable/apply-with-open-shells.sh
+    title: The live apply, run 2026-11-24 — shells opened before it kept alive, and the shims listed before and after
+  - resource: /.test-agent/mise-disable/predict-reshim.sh
+    title: Three replica layouts that tried to predict the live run and each mislisted real tools — why no replica is trusted
+  - resource: file:///home/rektide/archive/jdx/mise/src/shims.rs
+    title: mise source, local checkout 2026.8.3 — get_shim_diffs and get_desired_shims; the shim set is built from every installed tool
 ---
 
 # mise-disable — the constituent subsystems
@@ -82,6 +88,12 @@ One claim made during the session was wrong and is corrected here: that the
 jujutsu source tree "no longer existed". It existed; the test used `[ -e ]`,
 which reports false on a permission error.
 
+A second wrong claim, about mise itself, surfaced only while the live run was
+being prepared: that a reshim's shim set depends on the directory it runs
+from. It does not. That one had hardened into a design constraint and a
+"measured" comment; it is recorded where it belongs, in
+[P9](#p9--authoring-hazards).
+
 ## Situation and present ask
 
 The operator's ask, verbatim:
@@ -94,11 +106,12 @@ Read as: a compfuzor `.etc.pb` that is the one place claiming mise's
 `disable_tools` list (env name `MISE_DISABLE_TOOLS`), first entry `jj`,
 replacing `mise use -g jj@system`.
 
-Where it stands: the playbook is written, rendered to
-`/etc/opt/mise-disable-main`, and exercised in isolation — 55 + 18 checks
-pass. It has **not** been applied to the live machine. The machine is back to
-its pre-session state, with `jj` working. Applying is the operator's call
-between two adequate options; see [P11](#p11--the-machine-as-found).
+Where it stands: **applied to the live machine on 2026-11-24**, at the
+operator's word ("oh we haven't deployed? deploy"). Before that it was
+written, rendered to `/etc/opt/mise-disable-main`, and exercised in isolation
+— 55 + 18 checks, which still pass. The apply changed one config line and one
+shim, and already-open shells stopped warning without a restart; see
+[P11](#p11--the-machine-as-found-and-as-left).
 
 The sentence this primer primes is the one said just before writing:
 
@@ -137,10 +150,10 @@ the stale shim.
 | Read a pin? | `mise config get --global tools.<name>` — rc 1 with `Key not found` when absent, `config file not found` when no global file exists yet. Immune to the env override. |
 | Remove a pin? | `mise use -g --remove <name>`, an exact key match (`jj` leaves `npm:jjui`). **Not** `mise unset`, which removes env entries. It prints `removed:` on a no-match too. |
 | Write the list? | `mise settings set disable_tools 'a,b'` — one edit for the whole array. A JSON-shaped value is comma-split into garbage. `settings add` is idempotent; `settings unset` takes only a key. |
-| What about shims? | A `system`-pinned tool gets none. `settings` edits do not reshim. A stale shim falls through to a system binary behind it, or errors `not a valid shim` when nothing is on `PATH`. |
-| **Where does a reshim run?** | `mise reshim` — and `mise use`, on its own — rebuild the **whole** shim set from the config files above the *working directory*. Measured on the live machine: from a deployment directory, `clojure`, `deno` and `java` (declared only in `~/.tool-versions`, with no other copy on `PATH`) would lose their shims. |
+| What about shims? | A shim belongs to an *install*: mise shims every installed tool, declared in a config or not. The shim of an undeclared tool passes through to what is on `PATH` behind it, or errors `not a valid shim` when nothing is. `settings` edits do not reshim. |
+| **What does a reshim go by?** | `mise reshim` — and `mise use`, on its own — rebuild the shim set from **every installed tool** and nothing else; the directory it runs in does not matter (mise `src/shims.rs`, `get_desired_shims` → `list_installed_versions`). It drops the shims of a tool it fails to see as installed. A disabled tool gets no shim, however installed. Measured on the live machine: the apply's own reshim changed one shim, `jj`; a further `mise reshim` changed none. |
 
-The last row is the one that changed the design; see [P9](#p9--authoring-hazards).
+The last row was got wrong first, and drove a redesign on a false premise; see the reshim row of [P9](#p9--authoring-hazards).
 
 ### P2 — The frame
 
@@ -297,7 +310,7 @@ table.
 | Tidying a value | `tr '\n' ' '` turned `system` into `system␠`, so the live-machine case was refused instead of migrated. Caught by the harness. | `paste -sd,`. |
 | List is rendered into bash | A quote in an entry would be script, not data. | A render-time `assert` on the entry grammar. |
 | `-e KEY=[…]` | Arrives as a `str`, not a `list`; the assert rejected it for the wrong reason. | JSON form: `-e '{"MISE_DISABLE_TOOLS": ["jj"]}'`. The failure message says so. |
-| **Where mise reshims from** | The bin ended with a full `mise reshim` from the deployment directory. It would have pruned the shims of `clojure`, `deno` and `java`. The harness could not see it: its redirected deployment sat under `$HOME`, so `~/.tool-versions` was in the ancestry. Found by measuring on the live machine, read-only. | No full reshim. Pin removal (`mise use`, which reshims by itself) runs from `$HOME`; otherwise only the disabled tool's own stale shim is removed, and only once the disable is confirmed. |
+| **What a reshim goes by (a misdiagnosis)** | Claimed, as measured: a reshim rebuilds from the configs above its directory, so one from the deployment directory would prune `~/.tool-versions`-only `clojure`, `deno` and `java`. False — the set follows installs. The claim rested on a harness whose fake shims had no install behind them, and on `mise ls --current` read as shim membership. Found while preparing the live run: three synthetic replicas each dropped a different set of real tools, and the machine's own reshim that morning had dropped nothing. | Code unchanged: pin removal still runs from `$HOME` (`mise use` rebuilds shims and runtime symlinks for the toolset at its working directory), and the one stale symlink is removed by hand. The comments that justified it are corrected. |
 | A scratch `HOME` | Giving each harness case its own `HOME` made mise read the live `~/.config/mise/config.toml` as an *untrusted ancestor* config and refuse. | Cases keep the real `HOME`; `MISE_CONFIG_DIR` carries the isolation. |
 | A probe on stderr | The harness's `mise` wrapper logged its working directory to stderr, which the bin rightly captures on success. | The wrapper logs to a file the harness reads. |
 
@@ -325,14 +338,15 @@ loaded. The live config's mtime is the tripwire.
   list at its own assertion, a multi-entry backend-qualified list, and an
   empty list. 18 checks. It removes its throwaway deployments.
 
-**Verified — the limits of that substrate.** Three things it could not see,
-each found another way:
+**Verified — the limits of that substrate.** Three things it cannot see:
 
-- The collateral pruning above depends on the operator's real config
-  ancestry; a scratch case has a different one.
-- It has never run through the real run lane (`bins_run.tasks` under zsh).
-  It runs the same generated script under a scrubbed environment with the
-  deployment path redirected.
+- Its fake shims have no install behind them, so it cannot say what a reshim
+  does to real tools — and its first version was read as saying the opposite
+  ([P9](#p9--authoring-hazards)). That is measured on the machine instead:
+  `apply-with-open-shells.sh` lists the shims before and after the apply.
+- It does not use the real run lane (`bins_run.tasks` under zsh). It runs the
+  same generated script under a scrubbed environment with the deployment path
+  redirected. The real lane has run, twice, at the apply.
 - **The observer is inside the observed system.** The probing shell runs
   under mise's shims. `jq` there resolves first to
   `~/.local/share/mise/shims/jq`; the shim starts mise against the *live*
@@ -341,31 +355,66 @@ each found another way:
   clean) but the warning was not about the experiment. Both harnesses set
   `PATH=/usr/bin:/bin` for their own tools.
 
-### P11 — The machine as found
+**A replica is not the machine.** `predict-reshim.sh` tried to predict the
+live run from copies of the data dir. Three layouts, three different wrong
+answers: each made mise fail to list some real installed tool (one listed 46
+where the machine lists 48) and so "predicted" dropping its shims — once a
+declared tool the machine's own reshim keeps. Only its `jj` lines were right.
+What a tool does to a machine is measured on that machine, with a listing
+taken first.
 
-**What.** The state the playbook would land on.
+### P11 — The machine as found, and as left
 
-**Verified, at the end of the session.**
+**What.** The state the playbook landed on.
 
-- `~/.config/mise/config.toml` is byte-identical to its pre-session state:
+**As found, at the start of 2026-11-24.**
+
+- `~/.config/mise/config.toml` was back to its pre-session state:
   `jj = "system"`, no `disable_tools`.
 - `/usr/local/bin/jj` → `/usr/local/src/jujutsu-git/repo` →
   `~/archive/jj-vcs/jj` → `/mnt/bitblaster/archive/jj-vcs/jj`: `jj 0.47.1`,
   the operator's build, on an NFS export.
-- `~/.local/share/mise/shims/jj` is a stale shim from an earlier real pin. It
-  resolves first and passes through to the build above.
-- mise's own `installs/jj/0.46.0/jj` is also on local disk, unused.
+- `~/.local/share/mise/shims/jj` resolved first and passed through to the
+  build above. It was there because mise shims every installed tool — the
+  next bullet — not, as first written, a leftover of an earlier pin.
+- mise's own `installs/jj/0.46.0/jj`, installed 2026-10-11, was on local
+  disk, unused.
 
-**Two adequate end states, the operator's call.**
+**As left, 2026-11-24 14:25 local, by the playbook run through its real lane.**
 
-- *Stay on `@system`.* One line, works on this mise. Costs a deprecation
-  warning on every mise-shimmed command, and when the binary is unreachable
-  mise's error ends with "Reinstall it with: `mise install --force
-  jj@system`" — advice that does nothing, and that the operator followed.
-- *Apply the playbook.* `ansible-playbook -i 'localhost,' -c local mise-disable.etc.pb`
-  migrates the `system` pin without needing the force knob. mise leaves the
-  path: no warning, and if the export fails again the shell says plainly
-  `command not found`.
+- `~/.config/mise/config.toml`: `-jj = "system"` under `[tools]`,
+  `+disable_tools = ["jj"]` directly under `[settings]`. Nothing else in the
+  file moved.
+- Shims 255 → 254. Gone: `jj`. Added: none. The reshim that `mise use` ran
+  on the way changed nothing else.
+- `mise settings get disable_tools` → `["jj"]`, with no warning; `jj` is out
+  of `mise ls --current`; the record `/etc/opt/mise-disable-main/etc/declared.json`
+  is `["jj"]`.
+- `jj` resolves to `/usr/local/bin/jj`, `jj 0.47.1`, in fresh `zsh -c`,
+  `zsh -ic` and `bash -c`.
+- A second run through the lane: "already declares the list", "jj resolves
+  outside mise: /usr/local/bin/jj", and nothing written.
+- A live `mise reshim` afterwards: no change, 254 shims. mise does not want a
+  `jj` shim while `jj` is disabled, though its own `0.46.0` install is still
+  on disk.
+
+**Already-open shells need no restart — measured, not argued.** The apply
+script opened two shells *before* running the playbook, an interactive zsh
+and a plain one, and had each run `jj` (so `jj` sat in the shell's command
+hash as the shim path) and a few mise-shimmed tools. After the apply, in the
+same two processes: warning lines 13 → 0 and 5 → 0, and `jj` resolved to
+`/usr/local/bin/jj` and printed `0.47.1` in both. The warning is printed by
+each fresh `mise` process — a shim, or the prompt hook — as it reads the
+file; no shell holds it.
+
+The operator had asked whether a fragment needed sourcing, or all shells
+restarted. Neither: the carrier is the file, and the file is read every time.
+
+**What was considered, before the word "deploy".** Staying on `@system`: one
+line, works on this mise, at the cost of the warning on every mise-shimmed
+command and, when the binary is unreachable, an error ending "Reinstall it
+with: `mise install --force jj@system`" — advice that does nothing, and that
+the operator followed.
 
 ## Guidance given: one carrier, not two
 
@@ -441,11 +490,18 @@ comm -23 <(cd ~ && mise ls --current --json | jq -r 'keys[]' | sort) <(cd /etc/o
 sudo -n dmesg | grep -i nfs | tail
 ```
 
-**Not run** — this applies the declaration to the live machine, and is the
-operator's call:
+The live apply, run on 2026-11-24 (a second run was a no-op):
 
 ```sh
 ansible-playbook -i 'localhost,' -c local mise-disable.etc.pb
+bash .test-agent/mise-disable/apply-with-open-shells.sh   # the same, with evidence: open shells, shim listing
+```
+
+Attempts to predict it from a replica — each wrong about some real tool; read
+only its `jj` lines:
+
+```sh
+bash .test-agent/mise-disable/predict-reshim.sh disable
 ```
 
 ## Path digest
@@ -475,23 +531,44 @@ its merits:
     which then shadowed their newer build.
 11. Traced the real cause with `namei`: an NFS export denying access. The
     operator recovered it; put the config back exactly.
-12. Measured, read-only, what a reshim from the deployment directory would
-    prune. Redesigned the shim handling and made the harness prove it.
+12. Read `mise ls --current` as shim membership and concluded that a reshim
+    from the deployment directory would prune three tools. Redesigned the
+    shim handling on that basis — harmless, as it turned out — and wrote the
+    claim into the playbook as measured.
 13. Gave the one-carrier guidance on the env channel.
+14. The operator said deploy. Tried to predict the live run with synthetic
+    replicas: each dropped a different set of real tools, while the machine's
+    own reshim that morning had dropped nothing. Read mise's source: the shim
+    set follows installs.
+15. Applied with shells opened beforehand kept alive and a shim listing as
+    the safety net. One shim changed; existing shells went to zero warnings
+    without a restart.
+16. Corrected the playbook's comments, the harness's wording and this
+    primer.
 
-Steps 1–8 and 12 are the ones that produced the playbook. Steps 9–11 are
-what a recommendation should most want to do differently: establish what a
-binary *is* before theorizing about the tool in front of it, and restore the
-operator's working state before anything else.
+Steps 1–8, 12 and 15 produced the playbook and its result. Steps 9–11, and
+the claim in 12, are what a recommendation should most want to do
+differently: establish what a thing *is* before theorizing about the tool in
+front of it — a binary with `namei`, a tool's behavior in its source — and
+restore the operator's working state before anything else.
 
 ## Not verified, and open
 
 - Whether a mise newer than 2026.9.18 removes `@system` outright. Only
-  deprecation was observed.
-- The playbook has never been applied, and has never run through the real run
-  lane.
+  deprecation was observed. mise reports 2026.11.12 as available; nothing
+  here was checked against it.
+- A rerun through the lane reports `changed=1` although the bin writes
+  nothing: the lane's shell task always reports changed.
 - When a disabled tool provides several executables, only the shim named
   after the tool is removed; the rest wait for mise's next reshim.
+- Why the synthetic replicas mislist real tools
+  (`predict-reshim.sh`): not pursued.
+- mise's own `jj 0.46.0`, installed 2026-10-11, is still on disk — inert:
+  no shim while `jj` is disabled. `mise uninstall jj@0.46.0` would remove
+  it. The operator's call.
+- Noticed in passing, pre-existing, not changed: the shim of a tool mise has
+  installed but no config declares passes through to what is on `PATH`.
+  `gh` prints Debian's `2.46.0`, not mise's installed `2.97.0`.
 - [`mise-languages.etc.pb`](/mise-languages.etc.pb) reads `.requested` from
   `mise ls --current --json`; on this mise the key is `requested_version`
   and `.requested` is null, so its guard falls back to the resolved version.
@@ -508,3 +585,8 @@ The question handed on: **what do you recommend for getting to the point
 where "Let me check the bin authoring conventions, then write the playbook."
 is the right next sentence?** Which of the path above is essential, which is
 incidental, what is missing, and how would someone know they are ready.
+
+And, added with the second misdiagnosis: **how would someone keep a claim
+about a tool's behavior from hardening into a design constraint before it
+has been measured on the real system or read in the tool's source?** Here it
+survived a harness, a README and a commit message that all said "measured".
