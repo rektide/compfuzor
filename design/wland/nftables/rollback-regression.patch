@@ -1,0 +1,122 @@
+diff --git a/backend/wland/apply.rs b/backend/wland/apply.rs
+index a4d0cd3..ac3f84e 100644
+--- a/backend/wland/apply.rs
++++ b/backend/wland/apply.rs
+@@ -418,6 +418,117 @@ mod tests {
+         std::env::temp_dir().join(format!("wland-{name}-{}", unique_id("test")))
+     }
+ 
++    // Diagnostic only: no subprocess, netlink, or firewall access.
++    struct FirewallMock {
++        installed: &'static str,
++        verify_failure: Option<&'static str>,
++        restore_fails: bool,
++        restore_inputs: Vec<serde_json::Value>,
++    }
++
++    impl ApplyExecutor for FirewallMock {
++        fn capture_observed(&mut self, _: &ApplyPlan) -> Result<serde_json::Value> {
++            Ok(serde_json::json!({"firewall": self.installed}))
++        }
++
++        fn execute(&mut self, action: &ApplyAction, _: &Path) -> Result<()> {
++            if action.id == "firewall" {
++                self.installed = "candidate";
++            }
++            Ok(())
++        }
++
++        fn verify(&mut self, action: &ApplyAction, _: &Path) -> Result<()> {
++            if self.verify_failure == Some(action.id.as_str()) {
++                return Err(anyhow!("mock verification failed: {}", action.id));
++            }
++            Ok(())
++        }
++
++        fn rollback(&mut self, action: &ApplyAction, observed: &serde_json::Value) -> Result<()> {
++            if action.id == "firewall" {
++                self.restore_inputs.push(observed.clone());
++                if self.restore_fails {
++                    return Err(anyhow!("mock firewall restoration failed"));
++                }
++                assert_eq!(observed["firewall"], "original");
++                self.installed = "original";
++            }
++            Ok(())
++        }
++    }
++
++    fn verification_diagnostic(at: &'static str, restore_fails: bool) -> (TransactionRecord, FirewallMock) {
++        let root = root(at);
++        let layout = StateLayout::new(&root);
++        let (desired, secrets) = fixture(&root);
++        let mut engine = TransactionEngine {
++            layout: &layout,
++            executor: FirewallMock {
++                installed: "original", verify_failure: Some(at), restore_fails, restore_inputs: vec![],
++            },
++        };
++        let record = engine.apply(&desired, &secrets).unwrap();
++        assert!(!layout.active().join("configuration.json").exists());
++        fs::remove_dir_all(root).unwrap();
++        (record, engine.executor)
++    }
++
++    #[test]
++    fn nft_diagnostic_action_verification_restores_successful_execution() {
++        let (record, mock) = verification_diagnostic("firewall", false);
++        assert_eq!(record.failure_code.as_deref(), Some("apply_action_failed"));
++        assert_eq!(mock.installed, "original", "completed={:?}; restore_inputs={:?}; status={:?}",
++            record.completed_actions, mock.restore_inputs, record.status);
++    }
++
++    #[test]
++    fn nft_diagnostic_final_verification_restores_successful_execution() {
++        let (record, mock) = verification_diagnostic("verify", false);
++        assert_eq!(record.status, ApplyStatus::RolledBack);
++        assert_eq!(mock.installed, "original");
++        assert_eq!(mock.restore_inputs.len(), 1);
++    }
++
++    #[test]
++    fn nft_diagnostic_failed_restoration_during_apply_is_failed() {
++        let (record, mock) = verification_diagnostic("verify", true);
++        assert_eq!(mock.installed, "candidate");
++        assert_eq!(record.rollback_failures, ["firewall: mock firewall restoration failed"]);
++        assert_eq!(record.status, ApplyStatus::Failed);
++    }
++
++    #[test]
++    fn nft_diagnostic_failed_explicit_restore_keeps_active_revision() {
++        let root = root("explicit-rollback");
++        let layout = StateLayout::new(&root);
++        let (mut desired, secrets) = fixture(&root);
++        let mut seed = TransactionEngine {
++            layout: &layout,
++            executor: SimulationExecutor::default(),
++        };
++        let first = seed.apply(&desired, &secrets).unwrap();
++        desired.bss.values_mut().next().unwrap().ssid = "changed-fixture".into();
++        let second = seed.apply(&desired, &secrets).unwrap();
++        assert_ne!(first.revision, second.revision);
++
++        let mut engine = TransactionEngine {
++            layout: &layout,
++            executor: FirewallMock {
++                installed: "candidate", verify_failure: None, restore_fails: true, restore_inputs: vec![],
++            },
++        };
++        let record = engine.rollback_active().unwrap();
++        let active = read_active(&layout).unwrap().0.revision.id;
++        let previous = read_revision(&layout.previous()).unwrap().0.revision.id;
++        fs::remove_dir_all(root).unwrap();
++        assert_eq!(record.status, ApplyStatus::Failed);
++        assert_eq!(record.rollback_failures, ["firewall: mock firewall restoration failed"]);
++        assert_eq!(engine.executor.installed, "candidate");
++        assert_eq!((active, previous), (second.revision, first.revision),
++            "rollback falsely rotated revisions; restore_inputs={:?}", engine.executor.restore_inputs);
++    }
++
+     #[test]
+     fn commit_occurs_only_after_all_actions_verify() {
+         let root = root("commit");
