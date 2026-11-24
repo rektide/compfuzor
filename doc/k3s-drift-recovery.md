@@ -9,7 +9,7 @@ generated: { by: agent:opencode-calm-squid, at: 2026-09-22 }
 updated: { by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-24 }
 sources:
   - resource: 'opencode://ses_df4865193ffeb0LIiWP8E8PMRy'
-    title: Separate LAN service aliases from the k3s node and the host's LAN source address
+    title: Separate LAN service aliases from the node identity and stage an isolated ranked-route alternative
   - id: k3s-docs
     resource: https://docs.k3s.io/cli/etcd-snapshot
     title: k3s CLI reference -- etcd-snapshot / backup-restore / ha-embedded
@@ -154,6 +154,12 @@ API access; making one the node-ip would chain kube availability to
 tailscaled, so the LAN pin is preferred.
 
 ### Service aliases must not own the LAN prefix
+
+For an alternative that keeps each address at `/22` and ranks a separate
+kernel route for each logical interface, use the [IPvlan testnet](ipvlan-testnet/README.md).
+Review the lab and its [teardown and host baseline](ipvlan-testnet/host-preflight.md)
+before starting it. The `/32` same-interface procedure below is a different
+host deployment; do **not** run it to try the lab.
 
 Keep the k3s node pin's full LAN prefix (`NODE_IP_CIDR`) when it should
 also be the host's preferred source for on-link peers. `--node-ip` selects
