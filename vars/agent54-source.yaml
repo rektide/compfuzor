@@ -1,0 +1,26 @@
+---
+# Read from dl's archive, but build in a separate, commit-pinned Git checkout.
+USERMODE: true
+INSTANCE: git
+ARCHIVE_DOWNLOAD: false
+GIT_DIR: "{{ DIR }}/upstream"
+AGENT54_ARCHIVE_ROOT: "{{ ARCHIVE_DIR }}/Agent54"
+GIT_REMOTES:
+  origin: "{{ (AGENT54_ARCHIVE_ROOT ~ '/' ~ (REPO | basename)) if AGENT54_ARCHIVE_ROOT else REPO }}"
+FS_SRCS_BYPASS: true
+PKGS_BYPASS: true
+APT_BYPASS: true
+MODULES_BYPASS: true
+SYSTEMD_INSTALL_BYPASS: true
+SYSTEMD_THUNK_BYPASS: true
+BINS_RUN_BYPASS: true
+
+# Render first; explicitly run the generated helper to execute upstream code.
+AGENT54_BUILD_START: |
+  set -euo pipefail
+  cd "$DIR/repo"
+  pin={{ GIT_VERSION | quote }}
+  if [[ $(git rev-parse HEAD) != "$pin" ]] || ! git diff --quiet "$pin" --; then
+    printf 'Expected the unmodified tracked source at %s in %s\n' "$pin" "$PWD" >&2
+    exit 1
+  fi
