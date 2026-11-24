@@ -5,7 +5,12 @@ description: Namespace evidence for the create-only renderer candidate and mock 
 resource: /design/wland/nftables0.gpt62sol.md
 status: draft
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-24}
+updated: {by: 'model:openai/gpt-6.2-sol', at: 2026-11-24}
 sources:
+  - resource: 'opencode://ses_df43fa544ffehzXC9klK06a73k'
+    title: Harden the lifecycle probe and replay the namespace matrix after review
+  - resource: 'opencode://ses_df43f568cffe6tc6rDBhQ3UxE4'
+    title: Review the namespace and transaction evidence and identify a fail-open emptiness probe
   - resource: 'opencode://ses_df43f7bc6ffel5klhm5MJaioCp'
     title: Run the nftables lifecycle matrix and WLANd transaction mock in separate disposable state
   - resource: https://github.com/cosbit/wland/blob/f43c170ee26ea711f89b816226985210b5c710a4/backend/firewall/nftables.rs
@@ -161,6 +166,12 @@ clean git -C "$root/prototype" apply "$artifacts/rollback-regression.patch"
 ```
 
 The test harness retained logs in `~/.cache/opencode/tmp/wland-nft.Og8fHf/logs`.
+After serial review, the runner was hardened to require successful namespace-ID
+reads and a successful `list ruleset`, not merely empty stdout. Both seven-case
+matrices passed again with the exact archived inputs and new scratch state.
+Substituting `/usr/bin/false` for the nft executable in the first matrix command
+exited `1` on `could not read ruleset`, before any load. Replay logs are under
+`~/.cache/opencode/tmp/wland-nft-replay.246mwi`.
 
 ## Narrow next slice
 

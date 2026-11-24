@@ -21,10 +21,17 @@ for test_case in absent managed foreign-inet foreign-ip foreign-both policy feat
     unshare --user --map-root-user --net /bin/bash -se -- \
         "$user_ns" "$net_ns" "$nft_bin" "$baseline" "$candidate" "$out" "$test_case" <<'INSIDE'
 set -euo pipefail
-[[ $EUID == 0 && $(stat -Lc %i /proc/self/ns/user) != "$1" &&
-    $(stat -Lc %i /proc/self/ns/net) != "$2" ]] || { echo 'namespace gate failed' >&2; exit 2; }
+child_user_ns=$(stat -Lc %i /proc/self/ns/user)
+child_net_ns=$(stat -Lc %i /proc/self/ns/net)
+[[ $EUID == 0 && $child_user_ns != "$1" && $child_net_ns != "$2" ]] ||
+    { echo 'namespace gate failed' >&2; exit 2; }
 nft=$3 base=$4 candidate=$5 out=$6 test_case=$7
-[[ -z $("$nft" list ruleset) ]]
+require_empty() {
+    local ruleset
+    ruleset=$("$nft" list ruleset) || { echo 'could not read ruleset' >&2; return 1; }
+    [[ -z $ruleset ]] || { echo 'ruleset is not empty' >&2; return 1; }
+}
+require_empty
 check() { "$nft" --check --file "$1"; }
 load() { "$nft" --file "$1"; }
 expect_error() {
@@ -47,9 +54,9 @@ case "$test_case" in
         expect_error 'No such file or directory' check "$base"
         grep -F 'flush table inet wland' "$out/$test_case.err"
         grep -F 'flush table ip wland_nat' "$out/$test_case.err"
-        [[ -z $("$nft" list ruleset) ]]
+        require_empty
         check "$candidate"
-        [[ -z $("$nft" list ruleset) ]]
+        require_empty
         load "$candidate"
         list_managed > "$out/first.nft"
         grep -F 'policy drop' "$out/first.nft"
@@ -68,8 +75,9 @@ case "$test_case" in
         # Baseline repeat flushes rules but does not remove the stale chain.
         check "$base"
         load "$base"
-        "$nft" list chain inet wland stale | grep -F 'chain stale'
-        if "$nft" list chain inet wland stale | grep -Fq 'counter'; then
+        stale=$("$nft" list chain inet wland stale)
+        grep -F 'chain stale' <<< "$stale"
+        if grep -Fq 'counter' <<< "$stale"; then
             echo 'baseline unexpectedly retained the stale rule' >&2
             exit 1
         fi
@@ -156,7 +164,7 @@ PY
             echo 'destroy absent: rejected'
             sed -n '1,4p' "$out/destroy.log"
         fi
-        [[ -z $("$nft" list ruleset) ]]
+        require_empty
         ;;
 esac
 INSIDE
