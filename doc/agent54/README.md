@@ -92,3 +92,13 @@ The next source-build lane is Darc's Vite frontend, with IWA signing and
 browser installation kept separate. The launcher Workerd gateway, Swift macOS
 launcher, SmolVM/libkrun, and agent harnesses are not prerequisites of the five
 recipes. This pass does not turn arbitrary catalog apps into native builds.
+
+## Verification on Linux x86-64
+
+All five playbooks rendered into a disposable home and checked out their
+declared commits. The native Compose binary parsed the Welcome Compose file
+and answered `/_ping` over a private Unix socket without a running engine.
+Compose UI passed 123 tests and its type check. Its built home and shell
+pages, and the built Welcome page and JavaScript, returned HTTP 200 on
+loopback. The Appstore build passed three tests and packaged all 23 catalog
+entries. These checks did not exercise the live UI-to-engine path.
