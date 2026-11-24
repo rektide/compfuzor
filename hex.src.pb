@@ -16,10 +16,15 @@
 # Drop-in config: Hex owns ~/.local/share/hex/settings.json and rewrites it
 # live, so there is no safe file-level drop-in at the receiver. The declared
 # source of truth is this deployment's ETC; the apply lane converges through
-# Hex's own control CLI (settings set / vocabulary add), which is the only
+# Hex's own control CLI (settings apply / vocabulary add), which is the only
 # safe writer. Removal is deliberate (`hex vocabulary remove`), never pruned.
 # CONFIGS assembles the owned settings map, NOT the app's live settings file.
-# One apply path: bin/apply.sh -> assemble topics -> settings set + vocabulary.
+# status-config checks assembly; status-hex-config checks the running app.
+# As the desktop user, add a later settings-facets/*.json in ETC, then run
+# bin/status-hex-config.sh and bin/apply-settings.sh [KEY ...]. Use
+# bin/config-assemble.sh --context canonical settings to refresh the staged copy.
+# Later fragments deep-merge objects and replace arrays. Deleting a key from
+# all fragments stops managing it; it does not reset the value in Hex.
 - hosts: all
   vars:
     REPO: https://github.com/anomalyco/hex
@@ -44,7 +49,7 @@
     # Exec lines (including Quit) bound to our binary and a hicolor icon name.
     # Keep the staged launcher authoritative, not Hex's first-run fallback.
     # Login ownership/verification: design/hex-desktop/draft0.gpt61sol.md.
-    PKGS: [desktop-file-utils]
+    PKGS: [desktop-file-utils, python3, xdg-user-dirs]
 
     # Stable producer identity, independent of NAME=hex-git. Install just this
     # leaf after rendering: bin/install-keybindings.sh (no cargo-install lane).
@@ -132,7 +137,6 @@
     # `hex model list`; default model is the pinned parakeet_unified_en.
     HEX_MODELS: parakeet_unified_en
     HEX_VOCABULARY_FILE: "{{ETC}}/vocabulary.json"
-    HEX_SETTINGS_FILE: "{{ETC}}/settings.json"
     # Hex 3.3/3.4's registry says available, but Feature::on_this_os restricts
     # SubtitleExport to macOS and the CLI refuses Linux writes. Keep the
     # requested true in the facet, visibly deferred rather than bypassing the
@@ -150,6 +154,10 @@
         inputs:
           - glob: settings-facets/*.json
     ETC_DIRS: [settings-facets]
+
+    STATUSES:
+      - name: status-hex-config.sh
+        exit2: error
 
     BINS:
       # Run standalone: bin/install-desktop-user.sh. Also joins install-user.sh.
@@ -188,76 +196,33 @@
               echo "install-models: ${_m}"
               "$_hex" model install "${_m}"
           done
+      - name: config_live.py
+        src: ../config/live.py
+        raw: true
+        compose: false
+        run: false
+      - name: hex-config.py
+        src: ../hex/config.py
+        raw: true
+        compose: false
+        run: false
+      - name: status-hex-config.sh
+        deployment_rooted: true
+        helpers: false
+        content: |
+          exec python3 -B "$DIR/bin/hex-config.py" --root "$DIR" --hex {{ (GLOBAL_BINS_DIR ~ '/hex') | quote }} \
+              --vocabulary {{ HEX_VOCABULARY_FILE | quote }} --deferred '{{HEX_SETTINGS_DEFERRED_KEYS | to_json}}' status "$@"
       - name: apply-settings.sh
-        vars: [HEX_SETTINGS_FILE]
-        exec: |
-          set -euo pipefail
-          # Use the common CONFIGS assembler, explicitly binding its canonical
-          # context so ambient consumer-context selection cannot redirect it.
-          "$DIR/bin/config-assemble.sh" --context canonical settings
-          _hex="$GLOBAL_BINS_DIR/hex"
-          _registry="$("$_hex" settings list --json)"
-          _deferred='{{HEX_SETTINGS_DEFERRED_KEYS | to_json}}'
-          for _key in $(jq -r '.[]' <<<"$_deferred"); do
-              echo "apply-settings: DEFERRED ${_key}: requested value is staged, but Hex does not implement this Labs feature on this OS" >&2
-          done
-          _desired="$(jq -c --argjson deferred "$_deferred" 'with_entries(select(.key as $key | $deferred | index($key) | not))' "$HEX_SETTINGS_FILE")"
-          # Validate every non-deferred setting before mutating the first one.
-          jq -e --argjson registry "$_registry" '
-            type == "object" and length > 0 and
-            all(to_entries[]; .key as $key |
-              any($registry.settings[];
-                .key == $key and .writable and .available))
-          ' <<<"$_desired" >/dev/null
-          # Compact entry-per-line preserves embedded tabs/newlines in objects.
-          # JSON settings take whole objects/arrays, text takes unquoted strings,
-          # optional null takes the CLI sentinel none; booleans accept true/false.
-          _entries="$(jq -c 'to_entries[]' <<<"$_desired")"
-          while IFS= read -r _entry; do
-              _key="$(jq -r '.key' <<<"$_entry")"
-              # Some platform-inert Labs settings list as available but reject
-              # writes even to their existing false value (movable capsules on
-              # Linux). Keep the explicit declaration; don't write a no-op.
-              if jq -e --argjson want "$_entry" 'any(.settings[]; .key == $want.key and .value == $want.value)' <<<"$_registry" >/dev/null; then
-                  echo "apply-settings: ${_key} already matches"
-                  continue
-              fi
-              _value="$(jq -r 'if .value == null then "none" elif (.value | type) == "string" then .value else (.value | tojson) end' <<<"$_entry")"
-          # Runtime evaluation: string values containing $ are shell
-          # expressions evaluated HERE, at apply time -- not at playbook
-          # render time. XDG dir facets use $(xdg-user-dir KEY)/... so a
-          # redeployed xdg-dirs mapping reaches Hex on the next apply.sh
-          # without an ansible run.
-          case "$_value" in *'$'*) eval "_value=\"${_value}\"" ;; esac
-              echo "apply-settings: ${_key} = ${_value}"
-              "$_hex" settings set "$_key" "$_value" --json
-          done <<<"$_entries"
-          # A successful CLI exit alone isn't convergence (e.g. Global's name
-          # is normalized). Read back non-deferred values; fail on any mismatch.
-          _actual="$("$_hex" settings list --json)"
-          jq -e --argjson actual "$_actual" '
-            all(to_entries[]; . as $want |
-              any($actual.settings[];
-                .key == $want.key and .value == $want.value))
-          ' <<<"$_desired" >/dev/null
+        deployment_rooted: true
+        content: |
+          exec python3 -B "$DIR/bin/hex-config.py" --root "$DIR" --hex "$GLOBAL_BINS_DIR/hex" \
+              --deferred '{{HEX_SETTINGS_DEFERRED_KEYS | to_json}}' apply-settings "$@"
       - name: apply-vocabulary.sh
+        deployment_rooted: true
         vars: [HEX_VOCABULARY_FILE]
-        exec: |
-          set -e
-          [ -s "$HEX_VOCABULARY_FILE" ] || { echo "apply-vocabulary: no terms at $HEX_VOCABULARY_FILE" >&2; exit 0; }
-          "$GLOBAL_BINS_DIR/hex" status >/dev/null 2>&1 || {
-              echo "apply-vocabulary: Hex is not running; vocabulary is a control command -- run \`hex start\` first" >&2
-              exit 3
-          }
-          while IFS=$'\t' read -r _term _spellings; do
-              if [ -n "$_spellings" ]; then
-                  echo "apply-vocabulary: ${_term} (sounds like: ${_spellings})"
-                  "$GLOBAL_BINS_DIR/hex" vocabulary add "$_term" --sounds-like "$_spellings"
-              else
-                  echo "apply-vocabulary: ${_term}"
-                  "$GLOBAL_BINS_DIR/hex" vocabulary add "$_term"
-              fi
-          done < <(jq -r '.terms[] | [(.term // error("term missing")), ((.sounds_like // []) | join(","))] | @tsv' "$HEX_VOCABULARY_FILE")
+        content: |
+          exec python3 -B "$DIR/bin/hex-config.py" --root "$DIR" --hex "$GLOBAL_BINS_DIR/hex" \
+              --vocabulary "$HEX_VOCABULARY_FILE" apply-vocabulary "$@"
 
     ETC_FILES:
       # Mirrors packaging/anomaly.hex.desktop, including its app-id/window
@@ -283,13 +248,12 @@
           Name=Quit Hex
           Exec="{{GLOBAL_BINS_DIR}}/hex" quit
       # Per-topic facets assemble in lexical order. Edit these declarations or
-      # add a later local *.json override in ETC; never edit assembled settings.json.
+      # add a later local *.json override in ETC/settings-facets; never edit assembled settings.json.
       - name: settings-facets/10-capture.json
         json:
           capture.hotkey: f9
-          # Runtime-resolved XDG documents dir: evaluated by apply-settings.sh
-          # at apply time via xdg-user-dir, so an xdg-dirs redeploy (e.g. the
-          # ~/doc mapping) reaches Hex on the next apply.sh, ansible-free.
+          # The adapter resolves this exact prefix as data (no shell eval),
+          # for both status and apply, using the current XDG user-dirs map.
           capture.folder: "$(xdg-user-dir DOCUMENTS)/hex"
           # Option<u32> None means keep forever (src/app_settings/capture.rs).
           capture.media_days: null
@@ -305,7 +269,7 @@
           meetings.enabled: true
           meetings.output_folder: "$(xdg-user-dir DOCUMENTS)/hex/meetings"
           # Staged request; Linux 3.3/3.4 refuses this macOS-only Labs flag.
-          # apply-settings.sh explicitly reports its deferral on Linux.
+          # The live config tools explicitly report its deferral on Linux.
           labs.subtitle_export: true
           labs.follow_live_transcript: true
           labs.meeting_notes_file: true
@@ -313,11 +277,15 @@
           labs.expire_meeting_audio: false
       - name: settings-facets/30-dictation.json
         json:
-          labs.keep_recordings: true
           labs.spoken_formatting: true
           labs.spoken_symbols: true
           labs.live_typing: true
           labs.live_text: true
+      - name: settings-facets/35-history.json
+        json:
+          # Dictation history is separate from capture and meeting retention.
+          history_retention: forever
+          labs.keep_recordings: true
       # Global's replacements run first in every app. The first app mode
       # matching a case-insensitive executable substring selects its own
       # corrections/rewrite/transformations; not an arbitrary deep merge.
