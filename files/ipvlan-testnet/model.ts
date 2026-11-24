@@ -88,7 +88,8 @@ export function networkdFiles(inventory: Inventory): Record<string, string> {
   };
   for (const role of childRoles) {
     const name = device(role);
-    files[`networkd/node/20-${name}.netdev`] = `${note}[NetDev]\nName=${name}\nKind=ipvlan\n\n[IPVLAN]\nMode=l2\n`;
+    // networkd's enum is case-sensitive (L2); the iproute2 command uses l2.
+    files[`networkd/node/20-${name}.netdev`] = `${note}[NetDev]\nName=${name}\nKind=ipvlan\n\n[IPVLAN]\nMode=L2\n`;
     files[`networkd/node/20-${name}.network`] = network(name, 'ipvlan', inventory[role].address, inventory[role].metric);
   }
   return files;

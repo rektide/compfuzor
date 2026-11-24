@@ -56,7 +56,7 @@ test('networkd projection targets exact private links and uses automatic prefix 
   const dropIn = files['networkd/node/10-lab-uplink.network.d/20-ranked-ipvlan.conf'];
   assert.deepEqual(dropIn.match(/^IPVLAN=.*$/gm), ['IPVLAN=lab-node', 'IPVLAN=lab-test', 'IPVLAN=lab-dns']);
   for (const role of ['node', 'test', 'dns'] as const) {
-    assert.match(files[`networkd/node/20-${device(role)}.netdev`], /Kind=ipvlan\n\n\[IPVLAN\]\nMode=l2\n/);
+    assert.match(files[`networkd/node/20-${device(role)}.netdev`], /Kind=ipvlan\n\n\[IPVLAN\]\nMode=L2\n/);
     assert.ok(files[`networkd/node/20-${device(role)}.network`].includes(`Name=${device(role)}\nKind=ipvlan\n`));
   }
   const networks = Object.values(files).filter(text => text.includes('[Address]'));

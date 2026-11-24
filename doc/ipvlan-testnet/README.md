@@ -8,6 +8,10 @@ updated: {at: 2026-11-24, by: "model:openai/gpt-6.2-sol#high"}
 sources:
   - resource: "opencode://ses_df3c8b274ffe1AX0eetuZqf8OY"
     title: Scratch-only staging, rootless topology implementation, and ranked scenario
+  - resource: "opencode://ses_df4865193ffeb0LIiWP8E8PMRy"
+    title: Independent pre-activation review, systemd mode correction, and TCP source probe
+  - resource: https://github.com/systemd/systemd/blob/v262/src/shared/ipvlan-util.c
+    title: Case-sensitive systemd 262 IPvlan mode values
 ---
 
 # Isolated IPvlan testnet
@@ -62,7 +66,7 @@ inventory.json                               inventory actually rendered
 networkd/node/10-lab-uplink.network          Name=lab-uplink, Kind=veth, static lease surrogate
 networkd/node/10-lab-uplink.network.d/
   20-ranked-ipvlan.conf                       three IPVLAN= attachments for that parent only
-networkd/node/20-lab-{node,test,dns}.netdev    Kind=ipvlan, Mode=l2
+networkd/node/20-lab-{node,test,dns}.netdev    Kind=ipvlan, Mode=L2
 networkd/node/20-lab-{node,test,dns}.network   exact Name=/Kind= and [Address] RouteMetric=
 networkd/peer/10-lab-peer.network            exact Name=lab-peer, Kind=veth, peer /22
 ```
@@ -136,6 +140,9 @@ or metrics are errors instead of being silently overwritten. The check tries
 to restore withdrawals on failure; if interrupted, reapply that inventory or
 tear the lab down. Use separate lab names for other experiments, and don't
 change the ranked interfaces from a separate `exec` while `check` is running.
+
+For a second experiment on the same topology, [observe which source a TCP
+peer sees](peer-source.md) for a default connection and one bound to an alias.
 
 ## Teardown and recovery
 
