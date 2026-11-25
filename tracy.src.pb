@@ -88,6 +88,8 @@
     # have run; names resolve relative to ${DIR}/bin (prometheus/runc
     # precedent). import/ has no cmake install() rules upstream, so linking
     # from the build dirs (not an install staging dir) covers all nine.
+    # The always-on headless capture service riding tracy-capture-daemon
+    # is tracy-capture.srv.pb.
     BINS:
       - name: ../repo/build/profiler/tracy-profiler
         global: tracy-profiler
