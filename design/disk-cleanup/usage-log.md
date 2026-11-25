@@ -8,6 +8,8 @@ generated: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-25}
 sources:
   - resource: 'opencode://ses_deb906ae1ffeANPgBuDV4UzULg'
     title: Design step for the disk-usage analysis tool - every reading and measurement logged here
+  - resource: 'opencode://ses_dec2d2142ffeBOruLx3LTVF33X'
+    title: Parent session; operator decisions for the build, recorded in the 2026-11-26 entry
   - resource: /design/disk-cleanup/usage0.glm54.md
     title: The design note this log supports
   - resource: file:///usr/local/src/linux/fs/btrfs/fiemap.c
@@ -39,6 +41,27 @@ allow-list: `btrfs subvolume list /` (five times) and
 `btrfs inspect-internal dump-super /dev/nvme0n1p6` (once, first five
 lines only — read-only and allow-listed by command, but it is a block
 device, so it is recorded here; nothing below depends on it).
+
+## 2026-11-26 02:49 EST (07:49 UTC) — operator decisions for the build
+
+Written by the parent session, not by the design session below.
+
+**Decided by the operator.**
+
+- Build both tiers: the portable one and the root-only `--exact` one.
+- The crate is `~/src/btrdu`, created by the operator on 2026-11-26. The binary is `btrdu`. The design note's working names, `disk-usage` and `disk-usage.src.pb`, become `btrdu` and `btrdu.src.pb`.
+- Deploy through a separate `btrdu.src.pb`, so disk-cleanup stays a Node-only subsystem.
+- Nothing may be pushed. The repository has remotes `origin` (GitHub `rektide/btrdu`) and `voodoo`, and no push has been authorized.
+
+**Found in the repository.** A jj workspace colocated with git. One commit, `init`, holding a `pnpm init` scaffold: an empty `README.md`, an empty `btrdu.ts`, a default `package.json` and a `pnpm-lock.yaml`. The working copy deletes the three TypeScript files, uncommitted; the parent read that as the operator clearing the scaffold for Rust. The active toolchain is nightly (`rustc 1.102.0-nightly`); `cargo-nextest 0.9.122` and `clippy` are installed.
+
+**Steps from here.** One fresh session each.
+
+1. The crate and the portable tier, with fixtures and cross-checks against `du`, `btrfs filesystem du` and `filefrag`.
+2. The `--exact` tier, with `btrfs-uapi` pinned behind a cargo feature, as the operator first suggested.
+3. `btrdu.src.pb`, a README pointer in the disk-cleanup playbook, and the corrected reason in `lib.ts` for why its sizes are upper bounds.
+
+**Open.** Whether the playbook builds from the local checkout or waits for a push. The crate's dependency policy beyond the CLI parser and JSON.
 
 ## ≈21:06–21:30 UTC — the readable part of `.test-agent`, as a path set
 
