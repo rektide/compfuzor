@@ -16,6 +16,14 @@ sources:
 
 Newest first. One entry per step, naming what was tried, what happened, what was learned and what stays open. The plan is [validation0](/design/seedctl/validation0.glm54.md).
 
+## 2026-11-26 — Handoff to a fresh session
+
+**Happened.** The planning session had run long and kept the separate btrdu lane, so this lane moved to a fresh session by way of [handoff0](/design/seedctl/handoff0.glm54.md). No step has run. The stick was re-checked at 03:09 EST: attached, nothing mounted, still at filesystem generation 78.
+
+**Learned.** Two inspection mistakes from 2026-11-25 are written into the handoff so that they are not repeated. `findmnt -S /dev/sda` prints nothing and exits 1 even when its partitions are mounted, so use `mountpoint -q`. And a scratch directory must not be removed until `mountpoint` says it is unmounted. One earlier statement was also wrong: `du` does not reflect compression on btrfs. It reports the uncompressed size; see [the disk-usage design](/design/disk-cleanup/usage0.glm54.md).
+
+**Open.** Steps 0 to 6.
+
 ## 2026-11-25 — Ground, decisions and first cleanup
 
 **Tried.** Read the seedctl source, design waves and maintained docs; inspected the 64G stick read-only; searched session and shell records for writes to it; audited scratch against the committed tree; measured scratch usage.

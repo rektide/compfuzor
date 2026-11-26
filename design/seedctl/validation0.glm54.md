@@ -40,6 +40,8 @@ sources:
 
 **This is a validation of seedctl as a toolkit, not a deployment.** The operator's words: there is nothing on the flash drive, and the point is to find bugs, gaps and improvements by redoing it completely. Success is a list of findings with evidence, a recipe that works on real hardware, and a stick that seedctl itself built from a blank layout. The stick is expendable; the findings are the product.
 
+A fresh session starts from [the handoff](/design/seedctl/handoff0.glm54.md), which records the arrival checks, what is off limits, and the facts behind this plan.
+
 Facts below were verified on 2026-11-25 by the parent session unless a [research lane](#sources) is named. Lanes were not re-read by the parent beyond the items marked checked.
 
 ## Ground
