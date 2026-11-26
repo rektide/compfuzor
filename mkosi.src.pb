@@ -40,6 +40,12 @@
     # -e APT_PROXY=http://other:3142/ or -e APT_PROXY= (empty drops the line
     # for portable/offline builds).
     APT_PROXY: http://127.0.0.1:3142/
+    # Scratch root for clean builds (seed-clean-build.sh accepts a run
+    # directory only directly under it). Created for the rendering user, so
+    # that an unprivileged `prepare` can make its run directory; `build` runs
+    # as root inside it.
+    DIRS:
+      - var/builds
     MKOSI_PKGSETS:
       - BASE
       # TODO: eventually support "BASE_{{ARCH}}" parametric pkgsets so the
@@ -952,6 +958,11 @@
       universal build setting, so it applies across the selected build graph.
       These builds inherit the backing filesystem's compression policy; this
       profile neither selects a compression level nor remounts the host.
+
+      `var/builds/` is the scratch root for clean builds: the playbook creates
+      it for the rendering user, `seed-clean-build.sh` accepts a run directory
+      only directly under it (`var/builds/run.*`, on Btrfs), `prepare` runs
+      unprivileged and `build` as root inside that run.
 
       `image.sh` drives the mkosi config tree in `etc/`:
 

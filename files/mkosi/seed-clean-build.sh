@@ -1,11 +1,12 @@
 #!/bin/bash
-# Run-local recipe for a Debian amd64 desktop-tree seed. The absolute run
-# directory is pre-created by the operator; inputs and recipe never use /tmp.
+# Run-local recipe for a Debian amd64 desktop-tree seed. The run directory is
+# made directly under the playbook's mkosi-git/var/builds, on Btrfs; inputs
+# and recipe never use /tmp.
 set -euo pipefail
 umask 077
 step=${1:?prepare|build}
 w=$(realpath -- "${2:?run directory}")
-case "$w" in */.test-agent/seed-clean-build/run.*) ;; *) exit 2 ;; esac
+case "$w" in */mkosi-git/var/builds/run.*) ;; *) exit 2 ;; esac
 [[ $w =~ /run\.[[:alnum:]]+$ && $(findmnt -n -o FSTYPE -T "$w") == btrfs ]]
 cfg=$w/etc/mkosi-git
 baseline=3e3e5d07

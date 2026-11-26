@@ -5,7 +5,10 @@ description: Pinned Debian package and toolkit inputs, local mkosi build, Btrfs 
 resource: /doc/mkosi/seedctl-clean-build.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
+modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-26}
 sources:
+  - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
+    title: Seedctl validation lane, build home; canonical run directory under var/builds and the proposed blessed names
   - resource: 'opencode://ses_df9473b47ffeBpmjQRK58D1fUk'
     title: V2 cold-rehearsal and independent stock-service boot evidence
   - resource: 'opencode://ses_e0beb1e55ffeJ20lDaEciOpJeK'
@@ -91,12 +94,25 @@ Ansible and the current committed recipe for the host-side steps:
 
 ```sh
 umask 077
-mkdir -p .test-agent/seed-clean-build
-w=$(mktemp -d "$PWD/.test-agent/seed-clean-build/run.XXXXXX")
+w=$(mktemp -d /usr/local/src/mkosi-git/var/builds/run.XXXXXX)
 revision=fbcbeca07e12ac78f93ae370c2728e23e288c4a8
 git worktree add --detach "$w/tree" "$revision"
 mkdir -p "$HOME/.ansible/private" "$w/tree/private"
 ```
+
+`/usr/local/src/mkosi-git/var/builds/` is the canonical scratch root for
+builds. The playbook creates it for the rendering user (`DIRS` in
+`mkosi.src.pb`). On a host whose install predates that, create it once with
+the same owner and mode before the first run:
+
+```sh
+sudo install -d -m 0770 -o "$USER" -g "$(id -gn)" /usr/local/src/mkosi-git/var/builds
+```
+
+Both clean scripts refuse a run directory anywhere else: it must sit directly
+under an `mkosi-git/var/builds/` directory, be named `run.<letters>` and be on
+Btrfs. The 2026-11-22 run predates this rule and lives under
+`.test-agent/seed-clean-build/`.
 
 Create a mode-`0600` profile in `~/.ansible/private/` and symlink it as
 `$w/tree/private/seed-clean.yml`; set `SRCS_DIR` and `ETCS_DIR` to the new
@@ -154,6 +170,24 @@ let it exit, preserve its log, then run `build "$w" locked-cache` to reconstruct
 the same image with those run-local packages and indexes. Don't reuse archives
 or metadata from a different run. An offline APT transaction is not a networkless
 build: pinned upstream toolkit assets are still fetched by the postinst.
+
+### Proposed blessed names under `builds/`
+
+A proposal awaiting the operator (2026-11-26). Nothing has been moved.
+
+| Directory under `var/` | What it holds | Owner, last change | Proposal |
+| --- | --- | --- | --- |
+| `builds/run.*` | One clean-build run each: inputs, private render, build workspace, logs, evidence | created by the playbook | The blessed scratch root (this guide) |
+| `scratch-basetrees/trial0-sol-20261116-e19a15c7` | One trial base tree from the 2026-11-16 work | rektide, 2026-11-16 | Leave as historical evidence; future base trees go under `builds/basetrees/<name>` |
+| `kernel-sync-trial/` | Working files of the 2026-11-17 kernel-sync trial: boot payloads, deltas, package lists | root, 2026-11-17 | Leave as evidence; future trials under `builds/trials/<name>` |
+| `deploy/20261118/` | Scratch of the 2026-11-18 USB deployment | root, 2026-11-18 | Stays: a deployment is not a build |
+| `qemu/<run>` | OVMF run directories, owned by `qemu.sh` | root, 2026-11-18 | Stays; see [qemu.md](/doc/mkosi/qemu.md) |
+| `tmp/` | Temporary space the playbook's `image.sh` creates | rektide, 2026-11-02 | Stays |
+| `output/`, `cache/`, `package-cache/` | mkosi's own output and caches | rektide | Stays; named by `mkosi.conf` |
+| `replication/<name>/<date>` | Retained read-only send parents | root, 2026-11-18 | Stays; a deliverable, never scratch |
+
+Sizes were not measured: `btrfs filesystem du -s` over this tree ran for
+more than two minutes and was abandoned, and a `du` sum misleads here.
 
 ## Handoff and boundaries
 

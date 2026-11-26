@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 w=$(realpath -- "${1:?absolute seed-clean run directory}")
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
-case "$w" in */.test-agent/seed-clean-build/run.*) ;; *) exit 2 ;; esac
+case "$w" in */mkosi-git/var/builds/run.*) ;; *) exit 2 ;; esac
 [[ $w =~ /run\.[[:alnum:]]+$ && $(findmnt -n -o FSTYPE -T "$w") == btrfs ]]
 [[ $EUID == 0 ]]
 if [[ $(readlink /proc/self/ns/mnt) == "$(readlink /proc/1/ns/mnt)" ]]; then
