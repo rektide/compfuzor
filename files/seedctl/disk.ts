@@ -1,7 +1,8 @@
 /** Durable block identity and transient handles are deliberately distinct. */
-import { lstat, readFile, readdir, readlink, realpath, stat } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { constants, lstat, open, readFile, readdir, readlink, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, resolve } from 'node:path'
-import { arches, below, command, guid, mounts, parseMounts, types, type Arch, type Mount } from './devices.ts'
+import { arches, below, command, commandEnv, guid, mounts, parseMounts, types, type Arch, type Mount } from './devices.ts'
 
 export type Block = {
   name: string; type: string; pkname: string | null; pttype: string | null; ptuuid: string | null;
@@ -191,6 +192,38 @@ export function sameAttachment(a: Disk, b: Disk): boolean {
   return a.whole['maj:min'] === b.whole['maj:min'] && a.diskseq === b.diskseq
 }
 
+/**
+ * A process in another user namespace, such as a browser's or Steam's sandbox, shows an empty
+ * mount table to everyone outside it. Only a process inside can read it, so enter the namespace
+ * with nsenter and read it there. The reader is our own cat, opened here and executed by its
+ * descriptor: nothing from that namespace is ever executed.
+ */
+export async function namespaceMounts(pid: string): Promise<Mount[]> {
+  const outside = await readFile(`/proc/${pid}/mountinfo`, 'utf8')
+  if (outside.trim()) return parseMounts(outside)
+  const reader = await open('/usr/bin/cat', constants.O_RDONLY)
+  try {
+    // The fourth stdio entry becomes descriptor 3 in the child, whatever number it has here.
+    const child = spawn('nsenter', [`--mount=/proc/${pid}/ns/mnt`, '--', '/proc/self/fd/3', '/proc/self/mountinfo'],
+      { env: commandEnv, stdio: ['ignore', 'pipe', 'pipe', reader.fd] })
+    let out = '', err = ''
+    child.stdout!.setEncoding('utf8')
+    child.stderr!.setEncoding('utf8')
+    child.stdout!.on('data', chunk => { out += chunk })
+    child.stderr!.on('data', chunk => { err += chunk })
+    const [code, signal, error] = await new Promise<[number | null, NodeJS.Signals | null, Error | null]>(resolve => {
+      child.on('error', e => resolve([null, null, e]))
+      child.on('close', (code, signal) => resolve([code, signal, null]))
+    })
+    if (error || code !== 0) throw new Error(`nsenter exited ${error ? error.message : signal ?? code}${err.trim() ? `: ${err.trim()}` : ''}`)
+    return parseMounts(out)
+  } catch (e) {
+    // A process that exited between the two reads holds nothing; anything else stays a refusal.
+    if (!(await stat(`/proc/${pid}`).catch(() => null))) return []
+    throw new Error(`cannot inspect the mounts of /proc/${pid}: ${(e as Error).message}; no other namespace may hold the disk`, { cause: e })
+  } finally { await reader.close() }
+}
+
 /** No peer can adopt a mounted or stacked destination. Mount IDs only grant local exceptions. */
 export async function idleDisk(d: Disk, allowed: Mount[] = [], scanPeers = false): Promise<void> {
   const blocks = [d.whole, ...d.children]
@@ -213,7 +246,7 @@ export async function idleDisk(d: Disk, allowed: Mount[] = [], scanPeers = false
       try {
         const ns = (await stat(`/proc/${pid}/ns/mnt`)).ino
         if (seen.has(ns)) continue
-        await check(parseMounts(await readFile(`/proc/${pid}/mountinfo`, 'utf8')), false)
+        await check(await namespaceMounts(pid), false)
         seen.add(ns)
       } catch (e) {
         if (!['ENOENT', 'ESRCH'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e

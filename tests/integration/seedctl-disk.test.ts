@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readlink, rm, symlink } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { byIdLinks, diskCandidates, hardware, hardwareTwins, lunInstance, sameHardware, type Block, type DiskIdentity } from '../../files/seedctl/disk.ts'
+import { byIdLinks, diskCandidates, hardware, hardwareTwins, lunInstance, namespaceMounts, sameHardware, type Block, type DiskIdentity } from '../../files/seedctl/disk.ts'
 import { diskIdentity } from '../../files/seedctl/plan-schema.ts'
 
 const scratch = fileURLToPath(new URL('../../.test-agent/seedctl-disk', import.meta.url))
@@ -123,6 +123,13 @@ test('by-id links are matched by the whole-disk name they resolve to', async (t:
   assert.deepEqual((await byIdLinks(['sdb'], dir)).map(l => basename(l)), ['ata-a', 'usb-a-0:1'])
   assert.deepEqual(await byIdLinks(['sdc'], dir), [])
   assert.deepEqual(await byIdLinks(['sda'], join(dir, 'absent')), [])
+})
+
+test('namespaceMounts reads a visible mount table directly; only a hidden one needs entering', async () => {
+  const table = await namespaceMounts(String(process.ppid))
+  assert.ok(table.length > 0 && table.some(m => m.path === '/' && m.fs))
+  // A process that does not exist holds nothing: the caller skips ENOENT itself.
+  await assert.rejects(namespaceMounts('99999999'), (e: Error & { code?: string }) => e.code === 'ENOENT')
 })
 
 test('refusals name whole disks by their by-id links, read from symlinks only', async (t: TestContext) => {
