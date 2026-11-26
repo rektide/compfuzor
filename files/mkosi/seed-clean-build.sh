@@ -81,6 +81,10 @@ EOF
     ;;
     build)
     [[ $EUID == 0 ]]
+    # The image inherits this umask: everything a package's scripts generate
+    # inside the sandbox is created with it. The recipe's 077 made
+    # /usr/lib/os-release and the module indexes root-only on 2026-11-22.
+    umask 022
     mode=${3:-online}
     cache=never
     case "$mode" in

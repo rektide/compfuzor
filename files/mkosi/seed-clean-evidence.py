@@ -2,10 +2,13 @@
 """Record and verify the clean build's exact inputs; emit handoff only on success."""
 
 import hashlib
+import io
 import json
 import re
+import stat
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 
@@ -42,6 +45,36 @@ def locate_package_indices(directory):
 def read_snapshot(path):
     return {key.strip(): value.strip()
             for key, value in re.findall(r"^[ \t]*([^\n:]+):[ \t]*([^\n]+)$", path.read_text(), re.M)}
+
+
+def metadata_gaps(tree, archives):
+    """Compare each regular file an installed package's archive ships with the built tree.
+
+    A maintainer script may add a bit or a group, and may restrict a configuration file that
+    stays readable by its group. It is a build defect when a file the archive ships readable
+    becomes readable by its owner alone, or loses a setuid or setgid bit: on 2026-11-22 and
+    2026-11-26 the recipe's umask made /usr/lib/os-release and the module indexes root-only.
+    """
+    owner_only, lost_privilege, compared = [], [], 0
+    for deb in archives:
+        raw = subprocess.run(['dpkg-deb', '--fsys-tarfile', str(deb)], capture_output=True, check=True).stdout
+        with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+            for member in tar:
+                if not member.isfile():
+                    continue
+                try:
+                    actual = (tree / member.name.removeprefix('./')).lstat()
+                except OSError:
+                    continue  # the package manifest records what is installed
+                if not stat.S_ISREG(actual.st_mode):
+                    continue
+                compared += 1
+                have = stat.S_IMODE(actual.st_mode)
+                if member.mode & (stat.S_ISUID | stat.S_ISGID) & ~have:
+                    lost_privilege.append(member.name.removeprefix('./'))
+                if member.mode & 0o044 and not have & 0o044:
+                    owner_only.append(member.name.removeprefix('./'))
+    return {"compared": compared, "ownerOnly": owner_only, "lostPrivilege": lost_privilege}
 
 
 def dump(path, value):
@@ -147,6 +180,16 @@ def main(work):
                             "packageManifest": str(inventory)}
 
     assert package_sets[1] - package_sets[0] == {g2_input} and package_sets[0] <= package_sets[1]
+    # Nothing ships with a file less accessible than its archive. G2 is G1 plus one package, so
+    # every archive is compared against g1-ro and the second kernel's against g2-ro.
+    file_metadata = {
+        "g1": metadata_gaps(work / "sender/g1-ro", [archive for archive in (
+            archives / f"{name}_{version.replace(':', '%3a')}_{arch}.deb" for name, arch, version in sorted(package_sets[0]))
+            if archive.is_file()]),
+        "g2": metadata_gaps(work / "sender/g2-ro", [deb2]),
+    }
+    if any(m[key] for m in file_metadata.values() for key in ("ownerOnly", "lostPrivilege")):
+        raise ValueError(f"files less accessible than their archives: {json.dumps(file_metadata)}")
     image = work / "A.raw"
     dump(work / "handoff.json", {"schema": 1, "sourceCommit": render_commit, "generations": generations,
                                  "senderCommonParentUuid": generations["g1"]["subvolume"]["Parent UUID"],
@@ -154,6 +197,7 @@ def main(work):
                                        "mountedStatus": str(evidence / "A.status.json"),
                                        "retainedParent": "replication/g1-ro", "pair": pair},
                                  "qualificationReceive": {"rawPath": str(work / "receive.raw"), "full": full, "incremental": incremental},
+                                 "fileMetadata": file_metadata,
                                  "guestBootsQualified": False, "bitReproducibilityTested": False})
 
 

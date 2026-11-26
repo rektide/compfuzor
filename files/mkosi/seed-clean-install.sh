@@ -72,7 +72,8 @@ install -m 0644 -- "$root/boot$linux" "$w/bundle-g1/debian/$k1/linux"
 btrfs subvolume snapshot -r "$root" "$g1"
 btrfs subvolume snapshot "$root" "$g2"
 install -m 0644 -- "$g2deb" "$g2/var/tmp/g2.deb"
-unshare --net env TMPDIR=/tmp DEBIAN_FRONTEND=noninteractive INITRD=No chroot "$g2" dpkg --install /var/tmp/g2.deb
+# The module indexes are generated here: give them the tree's normal umask, not the recipe's.
+unshare --net env TMPDIR=/tmp DEBIAN_FRONTEND=noninteractive INITRD=No chroot "$g2" sh -c 'umask 022 && exec dpkg --install /var/tmp/g2.deb'
 rm -- "$g2/var/tmp/g2.deb"
 install -m 0644 -- "$g2/boot/vmlinuz-$k2" "$w/bundle-g2/debian/$k2/linux"
 
