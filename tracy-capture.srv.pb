@@ -2,12 +2,17 @@
 # tracy-capture -- headless Tracy capture service.
 #
 # Runs upstream's tracy-capture-daemon (built and linked into
-# GLOBAL_BINS_DIR by tracy.src.pb) as an always-on system service.
-# Every Tracy client broadcasts a discovery packet to
-# 255.255.255.255:8086 every ~3s; the daemon listens, connects to each
-# new client, and records its trace to <program>_<addr>_<port>[_N].tracy
-# under VAR when the client disconnects (or the per-client memory cap
-# below trips). Prerequisite: tracy.src.pb deployed on this host.
+# GLOBAL_BINS_DIR by tracy.src.pb) as a system service. Every Tracy
+# client broadcasts a discovery packet to 255.255.255.255:8086 every
+# ~3s; the daemon listens, connects to each new client, and records its
+# trace to <program>_<addr>_<port>[_N].tracy under VAR when the client
+# disconnects (or the per-client memory cap below trips). Prerequisite:
+# tracy.src.pb deployed on this host.
+#
+# Deployed DORMANT on this host (operator preference, 2026-11-26): the
+# unit is linked but deliberately never enabled or started. SYSTEMD_ENABLE
+# below keeps install.sh from re-enabling it on re-render/reinstall;
+# activation, when wanted, is a deliberate `systemctl enable --now`.
 - hosts: all
   vars:
     TYPE: tracy-capture
@@ -16,6 +21,12 @@
     # /var/lib/NAME and links it at DIR/var; the service runs as the
     # deploying user below, so traces land operator-readable.
     VAR_DIR: True
+    # Dormant deployment: install-unit.sh links the unit and stops there
+    # (empty enable targets, no enable --now). Deliberate activation is
+    # `sudo systemctl enable --now tracy-capture`; a one-off render with
+    # `-e SYSTEMD_ENABLE=true` restores the enabling install script.
+    SYSTEMD_ENABLE: false
+    SYSTEMD_START: false
     SYSTEMD_UNITS:
       Description: Tracy headless capture daemon
       Documentation: https://github.com/wolfpld/tracy
@@ -63,11 +74,19 @@
       # tracy-capture
 
       Headless Tracy capture service: runs upstream's
-      `tracy-capture-daemon` as an always-on system unit. Every Tracy
-      client broadcasts a discovery packet to 255.255.255.255:8086 every
-      ~3 seconds; the daemon listens, connects to each new client, and
+      `tracy-capture-daemon` as a system unit. Every Tracy client
+      broadcasts a discovery packet to 255.255.255.255:8086 every ~3
+      seconds; the daemon listens, connects to each new client, and
       records its trace to `<program>_<address>_<port>[_N].tracy` when
       the client disconnects.
+
+      Deployed DORMANT (operator preference, 2026-11-26): the unit is
+      linked but not enabled and not running (`systemctl is-enabled`
+      reports "linked"). Enablement also creates the short
+      tracy-capture.service alias, so dormant-state commands use the
+      canonical name. To activate deliberately:
+
+          sudo systemctl enable --now tracy-capture-main
 
       Prerequisite: `tracy.src.pb` deployed -- it builds and links
       `/usr/local/bin/tracy-capture-daemon` (plus the rest of the tracy
@@ -93,7 +112,8 @@
           # render (sudo only for the /etc/opt + /var/lib dir lanes)
           ansible-playbook -i 'localhost,' -c local tracy-capture.srv.pb
 
-          # privileged install: unit link + enable --now
+          # privileged install: unit link only -- no enable, no start
+          # (SYSTEMD_ENABLE: false above keeps it dormant)
           sudo bash /srv/tracy-capture-main/bin/install.sh
 
           # iterate without side effects
@@ -101,12 +121,15 @@
             -e DIR_BYPASS=True -e SYSTEMD_INSTALL_BYPASS=True \
             -e SYSTEMD_THUNK_BYPASS=True
 
-      Operate through the alias (unit is tracy-capture-main.service);
-      start/stop/restart need sudo on hosts without polkit user-unit
-      grants (status/journalctl work unprivileged):
+      Operate by canonical name while dormant (the tracy-capture alias
+      appears once enabled); start/stop/restart need sudo on hosts
+      without polkit user-unit grants (status/journalctl work
+      unprivileged):
 
-          systemctl status tracy-capture
-          sudo systemctl restart tracy-capture
+          systemctl status tracy-capture-main
+          sudo systemctl start tracy-capture-main     # one-off run
+          sudo systemctl enable --now tracy-capture-main  # activate at boot
+          sudo systemctl stop tracy-capture-main
           journalctl -u tracy-capture-main -f
 
       ## Knobs (edit ExecStart/sections, re-render, redeploy)
