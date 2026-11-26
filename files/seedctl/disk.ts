@@ -46,8 +46,8 @@ export function sameHardware(a: Medium, b: Medium): boolean {
 export const hardwareTwins = (medium: Medium, whole: Block, blocks: Block[]): Block[] =>
   medium.kind === 'hardware' ? blocks.filter(b => b !== whole && b.type === 'disk' && sameHardware(medium, hardware(b))) : []
 /** Udev's durable names of these whole disks. For refusal messages only; never a selector. */
-export async function byIdLinks(names: string[]): Promise<string[]> {
-  const dir = '/dev/disk/by-id', want = new Set(names), links: string[] = []
+export async function byIdLinks(names: string[], dir = '/dev/disk/by-id'): Promise<string[]> {
+  const want = new Set(names), links: string[] = []
   for (const entry of (await readdir(dir).catch(() => [] as string[])).sort()) {
     const target = await readlink(join(dir, entry)).catch(() => null)
     if (target && want.has(basename(target))) links.push(join(dir, entry))
@@ -110,8 +110,11 @@ export async function bindDisk(whole: Block, blocks: Block[]): Promise<Disk> {
   const twins = hardwareTwins(medium, whole, blocks)
   if (medium.kind === 'hardware' && (!medium.wwn && !(medium.serial && medium.model) || twins.length)) {
     const links = await byIdLinks([whole.name, ...twins.map(b => b.name)])
+    // lsblk falls back to sysfs before udev has the serial and model, so a disk seen too early looks weak.
+    const weak = !medium.wwn && !(medium.serial && medium.model)
     const shared = twins.length ? `/LUN instance; shared with ${twins.map(b => `${b.name} (${lunInstance(b) ?? 'no instance'})`).join(', ')}` : ''
-    throw new Error(`${whole.name}: weak or ambiguous hardware identity (need a unique WWN or model/serial${shared})${links.length ? `: ${links.join(' ')}` : ''}`)
+    const settle = weak ? '; if lsblk -S shows a serial later, udev was still settling' : ''
+    throw new Error(`${whole.name}: weak or ambiguous hardware identity (need a unique WWN or model/serial${shared})${settle}${links.length ? `: ${links.join(' ')}` : ''}`)
   }
   const discovered = await signature(whole.name)
   const gpt = normalized(discovered.PTUUID)
@@ -159,7 +162,8 @@ export async function findDisk(identity: DiskIdentity): Promise<Disk> {
     const kin = medium.kind === 'hardware' ? rows.filter(b => isWhole(b) && b.type === 'disk' && !possible.includes(b) && sameFamily(medium, hardware(b))) : []
     const links = await byIdLinks([...possible, ...kin].map(b => b.name))
     const other = kin.length ? `; same WWN or model/serial with another LUN instance: ${kin.map(b => `${b.name} (${lunInstance(b) ?? 'none'})`).join(', ')}` : ''
-    throw new Error(`reviewed disk unavailable or ambiguous (${possible.length} possible attachments; GPT ${identity.gpt ?? 'none'})${other}${links.length ? `: ${links.join(' ')}` : ''}`)
+    const settle = !possible.length && !kin.length ? '; if the disk is attached, udev may still be settling' : ''
+    throw new Error(`reviewed disk unavailable or ambiguous (${possible.length} possible attachments; GPT ${identity.gpt ?? 'none'})${other}${settle}${links.length ? `: ${links.join(' ')}` : ''}`)
   }
   return bindDisk(possible[0], rows)
 }

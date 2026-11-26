@@ -27,7 +27,9 @@ export const relativePath: node.Decoder<string> = named('relativePath', 'a relat
 }, 'path/to/entry'))
 const hardware = node.name('hardwareMedium', 'a physical disk, identified by its WWN or by serial and model, with its USB LUN instance', node.refine<Extract<Medium, { kind: 'hardware' }>>(record({
   kind: literal('hardware'), wwn: nullable(text(/^[!-~]+$/)), serial: nullable(text(/^[!-~]+$/)),
-  model: nullable(text(/^[ -~]+$/)), transport: nullable(text(/^[ -~]+$/)), instance: nullable(text(/^\d+:\d+:\d+$/)) }), m => Boolean(m.wwn || m.serial && m.model)))
+  model: nullable(text(/^[ -~]+$/)), transport: nullable(text(/^[ -~]+$/)), instance: nullable(text(/^\d+:\d+:\d+$/)) }), m =>
+    // Only a USB disk reports a LUN instance, and a saved medium that claims one otherwise can never bind.
+    Boolean(m.wwn || m.serial && m.model) && (m.instance === null || m.transport === 'usb')))
 const loop = node.name('loopMedium', 'a loop device, identified by its backing device, inode and birth time', record({ kind: literal('loop'),
   backingDevice: text(/^\d+:\d+$/), inode: u64, birthNs: u64 }))
 // Any other `kind` is read as hardware, so the refusal names the field that is wrong.
