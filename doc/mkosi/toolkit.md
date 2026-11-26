@@ -146,8 +146,11 @@ wrong target, active use or occupied destination is not accepted.
 
 **USB sticks that expose two disks:** One observed stick exposed a 59.6 GiB
 data disk and a 32 MiB companion under the same model and serial, with no WWN
-on either; its shared ATA alias resolved to the small companion. The
-[disk matcher](/files/seedctl/disk.ts) tells such LUNs apart by a **LUN
+on either. Its shared ATA alias must never be used to select either: it named
+the companion from 2026-11-18 and then the data disk on 2026-11-26, as soon
+as the data disk was re-partitioned. Each LUN has a link of its own, ending in
+its USB instance.
+The [disk matcher](/files/seedctl/disk.ts) tells such LUNs apart by a **LUN
 instance**: the `channel:target:LUN` part of lsblk's `HCTL`, with the SCSI host
 number dropped because it is new at every attach. The tool reads it from the
 device you named and records it in every saved plan as `instance` (null for a

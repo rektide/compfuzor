@@ -133,13 +133,16 @@ test('namespaceMounts reads a visible mount table directly; only a hidden one ne
 })
 
 test('refusals name whole disks by their by-id links, read from symlinks only', async (t: TestContext) => {
-  const link = '/dev/disk/by-id/usb-S-Talent_ST3U64SPS_P604230-SA12-120A07E-0:0'
-  const data = await readlink(link).catch((e: Error & { code?: string }) => { t.skip(`stick not attached (${e.code})`); return null })
-  if (!data) return
-  const sibling = await readlink('/dev/disk/by-id/usb-S-Talent_ST3U64SPS_P604230-SA12-120A07E-0:1')
-  assert.deepEqual(await byIdLinks([basename(data)]), [link])
-  // The shared ATA alias belongs to the small companion, not to the data disk.
-  assert.deepEqual((await byIdLinks([basename(sibling)])).map(l => basename(l)).sort((a, b) => a.localeCompare(b)),
-    ['ata-S-TalentST3U64SPS_P604230-SA12-120A07E', 'usb-S-Talent_ST3U64SPS_P604230-SA12-120A07E-0:1'])
+  const own = 'usb-S-Talent_ST3U64SPS_P604230-SA12-120A07E-'
+  const shared = 'ata-S-TalentST3U64SPS_P604230-SA12-120A07E'
+  const attached = async (link: string) => readlink(`/dev/disk/by-id/${link}`).catch((e: Error & { code?: string }) => t.skip(`stick not attached (${e.code})`))
+  const data = await attached(own + '0:0'), other = await attached(own + '0:1')
+  if (!data || !other) return
+  const links = async (device: string) => (await byIdLinks([basename(device)])).map(l => basename(l))
+  const dataLinks = await links(data), otherLinks = await links(other)
+  assert.ok(dataLinks.includes(own + '0:0') && otherLinks.includes(own + '0:1'))
+  // The shared ATA alias has named either LUN in one session: udev moved it from the companion
+  // to the data disk when the data disk was re-partitioned. Exactly one holds it at a time.
+  assert.notEqual(dataLinks.includes(shared), otherLinks.includes(shared))
   assert.deepEqual(await byIdLinks(['sdzz']), [])
 })
