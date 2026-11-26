@@ -302,7 +302,8 @@ not the service's interactive questions. The physical stick was not involved.
 The shared postinst replaces the duplicated desktop/desktop-tree mise installers.
 It installs mise publicly for later provisioning and installs official Node
 through mise into `/opt/compfuzor-toolkit/`. `MKOSI_TOOLKIT_NODE` defaults to
-major `24`; operators can pin a full release. Major-only selection and latest
+major `26` (it was `24` until 2026-11-26); operators can pin a full release.
+Major-only selection and latest
 mise are not reproducible release pins.
 
 Wrappers use `/opt/compfuzor-toolkit/bin/node` directly, without changing the

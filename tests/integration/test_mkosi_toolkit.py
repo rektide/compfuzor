@@ -335,7 +335,7 @@ printf 'mock manual\\n' > "$1/mise/man/man1/mise.1"
     executable(mockbin / "mkosi-chroot", """
 printf '%s\\n' "$*" >> "$TOOLKIT_LOG"
 case "$*" in
-    *' where node@24') echo /opt/compfuzor-toolkit/mise/installs/node/24.99.0 ;;
+    *' where node@26') echo /opt/compfuzor-toolkit/mise/installs/node/26.99.0 ;;
     *--input-type=module-typescript*) [ "$TYPESCRIPT_OK" = yes ] ;;
 esac
 """)
@@ -346,9 +346,9 @@ esac
     assert (result.returncode == 0) == typescript_ok, result.stderr
     commands = log.read_text()
     assert "MISE_DATA_DIR=/opt/compfuzor-toolkit/mise" in commands
-    assert "install node@24" in commands
+    assert "install node@26" in commands
     assert "--input-type=module-typescript" in commands
-    assert os.readlink(buildroot / "opt/compfuzor-toolkit/bin/node") == "/opt/compfuzor-toolkit/mise/installs/node/24.99.0/bin/node"
+    assert os.readlink(buildroot / "opt/compfuzor-toolkit/bin/node") == "/opt/compfuzor-toolkit/mise/installs/node/26.99.0/bin/node"
     assert os.readlink(buildroot / "usr/local/bin/repart") == "/opt/repart-main/bin/repart"
     assert ("/usr/local/bin/fstab-options --help" in commands) == typescript_ok
 

@@ -22,7 +22,7 @@
     MKOSI_ROOT_SIZE: "16G"
     # Official Node binary via mise, private to the toolkit (Debian's nodejs
     # may be built without native TypeScript). Postinst verifies actual TS.
-    MKOSI_TOOLKIT_NODE: "24"
+    MKOSI_TOOLKIT_NODE: "26"
     ENV:
       scratchsize: "{{scratchsize|default()}}"
       INSTANCE: git
