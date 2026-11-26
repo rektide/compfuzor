@@ -4,9 +4,21 @@
 # codex, opencode, cursor, ...) with list/view/crop/export/query/continue.
 #
 # Repo lane: default jj-archive deployment. The existing jj-colocated
-# ~/archive/skillsynchq/txcript backs a dedicated workspace at {{DIR}}/repo
-# tracking main@origin; the archive's own detached working copy is untouched
-# (deploy.ts refreshes the workspace, never the archive checkout).
+# ~/archive/skillsynchq/txcript backs a dedicated workspace at {{DIR}}/repo;
+# the archive's own detached working copy is untouched (deploy.ts refreshes
+# the workspace, never the archive checkout).
+#
+# Fork line (remote model: GIT_REMOTES + rev@remote selection, the
+# working@rektide idiom): the deployment builds Akagi201's akfork/txcript
+# branch fix/claude2opencode — skillsynchq/txcript PR #106, "feat(opencode):
+# support OpenCode 2.x". The stock store only knows the 1.x tables, so
+# discovery finds nothing against this host's 2.x opencode channel DB; the
+# PR reads session_v2/session_message and writes through
+# `opencode session import --directory`. akfork is declared as an additional
+# remote on the same archive/workspace (fetched with the default all-scope);
+# GIT_VERSION selects its branch and the empty @ advances to its tip. Flip
+# back to the published line by dropping GIT_VERSION (origin main); the
+# akfork remote declaration can stay or go with it.
 #
 # Rust workspace: lib at the root, CLI in cli/ (package txcript-cli, [[bin]]
 # txcript). Root default-members = ["cli"], so build-rust.sh's bare
@@ -35,6 +47,9 @@
 - hosts: all
   vars:
     REPO: https://github.com/skillsynchq/txcript
+    GIT_REMOTES:
+      akfork: https://github.com/akfork/txcript
+    GIT_VERSION: fix/claude2opencode@akfork
     RUST: True
     RUST_BIN: txcript
     MCP_COMMAND:
