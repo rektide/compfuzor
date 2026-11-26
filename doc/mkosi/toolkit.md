@@ -171,7 +171,9 @@ afresh. This was confirmed read-only on the observed stick on 2026-11-26, with
 `status --disk` and `discover`; a reattach into another port has not been
 exercised.
 
-With the explicit mounts and `args` from the next section:
+With the explicit mounts and `args` from the next section. This is also the
+route from a builder host, which is not a booted seed: mount the destination
+yourself, and pass the same five handles to `provision --plan`.
 
 ```sh
 sudo seedctl plan "${args[@]}" --save
