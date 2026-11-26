@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { filesystem, sourceSnapshot } from './btrfs.ts'
 import { entryId } from './boot.ts'
 import { command, mountAt, mounts, type Arch, type Mount } from './devices.ts'
-import { census, diskForDevice, isWhole, sameAttachment, seedParts, type Disk } from './disk.ts'
+import { census, diskForDevice, isWhole, lunInstance, sameAttachment, seedParts, type Disk } from './disk.ts'
 import { loaderVariable } from './live.ts'
 import type { LiveBinding } from './install-plan.ts'
 import { sameData } from './plan-store.ts'
@@ -14,7 +14,7 @@ import { diskEpoch, inspectCurrent, inspectPair, pairJournal } from './pair.ts'
 
 type Inventory = { live: { mount: Mount; backing: string | null; rootId: number | null; defaultRoot: string | null; entry: string | null };
   disks: { device: string; deviceNumber: string; type: string; bytes: number; table: string | null; gpt: string | null;
-    serial: string | null; wwn: string | null; model: string | null; uses: string[]; partitions: unknown[]; isLive: boolean }[]; notes: string[] }
+    serial: string | null; wwn: string | null; model: string | null; instance: string | null; uses: string[]; partitions: unknown[]; isLive: boolean }[]; notes: string[] }
 export async function discover(): Promise<Inventory> {
   const [rows, table] = await Promise.all([census(), mounts()]), live = mountAt(table, '/'), notes: string[] = []
   const attempts = async <T>(label: string, fn: () => Promise<T>) => {
@@ -29,7 +29,7 @@ export async function discover(): Promise<Inventory> {
   return { live: { mount: live, backing, rootId, defaultRoot: next, entry }, notes, disks: rows.filter(isWhole).map(b => {
     const parts = rows.filter(p => p.pkname === b.name)
     return { device: b.name, deviceNumber: b['maj:min'], type: b.type, bytes: b.size, table: b.pttype, gpt: b.ptuuid,
-      serial: b.serial, wwn: b.wwn, model: b.model, uses: [b, ...parts].flatMap(p => (p.mountpoints ?? []).filter(Boolean) as string[]), isLive: b.name === backing,
+      serial: b.serial, wwn: b.wwn, model: b.model, instance: lunInstance(b), uses: [b, ...parts].flatMap(p => (p.mountpoints ?? []).filter(Boolean) as string[]), isLive: b.name === backing,
       partitions: parts.map(p => ({ device: p.name, type: p.parttype, partuuid: p.partuuid, fs: p.fstype, uuid: p.uuid, bytes: p.size })) }
   }) }
 }

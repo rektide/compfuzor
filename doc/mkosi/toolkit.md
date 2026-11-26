@@ -4,8 +4,10 @@ title: Shared mkosi image toolkit
 description: Repart and generic compression tools on desktop, desktop-tree, and disk without adopting builder host policy or changing boot layout.
 resource: /doc/mkosi/toolkit.md
 status: draft
-modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-20}
+modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-26}
 sources:
+  - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
+    title: Seedctl validation lane; LUN instance in the disk matcher, confirmed read-only on the two-LUN stick
   - resource: 'opencode://ses_dfa80fa4cffe1L6IEG1cdOyK6R'
     title: Read-only diagnosis of an attached two-LUN USB device and comparison of disk-binding paths
   - resource: 'opencode://ses_e0beb1e55ffeJ20lDaEciOpJeK'
@@ -142,17 +144,23 @@ evidence, running/default pair, parent or ESP is missing or ambiguous, use the
 explicit mounted lane. A different chassis disk, copied image, changed bytes,
 wrong target, active use or occupied destination is not accepted.
 
-**USB sticks that expose two disks:** If `status --disk` reports “weak or
-ambiguous hardware identity”, inspect both whole disks with `lsblk -S` and
-resolve the exact `/dev/disk/by-id/` link with `readlink -e`. One observed
-stick exposed a 59.6 GiB data disk and a 32 MiB companion under the same
-model and serial; the shared ATA alias resolved to the small companion.
-The current [disk matcher](/files/seedctl/disk.ts) refuses a saved plan for
-this device. Separate USB LUN suffixes distinguish the two current handles,
-but do not satisfy its reattachment check. Supplying mounts to `status` does
-not cure the ambiguity. An unsaved explicit plan checks mounts and GPT by a
-different path: its success is not evidence of durable disk identity or a
-reason to bypass the saved-plan refusal.
+**USB sticks that expose two disks:** One observed stick exposed a 59.6 GiB
+data disk and a 32 MiB companion under the same model and serial, with no WWN
+on either; its shared ATA alias resolved to the small companion. The
+[disk matcher](/files/seedctl/disk.ts) tells such LUNs apart by a **LUN
+instance**: the `channel:target:LUN` part of lsblk's `HCTL`, with the SCSI host
+number dropped because it is new at every attach. The tool reads it from the
+device you named and records it in every saved plan as `instance` (null for a
+disk that is not on USB). A plan binds only to a disk whose instance is equal.
+Inspect both whole disks with `lsblk -S` or `seedctl discover --json`, and
+resolve the exact `/dev/disk/by-id/` link with `readlink -e`. A refusal lists
+the by-id links of every disk the tool could not tell apart. Two physically
+distinct disks that share a model and serial are still refused, whichever
+instances they report, and so is any LUN whose sibling reports no instance. A
+plan saved without an instance is refused by the schema rather than guessed
+at. This was confirmed read-only on the observed stick on 2026-11-26, with
+`status --disk` and `discover`; a reattach into another port has not been
+exercised.
 
 With the explicit mounts and `args` from the next section:
 

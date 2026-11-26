@@ -25,9 +25,9 @@ export const relativePath: node.Decoder<string> = named('relativePath', 'a relat
   if (typeof v !== 'string' || v.length > 1024 || v.split('/').some(s => !btrfsSegment.test(s))) return node.invalid(p)
   return v
 }, 'path/to/entry'))
-const hardware = node.name('hardwareMedium', 'a physical disk, identified by its WWN or by serial and model', node.refine<Extract<Medium, { kind: 'hardware' }>>(record({
+const hardware = node.name('hardwareMedium', 'a physical disk, identified by its WWN or by serial and model, with its USB LUN instance', node.refine<Extract<Medium, { kind: 'hardware' }>>(record({
   kind: literal('hardware'), wwn: nullable(text(/^[!-~]+$/)), serial: nullable(text(/^[!-~]+$/)),
-  model: nullable(text(/^[ -~]+$/)), transport: nullable(text(/^[ -~]+$/)) }), m => Boolean(m.wwn || m.serial && m.model)))
+  model: nullable(text(/^[ -~]+$/)), transport: nullable(text(/^[ -~]+$/)), instance: nullable(text(/^\d+:\d+:\d+$/)) }), m => Boolean(m.wwn || m.serial && m.model)))
 const loop = node.name('loopMedium', 'a loop device, identified by its backing device, inode and birth time', record({ kind: literal('loop'),
   backingDevice: text(/^\d+:\d+$/), inode: u64, birthNs: u64 }))
 // Any other `kind` is read as hardware, so the refusal names the field that is wrong.

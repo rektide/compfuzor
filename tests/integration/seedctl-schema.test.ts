@@ -138,8 +138,8 @@ const PAIR = {
   parent: PARENT,
   boot: BOOT
 }
-const MEDIUM_A = { kind: 'hardware', wwn: 'nvme.1b36-434c45414e2d4e4a575357502d41-51454d55204e564d65204374726c-00000001', serial: 'clean-njwswp-a', model: 'qemu nvme ctrl', transport: 'nvme' }
-const MEDIUM_B = { kind: 'hardware', wwn: 'nvme.1b36-434c45414e2d4e4a575357502d42-51454d55204e564d65204374726c-00000001', serial: 'clean-njwswp-b', model: 'qemu nvme ctrl', transport: 'nvme' }
+const MEDIUM_A = { kind: 'hardware', wwn: 'nvme.1b36-434c45414e2d4e4a575357502d41-51454d55204e564d65204374726c-00000001', serial: 'clean-njwswp-a', model: 'qemu nvme ctrl', transport: 'nvme', instance: null }
+const MEDIUM_B = { kind: 'hardware', wwn: 'nvme.1b36-434c45414e2d4e4a575357502d42-51454d55204e564d65204374726c-00000001', serial: 'clean-njwswp-b', model: 'qemu nvme ctrl', transport: 'nvme', instance: null }
 const BIOS = { type: '21686148-6449-6e6f-744e-656564454649', partuuid: 'f226e918-8752-4dbe-a0cc-c2cefecaf2bb', fs: null, uuid: null, bytes: 1048576, start: 2048 }
 const ESP = { type: 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b', partuuid: '2fead7dd-e87b-488c-9734-f43b56206ad9', fs: 'vfat', uuid: '2795-c957', bytes: 671088640, start: 4096 }
 const SWAP = { type: '0657fd6d-a4ab-43c4-84e5-0933c84b4f4f', partuuid: 'de8b3d97-2f5d-4037-a571-106447a297c8', fs: 'swap', uuid: '9fe0e775-d63a-42d5-b456-2b6f01edb83a', bytes: 6442450944, start: 1314816 }
@@ -216,7 +216,13 @@ const LAYOUT = {
   ]
 }
 const LOOP_DISK = { medium: { kind: 'loop', backingDevice: '0:30', inode: '355206204', birthNs: '1795212351466160661' }, bytes: 17179869184, logicalSector: 512, physicalSector: 512, gpt: null, partitions: [] }
+// The install plan and the layout plan the tool recorded on 2026-11-22 hashed to PLAN_ID and LAYOUT_ID with no LUN
+// instance in a medium. That field (2026-11-26) changes the canonical form: the same documents now carry `instance: null`
+// and hash to the *_WITH_INSTANCE ids, and a plan saved without the field is refused rather than decoded to its old digest.
+const withoutInstance = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x) => k === 'instance' ? undefined : x))
 const PLAN_ID = 'install-v1-aee2d4067c060fbeafe229ab393021a42b62ec523dc75779d5bf082190d2b63d'
+const PLAN_ID_WITH_INSTANCE = 'install-v1-864a481a24397819e8a140054c8f4663dc551318fccd0837d7cdeac88361763f'
+const LAYOUT_ID_WITH_INSTANCE = 'layout-v1-389ac012aef07dc3e282609f2e5d144eec3a0f18efe707b7a9aeb1f03c8065fe'
 const STOP = (phase: 'received' | 'ready', pair: unknown): unknown => ({
   version: 1, phase, planId: PLAN_ID, attempt: 'c511689b-4ce5-4318-ae48-e3fd2368525b', received: PARENT, transport: { protocol: 2, bytes: 7136162879 }, pair,
 })
@@ -433,16 +439,22 @@ test('every reachable record schema decodes a recorded example, round-trips its 
   assert.ok(compared > 3000, `${compared} changed documents compared`)
 })
 
-test('the canonical form is what the tool recorded: decoded documents hash to the digests on disk', () => {
+test('the canonical form is what the tool recorded, and a plan older than the LUN instance is refused', () => {
   assert.equal(readyDigest(updateReady(READY)), RECEIPT.cold.readySha256)
   assert.equal(readyDigest(updateReady(reversed(READY) as ReturnType<typeof updateReady>)), RECEIPT.cold.readySha256)
   assert.equal(RECEIPT.guest.readySha256, RECEIPT.cold.readySha256)
-  assert.equal(planId(decodeInstall(INSTALL)), PLAN_ID)
+  assert.equal(planId(decodeInstall(INSTALL)), PLAN_ID_WITH_INSTANCE)
   assert.equal(PAIR.origin.id, PLAN_ID)
-  assert.equal(planId(decodeInstall(reversed(INSTALL) as typeof INSTALL)), PLAN_ID)
-  assert.equal(planId(decodeLayout(LAYOUT)), LAYOUT_ID)
-  assert.equal(planId(decodeLayout(reversed(LAYOUT) as typeof LAYOUT)), LAYOUT_ID)
-  assert.equal(planId(decodeInstall(INSTALL)), PLAN_ID)
+  assert.equal(planId(decodeInstall(reversed(INSTALL) as typeof INSTALL)), PLAN_ID_WITH_INSTANCE)
+  // The journals on disk still name the plan the tool recorded; the plan itself no longer decodes.
+  assert.throws(() => decodeInstall(withoutInstance(INSTALL) as typeof INSTALL), /saved plan schema at \w+\.target\.medium$/)
+  assert.equal(planId(decodeLayout(LAYOUT)), LAYOUT_ID_WITH_INSTANCE)
+  // The same documents no longer hash to what the tool recorded before the field existed.
+  assert.notEqual(LAYOUT_ID, LAYOUT_ID_WITH_INSTANCE)
+  assert.notEqual(PLAN_ID, PLAN_ID_WITH_INSTANCE)
+  assert.equal(planId(decodeLayout(reversed(LAYOUT) as typeof LAYOUT)), LAYOUT_ID_WITH_INSTANCE)
+  assert.throws(() => decodeLayout(withoutInstance(LAYOUT) as typeof LAYOUT), /saved plan schema at \w+\.target\.medium$/)
+  assert.equal(planId(decodeInstall(INSTALL)), PLAN_ID_WITH_INSTANCE)
   assert.notEqual(JSON.stringify(reversed(READY)), JSON.stringify(updateReady(reversed(READY) as ReturnType<typeof updateReady>)))
   // Cross-checks beyond structure keep their own message, and their schema is the structural part alone.
   assert.throws(() => decodeInstall({ ...INSTALL, slot: 'root/desktop/amd64/other' }), /^Error: inconsistent first-install plan intent$/)
@@ -468,6 +480,8 @@ test('the medium union and the disk checks refuse exactly where the hand-written
   // A physical disk needs its WWN, or its serial and model.
   assert.deepEqual(diskIdentity(disk({ ...MEDIUM_B, wwn: null })).medium, { ...MEDIUM_B, wwn: null })
   assert.deepEqual(diskIdentity(disk({ ...MEDIUM_B, transport: null })).medium, { ...MEDIUM_B, transport: null })
+  refuse(diskIdentity, disk({ ...MEDIUM_B, instance: '0:0:0:0' }), 'disk.medium.instance')
+  refuse(diskIdentity, disk(withoutInstance(MEDIUM_B)), 'disk.medium')
   refuse(diskIdentity, disk({ ...MEDIUM_B, wwn: null, model: null }), 'disk.medium')
   refuse(diskIdentity, disk({ ...MEDIUM_B, wwn: null, serial: null }), 'disk.medium')
   refuse(diskIdentity, disk({ kind: 'hardware', wwn: null, serial: null, model: null, transport: null }), 'disk.medium')

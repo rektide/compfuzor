@@ -1,23 +1,24 @@
 /** Durable block identity and transient handles are deliberately distinct. */
-import { lstat, readFile, readdir, realpath, stat } from 'node:fs/promises'
-import { isAbsolute, resolve } from 'node:path'
+import { lstat, readFile, readdir, readlink, realpath, stat } from 'node:fs/promises'
+import { basename, isAbsolute, join, resolve } from 'node:path'
 import { arches, below, command, guid, mounts, parseMounts, types, type Arch, type Mount } from './devices.ts'
 
 export type Block = {
   name: string; type: string; pkname: string | null; pttype: string | null; ptuuid: string | null;
   parttype: string | null; partuuid: string | null; fstype: string | null; uuid: string | null;
   'maj:min': string; ro: boolean; size: number; start: number | null; 'log-sec': number; 'phy-sec': number;
-  wwn: string | null; serial: string | null; model: string | null; tran: string | null;
+  wwn: string | null; serial: string | null; model: string | null; tran: string | null; hctl: string | null;
   mountpoints: (string | null)[];
 }
 export type Medium = { kind: 'loop'; backingDevice: string; inode: string; birthNs: string } |
-  { kind: 'hardware'; wwn: string | null; serial: string | null; model: string | null; transport: string | null }
+  { kind: 'hardware'; wwn: string | null; serial: string | null; model: string | null; transport: string | null;
+    instance: string | null }
 export type Partition = { type: string; partuuid: string; fs: string | null; uuid: string | null; bytes: number; start: number }
 export type DiskIdentity = { medium: Medium; bytes: number; logicalSector: number; physicalSector: number;
   gpt: string | null; partitions: Partition[] }
 export type Disk = { whole: Block; children: Block[]; diskseq: string; identity: DiskIdentity; backingPath: string | null }
 
-const columns = 'NAME,TYPE,PKNAME,PTTYPE,PTUUID,PARTTYPE,PARTUUID,FSTYPE,UUID,MAJ:MIN,RO,SIZE,START,LOG-SEC,PHY-SEC,WWN,SERIAL,MODEL,TRAN,MOUNTPOINTS'
+const columns = 'NAME,TYPE,PKNAME,PTTYPE,PTUUID,PARTTYPE,PARTUUID,FSTYPE,UUID,MAJ:MIN,RO,SIZE,START,LOG-SEC,PHY-SEC,WWN,SERIAL,MODEL,TRAN,HCTL,MOUNTPOINTS'
 export async function census(): Promise<Block[]> {
   return JSON.parse(await command('lsblk', ['--json', '--list', '--bytes', '--paths', '--output', columns])).blockdevices
 }
@@ -27,12 +28,31 @@ function identifier(v: string | null) {
   const s = normalized(v)
   return s && /^[\x21-\x7e]{3,160}$/.test(s) && !/^(?:0x)?(?:0+|f+)$|^(?:unknown|none|default|1234567890|0123456789)$/i.test(s) ? s : null
 }
-function hardware(b: Block): Medium {
-  return { kind: 'hardware', wwn: identifier(b.wwn), serial: identifier(b.serial), model: normalized(b.model), transport: normalized(b.tran) }
+/** The LUN a USB bridge reports for itself. `HCTL` is host:channel:target:LUN, and the host number is new at every attach, so only the rest is durable. */
+export function lunInstance(b: Pick<Block, 'tran' | 'hctl'>): string | null {
+  return normalized(b.tran) === 'usb' && /^\d+:\d+:\d+:\d+$/.test(b.hctl ?? '') ? b.hctl!.split(':').slice(1).join(':') : null
 }
-function sameHardware(a: Medium, b: Medium) {
-  return a.kind === 'hardware' && b.kind === 'hardware' &&
-    ((a.wwn !== null && a.wwn === b.wwn) || (a.serial !== null && a.serial === b.serial && a.model === b.model))
+export function hardware(b: Block): Medium {
+  return { kind: 'hardware', wwn: identifier(b.wwn), serial: identifier(b.serial), model: normalized(b.model), transport: normalized(b.tran), instance: lunInstance(b) }
+}
+const sameFamily = (a: Medium, b: Medium): boolean => a.kind === 'hardware' && b.kind === 'hardware' &&
+  ((a.wwn !== null && a.wwn === b.wwn) || (a.serial !== null && a.serial === b.serial && a.model === b.model))
+/** One durable selector: the same WWN or model/serial, and the same LUN instance whenever both carry one. */
+export function sameHardware(a: Medium, b: Medium): boolean {
+  return a.kind === 'hardware' && b.kind === 'hardware' && sameFamily(a, b) &&
+    (a.instance === null || b.instance === null || a.instance === b.instance)
+}
+/** Whole disks that a saved selector could not tell from this one. */
+export const hardwareTwins = (medium: Medium, whole: Block, blocks: Block[]): Block[] =>
+  medium.kind === 'hardware' ? blocks.filter(b => b !== whole && b.type === 'disk' && sameHardware(medium, hardware(b))) : []
+/** Udev's durable names of these whole disks. For refusal messages only; never a selector. */
+export async function byIdLinks(names: string[]): Promise<string[]> {
+  const dir = '/dev/disk/by-id', want = new Set(names), links: string[] = []
+  for (const entry of (await readdir(dir).catch(() => [] as string[])).sort()) {
+    const target = await readlink(join(dir, entry)).catch(() => null)
+    if (target && want.has(basename(target))) links.push(join(dir, entry))
+  }
+  return links
 }
 export function linuxDev(n: bigint): string {
   return `${((n >> 8n) & 4095n) | ((n >> 32n) & ~4095n)}:${(n & 255n) | ((n >> 12n) & ~255n)}`
@@ -87,9 +107,11 @@ export async function bindDisk(whole: Block, blocks: Block[]): Promise<Disk> {
       linuxDev((await stat(whole.name, { bigint: true })).rdev) !== whole['maj:min']) throw new Error(`weak or changed attachment: ${whole.name}`)
   const children = blocks.filter(b => b.pkname === whole.name && b.type === 'part')
   const { medium, backingPath } = whole.type === 'loop' ? await loopMedium(whole) : { medium: hardware(whole), backingPath: null }
-  if (medium.kind === 'hardware' && (!medium.wwn && !(medium.serial && medium.model) ||
-      blocks.some(b => b !== whole && b.type === 'disk' && sameHardware(medium, hardware(b))))) {
-    throw new Error(`${whole.name}: weak or ambiguous hardware identity (need a unique WWN or model/serial)`)
+  const twins = hardwareTwins(medium, whole, blocks)
+  if (medium.kind === 'hardware' && (!medium.wwn && !(medium.serial && medium.model) || twins.length)) {
+    const links = await byIdLinks([whole.name, ...twins.map(b => b.name)])
+    const shared = twins.length ? `/LUN instance; shared with ${twins.map(b => `${b.name} (${lunInstance(b) ?? 'no instance'})`).join(', ')}` : ''
+    throw new Error(`${whole.name}: weak or ambiguous hardware identity (need a unique WWN or model/serial${shared})${links.length ? `: ${links.join(' ')}` : ''}`)
   }
   const discovered = await signature(whole.name)
   const gpt = normalized(discovered.PTUUID)
@@ -121,12 +143,24 @@ export async function observeDisk(input: string): Promise<Disk> {
   return bindDisk(await diskHandle(input, rows), rows)
 }
 
+/** Whole disks that satisfy a saved selector. Uniqueness is the caller's to demand. */
+export function diskCandidates(identity: DiskIdentity, rows: Block[]): Block[] {
+  const medium = identity.medium
+  // A plan binds only the LUN it recorded; an instance that is absent on either side is not a match.
+  return rows.filter(b => isWhole(b) && (medium.kind === 'hardware' ? b.type === 'disk' && sameFamily(medium, hardware(b)) && medium.instance === lunInstance(b) :
+    b.type === 'loop' && (identity.gpt ? normalized(b.ptuuid) === identity.gpt : b.size === identity.bytes)))
+}
 /** Match only a unique durable selector; then the caller must compare the full disk epoch. */
 export async function findDisk(identity: DiskIdentity): Promise<Disk> {
   const rows = await census(), medium = identity.medium
-  const possible = rows.filter(b => isWhole(b) && (medium.kind === 'hardware' ? b.type === 'disk' && sameHardware(medium, hardware(b)) :
-    b.type === 'loop' && (identity.gpt ? normalized(b.ptuuid) === identity.gpt : b.size === identity.bytes)))
-  if (possible.length !== 1) throw new Error(`reviewed disk unavailable or ambiguous (${possible.length} possible attachments; GPT ${identity.gpt ?? 'none'})`)
+  const possible = diskCandidates(identity, rows)
+  if (possible.length !== 1) {
+    // The likely mistake is the sibling LUN of one bridge, so name it with the instance that set it apart.
+    const kin = medium.kind === 'hardware' ? rows.filter(b => isWhole(b) && b.type === 'disk' && !possible.includes(b) && sameFamily(medium, hardware(b))) : []
+    const links = await byIdLinks([...possible, ...kin].map(b => b.name))
+    const other = kin.length ? `; same WWN or model/serial with another LUN instance: ${kin.map(b => `${b.name} (${lunInstance(b) ?? 'none'})`).join(', ')}` : ''
+    throw new Error(`reviewed disk unavailable or ambiguous (${possible.length} possible attachments; GPT ${identity.gpt ?? 'none'})${other}${links.length ? `: ${links.join(' ')}` : ''}`)
+  }
   return bindDisk(possible[0], rows)
 }
 
