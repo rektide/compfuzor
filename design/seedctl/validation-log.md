@@ -20,6 +20,40 @@ sources:
 
 Newest first. One entry per step, naming what was tried, what happened, what was learned and what stays open. The plan is [validation0](/design/seedctl/validation0.glm54.md).
 
+## 2026-11-26 — Step 5, layout: over the old seed, then from a blank disk
+
+**Tried.** With the operator's go for the step, and at their suggestion to clean up the existing partitions first: preview the layout over the old seed, apply it, wipe every signature, then plan and apply again on a blank disk.
+
+**Happened.**
+
+- The first `layout plan` refused at once with `invalid /proc/self/mountinfo record`, before anything was read from the stick. Every lane that scans peers reads each other mount namespace, and one on this host, the sandbox of Steam's web helper, shows an empty table to readers outside it. The scan now enters such a namespace with `nsenter` and reads it with this host's own `cat`, opened before entering and executed by descriptor, so nothing from the sandbox runs. As root the hidden namespace read as 320 mounts, none naming the stick, and the full scan ends idle in 92 ms (`74169bbc`). A namespace that still cannot be read stays a refusal that names the process.
+- Over the old seed, a preview and a saved plan proposed four fresh partitions. `layout apply` erased the old layout in three seconds and left a new GPT disk id, an empty ESP, swap and an empty Btrfs root of exactly the old root's size. The tool erases an existing layout by itself, so a cleanup first is not a prerequisite.
+- After that apply, udev moved the shared `ata-S-Talent…` alias from the companion to the data disk. It had named the companion since 2026-11-18. The alias names either LUN and must never be used to select one; the [toolkit guide](/doc/mkosi/toolkit.md) and the by-id test now say so (`204e1ff3`).
+- The cleanup: `wipefs --all --backup` on the four partitions and then on the disk erased the btrfs, swap and vfat signatures, both GPTs and the protective MBR. `lsblk` shows the disk alone, `wipefs --no-act` prints nothing and `blkid -p` exits 2. The eight signature backups were written under `/root`, not in the shell's directory; they are now in `.test-agent/seedctl-validation/step5/wipefs-backup/`.
+- On the blank disk a saved plan and `layout apply` took two seconds and produced exactly the four partition ids the plan proposed. The stick holds an empty seed layout: GPT disk id `965a256b-4d62-4bb4-8207-279369901f26`, root filesystem `d4b5b61c-08f4-4471-8444-7917b991fb76`, ESP `47C7-4EDA`, Btrfs generation 9 with `log_root 0`.
+- The companion was not touched. Nothing is mounted and no loop device is attached. Attempt and completion records are under `/var/lib/seedctl/layouts/`, the plans under `/var/lib/seedctl/plans/`.
+
+**Learned.** Both layout paths work on real hardware, and each plan recorded `instance: 0:0:0`. Two host conditions had to be met before the lane would run: a namespace the tool can inspect, and a by-id link that means one LUN.
+
+**Open.** Provisioning from the fresh build, the boot test, an update and rollback cycle, a replug, and the teardown audit.
+
+## 2026-11-26 — Step 3 again: fewer pins, Node 26
+
+**Tried.** The operator asked for fewer pins and chose Node 26. Reduce the pins to one file, take the second kernel's version and digest from the signed index, read G1's kernel from the built tree, and build again.
+
+**Happened.**
+
+- `files/mkosi/seed-clean.pins` holds every pin: the snapshot, the build date, the render commit, Node and mise with their digests, and the second kernel's package name. The build, install, evidence and prefetch tools read it, and file names and URLs are derived. The unused `baseline` pin is gone and `seed-clean-evidence.py` takes the run directory only.
+- The toolkit's Node default moves to 26 in the playbook (`afc78053`). The render is at that commit, so the pins file is committed after it (`f499f8c9`).
+- The private profile carries no version any more. `prepare` passes the Node pin and the locked root password to the render and checks that both arrived.
+- Node `26.13.1` (LTS Lithium, 2026-11-10): its checksum list is signed by the same Node release key, the tarball matches, and seedctl's unit tests pass under it unchanged.
+- The build that had been started with Node 24 was stopped by an interrupt at package 1577 and its run removed. No loop device or mount was left behind.
+- Run `/usr/local/src/mkosi-git/var/builds/run.kGy7hk`: `prepare` exits 0, with `inputs/g2.txt` read from the signed Trixie index. The first build fetched 1634 MB and failed on one archive, `kitty`, with a connection reset from the snapshot server; apt abandons the whole transaction. The second attempt reused the 2129 cached archives and completed in 5 minutes 13 seconds: a 7.0 GB desktop tree whose boot entry is `debian-7.3.5+deb14-amd64.conf`, whose toolkit holds Node 26.13.1 and the step 1 matcher.
+
+**Learned.** One reset among two thousand archives costs the whole transaction; nothing asks apt to retry, and the run's package cache is what makes a second attempt cheap. The Node version in a hand-written profile was a fifth copy of a pin that no script could see.
+
+**Open.** Whether the recipe should ask apt to retry.
+
 ## 2026-11-26 — Step 3, refresh pins
 
 **Tried.** Resolve a new Debian snapshot and new kernel, mise and Node pins from their publishers, each digest-checked; render at the revision under test; run `prepare` in the canonical location.
@@ -37,7 +71,7 @@ Newest first. One entry per step, naming what was tried, what happened, what was
 
 **Learned.** The committed recipe's index check had never matched a valid pin; it was last edited at the end of the 2026-11-22 run. Each clean run registers a git worktree, and two from the 2026-11-22 run (`run.NJWsWp/tree` and `run.NJWsWp/source`) are still registered.
 
-**Open.** Whether the Node line should move from 24. Whether pins belong in one file or in a tool command. Whether the built tree really carries the step 1 matcher (step 4 checks it).
+**Open.** The Node line and where pins belong were both answered the same day, in the entry above. The built tree does carry the step 1 matcher.
 
 ## 2026-11-26 — Step 2, build home
 

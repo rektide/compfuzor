@@ -139,7 +139,7 @@ Dispositions of 2026-11-26 are in italics; the [log](/design/seedctl/validation-
 - How does the install lane get validated? *Still open. Step 5 will show whether the host can provision through the explicit mounted lane without a host render.*
 - The disk-usage lane has no bead yet.
 - When exactly the VM proof scratch is deleted; the operator said after a successful real deploy.
-- Should the Node line move from 24 to 26? *Step 3 found `24.22.3` still the newest release of its line and left it.*
+- Should the Node line move from 24 to 26? *Decided by the operator on 2026-11-26: Node 26. The playbook defaults to 26 and the pins file holds `26.13.1`.*
 
 ## Sources
 
