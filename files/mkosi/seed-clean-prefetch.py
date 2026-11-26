@@ -22,14 +22,14 @@ def main(work):
     for line in (work / "inputs/g1-apt-uris.txt").read_text().splitlines():
         url, filename, size, _md5 = shlex.split(line)
         parsed = urllib.parse.urlsplit(url)
-        m = re.fullmatch(r"/archive/(debian(?:-security|-debug)?)/20261121T000000Z/(pool/[^?#]+\.deb)", parsed.path)
+        m = re.fullmatch(r"/archive/(debian(?:-security|-debug)?)/20261126T000000Z/(pool/[^?#]+\.deb)", parsed.path)
         if parsed.scheme != "https" or parsed.netloc != "snapshot.debian.org" or m is None or "/" in filename:
             raise ValueError(line)
         uri = (m[1], urllib.parse.unquote(m[2]))
         wanted[uri] = (url, filename, int(size))
     expected = {}
     for index in sorted(lists.glob("*_Packages")):
-        release = re.fullmatch(r"snapshot.debian.org_archive_(debian(?:-security|-debug)?)_20261121T000000Z_dists_.*_Packages", index.name)
+        release = re.fullmatch(r"snapshot.debian.org_archive_(debian(?:-security|-debug)?)_20261126T000000Z_dists_.*_Packages", index.name)
         if release is None:
             raise ValueError(index)
         with index.open(encoding="utf-8") as stream:

@@ -15,12 +15,12 @@ export TMPDIR=$w/tmp LC_ALL=C
 node=$w/host-node/bin/node
 root=$w/src/mkosi-git/var/output/mkosi-desktop-tree
 seed() { "$node" "$repo/files/seedctl/cli.ts" "$@"; }
-k1=7.3.4+deb14-amd64
-k2=6.12.107+deb13-amd64
+k1=7.3.5+deb14-amd64
+k2=6.12.117+deb13-amd64
 entry1=debian-$k1.conf
 entry2=debian-$k2.conf
-g2deb=$w/inputs/linux-image-${k2}_6.12.107-1_amd64.deb
-printf '7794643cf4560de2a7e3b069e8ca8511ad2a568d652ea285f0fe051f79bc9e99  %s\n' "$g2deb" | sha256sum --check
+g2deb=$w/inputs/linux-image-${k2}_6.12.117-1_amd64.deb
+printf 'ca712d36790184f6ac125ce2b20ea4e2202ae6bb7817b7de268f1f0115ccda73  %s\n' "$g2deb" | sha256sum --check
 test -f "$root/usr/lib/modules/$k1/modules.dep"
 test -d "$root/var/lib/dpkg"
 test -z "$(btrfs subvolume list -o "$root")"
@@ -184,7 +184,7 @@ top=$w/A-top esp=$w/A-esp
 mnt subvolid=5,compress=zstd:3,noatime "${disk}p4" "$top"
 mnt umask=0077 "${disk}p2" "$esp"
 common=(--disk "$disk" --top "$top" --esp "$esp")
-args=("${common[@]}" --source "$g1" --boot "$w/bundle-g1" --entry "$entry1" --generation 20261122 --flavor desktop --tag clean)
+args=("${common[@]}" --source "$g1" --boot "$w/bundle-g1" --entry "$entry1" --generation 20261126 --flavor desktop --tag clean)
 seed plan "${args[@]}" --json > "$w/evidence/A.plan.json"
 seed provision "${args[@]}" --confirm "$(lsblk -dn -o PTUUID "$disk")" --json > "$w/evidence/A.provision.json"
 seed status "${common[@]}" --json > "$w/evidence/A.status.json"

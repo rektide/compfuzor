@@ -39,11 +39,25 @@ incremental transport source, not a standalone second mkosi build.
 
 | Input | G1 | G2 |
 | --- | --- | --- |
-| OS packages | Debian Forky amd64 from `20261121T000000Z` at `snapshot.debian.org` | G1 package closure plus one installed Debian Trixie kernel package from the same snapshot timestamp |
-| Kernel | `7.3.4+deb14-amd64`, `linux-image-7.3.4+deb14-amd64` `7.3.4-1` | `6.12.107+deb13-amd64`, `linux-image-6.12.107+deb13-amd64` `6.12.107-1` |
-| Kernel `.deb` SHA-256 | `c72ef341ed82cc4db5f8db150f968c088af507b624f06edba8eb9c8195e105e8` | `7794643cf4560de2a7e3b069e8ca8511ad2a568d652ea285f0fe051f79bc9e99` |
-| Source | `3e3e5d07` plus the digest-locked toolkit input change, `fbcbeca07e12ac78f93ae370c2728e23e288c4a8` | Same base and toolkit |
-| Toolkit | Official mise `2026.11.12`, Node `24.22.3`, archive digests checked prior to extraction | Inherited unchanged |
+| OS packages | Debian Forky amd64 from `20261126T000000Z` at `snapshot.debian.org` | G1 package closure plus one installed Debian Trixie kernel package from the same snapshot timestamp |
+| Kernel | `7.3.5+deb14-amd64`, `linux-image-7.3.5+deb14-amd64` `7.3.5-1` | `6.12.117+deb13-amd64`, `linux-image-6.12.117+deb13-amd64` `6.12.117-1` |
+| Kernel `.deb` SHA-256 | `7ed17892e6c1abfec65945a6d65db118e594115771e9c78bbdea0f41ba3259d3`, read from the signed Forky index; APT installs G1 | `ca712d36790184f6ac125ce2b20ea4e2202ae6bb7817b7de268f1f0115ccda73`, equal in the signed Trixie index and the downloaded file |
+| Source | rendered at `7a7c0de4b5d5b34d1ac003b9d6c5abb2698ebbbc`, the revision under test | Same base and toolkit |
+| Toolkit | Official mise `2026.11.14`, Node `24.22.3`, archive digests checked prior to extraction | Inherited unchanged |
+
+The pins were refreshed on 2026-11-26 from the 2026-11-22 run, which used
+snapshot `20261121T000000Z`, kernels `7.3.4+deb14-amd64` and
+`6.12.107+deb13-amd64`, and mise `2026.11.12`. Node `24.22.3` did not move:
+it is still the newest release of the 24 line, while Node 26.13.1 is the
+current LTS line, and changing lines is a separate decision. The mise digest
+is the one GitHub records for the release asset. The Node checksum list carries
+a Node release key's signature, and the tarball matches the pinned digest.
+
+One refresh edits every copy of a pin. The kernel name, version and digest
+are written in `seed-clean-build.sh`, `seed-clean-install.sh` and
+`seed-clean-evidence.py`; the snapshot timestamp in those and in
+`seed-clean-prefetch.py`; the build date in `MKOSI_DATE` and in the install
+script's `--generation`.
 
 G2's kernel version is intentionally older: generation order is not version
 order. Using a stable archived distribution package gives an independent real
@@ -95,7 +109,7 @@ Ansible and the current committed recipe for the host-side steps:
 ```sh
 umask 077
 w=$(mktemp -d /usr/local/src/mkosi-git/var/builds/run.XXXXXX)
-revision=fbcbeca07e12ac78f93ae370c2728e23e288c4a8
+revision=7a7c0de4b5d5b34d1ac003b9d6c5abb2698ebbbc
 git worktree add --detach "$w/tree" "$revision"
 mkdir -p "$HOME/.ansible/private" "$w/tree/private"
 ```

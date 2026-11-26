@@ -56,10 +56,10 @@ def main(work, render_commit):
     archives = apt / "package-cache/cache/apt/archives"
     evidence = work / "evidence"
     log = work / "logs/mkosi-desktop-tree.log"
-    k1, k2 = "7.3.4+deb14-amd64", "6.12.107+deb13-amd64"
-    base = "https://snapshot.debian.org/archive/debian/20261121T000000Z"
-    deb2 = work / f"inputs/linux-image-{k2}_6.12.107-1_amd64.deb"
-    g2_input = (f"linux-image-{k2}", "amd64", "6.12.107-1")
+    k1, k2 = "7.3.5+deb14-amd64", "6.12.117+deb13-amd64"
+    base = "https://snapshot.debian.org/archive/debian/20261126T000000Z"
+    deb2 = work / f"inputs/linux-image-{k2}_6.12.117-1_amd64.deb"
+    g2_input = (f"linux-image-{k2}", "amd64", "6.12.117-1")
     prefetch = work / "inputs/g1-prefetch.tsv"
     cache_policy = ("new run-local APT metadata and archives; initial online snapshot solve, same-run checked archive "
                     "prefetch and cache-only build; no incremental/image cache" if prefetch.exists() else
@@ -76,7 +76,7 @@ def main(work, render_commit):
     indices = dict(locate_package_indices(lists))
     indices[g2_input] = (
         f"{base}/pool/main/l/linux-signed-amd64/{deb2.name}",
-        "7794643cf4560de2a7e3b069e8ca8511ad2a568d652ea285f0fe051f79bc9e99",
+        "ca712d36790184f6ac125ce2b20ea4e2202ae6bb7817b7de268f1f0115ccda73",
     )
     lock_rows = {}
 
@@ -96,9 +96,9 @@ def main(work, render_commit):
         initrd.append(package(key))
 
     runtimes = [
-        ("mise", "2026.11.12", "mise-v2026.11.12-linux-x64.tar.gz",
-         "https://github.com/jdx/mise/releases/download/v2026.11.12/",
-         "4b029e19afc575875a4962dfe5d5e31cc93ab0317242768d0234adec219d3e14"),
+        ("mise", "2026.11.14", "mise-v2026.11.14-linux-x64.tar.gz",
+         "https://github.com/jdx/mise/releases/download/v2026.11.14/",
+         "42a3ff51c24b4315d679a07bbc598e299dda12fea0dfc0d6f90a543495834831"),
         ("node", "24.22.3", "node-v24.22.3-linux-x64.tar.xz", "https://nodejs.org/dist/v24.22.3/",
          "4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb"),
     ]

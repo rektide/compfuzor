@@ -9,16 +9,18 @@ w=$(realpath -- "${2:?run directory}")
 case "$w" in */mkosi-git/var/builds/run.*) ;; *) exit 2 ;; esac
 [[ $w =~ /run\.[[:alnum:]]+$ && $(findmnt -n -o FSTYPE -T "$w") == btrfs ]]
 cfg=$w/etc/mkosi-git
-baseline=3e3e5d07
-render_commit=fbcbeca07e12ac78f93ae370c2728e23e288c4a8
-snapshot=20261121T000000Z
+# baseline: the revision the 2026-11-22 run rendered. render_commit: the
+# revision under test; the private render is made from a clean checkout of it.
+baseline=fbcbeca07e12ac78f93ae370c2728e23e288c4a8
+render_commit=7a7c0de4b5d5b34d1ac003b9d6c5abb2698ebbbc
+snapshot=20261126T000000Z
 base=https://snapshot.debian.org/archive/debian/$snapshot
 node_ver=24.22.3
 node_sha=4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
-mise_ver=2026.11.12
-mise_sha=4b029e19afc575875a4962dfe5d5e31cc93ab0317242768d0234adec219d3e14
-k2_deb=linux-image-6.12.107+deb13-amd64_6.12.107-1_amd64.deb
-k2_sha=7794643cf4560de2a7e3b069e8ca8511ad2a568d652ea285f0fe051f79bc9e99
+mise_ver=2026.11.14
+mise_sha=42a3ff51c24b4315d679a07bbc598e299dda12fea0dfc0d6f90a543495834831
+k2_deb=linux-image-6.12.117+deb13-amd64_6.12.117-1_amd64.deb
+k2_sha=ca712d36790184f6ac125ce2b20ea4e2202ae6bb7817b7de268f1f0115ccda73
 
 inputs() {
     local node=node-v$node_ver-linux-x64.tar.xz mise=mise-v$mise_ver-linux-x64.tar.gz
@@ -90,7 +92,7 @@ build)
         *) exit 2 ;;
     esac
     export PATH="$w/host-node/bin:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$w/tmp" LC_ALL=C
-    export REPART_DIR="$w/host-repart" MKOSI_DATE=20261122
+    export REPART_DIR="$w/host-repart" MKOSI_DATE=20261126
     exec unshare --mount --propagation private "$w/src/mkosi-git/bin/image.sh" desktop-tree \
         --mirror=https://snapshot.debian.org --snapshot="$snapshot" --workspace-directory="$w/build-workspace" \
         --incremental=no --cache-only="$cache" --manifest-format=json --debug-workspace
