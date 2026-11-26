@@ -260,6 +260,23 @@ output and no bit reproducibility is claimed. No Secure Boot, ARM64, physical
 USB or physical power-loss qualification was attempted. The caller owns guest
 boot, A→B provisioning, bridge testing, and update/rollback verdicts.
 
+### The 2026-11-26 run
+
+The refreshed pins were exercised in `/usr/local/src/mkosi-git/var/builds/run.McTV6g`:
+build in 7 minutes 24 seconds, install in 9 minutes 33 seconds, and an evidence
+step that passed its file-metadata gate, with 170,634 files compared for G1 and
+4,254 for G2. `handoff.json` names source commit `afc78053` and kernels
+`7.3.5+deb14-amd64` and `6.12.117+deb13-amd64`. A reflinked copy of `A.raw`
+booted under OVMF and matched the pair recorded at install. Its golden image and
+parents then provisioned the 64G USB stick; the
+[validation log](/design/seedctl/validation-log.md) has each step and the
+[findings](/design/seedctl/findings0.glm54.md) fold them up.
+
+An earlier run of the same day, `run.kGy7hk`, was built before the build's umask
+was corrected and is kept as the record of thirteen root-only files. Do not ship
+from it. Neither run needed the prefetch lane: one build failed on a single
+connection reset, and its second attempt reused the run's package cache.
+
 ### Updating B after A installs it
 
 **Boot verdict:** The unmodified clean build passed A→B provision and B-alone

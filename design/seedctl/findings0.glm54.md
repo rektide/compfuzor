@@ -22,7 +22,7 @@ sources:
 
 The validation regenerated the 64G S-Talent USB seed from scratch to find out whether seedctl works as a toolkit on real hardware. The [plan](/design/seedctl/validation0.glm54.md) set the steps and the [log](/design/seedctl/validation-log.md) records them. This document is the product the operator asked for: findings with evidence. The stick was expendable and nothing on it was kept.
 
-State on 2026-11-26: steps 0 to 4 are done and step 5 has laid out the stick twice. The provisioning of the stick and its physical boot are recorded in the last section.
+State on 2026-11-26: steps 0 to 4 are done, and step 5 has laid out and provisioned the stick from the host. The physical boot is the operator's and has not happened.
 
 ## Fixed during the validation
 
@@ -41,15 +41,20 @@ One consequence to know: every plan saved before the LUN instance existed is now
 
 ## Open
 
+Items that are a bug or a decision carry a bead under `compfuzor-mkosi-seedctl-validate`.
+
 | Finding | State |
 | --- | --- |
-| `prepare` cannot be run twice in one run directory: it creates its directories without `-p`, so a failed first attempt has to be removed by hand. | Unchanged. |
-| One connection reset among two thousand archives aborts the whole APT transaction; nothing asks apt to retry. The run's package cache made a second attempt take five minutes. | Unchanged. A retry setting is a decision about the build, not a fix. |
-| `discover` reports a disk's partition-table id under the key `gpt` even for a DOS table. The text output now names the table type first; the JSON key is unchanged because harnesses may read it. | Open. |
-| Each clean run registers a git worktree and nothing removes it. Two from the 2026-11-22 run are still registered. | Open. |
+| `prepare` cannot be run twice in one run directory: it creates its directories without `-p`, so a failed first attempt has to be removed by hand. | Open, `compfuzor-mkosi-seedctl-rerun-prepare`. |
+| One connection reset among two thousand archives aborts the whole APT transaction; nothing asks apt to retry. The run's package cache made a second attempt take five minutes. | Unchanged. A retry setting is a decision about the build, not a fix. Open, `compfuzor-mkosi-seedctl-apt-retry`. |
+| `discover` reports a disk's partition-table id under the key `gpt` even for a DOS table. The text output now names the table type first; the JSON key is unchanged because harnesses may read it. | Open, `compfuzor-mkosi-seedctl-discover-table-id`. |
+| Each clean run registers a git worktree and nothing removes it. Two from the 2026-11-22 run are still registered. | Open, `compfuzor-mkosi-seedctl-clean-worktrees`. |
 | A device that exposes LUN 0 on two USB interfaces gets one instance for both and stays refused. udev's `ID_USB_INSTANCE`, or the USB interface number, would cover it. | Open; a design input. |
 | A replug into another port has not been exercised, so the instance's durability rests on how the kernel derives it, not on observation. | Needs the operator. |
 | `wipefs --backup`, run through sudo from a shell that had changed directory, wrote its eight backup files under `/root`. | Observed, not investigated. |
+| A read-only Btrfs subvolume cannot be renamed, so a retained parent cannot be adopted into `var/replication/` by moving it after the build. The golden image and the boot bundles move; the two parents do not. | Open. The recipe should create the parents where they are retained, which waits on the blessed-names decision. `compfuzor-mkosi-seedctl-adopt-parents`. |
+| Every clean-built golden image has the same GPT disk id and partition ids as the 2026-11-22 one, because `systemd-repart --offline=yes` uses a fixed seed. Two of them cannot be attached at once. | Open; a design input. The stick is not affected: `layout apply` seeds each plan freshly. `compfuzor-mkosi-seedctl-golden-ids`. |
+| `provision --help` says that a saved mounted plan takes explicit handles without naming them. It takes five: `--disk`, `--top`, `--esp`, `--source` and `--boot`. | Fixed in the help text on 2026-11-26; the guide's example was already right. |
 
 ## Ergonomics, as input to the redesign
 
@@ -62,12 +67,12 @@ One consequence to know: every plan saved before the LUN instance existed is now
 
 | Declared gap | What was tried | Result |
 | --- | --- | --- |
-| Physical USB firmware and loss of power were never exercised | `layout plan` and `layout apply` on the real stick, over its old layout and then on a blank disk | Both apply in two to three seconds and produce the four partition ids the plan proposed. A physical boot and loss of power are still untried. |
+| Physical USB firmware and loss of power were never exercised | `layout plan` and `layout apply` on the real stick, over its old layout and then on a blank disk; then a full first install onto it | Both applies take two to three seconds and produce the four partition ids the plan proposed. The install ran its three stops on real hardware. A physical boot and loss of power are still untried. |
 | SIGKILL is not a power cut | Nothing | Untried. |
 | Nothing guards the managed lane's namespace contract | The peer scan on a desktop host | It refused, for the wrong reason, on a hidden mount namespace. Fixed in `74169bbc`; see the log. |
 | Two-LUN sticks are refused by the disk matcher | The matcher on this stick | Fixed. The replug is untried. |
 | No `--version`; every failure exits 1 | Use | `status` is the exception that matters: it exits 0 with a note. |
-| The install lane has not been rendered on the host since seedctl existed | The host was not re-rendered | The host ran seedctl from the checkout throughout. What a host render would ship is unchanged since 2026-11-18. |
+| The install lane has not been rendered on the host since seedctl existed | The host was not re-rendered | The host ran seedctl from the checkout throughout and provisioned the physical stick with it. What a host render would ship is unchanged since 2026-11-18. |
 
 Access-time updates before `slot configure`, and `/home` across an OS rollback, were not reached.
 
@@ -80,4 +85,16 @@ Not yet, by the [roadmap](/doc/mkosi/seedctl-roadmap.md)'s own conditions.
 
 ## The stick
 
-To be completed when the stick is provisioned.
+**Result.** The 64G stick holds the generation built on 2026-11-26: Debian Forky at snapshot `20261126T000000Z`, kernel `7.3.5+deb14-amd64`, the toolkit on Node `26.13.1`. Its Btrfs default subvolume is the slot `root/desktop/amd64/20261126`, its loader pins `debian-7.3.5+deb14-amd64.conf`, and it keeps `replication/g1-ro` as the read-only parent for later updates. `status` reports the pair matching with no notes. The setuid bits and group ownership that the 2026-11-18 stick lost are intact. The 32 MiB companion was never touched. The stick has not been booted.
+
+**How the image reached it.**
+
+1. **Inputs and tree.** `prepare` checks the snapshot's signed indexes and three digest-checked archives, then renders the playbook into the run directory. The build runs mkosi on that render and produces the OS tree `mkosi-desktop-tree`, 7.0 GB, as a subvolume of the run directory.
+2. **Two generations.** `seed-clean-install.sh` takes a read-only snapshot of the tree, `g1-ro`, and a second one, `g2-ro`, in which the Trixie kernel `6.12.117+deb13-amd64` is installed before it too is made read-only. `g2-ro` is the update candidate for later. The script also lifts each kernel's boot bundle: the type-1 entry, the kernel and its ordered initrds.
+3. **The golden image.** A 32 GiB sparse file is partitioned by systemd-repart with the seed definitions, and seedctl provisions it as the first install of all: it receives `g1-ro` as `replication/g1-ro`, makes a writable slot from that receive, configures it, stages its boot files and selects it. The evidence step writes `handoff.json` only if every file from every package is as accessible as its archive. A reflinked copy is then booted under OVMF and compared with the pair recorded at install. That image is the gate and the reference; it is never booted itself.
+4. **The stick's layout.** On the stick, `layout apply` made the BIOS-boot partition, the ESP, swap and an empty Btrfs root. It was done once over the old seed and again on a blank disk.
+5. **The install, from the host.** With the stick's empty root and ESP mounted, `plan --save` recorded the target, the source, the slot and the boot bundle. `provision --until received` ran `btrfs send` on the host's `g1-ro` into the stick's root as a read-only `replication/g1-ro`: one stream of 7.17 GB. `--until ready` made the writable slot from that receive, wrote its `fstab` and armed first boot, and staged systemd-boot, the kernel and three initrds on the ESP. `--until selected` set the Btrfs default subvolume to the slot and wrote the loader pin.
+
+No file was copied to the stick on its own. The operating system there is one received subvolume and a local snapshot of it, which is why modes, owners and flags arrive as the build made them.
+
+**Still to do on the stick.** Boot it and run `seedctl status --live`; then, if wanted, an update to `g2-ro` and a rollback, an interrupted write followed by `recover`, and a replug into another port.

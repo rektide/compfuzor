@@ -20,6 +20,43 @@ sources:
 
 Newest first. One entry per step, naming what was tried, what happened, what was learned and what stays open. The plan is [validation0](/design/seedctl/validation0.glm54.md).
 
+## 2026-11-26 — Step 4, fresh build and VM gate
+
+**Tried.** Build from the refreshed pins, check the built tree's file metadata before anything ships, make the golden image and its two read-only parents, record the evidence, boot a copy under OVMF, and adopt the results into `var/replication/`.
+
+**Happened.**
+
+- The first complete build was run `kGy7hk`. Its tree passed the check that matters and failed another: across 170,632 files from 2,119 packages no setuid or setgid bit was lost and every group that maintainer scripts set was present, but thirteen files generated during the build were readable by root alone: `/usr/lib/os-release`, which `/etc/os-release` points at, and twelve kernel module metadata files. The tree of 2026-11-22 has the same `/usr/lib/os-release`. The recipe's `umask 077` is inherited by root's mkosi; files unpacked from packages keep their modes and generated ones take the mask.
+- The build now runs with `umask 022`, and the evidence step compares every regular file that an installed package's archive ships with the tree. It refuses to write `handoff.json` when a file the archive ships readable has become readable by its owner alone, or has lost a setuid or setgid bit. Tried first on `run.kGy7hk`: it refused, naming `usr/lib/os-release` (`8e22631d`). A change to the second kernel's chroot install was reverted after the same gate showed that kernel's indexes readable (`257284ab`).
+- Run `/usr/local/src/mkosi-git/var/builds/run.McTV6g` then built in 7 minutes 24 seconds. `os-release` and the module indexes are `0644`; the one root-only regular file left under `/usr` is the hashed root password. The install took 9 minutes 33 seconds and the evidence step passed: `fileMetadata` records 170,634 files compared for G1 and 4,254 for G2, none owner-only and none with a lost privilege bit. The full receive is a 7,172,950,374-byte stream and the incremental G2 receive 120,208,346 bytes against it.
+- `handoff.json` names source commit `afc78053`, kernels `7.3.5+deb14-amd64` and `6.12.117+deb13-amd64`, and a 32 GiB golden image whose slot is `root/desktop/amd64/20261126-clean` with Btrfs id 257.
+- VM gate: a reflinked cold copy of each image was booted under OVMF with `seedctl-guest-proof.py probe` and compared with the pair recorded at install. Both passed in under six minutes, with the guest's own `status --live` equal on all seven fields and a clean guest power-off: the defective image as `a-before-umask-fix` and the fixed image as `a-g1`.
+- The golden image's GPT disk id and partition ids are the same as the 2026-11-22 image's: `systemd-repart --offline=yes` uses a fixed seed, so every clean-built image shares them.
+- Adoption into `var/replication/` did not happen. A read-only Btrfs subvolume cannot be renamed: `mv` returned `Read-only file system` for both parents, while the image and the boot bundles moved. Everything was put back and the run directory is whole. I did not make the parents writable to force the move.
+- The harness needs `losetup` on `PATH`; this shell had no `sbin` directory on it.
+
+**Learned.** The metadata check the plan asked for did not exist in the recipe, and the defect it exists for had been in every clean build. The VM harness works from a cold copy with a hand-built expectation. The golden images are not distinguishable by disk id.
+
+**Open.** Where the retained parents should be created so that no move is needed. Whether two golden images will ever be attached at once.
+
+## 2026-11-26 — Step 5, provisioning: from the fresh build to the stick
+
+**Tried.** With the gate green on run `McTV6g`, provision the blank layout on the stick from the host through the explicit mounted lane, stop by stop, verify it read-only, and tear down.
+
+**Happened.**
+
+- The managed lane, `inspect --from live`, needs a booted seed, and this host is a builder, not a seed. From the host the only route is the explicit mounted lane: the caller mounts the stick's empty root and ESP, `plan --save`, then `provision --plan`.
+- A saved mounted plan takes five handles, not three: `--disk`, `--top`, `--esp`, `--source` and `--boot`, the current paths of the recorded source and bundle. The command's help text does not say so; the guide's example does. A first attempt refused with `missing --source` and wrote nothing.
+- Plan `install-v1-e8e90bc7c10a0217227f55831a68880475943e78c4685df3b2bfb65c9d6c8f0a` records the data LUN with instance `0:0:0` and GPT `965a256b-4d62-4bb4-8207-279369901f26`, the source `g1-ro` with stream identity `0c9330aa-6c05-fe4a-abb3-b271f2859b2c`, the retained parent `replication/g1-ro`, the slot `root/desktop/amd64/20261126`, kernel `7.3.5+deb14-amd64` with three initrds, and what it does not verify: that the source initrd is generic and matches the kernel, that the receive fits, firmware, Secure Boot and actual boot.
+- `received`: 7,172,950,374 bytes in 1 minute 43 seconds, the byte count the golden image's receive recorded and the same stream identity; the parent is read-only as subvolume 256. `ready`: 11 seconds, the slot as subvolume 257, neither selector changed. `selected`: 5 seconds.
+- After: the Btrfs default is ID 257 and `loader.conf` pins `debian-7.3.5+deb14-amd64.conf`. The ESP holds systemd-boot, a fallback binary, the kernel and three initrds at the sizes the plan recorded. `status` with both views reports the pair matching, no notes, and that the boot was not rehearsed.
+- The property the 2026-11-18 stick lost is intact on the physical stick. 170,632 files were compared with their package archives: none absent, no setuid or setgid bit lost, `os-release` and the module indexes `0644`, and `sudo`, `passwd`, `su`, `pkexec` and `fusermount3` are `4755 root:root`.
+- Teardown audit: both mounts released, nothing of the stick mounted, no loop device, no virtual machine left. The stick's root is at Btrfs generation 30 with `log_root 0`. The companion was not touched.
+
+**Learned.** On real hardware the receive runs at about 70 MB per second. The host can provision a physical disk with seedctl from the checkout, with no host render and no installed `bin/seedctl`.
+
+**Open.** The boot test, `status --live`, an update and rollback cycle, `recover` after an interrupted write, and a replug all need the operator at a machine. `/` has 197 GB free: two runs with their images, trees and package caches are retained.
+
 ## 2026-11-26 — Step 5, layout: over the old seed, then from a blank disk
 
 **Tried.** With the operator's go for the step, and at their suggestion to clean up the existing partitions first: preview the layout over the old seed, apply it, wipe every signature, then plan and apply again on a blank disk.
@@ -35,7 +72,7 @@ Newest first. One entry per step, naming what was tried, what happened, what was
 
 **Learned.** Both layout paths work on real hardware, and each plan recorded `instance: 0:0:0`. Two host conditions had to be met before the lane would run: a namespace the tool can inspect, and a by-id link that means one LUN.
 
-**Open.** Provisioning from the fresh build, the boot test, an update and rollback cycle, a replug, and the teardown audit.
+**Open.** Provisioning is recorded in the entry above. The boot test, an update and rollback cycle, and a replug remain.
 
 ## 2026-11-26 — Step 3 again: fewer pins, Node 26
 

@@ -44,6 +44,8 @@ sources:
 
 A fresh session starts from [the handoff](/design/seedctl/handoff0.glm54.md), which records the arrival checks, what is off limits, and the facts behind this plan.
 
+**Status on 2026-11-26.** Steps 0 to 4 are done and step 5 has provisioned the stick from the host. The physical boot, an update and rollback cycle and a replug are the operator's. The [log](/design/seedctl/validation-log.md) has each step, and the [findings](/design/seedctl/findings0.glm54.md) fold them up.
+
 Facts below were verified on 2026-11-25 by the parent session unless a [research lane](#sources) is named. Lanes were not re-read by the parent beyond the items marked checked.
 
 ## Ground
