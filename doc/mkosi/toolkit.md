@@ -158,7 +158,13 @@ the by-id links of every disk the tool could not tell apart. Two physically
 distinct disks that share a model and serial are still refused, whichever
 instances they report, and so is any LUN whose sibling reports no instance. A
 plan saved without an instance is refused by the schema rather than guessed
-at. This was confirmed read-only on the observed stick on 2026-11-26, with
+at. That refusal covers every plan saved before 2026-11-26, for any disk and
+not only USB, because the field is required and a plan's id is the hash of its
+whole content. The missing field is reported at the medium, the same place as
+a weak one (`intent.target.medium` in a saved plan), and a stop journal or
+layout attempt record that names such a plan no longer matches it: an
+interrupted install from an older plan cannot resume, so inspect and review
+afresh. This was confirmed read-only on the observed stick on 2026-11-26, with
 `status --disk` and `discover`; a reattach into another port has not been
 exercised.
 
