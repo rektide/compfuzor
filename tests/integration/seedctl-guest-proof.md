@@ -6,6 +6,8 @@ resource: /tests/integration/seedctl-guest-proof.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 sources:
+  - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
+    title: Seedctl validation lane, step 0; promoted the twenty-line stock-service read-out and wrong-bridge probe from scratch into the committed harness
   - resource: 'opencode://ses_dfa710edbffeVfs38NZ9hMvn3v'
     title: Reusable volatile OVMF guest proof and clean-build integration
   - resource: /doc/mkosi/toolkit.md
@@ -82,6 +84,12 @@ one-shot script and units come from volatile SMBIOS credentials, not an
 embedded fixture probe or any patch to the projected root. The guest reads
 the EFI-selected entry and ESP PartUUID, live Btrfs slot and kernel, then
 rechecks the committed pair using separate read-only Btrfs ID-5 and ESP views.
+It then reads out the stock services `smbd`, `tuned` and `tuned-ppd` and the
+files they generate (stage `desktop-services`), and, when a v2 candidate kit is
+present, requires `update bridge-probe` to refuse a guest that did not boot the
+bridge, with no verdict written (stage `wrong-bridge-runtime`). Those twenty
+lines ran only in a scratch copy of the harness until 2026-11-26 and have not
+been exercised by a committed run since.
 B boots with just its declared NVMe serial. Success requires a run- and
 phase-specific verdict over virtio serial and a QMP guest shutdown. Exit
 zero, an offline pair readback, or a serial console boot banner alone do not

@@ -160,6 +160,26 @@ console.log(JSON.stringify({ policy: binding.profile, result: 'matched', selecte
 JS
     emit continuity
   fi
+  # Qualification-only: read stock services and their generated file metadata.
+  # Do not start, stop, mask, override or reconfigure them.
+  stage=desktop-services
+  systemctl is-active multi-user.target >/dev/null
+  for unit in smbd tuned tuned-ppd; do
+    printf 'qualification-unit %s\n' "$unit"
+    systemctl show "$unit.service" --property=LoadState,ActiveState,SubState,Result,ExecMainStatus,ActiveEnterTimestampMonotonic
+  done
+  for p in /etc/apparmor.d/samba/smbd-shares /etc/tuned/active_profile /etc/tuned/profile_mode /etc/modprobe.d/tuned.conf; do
+    if [[ -f $p ]]; then stat -c 'qualification-generated %n %s %Y' "$p"; fi
+  done
+  if [[ -n ${kit:-} ]]; then
+    stage=wrong-bridge-runtime
+    id=$(value status evidence.pair.active.bridge.binding.candidate)
+    if "${status_cmd[@]}" update bridge-probe --top "$top" --esp "$esp" --candidate "$id" \
+      --run bridge-00000000-0000-4000-8000-000000000001 >"$work/nonbridge.json" 2>"$work/nonbridge.stderr"; then exit 90; fi
+    grep -q 'guest did not boot the required old-entry/new-root bridge' "$work/nonbridge.stderr"
+    test ! -s "$work/nonbridge.json"
+    printf '%s\n' 'qualification-nonbridge guest probe refused; no verdict'
+  fi
   # Require the read-only views to come down before PASS, not merely power off.
   stage=unmount
   umount "$esp" "$top"
