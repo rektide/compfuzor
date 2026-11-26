@@ -127,7 +127,7 @@ test('by-id links are matched by the whole-disk name they resolve to', async (t:
 
 test('namespaceMounts reads a visible mount table directly; only a hidden one needs entering', async () => {
   const table = await namespaceMounts(String(process.ppid))
-  assert.ok(table.length > 0 && table.some(m => m.path === '/' && m.fs))
+  assert.ok(table.some(m => m.path === '/' && m.fs))
   // A process that does not exist holds nothing: the caller skips ENOENT itself.
   await assert.rejects(namespaceMounts('99999999'), (e: Error & { code?: string }) => e.code === 'ENOENT')
 })
