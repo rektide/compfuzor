@@ -9,7 +9,7 @@ sources:
   - resource: "opencode://ses_defd949f0ffeIQkDOYYxfngZ76"
     title: Add the standalone btrfs-backup source playbook to the storage reading map
   - resource: opencode://ses_df34f1b93fferuUVPPEqI72dyQ
-    title: Add the cozimer playbook, an external debug reader for the Zim lane's assembled files
+    title: Add the cozimer playbook and keep its README current with the reader's commands
   - resource: opencode://ses_e0495c131ffezjN6HrC1pdGN6K
     title: Add the standalone LAN-only caching CoreDNS deploy and verification guide
   - resource: opencode://ses_e29ea7a8bffeXbpW67JklWns6i
@@ -84,10 +84,11 @@ filesystems, services, packages, and kernel state.
   compiler-less native build via a Zig target linker.
 - [Optional Rust binary delivery](/design/rust-delivery/seed0.gpt61s.md): a
   proposed artifact-transfer alternative, distinct from local `RUST_COPY` installs.
-- [Zim assembly reader](/cozimer.src.pb): `cozimer` lists the marked blocks of
-  an assembled `zimenv`/`zimrc` and follows one back to its provider. A debug
-  tool for the Zim lane that lives in its own repository; the playbook's
-  embedded README covers reading its output.
+- [Assembly, offer and registry reader](/cozimer.src.pb): `cozimer` lists the
+  marked blocks of an assembled `zimenv`/`zimrc`, what each deployment offers
+  and whether an account took it, and what the rendezvous registry holds. A
+  debug tool that lives in its own repository; the playbook's embedded README
+  covers reading its output.
 
 ## Browser automation
 

@@ -1,12 +1,15 @@
 ---
-# cozimer.src.pb — read-only reader for the Zim configuration Compfuzor assembles.
+# cozimer.src.pb — read-only reader for what Compfuzor assembles, deploys and
+# registers.
 #
-# "What did Compfuzor put into my Zim, and where did it come from?" cozimer
-# lists the marked blocks of an assembled zimenv/zimrc in order and follows a
-# fragment, module or deployment name to its source marker, import link and
-# resolved file. That makes it a debug tool for this repository's Zim lane --
-# zim.opt.pb, tasks/compfuzor/gen_zim.tasks and the block-in-file processor --
-# and for every playbook that declares ZIM_MODULES.
+# cozimer answers three questions without changing anything: what did
+# Compfuzor put into my Zim and where did it come from (`cozimer zim`), what
+# do the deployments on this host offer and has an account taken it
+# (`cozimer available`), and what does the rendezvous registry hold
+# (`cozimer registry`). That makes it a debug tool for this repository's Zim
+# lane -- zim.opt.pb, tasks/compfuzor/gen_zim.tasks and the block-in-file
+# processor -- for runtime/registry, and for every playbook that declares
+# ZIM_MODULES or an offer.
 #
 # It is not part of this repository. cozimer is its own first-party project
 # (github rektide/cozimer) that reads Compfuzor's output as plain text and
@@ -29,19 +32,19 @@
     # it also breaks with a moved checkout or clean-rust.sh --full.
     RUST_COPY: True
     README: |
-      # cozimer — what Compfuzor put into a Zim configuration
+      # cozimer — what Compfuzor assembled, deployed and registered
 
-      `cozimer` is a read-only Rust reader for the `zimenv` and `zimrc` files
-      that Compfuzor assembles. With no argument it lists the marked blocks of
-      both lanes in order. Given a fragment, module or deployment name, it
-      shows where that contribution sits in the assembled file and where it
-      came from.
+      `cozimer` is a read-only Rust reader for what Compfuzor leaves on a
+      host. `cozimer zim` reads the assembled `zimenv` and `zimrc`.
+      `cozimer available` reads the deployments and says what each one
+      offers. `cozimer registry` reads the rendezvous registry. None of the
+      three changes anything.
 
-      It is a debug tool for Compfuzor's Zim lane and lives in its own
-      repository, [`rektide/cozimer`][cozimer], because it only reads the
-      result: it imports nothing from Compfuzor, runs no Zsh and changes
-      nothing. This playbook deploys the binary alone; cozimer offers no Zim
-      fragment of its own.
+      It is a debug tool for Compfuzor and lives in its own repository,
+      [`rektide/cozimer`][cozimer], because it only reads the result: it
+      imports nothing from Compfuzor, runs no Zsh and changes nothing. This
+      playbook deploys the binary alone; cozimer offers no Zim fragment of
+      its own.
 
       ## Deploy
 
@@ -71,12 +74,35 @@
       The render links the deployment into `~/.local/opt` and does not
       create that directory itself.
 
+      ## See what is offered and what is registered
+
+      ```sh
+      cozimer available                   # every payload, offer and registration on this host
+      cozimer available --kind zim         # one kind: keybindings, zim, mcp or config-files
+      cozimer registry                    # all seven collections, both scopes, read from the roots
+      cozimer registry --source runtime   # the same, asked of Compfuzor's runtime
+      ```
+
+      An `available` row names the kind, the id, the owning deployment and
+      its playbook, and how far the thing got: payload, offer, registered,
+      taken by this account. "Taken" is checked only for Zim imports and for
+      MCP ids in the OpenCode and mcp-cli files; the other kinds say
+      `unchecked`. Add `--json` for the same rows as data.
+
+      Registration is opt-in per playbook, so the registry can be nearly
+      empty on a host. `available` still lists the payloads and offer files
+      that deployments carry without having registered them.
+
+      `--source runtime` needs a Compfuzor runtime: pass `--runtime PATH`,
+      set `COZIMER_RUNTIME`, or have the checkout at `~/src/compfuzor`. An
+      incomplete registry is reported as unknown and exits 2.
+
       ## Debug the Zim lane
 
       ```sh
-      cozimer                                  # this account's two assembled lanes
-      cozimer tper                             # one contribution, followed to its file
-      cozimer --config-dir /opt/zim-main/etc   # the zim host's own assembly
+      cozimer zim                                  # this account's two assembled lanes
+      cozimer zim tper                             # one contribution, followed to its file
+      cozimer zim --config-dir /opt/zim-main/etc   # the zim host's own assembly
       ```
 
       The default directory is `${XDG_CONFIG_HOME:-$HOME/.config}/zsh`. Pass
@@ -98,12 +124,14 @@
 
       When something is wrong, start here:
 
-      - **A declared module is missing from a shell.** `cozimer <name>`
+      - **A declared module is missing from a shell.** `cozimer zim <name>`
         answering `No matching marked contributions.` means no assembled
-        block matches in that directory. Check the input side before the
-        assembler: the `zimrc.d/` import, a `.conf.disabled` spelling, or an
-        assembly that has not been rerun. A module declared by URL is listed
-        as `(expression or URL)`, so filter by fragment name to find it.
+        block matches in that directory. `cozimer available --kind zim` then
+        says whether its deployment offers the fragment and whether this
+        account imported it. Check the input side before the assembler: the
+        `zimrc.d/` import, a `.conf.disabled` spelling, or an assembly that
+        has not been rerun. A module declared by URL is listed as
+        `(expression or URL)`, so filter by fragment name to find it.
       - **A fragment is assembled but declares nothing.** The listing marks
         it `comments/blank only`: imported and present, with no `zmodule`
         line.
