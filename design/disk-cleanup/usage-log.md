@@ -10,6 +10,8 @@ sources:
     title: Design step for the disk-usage analysis tool - every reading and measurement logged here
   - resource: 'opencode://ses_dec2d2142ffeBOruLx3LTVF33X'
     title: Parent session; operator decisions for the build, recorded in the 2026-11-26 entry
+  - resource: 'opencode://ses_de92ad2b3ffeYyIFUc3rGnMwxS'
+    title: Build step for the portable tier - the btrdu crate, its tests and cross-checks, the smoke test, and the Tangled publication, recorded in the 2026-11-26 build entry
   - resource: /design/disk-cleanup/usage0.glm54.md
     title: The design note this log supports
   - resource: file:///usr/local/src/linux/fs/btrfs/fiemap.c
@@ -41,6 +43,127 @@ allow-list: `btrfs subvolume list /` (five times) and
 `btrfs inspect-internal dump-super /dev/nvme0n1p6` (once, first five
 lines only — read-only and allow-listed by command, but it is a block
 device, so it is recorded here; nothing below depends on it).
+
+## 2026-11-26 ≈07:50–08:45 UTC — the crate and the portable tier, built
+
+Written by a third session, in `~/src/btrdu`. Nothing below used `sudo`.
+No block device was touched and nothing was mounted. Times UTC.
+
+**Tried.** Build the portable tier of
+[usage0.glm54.md](/design/disk-cleanup/usage0.glm54.md) as the crate
+`btrdu`: `stat` plus `FS_IOC_FIEMAP`, unprivileged, falling back to
+`st_blocks` where FIEMAP is not answered. Make the fixtures in the tests,
+cross-check them against `du -B1`, `btrfs filesystem du -s --raw` and
+`filefrag -v`, run a read-only smoke test on `.test-agent`, and prove with
+strace that the binary writes nothing but stdout.
+
+**Happened.** Six commits in `~/src/btrdu`: `init`, the scaffold removal,
+the crate, the tests, one fix to the output, the README. `cargo nextest
+run`: 19 passed, 0 skipped. `cargo clippy --all-targets`: no warnings.
+Fixtures live under `~/.cache/opencode/tmp/btrdu-tests/` and are removed
+by the test that made them; the fallback test reads an existing file on
+the tmpfs under `/run/user/1000`; nothing was written to `/tmp`.
+
+Cross-checks, each equal to the byte:
+
+- The design session's fixtures, read-only (23 names, 21 inodes):
+  `allocated` 479,698,944 = `du -B1`; `written + unwritten +
+  encoded_logical` 479,686,656 = `btrfs filesystem du` Total;
+  `self_shared + held_outside` 38,252,544 = Set shared.
+- The tests' own fixtures (plain, sparse, all-hole, preallocated,
+  compressed, reflink, hardlink, inline, dirty): each equals both tools.
+  `filefrag -v` agrees on every address and flag, including the inline
+  extent it prints in bytes.
+- The regression the note insists on: 300 extents, more than one buffer
+  of 256, report 1,228,800 B, the same as `btrfs filesystem du`'s Total.
+
+The smoke test, read-only, on the readable part of `.test-agent`:
+
+| | prototype | `btrdu` |
+|---|---|---|
+| files, directories, errors | 191,140; 40,500; 512 | 190,945; 40,500; 512 |
+| allocated | 1097181847552 | 1097186050048 |
+| unwritten, encoded | 890997329920, 13583917056 | the same |
+| footprint, at most | 48210325504 | 48214519808 |
+| certainly freed | 6737068032 | 6741262336 |
+| union of shared extents | 41473257472 | 41473257472 |
+| possibly freed, held | 41222930432, 1038917632 | 40770912256, 702345216 |
+
+The three differences of exactly 4,194,304 B are one 4 MiB file that
+appeared in the live tree between the runs. Wall time: 25.6 s for the
+first, cold run; 5.2–5.4 s warm (0.45 s user, 4.7 s sys). Peak RSS 60.8
+MiB, by `getrusage`; zsh's `time` said 60 KiB, which is as unbelievable
+as the figure the design session declined to quote.
+
+Under strace, tracing only `unlink`, `unlinkat`, `rmdir`, `rename`,
+`renameat`, `renameat2`, `openat`, `openat2`, `truncate`, `fallocate`
+and `write`, over `src tests Cargo.toml`: 24 `openat`, every one
+`O_RDONLY` (4 from the loader, 17 files, 3 directories); one `write`,
+686 B to stdout; and nothing else.
+
+**Learned.**
+
+- `statfs` cannot identify a filesystem across its subvolumes on this
+  kernel. `f_fsid` ends in `4315` for subvolume 260, `431c` for 269,
+  `431e` for 271: the high word is XORed with the subvolume id.
+  `BTRFS_IOC_FS_INFO` asks no privilege and returns one fsid for 260 and
+  271. That matters here: `.test-agent` holds a nested subvolume, 411, so
+  the smoke-test set already spans two.
+- The buckets are a partition of the union of physical addresses:
+  certainly + possibly + held = footprint. The prototype summed distinct
+  shared extents without taking their union, so its 38.39 + 0.97 GiB
+  (39.36) exceeded the shared union, 38.63 GiB, by the overlap of
+  compressed extents' address ranges. `btrdu` gives 37.97 + 0.65 GiB.
+- An inode with a name outside the set keeps every extent, shared or not.
+  That is a third way to be *held*, and unlike the shared ones it is
+  certain.
+- Hand-written constants were wrong again before any Rust ran. I had
+  `BTRFS_IOC_FS_INFO` as ioctl 17, `_IOWR`, 4096 bytes; the header says
+  31, `_IOR`, 1024. `SQUASHFS_MAGIC` is 0x73717368; 0x517b is SMB.
+  `tests/abi.rs` compiles a C probe against the headers and compares
+  every value by name, 56 of them.
+- The first build sent FIEMAP with `fm_extent_count` 0. The kernel
+  answered "1 mapped" and wrote no extent, so every file failed with
+  "no progress". strace showed it in one line; the compiler could not
+  have.
+- `--per-dir PATH` took the path as the depth. The value now has to be
+  written `--per-dir=2`.
+- The address-range union is a loose bound on a compressed file's size:
+  0.82 of `st_blocks` for an 8 MiB file whose extents sit 12 KiB apart on
+  disk. Section 4's clipping at the next physical start would make it
+  tight, around 0.09. It is not built.
+- Of the 512 walk errors, 66 are on entries that are neither a directory
+  nor a regular file. The output now says so instead of a total that did
+  not add up. The set also holds 5,264 symlinks, which no total counts.
+
+**Published, on the operator's instruction.** This supersedes the
+"Nothing may be pushed" line in the entry below, for the `main` bookmark
+of `~/src/btrdu` on Tangled and for nothing else. `origin` and `voodoo`
+were not pushed to. `atgc repo create btrdu` added the remote `tangled`
+(`ssh://jauntywunderkind.bsky.social@tangled.org/did:plc:fdbvlgax2cxyu3onj5md4xp4`)
+and pushed the bookmark `main`, at `5929d2f4e6e033b49e0ec554a4c6c8ae5ae411c0`,
+six commits. Verified: `git ls-remote tangled` shows `HEAD` and
+`refs/heads/main` at that commit; `atgc repo view
+jauntywunderkind.bsky.social/btrdu` shows the repository owned by
+`did:plc:zjbq26wybii5ojoypkso2mso` on knot1.tangled.sh, default branch
+`main`, one branch; the working copy is clean; `/.test-agent` and
+`/target` are ignored and not in what was pushed. The tool changed four
+things in the checkout: the remote, `core.sshCommand` (now
+`~/.ssh/tangled`), the tracking of `main` (it followed `origin`, it
+follows `tangled` now), and a `.git/hooks/commit-msg`. It offered to
+rewrite the six commits' authorship to the Tangled identity; that was
+refused and they were pushed as authored. `atgc` refuses a detached HEAD
+even with `--no-push`, so `git checkout main` attached it first.
+
+**Open.** For the `--exact` tier: the buckets are resolved after the walk,
+in `src/measure.rs`, where each inode becomes deletable or not and each
+shared key gets its bucket; the exact tier replaces that bucket with what
+the extent tree says, and `encoded` lengths with `disk_num_bytes`. A key
+is the FS_INFO fsid, an address and a length. Not verified: any behaviour
+on ext4 or XFS (not mounted), `--one-file-system` against a real boundary
+(it needs a mount or subvolume this step could not make), and a snapshot
+pair. The 277 files and 169 directories of `.test-agent` are as unreadable
+as before.
 
 ## 2026-11-26 02:49 EST (07:49 UTC) — operator decisions for the build
 
