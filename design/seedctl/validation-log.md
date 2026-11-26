@@ -7,7 +7,9 @@ status: draft
 generated: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-25}
 sources:
   - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
-    title: The session that took the lane over from the handoff and ran steps 0 to 3; entries for 2026-11-26 from step 0 onward
+    title: The session that took the lane over from the handoff and ran its steps; entries for 2026-11-26 from step 0 onward
+  - resource: 'opencode://ses_de726b227ffeVHJnQWXJXAdRH8'
+    title: Independent review of the LUN instance commit f20acaee; no blocker, six low-severity items
   - resource: 'opencode://ses_dec2d2142ffeBOruLx3LTVF33X'
     title: Parent session; ground research, operator decisions, and the 2026-11-25 entry
   - resource: /design/seedctl/validation0.glm54.md
@@ -70,7 +72,18 @@ Newest first. One entry per step, naming what was tried, what happened, what was
 
 **Learned.** This host has a second two-LUN device, `sdc` and `sdd` (Generic MassStorageClass, 0 bytes, one serial), so the census has two examples. `discover` reports a DOS disk's id under the key `gpt`. The by-id suffix `0:0` is udev's interface and LUN, while the instance is channel, target and LUN: the same numbers on this stick, with a different meaning.
 
-**Open.** An independent review of `f20acaee` (session `ses_de726b227ffeVHJnQWXJXAdRH8`) was still running when this was written. A replug into another port has not been exercised and needs the operator. A device that exposes LUN 0 on two USB interfaces gets one instance for both and stays refused; covering it needs udev's `ID_USB_INSTANCE`.
+**Reviewed.** An independent review of `f20acaee` (session `ses_de726b227ffeVHJnQWXJXAdRH8`) read the matcher, every caller that re-resolves a disk, and this host's sysfs and udev data. It found no path that can select the companion or a second attached disk, and six low-severity items. Each is answered by its own commit:
+
+- Every plan saved before the field existed is now refused, for every disk and not only USB, because the plan id hashes the whole content. The toolkit guide says so, and names the medium as the place the refusal is reported (`8cbf9e45`).
+- The instance comes straight from sysfs, but the serial and model do not: before udev settles, lsblk falls back to sysfs and this bridge shows no serial, so a disk seen too early is refused as weak. Both refusal messages now say that udev may still be settling. This was inferred from source and host facts, not observed (`118ab976`).
+- The strict rule that selects a plan's disk and the lenient rule that refuses a twin were tested only apart. A plan whose sibling LUN reports no instance yields exactly one candidate and is refused by the second rule alone; a test now asserts both halves (`82867f3d`).
+- The by-id listing was tested only with the stick attached. It now takes its directory as a parameter and is tested against a temporary one (`118ab976`, `82867f3d`).
+- The schema test title claimed agreement with a recorded digest for ids that the code under test produces. It says "pinned" now.
+- `discover` without `--json` shows the LUN instance and names the table type before its id. The schema refuses a saved medium that claims an instance on a transport other than USB, since it could never bind (`118ab976`).
+
+The review did not run `status` or `discover` end to end, did not exercise a replug, a reboot or a LUN renumbering, did not check the util-linux and udev inside the seed image, did not run the native harnesses, and did not read the `bridge-source.ts` lane.
+
+**Open.** A replug into another port has not been exercised and needs the operator. A device that exposes LUN 0 on two USB interfaces gets one instance for both and stays refused; covering it needs udev's `ID_USB_INSTANCE`. The image's guest toolkit is rendered at `7a7c0de4`, before the review's answers, so it carries the matcher without the message and schema refinements.
 
 ## 2026-11-26 — Step 0, rescue
 
