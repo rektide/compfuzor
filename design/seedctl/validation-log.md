@@ -6,6 +6,8 @@ resource: /design/seedctl/validation-log.md
 status: draft
 generated: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-25}
 sources:
+  - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
+    title: The session that took the lane over from the handoff and ran steps 0 to 3; entries for 2026-11-26 from step 0 onward
   - resource: 'opencode://ses_dec2d2142ffeBOruLx3LTVF33X'
     title: Parent session; ground research, operator decisions, and the 2026-11-25 entry
   - resource: /design/seedctl/validation0.glm54.md
@@ -15,6 +17,86 @@ sources:
 # Seedctl validation log
 
 Newest first. One entry per step, naming what was tried, what happened, what was learned and what stays open. The plan is [validation0](/design/seedctl/validation0.glm54.md).
+
+## 2026-11-26 — Step 3, refresh pins
+
+**Tried.** Resolve a new Debian snapshot and new kernel, mise and Node pins from their publishers, each digest-checked; render at the revision under test; run `prepare` in the canonical location.
+
+**Happened.**
+
+- Snapshot is `20261126T000000Z` (Forky index dated 2026-11-25 20:21 UTC, Trixie 2026-11-21; both `InRelease` files verify with `gpgv`). Forky's `linux-image-amd64` now resolves to `7.3.5+deb14-amd64` (`7.3.5-1`); `7.3.4` is no longer in the index. Trixie's newest signed kernel is `6.12.117+deb13-amd64` (`6.12.117-1`); `6.12.107` is still indexed.
+- The G2 digest `ca712d36790184f6ac125ce2b20ea4e2202ae6bb7817b7de268f1f0115ccda73` is equal in the signed Trixie index and in the downloaded file. The package depends only on `kmod` and `initramfs-tools`.
+- mise moves to `2026.11.14` (published 2026-11-24). Its digest `42a3ff51c24b4315d679a07bbc598e299dda12fea0dfc0d6f90a543495834831` is the one GitHub records for the release asset, and the download matches.
+- Node does not move. `24.22.3` is still the newest release of the 24 line; Node 26.13.1 is the current LTS line and was not taken, because changing lines is a separate decision. The checksum list is signed by Node release key `5BE8A3F6C8A5C01D106C0AD820B1A390B168D356`, fetched by fingerprint from keys.openpgp.org, and the tarball matches the existing pin.
+- The render is at `7a7c0de4b5d5b34d1ac003b9d6c5abb2698ebbbc`, the step 2 commit, so the guest toolkit carries the step 1 disk matcher. The build date is `20261126`.
+- A pin is copied by hand into four scripts: the kernel name, version and digest into `seed-clean-build.sh`, `seed-clean-install.sh` and `seed-clean-evidence.py`; the snapshot into those and `seed-clean-prefetch.py`; the build date into `MKOSI_DATE` and `--generation`. The pin table is in [the clean-build guide](/doc/mkosi/seedctl-clean-build.md).
+- The first `prepare` failed in input verification. The second-kernel check built a regular expression from the package filename without escaping it, so the `+` in `+deb13` was a quantifier and no valid pin could match. It now compares the whole line; by hand the pinned and the older kernel pass, a wrong digest and an absent kernel fail.
+- `prepare` cannot be run twice in one run directory, because it creates its directories without `-p`. The half-prepared run was removed and `/usr/local/src/mkosi-git/var/builds/run.AfhIYa` made instead. `prepare` exits 0 there: indexes verified, the private render reports 108 ok and 0 failed, `var/builds` exists in the private copy, `Release=forky`, and the toolkit environment carries the mise and Node digests.
+
+**Learned.** The committed recipe's index check had never matched a valid pin; it was last edited at the end of the 2026-11-22 run. Each clean run registers a git worktree, and two from the 2026-11-22 run (`run.NJWsWp/tree` and `run.NJWsWp/source`) are still registered.
+
+**Open.** Whether the Node line should move from 24. Whether pins belong in one file or in a tool command. Whether the built tree really carries the step 1 matcher (step 4 checks it).
+
+## 2026-11-26 — Step 2, build home
+
+**Tried.** Give clean builds a blessed scratch root, widen the clean recipe's run-directory guard, and propose names for the ad-hoc state directories without moving anything.
+
+**Happened.**
+
+- `mkosi.src.pb` now declares `DIRS: [var/builds]`, and its README names `var/builds/` as the scratch root for clean builds. A render into a scratch copy created it as `rektide:rektide` mode `0770`, for the rendering user.
+- `seed-clean-build.sh` and `seed-clean-install.sh` accept a run directory only when it sits directly under an `mkosi-git/var/builds/` directory; the old `.test-agent/seed-clean-build/run.*` shape is refused. The handoff named one guard; there were two.
+- `/usr/local/src/mkosi-git/var/builds` was created by hand with the owner and mode the render produces, because the host playbook was not re-rendered. The two are indistinguishable.
+- [The clean-build guide](/doc/mkosi/seedctl-clean-build.md) names the canonical path, shows the one-time creation on a host whose install predates the change, and holds a table proposing what happens to `scratch-basetrees`, `kernel-sync-trial`, `deploy`, `qemu` and `tmp`. Nothing under `var/` was moved.
+- Checked: playbook syntax, `bash -n` on both scripts, each guard both ways, and the scratch render.
+
+**Learned.** Under `var/`, `output`, `cache`, `package-cache` and `tmp` belong to the user (mode `0700`, made by `image.sh`), while `deploy`, `qemu`, `replication` and `kernel-sync-trial` belong to root. `btrfs filesystem du -s` over `var/*` ran for more than two minutes and was abandoned, so the proposal table has no sizes.
+
+**Open.** The operator's confirmation of `var/builds/` as the location and of the proposed names. Until the host playbook is rendered, the host directory is the hand-made one.
+
+## 2026-11-26 — Step 1, multi-LUN identity
+
+**Tried.** Add the LUN instance to the hardware medium as the operator approved, raise the plan schema, test it, and confirm it read-only on the real stick.
+
+**Happened.**
+
+- `disk.ts` reads `HCTL`. A USB disk records `instance` as `channel:target:LUN`; the SCSI host number is dropped because it is new at every attach. A disk on any other transport records `null`.
+- A disk still cannot bind while a sibling shares its WWN or its model and serial and, when both carry an instance, the instance. A sibling that reports no instance still blocks, so a plan can never be made for a LUN that cannot be told apart today.
+- A saved plan binds only a disk of the same family with an equal instance. The plan schema requires the field, so a plan saved without it is refused at `…target.medium` rather than guessed at. The same document now hashes to a different plan id, and the schema test records both the old and the new.
+- Refusals list the by-id links of every disk the tool could not tell apart. `discover --json` reports `instance`.
+- Three things differ from the approved starting point, each for durability: the host number is not kept, the instance exists only for USB disks (a SAS or SATA target can change port), and the saved-plan match is strict where the bind-time check is lenient.
+- Tests: a new `seedctl-disk.test.ts` covers a unique serial, a shared serial with distinct instances, a shared serial with one instance, a reattach under another host number, two disks with one serial and one instance, WWN disks and a plan saved without an instance. The seedctl unit tests run 59: 55 pass, 4 skipped, none fail. `tsgo` reports nothing for seedctl.
+- On the real stick, read-only: `status --disk /dev/disk/by-id/usb-S-Talent_ST3U64SPS_P604230-SA12-120A07E-0:0` is accepted; the companion's link and the shared `ata-` alias bind and are then refused at the DOS table. `discover` shows `0:0:0` and `0:0:1` for the two LUNs. Afterwards nothing is mounted and the superblock still reads generation 78, `log_root 0`.
+- Commits: `f20acaee` for code, tests and the [toolkit guide](/doc/mkosi/toolkit.md).
+
+**Learned.** This host has a second two-LUN device, `sdc` and `sdd` (Generic MassStorageClass, 0 bytes, one serial), so the census has two examples. `discover` reports a DOS disk's id under the key `gpt`. The by-id suffix `0:0` is udev's interface and LUN, while the instance is channel, target and LUN: the same numbers on this stick, with a different meaning.
+
+**Open.** An independent review of `f20acaee` (session `ses_de726b227ffeVHJnQWXJXAdRH8`) was still running when this was written. A replug into another port has not been exercised and needs the operator. A device that exposes LUN 0 on two USB interfaces gets one instance for both and stays refused; covering it needs udev's `ID_USB_INSTANCE`.
+
+## 2026-11-26 — Step 0, rescue
+
+**Tried.** Classify every scratch-only script from the audit, and promote the twenty-line guest-proof extension.
+
+**Happened.** The audit list has 83 entries; a copy is in `.test-agent/seedctl-validation/step0/`. Every one has a verdict, and each verdict the handoff proposed was confirmed against the committed tree.
+
+| Group | Entries | Verdict | Evidence |
+| --- | --- | --- | --- |
+| `seedctl-guest-proof/cold-v2…/desktop-proof.sh` | 1 | Promoted | The twenty lines were inserted unchanged after line 162 of the committed harness, in `7d914bb3`. `bash -n` and the driver's eight tests pass. The driver reads framed verdicts and needed no change. |
+| `seedctl-guest-proof/clean…/{downstream,offline}.sh`, `vendor-proof-v1/run.sh`, `cold-v2…/{offline,qualify-after-rehearsal,refusals}.sh` | 6 | One-off | Orchestration for the 2026-11-22 run family, recorded in [the clean qualification](/tests/integration/seedctl-clean-qualification.gpt62sol.md). |
+| `seedctl-io/{mutation-check,schema-corpus,schema-corpus-diff,union-dispatch-check}.ts`, `fixtures-gen.py` | 5 | One-off | Evidence tools for the schema redesign; the outcome is `seedctl-schema.test.ts`. |
+| `seedctl-io/mirror/{before,after}/*.ts` | 13 | Superseded | Source snapshots around that redesign; `after/` differs from the committed files by 2 to 22 lines. |
+| `seedctl-pair/ovmf.oVJRfm/` | 8 | Superseded | Descendants are `seedctl-update-ovmf.sh`, `seedctl-update-guest.sh` and `seedctl-update-verdict.py`; cited in `pair0` and `update0`. |
+| `seedctl-planning/access.*/access.mjs` | 3 | Stale copy | `seedctl-access-native.sh` writes `access.mjs` into its own work directory. |
+| `seedctl-planning/frozen.Z0jN8d/` | 22 | One-off | A frozen checkout used as one run's render input; cited in `planning0`. |
+| `seedctl-planning/ovmf.*/` | 6 | Superseded | Planning-time guest harness; cited in `planning0`. |
+| `seedctl-primitives/native.*/` | 17 | Stale copy | `seedctl-native.sh` and `seedctl-pair-faults.sh` generate these. |
+| `seed-rehearse-overlay/check-trace.py` | 1 | Superseded | `seedctl-rehearse-loop.sh` and its record name it. |
+| `seed-clean-build/run.NJWsWp/host-repart/bin/repart.ts` | 1 | One-off | A rendered copy; it differs from `files/repart/repart.ts` by a missing final newline. |
+
+Nothing was deleted.
+
+**Learned.** The audit list has groups the handoff's table did not name: `seedctl-io/mirror`, `seedctl-planning/frozen.Z0jN8d`, `seedctl-planning/ovmf.*`, and two of the eight `seedctl-pair` scripts. The io design wave does not name its own evidence tools. The scratch harness was the one delivered to the guest on 2026-11-22; the committed harness is what the driver delivers, so the twenty lines have not run from it.
+
+**Open.** Deleting what is superseded or one-off is a later deliberate step; fourteen subvolumes under `.test-agent` need root. The twenty lines still need a VM run.
 
 ## 2026-11-26 — Handoff to a fresh session
 

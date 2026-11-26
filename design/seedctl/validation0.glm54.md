@@ -6,6 +6,8 @@ resource: /design/seedctl/validation0.glm54.md
 status: draft
 generated: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-25}
 sources:
+  - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
+    title: The session that ran steps 0 to 3 from the handoff and recorded dispositions for the open questions
   - resource: 'opencode://ses_dec2d2142ffeBOruLx3LTVF33X'
     title: Parent session; state research on seedctl and the 64G stick, read-only stick inspection, usage measurement, and the operator decisions recorded here
   - resource: 'opencode://ses_dec2aff7effexJV2Tfdd4b29yN'
@@ -129,12 +131,15 @@ Secure Boot, which stays off with unsigned artifacts. arm64. Production use of t
 
 ## Open questions
 
-- Does `builds/` sit at `/usr/local/src/mkosi-git/var/builds/`, beside `output/` and `replication/`, or beside `var/`? The parent leans to `var/builds/` because the playbook already creates build state there.
-- Which existing directories become blessed names, and which stay as they are?
-- Does the image's guest toolkit carry the revision under test? That decides the render commit in step 3.
-- How does the install lane get validated?
+Dispositions of 2026-11-26 are in italics; the [log](/design/seedctl/validation-log.md) has the detail.
+
+- Does `builds/` sit at `/usr/local/src/mkosi-git/var/builds/`, beside `output/` and `replication/`, or beside `var/`? The parent leans to `var/builds/` because the playbook already creates build state there. *Step 2 proceeded on `var/builds/`. Nothing moved, so the operator's confirmation is still wanted.*
+- Which existing directories become blessed names, and which stay as they are? *A proposal is in the clean-build guide, awaiting the operator.*
+- Does the image's guest toolkit carry the revision under test? That decides the render commit in step 3. *Yes. Step 3 renders at `7a7c0de4`, which contains the step 1 matcher.*
+- How does the install lane get validated? *Still open. Step 5 will show whether the host can provision through the explicit mounted lane without a host render.*
 - The disk-usage lane has no bead yet.
 - When exactly the VM proof scratch is deleted; the operator said after a successful real deploy.
+- Should the Node line move from 24 to 26? *Step 3 found `24.22.3` still the newest release of its line and left it.*
 
 ## Sources
 

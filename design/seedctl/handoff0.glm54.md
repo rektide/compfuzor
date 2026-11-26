@@ -9,6 +9,8 @@ generated: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-26}
 verified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-26}
 stale_after: 2026-11-29
 sources:
+  - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
+    title: The session that started from this note; added the pointer to the log and left the rest as the record of the starting state
   - resource: 'opencode://ses_dec2d2142ffeBOruLx3LTVF33X'
     title: The session that researched, planned and handed off; every measurement below was taken there unless a lane or a document is named
   - resource: /design/seedctl/validation0.glm54.md
@@ -29,7 +31,9 @@ sources:
 
 # Starting point and budget
 
-**No step of the validation has run.** The plan exists, the log is open, and the work item is `compfuzor-mkosi-seedctl-validate`. Steps 0 to 6 are all waiting.
+**When this note was written, no step of the validation had run.** The plan existed, the log was open, and the work item is `compfuzor-mkosi-seedctl-validate`. Steps 0 to 6 were all waiting.
+
+**Read the [log](/design/seedctl/validation-log.md) for progress.** The statements in this note were true at 03:09 EST on 2026-11-26. They are kept as the record of that starting state and are not updated step by step.
 
 This note moves the lane out of session `ses_dec2d2142ffeBOruLx3LTVF33X`, which ran long and now carries only the separate btrdu lane. Start in a fresh session with three documents: this note, the [plan](/design/seedctl/validation0.glm54.md) and the [log](/design/seedctl/validation-log.md). The plan holds the step table, the validation targets and the protocol. This note adds what the plan does not: what to re-check on arrival, what is off limits, the facts that were expensive to establish, and two mistakes to avoid.
 
