@@ -15,21 +15,28 @@ import urllib.parse
 from pathlib import Path
 
 
+def pins():
+    """The clean build's pins, as KEY=VALUE lines of the one file that holds them."""
+    return dict(line.split("=", 1) for line in Path(__file__).with_name("seed-clean.pins").read_text().splitlines()
+                if line and not line.startswith("#"))
+
+
 def main(work):
+    snapshot = re.escape(pins()["snapshot"])
     var = work / "src/mkosi-git/var"
     lists, = var.glob("cache/*.metadata.cache/lib/apt/lists")
     wanted = {}
     for line in (work / "inputs/g1-apt-uris.txt").read_text().splitlines():
         url, filename, size, _md5 = shlex.split(line)
         parsed = urllib.parse.urlsplit(url)
-        m = re.fullmatch(r"/archive/(debian(?:-security|-debug)?)/20261126T000000Z/(pool/[^?#]+\.deb)", parsed.path)
+        m = re.fullmatch(rf"/archive/(debian(?:-security|-debug)?)/{snapshot}/(pool/[^?#]+\.deb)", parsed.path)
         if parsed.scheme != "https" or parsed.netloc != "snapshot.debian.org" or m is None or "/" in filename:
             raise ValueError(line)
         uri = (m[1], urllib.parse.unquote(m[2]))
         wanted[uri] = (url, filename, int(size))
     expected = {}
     for index in sorted(lists.glob("*_Packages")):
-        release = re.fullmatch(r"snapshot.debian.org_archive_(debian(?:-security|-debug)?)_20261126T000000Z_dists_.*_Packages", index.name)
+        release = re.fullmatch(rf"snapshot.debian.org_archive_(debian(?:-security|-debug)?)_{snapshot}_dists_.*_Packages", index.name)
         if release is None:
             raise ValueError(index)
         with index.open(encoding="utf-8") as stream:

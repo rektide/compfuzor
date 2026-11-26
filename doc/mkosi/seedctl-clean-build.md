@@ -41,23 +41,25 @@ incremental transport source, not a standalone second mkosi build.
 | --- | --- | --- |
 | OS packages | Debian Forky amd64 from `20261126T000000Z` at `snapshot.debian.org` | G1 package closure plus one installed Debian Trixie kernel package from the same snapshot timestamp |
 | Kernel | `7.3.5+deb14-amd64`, `linux-image-7.3.5+deb14-amd64` `7.3.5-1` | `6.12.117+deb13-amd64`, `linux-image-6.12.117+deb13-amd64` `6.12.117-1` |
-| Kernel `.deb` SHA-256 | `7ed17892e6c1abfec65945a6d65db118e594115771e9c78bbdea0f41ba3259d3`, read from the signed Forky index; APT installs G1 | `ca712d36790184f6ac125ce2b20ea4e2202ae6bb7817b7de268f1f0115ccda73`, equal in the signed Trixie index and the downloaded file |
-| Source | rendered at `7a7c0de4b5d5b34d1ac003b9d6c5abb2698ebbbc`, the revision under test | Same base and toolkit |
-| Toolkit | Official mise `2026.11.14`, Node `24.22.3`, archive digests checked prior to extraction | Inherited unchanged |
+| Kernel `.deb` SHA-256 | `7ed17892e6c1abfec65945a6d65db118e594115771e9c78bbdea0f41ba3259d3`, read from the signed Forky index; APT installs G1 | Read at `prepare` from the signed Trixie index and checked against the downloaded file; kept in the run's `inputs/g2.txt` |
+| Source | rendered at `afc7805341ece0acae4449df004cdc5b5c8dc513`, the revision under test | Same base and toolkit |
+| Toolkit | Official mise `2026.11.14`, Node `26.13.1`, archive digests checked prior to extraction | Inherited unchanged |
 
 The pins were refreshed on 2026-11-26 from the 2026-11-22 run, which used
 snapshot `20261121T000000Z`, kernels `7.3.4+deb14-amd64` and
-`6.12.107+deb13-amd64`, and mise `2026.11.12`. Node `24.22.3` did not move:
-it is still the newest release of the 24 line, while Node 26.13.1 is the
-current LTS line, and changing lines is a separate decision. The mise digest
-is the one GitHub records for the release asset. The Node checksum list carries
-a Node release key's signature, and the tarball matches the pinned digest.
+`6.12.107+deb13-amd64`, mise `2026.11.12` and Node `24.22.3`. Node moves to
+`26.13.1`, the current LTS line, at the operator's choice. The mise digest is
+the one GitHub records for the release asset. Each Node checksum list carries
+a Node release key's signature, and each tarball matches the pinned digest.
 
-One refresh edits every copy of a pin. The kernel name, version and digest
-are written in `seed-clean-build.sh`, `seed-clean-install.sh` and
-`seed-clean-evidence.py`; the snapshot timestamp in those and in
-`seed-clean-prefetch.py`; the build date in `MKOSI_DATE` and in the install
-script's `--generation`.
+Every pin is in one file, `files/mkosi/seed-clean.pins`: the snapshot, the
+build date, the render commit, the Node and mise versions with their digests,
+and the second kernel's package name. The scripts derive file names and URLs
+from those values. The second kernel's version, path and digest are read at
+`prepare` from the signed Trixie index and kept in the run's `inputs/g2.txt`,
+and G1's kernel is read from the built tree's own boot entry. The render
+commit is the last commit that changes what the playbook renders, so a change
+to the playbook or to `files/` is committed first and the pins file after it.
 
 G2's kernel version is intentionally older: generation order is not version
 order. Using a stable archived distribution package gives an independent real
@@ -109,7 +111,7 @@ Ansible and the current committed recipe for the host-side steps:
 ```sh
 umask 077
 w=$(mktemp -d /usr/local/src/mkosi-git/var/builds/run.XXXXXX)
-revision=7a7c0de4b5d5b34d1ac003b9d6c5abb2698ebbbc
+revision=$(sed -n 's/^render_commit=//p' files/mkosi/seed-clean.pins)
 git worktree add --detach "$w/tree" "$revision"
 mkdir -p "$HOME/.ansible/private" "$w/tree/private"
 ```
@@ -145,15 +147,16 @@ LINKS_BYPASS: true
 GLOBAL_BINS_BYPASS: true
 BINS_RUN_BYPASS: true
 APT_PROXY: ''
-MKOSI_TOOLKIT_NODE: '24.22.3'
-password: 'hashed:!'
 ```
+
+The profile carries no version. The recipe passes the Node pin and the locked
+root password to the render itself, and checks that both arrived.
 
 ```sh
 files/mkosi/seed-clean-build.sh prepare "$w" "$w/tree" private/seed-clean.yml
 sudo -n files/mkosi/seed-clean-build.sh build "$w" online > "$w/logs/mkosi-desktop-tree.log" 2>&1
 sudo -n files/mkosi/seed-clean-install.sh "$w" > "$w/logs/install.log" 2>&1
-sudo -n python3 files/mkosi/seed-clean-evidence.py "$w" "$revision"
+sudo -n python3 files/mkosi/seed-clean-evidence.py "$w"
 ```
 
 The real build uses native-root `image.sh desktop-tree`, no incremental

@@ -50,16 +50,23 @@ def dump(path, value):
         stream.write("\n")
 
 
-def main(work, render_commit):
+def main(work):
+    pins = dict(line.split("=", 1) for line in Path(__file__).with_name("seed-clean.pins").read_text().splitlines()
+                if line and not line.startswith("#"))
+    render_commit = pins["render_commit"]
     apt = work / "src/mkosi-git/var"
     lists, = list(apt.glob("cache/*.metadata.cache/lib/apt/lists"))
     archives = apt / "package-cache/cache/apt/archives"
     evidence = work / "evidence"
     log = work / "logs/mkosi-desktop-tree.log"
-    k1, k2 = "7.3.5+deb14-amd64", "6.12.117+deb13-amd64"
-    base = "https://snapshot.debian.org/archive/debian/20261126T000000Z"
-    deb2 = work / f"inputs/linux-image-{k2}_6.12.117-1_amd64.deb"
-    g2_input = (f"linux-image-{k2}", "amd64", "6.12.117-1")
+    k2_package, k2_version, g2_path, g2_sha = (work / "inputs/g2.txt").read_text().split()
+    k2 = k2_package.removeprefix("linux-image-")
+    # G1's kernel is whatever the tree built: read it from its own Type-1 entry.
+    entry1, = (apt / "output/mkosi-desktop-tree/boot/loader/entries").glob("*+deb14-amd64.conf")
+    k1 = re.search(r"^version (.+)$", entry1.read_text(), re.M)[1]
+    base = f"https://snapshot.debian.org/archive/debian/{pins['snapshot']}"
+    deb2 = work / "inputs" / Path(g2_path).name
+    g2_input = (k2_package, "amd64", k2_version)
     prefetch = work / "inputs/g1-prefetch.tsv"
     cache_policy = ("new run-local APT metadata and archives; initial online snapshot solve, same-run checked archive "
                     "prefetch and cache-only build; no incremental/image cache" if prefetch.exists() else
@@ -74,10 +81,7 @@ def main(work, render_commit):
         raise ValueError("No observed default-initrd package transaction")
 
     indices = dict(locate_package_indices(lists))
-    indices[g2_input] = (
-        f"{base}/pool/main/l/linux-signed-amd64/{deb2.name}",
-        "ca712d36790184f6ac125ce2b20ea4e2202ae6bb7817b7de268f1f0115ccda73",
-    )
+    indices[g2_input] = (f"{base}/{g2_path}", g2_sha)
     lock_rows = {}
 
     def package(key):
@@ -96,11 +100,10 @@ def main(work, render_commit):
         initrd.append(package(key))
 
     runtimes = [
-        ("mise", "2026.11.14", "mise-v2026.11.14-linux-x64.tar.gz",
-         "https://github.com/jdx/mise/releases/download/v2026.11.14/",
-         "42a3ff51c24b4315d679a07bbc598e299dda12fea0dfc0d6f90a543495834831"),
-        ("node", "24.22.3", "node-v24.22.3-linux-x64.tar.xz", "https://nodejs.org/dist/v24.22.3/",
-         "4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb"),
+        ("mise", pins["mise"], f"mise-v{pins['mise']}-linux-x64.tar.gz",
+         f"https://github.com/jdx/mise/releases/download/v{pins['mise']}/", pins["mise_sha256"]),
+        ("node", pins["node"], f"node-v{pins['node']}-linux-x64.tar.xz", f"https://nodejs.org/dist/v{pins['node']}/",
+         pins["node_sha256"]),
     ]
     runtime_lock = [{**checked_archive(work / "inputs" / file, sha), "name": name, "version": ver, "url": url + file}
                     for name, ver, file, url, sha in runtimes]
@@ -155,4 +158,4 @@ def main(work, render_commit):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(strict=True), sys.argv[2])
+    main(Path(sys.argv[1]).resolve(strict=True))

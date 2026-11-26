@@ -12,21 +12,32 @@ if [[ $(readlink /proc/self/ns/mnt) == "$(readlink /proc/1/ns/mnt)" ]]; then
     exec unshare --mount --propagation private bash "$0" "$w"
 fi
 export TMPDIR=$w/tmp LC_ALL=C
+. "$repo/files/mkosi/seed-clean.pins"
+node_version=$node
 node=$w/host-node/bin/node
 root=$w/src/mkosi-git/var/output/mkosi-desktop-tree
 seed() { "$node" "$repo/files/seedctl/cli.ts" "$@"; }
-k1=7.3.5+deb14-amd64
-k2=6.12.117+deb13-amd64
-entry1=debian-$k1.conf
+# The second kernel's version, path and digest were read from the signed index at prepare time.
+read -r k2 k2_version g2path g2sha < "$w/inputs/g2.txt"
+k2=${k2#linux-image-}
+g2deb=$w/inputs/${g2path##*/}
 entry2=debian-$k2.conf
-g2deb=$w/inputs/linux-image-${k2}_6.12.117-1_amd64.deb
-printf 'ca712d36790184f6ac125ce2b20ea4e2202ae6bb7817b7de268f1f0115ccda73  %s\n' "$g2deb" | sha256sum --check
+printf '%s  %s\n' "$g2sha" "$g2deb" | sha256sum --check
+# G1's kernel is whatever this tree built: read it from its own Type-1 entry.
+mapfile -t input_entries < <(printf '%s\n' "$root"/boot/loader/entries/*+deb14-amd64.conf)
+test "${#input_entries[@]}" -eq 1
+in=${input_entries[0]}
+linux=$(awk '$1=="linux"{print $2}' "$in")
+mapfile -t initrds < <(awk '$1=="initrd"{print $2}' "$in")
+[[ ${#initrds[@]} -ge 2 && ${initrds[-1]} == */kernel-modules.initrd ]]
+k1=$(awk '$1=="version"{print $2}' "$in")
+[[ $k1 =~ ^[0-9][0-9A-Za-z.+-]*\+deb14-amd64$ ]]
+entry1=debian-$k1.conf
 test -f "$root/usr/lib/modules/$k1/modules.dep"
 test -d "$root/var/lib/dpkg"
 test -z "$(btrfs subvolume list -o "$root")"
-# The pinned render commit pre-dates --no-same-owner on the verified Node
-# tar extraction. Match root-owned install metadata before either snapshot.
-runtime=$root/opt/compfuzor-toolkit/mise/installs/node/24.22.3
+# Match root-owned install metadata under the toolkit before either snapshot.
+runtime=$root/opt/compfuzor-toolkit/mise/installs/node/$node_version
 test -f "$runtime/bin/node"
 cmp -- "$runtime/bin/node" "$node"
 chown -hR 0:0 -- "$runtime"
@@ -37,13 +48,6 @@ g2=$w/sender/g2-ro
 # Read the native mkosi Type-1 entry. Preserve initrd order. G2 incorporates
 # the same generic userspace/microcode, but its module overlay is rebuilt
 # from the installed G2 package; no build-host /boot/modules are consulted.
-mapfile -t input_entries < <(printf '%s\n' "$root/boot/loader/entries/"*"$k1.conf")
-test "${#input_entries[@]}" -eq 1
-in=${input_entries[0]}
-test "$(awk '$1=="version"{print $2}' "$in")" = "$k1"
-linux=$(awk '$1=="linux"{print $2}' "$in")
-mapfile -t initrds < <(awk '$1=="initrd"{print $2}' "$in")
-[[ ${#initrds[@]} -ge 2 && ${initrds[-1]} == */kernel-modules.initrd ]]
 for generation in g1 g2; do
     case "$generation" in g1) kernel=$k1 ;; g2) kernel=$k2 ;; esac
     b=$w/bundle-$generation
@@ -184,7 +188,7 @@ top=$w/A-top esp=$w/A-esp
 mnt subvolid=5,compress=zstd:3,noatime "${disk}p4" "$top"
 mnt umask=0077 "${disk}p2" "$esp"
 common=(--disk "$disk" --top "$top" --esp "$esp")
-args=("${common[@]}" --source "$g1" --boot "$w/bundle-g1" --entry "$entry1" --generation 20261126 --flavor desktop --tag clean)
+args=("${common[@]}" --source "$g1" --boot "$w/bundle-g1" --entry "$entry1" --generation "$date" --flavor desktop --tag clean)
 seed plan "${args[@]}" --json > "$w/evidence/A.plan.json"
 seed provision "${args[@]}" --confirm "$(lsblk -dn -o PTUUID "$disk")" --json > "$w/evidence/A.provision.json"
 seed status "${common[@]}" --json > "$w/evidence/A.status.json"
