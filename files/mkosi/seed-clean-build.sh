@@ -37,8 +37,11 @@ inputs() {
     local digest
     digest=$(awk '/^SHA256:/{in_hash=1; next} /^[^ ]/{in_hash=0} in_hash&&$3=="main/binary-amd64/Packages.xz" {print $1}' trixie.InRelease)
     printf '%s  trixie-main-amd64.xz\n' "$digest" | sha256sum --check
+    # Compare the whole line: a package name carries '+' and '.', which a
+    # dynamic regex would read as quantifier and wildcard.
     xzcat trixie-main-amd64.xz | awk -v deb="$k2_deb" -v sha="$k2_sha" '
-        /^Filename: / && $2 ~ ("/" deb "$") {wanted=1; next} /^SHA256: / && wanted && $2==sha {matchrow=1}
+        $0 == "Filename: pool/main/l/linux-signed-amd64/" deb {wanted=1; next}
+        /^SHA256: / && wanted && $2==sha {matchrow=1}
         /^$/ {wanted=0} END {exit !matchrow}'
     tar --extract --xz --file "$node" --strip-components=1 --directory "$w/host-node"
 }
