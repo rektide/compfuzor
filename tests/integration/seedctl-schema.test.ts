@@ -439,7 +439,7 @@ test('every reachable record schema decodes a recorded example, round-trips its 
   assert.ok(compared > 3000, `${compared} changed documents compared`)
 })
 
-test('the canonical form is what the tool recorded, and a plan older than the LUN instance is refused', () => {
+test('the canonical form is pinned, and a plan older than the LUN instance is refused', () => {
   assert.equal(readyDigest(updateReady(READY)), RECEIPT.cold.readySha256)
   assert.equal(readyDigest(updateReady(reversed(READY) as ReturnType<typeof updateReady>)), RECEIPT.cold.readySha256)
   assert.equal(RECEIPT.guest.readySha256, RECEIPT.cold.readySha256)

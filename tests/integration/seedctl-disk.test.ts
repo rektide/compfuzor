@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
-import { readlink } from 'node:fs/promises'
-import { basename } from 'node:path'
+import { mkdir, mkdtemp, readlink, rm, symlink } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { byIdLinks, diskCandidates, hardware, hardwareTwins, lunInstance, sameHardware, type Block, type DiskIdentity } from '../../files/seedctl/disk.ts'
 import { diskIdentity } from '../../files/seedctl/plan-schema.ts'
+
+const scratch = fileURLToPath(new URL('../../.test-agent/seedctl-disk', import.meta.url))
 
 // One USB bridge with two LUNs that share a model and serial and carry no WWN: the 64G stick's shape.
 const row = (name: string, over: Partial<Block> = {}): Block => ({ name, type: 'disk', pkname: null, pttype: null, ptuuid: null, parttype: null,
@@ -59,6 +62,17 @@ test('a shared serial with one instance is still ambiguous, whichever side lacks
   }
 })
 
+test('a unique candidate is not enough: the bind-time twin check refuses a sibling without an instance', () => {
+  const data = row('sda'), twin = companion({ hctl: null }), rows = [data, twin]
+  // findDisk sees one candidate for this plan and then calls bindDisk, whose twin check is what refuses it.
+  assert.deepEqual(names(diskCandidates(saved(data), rows)), ['sda'])
+  assert.deepEqual(names(hardwareTwins(hardware(data), data, rows)), ['sdb'])
+  // With both instances present the same two calls select the data disk and find no twin.
+  const other = companion(), whole = [data, other]
+  assert.deepEqual(names(diskCandidates(saved(data), whole)), ['sda'])
+  assert.deepEqual(names(hardwareTwins(hardware(data), data, whole)), [])
+})
+
 test('two physically distinct disks with one serial and one instance still collide', () => {
   const first = row('sda', { hctl: '3:0:0:0' }), second = row('sdc', { hctl: '7:0:0:0' }), rows = [first, second]
   assert.deepEqual(names(hardwareTwins(hardware(first), first, rows)), ['sdc'])
@@ -89,10 +103,26 @@ test('a plan saved without an instance is refused rather than guessed at', () =>
   for (const instance of ['', '0:0:0:0', 'sda', '0:0:0\n']) {
     assert.throws(() => diskIdentity({ ...storage, medium: { ...older, instance } }), /schema/)
   }
+  // Only a USB disk reports a LUN instance; a saved medium that claims one otherwise can never bind.
+  assert.throws(() => diskIdentity({ ...storage, medium: { ...older, instance: '0:0:0', transport: 'nvme' } }), /schema/)
+  assert.throws(() => diskIdentity({ ...storage, medium: { ...older, instance: '0:0:0', transport: null } }), /schema/)
   const withInstance = (instance: unknown): unknown =>
     (diskIdentity({ ...storage, medium: { ...older, instance } }) as { medium: { instance: unknown } }).medium.instance
   assert.equal(withInstance(null), null)
   assert.equal(withInstance('0:0:1'), '0:0:1')
+})
+
+test('by-id links are matched by the whole-disk name they resolve to', async (t: TestContext) => {
+  await mkdir(scratch, { recursive: true })
+  const dir = await mkdtemp(join(scratch, 'by-id.'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  for (const [name, target] of [['usb-a-0:0', '../sda'], ['usb-a-0:0-part1', '../sda1'], ['usb-a-0:1', '../sdb'], ['ata-a', '../sdb']]) {
+    await symlink(target, join(dir, name))
+  }
+  assert.deepEqual(await byIdLinks(['sda'], dir), [join(dir, 'usb-a-0:0')])
+  assert.deepEqual((await byIdLinks(['sdb'], dir)).map(l => basename(l)), ['ata-a', 'usb-a-0:1'])
+  assert.deepEqual(await byIdLinks(['sdc'], dir), [])
+  assert.deepEqual(await byIdLinks(['sda'], join(dir, 'absent')), [])
 })
 
 test('refusals name whole disks by their by-id links, read from symlinks only', async (t: TestContext) => {
