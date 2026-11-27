@@ -58,7 +58,9 @@ case "$step" in
     [[ $(realpath -- "$clean/$profile") == "$HOME"/.ansible/private/*.yml ]]
     test "$(stat -Lc %a -- "$clean/$profile")" = 600
     (( $(df -B1 --output=avail -- "$w" | tail -1) >= 80 * 1024**3 ))
-    mkdir -- "$w/inputs" "$w/logs" "$w/tmp" "$w/ansible-home" "$w/host-node" "$w/build-workspace"
+    # prepare may run again in one run directory: a failed first run is
+    # resumed by running it again, and nothing below may exist only once.
+    mkdir -p -- "$w/inputs" "$w/logs" "$w/tmp" "$w/ansible-home" "$w/host-node" "$w/build-workspace"
     printf '%s\n' "$render_commit" > "$w/inputs/source-commits"
     (inputs) > "$w/logs/inputs.log" 2>&1
     # The Node pin and the locked root password reach the render as extra
@@ -69,16 +71,16 @@ case "$step" in
     test "$(grep '^RootPassword=' "$cfg/mkosi.images/desktop-tree/mkosi.conf")" = 'RootPassword=hashed:!'
     grep -qF -- "node_version=\"$node\"" "$cfg/mkosi.toolkit/mkosi.postinst"
     # The native tree variant makes UKIs by default. Select mkosi's native
-    # split boot lane instead, with no host-module based filtering.
-    cat >> "$cfg/mkosi.images/desktop-tree/mkosi.conf" <<EOF
-UnifiedKernelImages=no
-KernelModulesInitrdIncludeHost=no
-[Build]
-Environment=MKOSI_TOOLKIT_MISE_VERSION=$mise
-Environment=MKOSI_TOOLKIT_MISE_SHA256=$mise_sha256
-Environment=MKOSI_TOOLKIT_NODE_SHA256=$node_sha256
-EOF
-    cp -a -- "$cfg/mkosi.toolkit/mkosi.extra/opt/repart-main" "$w/host-repart"
+    # split boot lane instead, with no host-module based filtering. A second
+    # prepare re-renders the file without the block and appends it once more;
+    # it appends nothing when the block is already the end of the file.
+    conf=$cfg/mkosi.images/desktop-tree/mkosi.conf
+    block=$(printf 'UnifiedKernelImages=no\nKernelModulesInitrdIncludeHost=no\n[Build]\nEnvironment=MKOSI_TOOLKIT_MISE_VERSION=%s\nEnvironment=MKOSI_TOOLKIT_MISE_SHA256=%s\nEnvironment=MKOSI_TOOLKIT_NODE_SHA256=%s' \
+        "$mise" "$mise_sha256" "$node_sha256")
+    [[ $(tail -n 7 -- "$conf") == "$block" ]] || printf '%s\n' "$block" >> "$conf"
+    # Copy the contents: copying the directory itself would nest a second
+    # repart-main inside the first on every further prepare.
+    cp -a -- "$cfg/mkosi.toolkit/mkosi.extra/opt/repart-main/." "$w/host-repart"
     printf '#!/bin/sh\nexec "%s/host-node/bin/node" "%s/host-repart/bin/repart.ts" "$@"\n' "$w" "$w" > "$w/host-repart/bin/repart"
     grep -E '^(Release|Mirror|Packages|RootPassword)=' "$cfg/mkosi.conf" "$cfg/mkosi.images/desktop-tree/mkosi.conf" > "$w/inputs/g1-declared.txt"
     ;;

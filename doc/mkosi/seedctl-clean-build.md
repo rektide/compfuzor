@@ -8,7 +8,7 @@ generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-27}
 sources:
   - resource: 'opencode://ses_de59c51ebffewWBarcY0JWOYEQ'
-    title: Second pass on the recipe; the clean tree as a git archive instead of a worktree
+    title: Second pass on the recipe; the clean tree as a git archive instead of a worktree, and prepare safe to run twice
   - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
     title: Seedctl validation lane, build home; canonical run directory under var/builds and the proposed blessed names
   - resource: 'opencode://ses_df9473b47ffeBpmjQRK58D1fUk'
@@ -170,6 +170,10 @@ sudo -n files/mkosi/seed-clean-install.sh "$w" > "$w/logs/install.log" 2>&1
 sudo -n python3 files/mkosi/seed-clean-evidence.py "$w"
 ```
 
+`prepare` can be run again in the same run directory, for example after a
+failed download or render: it fetches the inputs and renders again, and the
+block it adds to `mkosi.images/desktop-tree/mkosi.conf` is there once
+afterwards.
 The real build uses native-root `image.sh desktop-tree`, no incremental
 root cache, and a fresh run-specific package cache; APT validates Debian's
 signed indexes. Pre-fetching does not loosen the package pins. If the desktop
