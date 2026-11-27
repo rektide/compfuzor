@@ -1,14 +1,14 @@
 ---
 type: Guide
 title: Build two clean desktop seed generations
-description: Debian package and toolkit inputs, pinned only where a value is present and otherwise resolved at prepare time; local mkosi build from the rolling Debian mirror, Btrfs lineage, and boot-bundle handoff for seedctl rehearsals.
+description: Debian package and toolkit inputs, pinned only where a value is present and otherwise resolved at prepare time; local mkosi build from the rolling Debian mirror, Btrfs lineage, an optional golden image with its own boot gate, and boot-bundle handoff for seedctl rehearsals.
 resource: /doc/mkosi/seedctl-clean-build.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-27}
 sources:
   - resource: 'opencode://ses_de177ffe2ffefDcX8ZldZI0L2K'
-    title: Third pass on the recipe; the rolling mirror instead of a snapshot archive, and pinning made a capability
+    title: Third pass on the recipe; the rolling mirror instead of a snapshot archive, pinning made a capability, and the golden image an optional step
   - resource: 'opencode://ses_de59c51ebffewWBarcY0JWOYEQ'
     title: Second pass on the recipe; the clean tree as a git archive instead of a worktree, prepare safe to run twice, and a partition seed for each run's golden image
   - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
@@ -221,7 +221,9 @@ seven seconds and cost the whole transaction, with apt's default three spent.
 ```sh
 files/mkosi/seed-clean-build.sh prepare "$w" "$w/tree" private/seed-clean.yml
 sudo -n files/mkosi/seed-clean-build.sh build "$w" online > "$w/logs/mkosi-desktop-tree.log" 2>&1
-sudo -n files/mkosi/seed-clean-install.sh "$w" > "$w/logs/install.log" 2>&1
+sudo -n files/mkosi/seed-clean-install.sh senders "$w" > "$w/logs/senders.log" 2>&1
+sudo -n files/mkosi/seed-clean-install.sh image "$w" > "$w/logs/image.log" 2>&1     # optional
+sudo -n files/mkosi/seed-clean-install.sh verify "$w" > "$w/logs/verify.log" 2>&1    # optional
 sudo -n python3 files/mkosi/seed-clean-evidence.py "$w"
 ```
 
@@ -230,7 +232,43 @@ failed download or render: it fetches the inputs and renders again, and the
 block it adds to `mkosi.images/desktop-tree/mkosi.conf` is there once
 afterwards.
 
-`install` partitions the golden image with a seed that is new for each run.
+## Steps
+
+`seed-clean-install.sh` takes a step, and each is safe to run again the way
+`prepare` is: complete, it says so and does nothing; interrupted, it removes
+its own partial products and makes them again. A step writes its receipt in
+`evidence/` last, with nothing attached, and the next step requires it.
+
+| Step | Every run | What it makes |
+| --- | --- | --- |
+| `senders` | yes | `sender/g1-ro` and `sender/g2-ro`, `bundle-g1` and `bundle-g2`, the full and incremental receive receipts on `receive.raw`, and the package, module and boot evidence. It needs no image |
+| `image` | no | the golden `A.raw`: systemd-repart and seedctl provision from `g1-ro` and `bundle-g1`, with this run's seed |
+| `verify` | no | the VM boot gate: a cold copy booted under OVMF by the guest-proof harness and compared with the pair recorded at provision |
+| `seed-clean-evidence.py` | yes | `handoff.json`, after whichever optional steps ran; it may run again after each |
+
+**The golden image is optional.** The senders, the boot bundles, the receive
+receipts and the package and module evidence need no image. `handoff.json`
+exists and is honest without one: `A` is `null`, `guestBoot` is `null`, and
+the generations, the receive receipts, the file-metadata gate and the run's
+inputs stand as they are. After `image`, `A` carries the image's path, size,
+SHA-256, the recorded pair, the repart seed and the disk id read back from it.
+
+**Where the VM boot gate went.** It belongs to `verify`, which works with or
+without a golden image. With one it boots a copy of that image, the stronger
+claim: the shippable bytes boot. Without one it provisions a throwaway image
+from the same `g1-ro` snapshot and `bundle-g1`, with a seed of its own, boots
+that and discards it; `guestBoot.subject` is then `throwaway`, and the claim
+is that this run's sender and bundle boot, which is all a golden image of
+them could show either way. This was chosen over a throwaway boot in the
+every-run path because the raw was asked to be an isolated step: a boot costs
+minutes and some 8 GB while the throwaway lasts, and a run that wants the
+proof runs one command for it. It was chosen over leaving the gate attached to
+the golden image because a run without an image would then have no way to
+learn that it boots. The harness refuses root, so `verify` hands it a cold
+reflink copy owned by the invoking account and keeps the logs; the copies are
+removed after a pass and left after a refusal.
+
+`image` partitions with a seed that is new for each run.
 Without one, `systemd-repart` takes the build host's machine ID as the seed
 and derives the GPT disk id, the partition ids and the file system UUIDs from
 it, which is why both images of 2026-11-26, in `run.kGy7hk` and `run.McTV6g`,
@@ -291,10 +329,11 @@ more than two minutes and was abandoned, and a `du` sum misleads here.
 
 ## Handoff and boundaries
 
-Successful `handoff.json` names A, both sender snapshots, the two bundles
-and exact entry names, each observed installed package manifest and complete
-dependency lock, each boot manifest, and receipts for real full and incremental
-receives. It includes A's installed pair and original image checksum. Read
+Successful `handoff.json` names both sender snapshots, the two bundles and
+exact entry names, each observed installed package manifest and complete
+dependency lock, each boot manifest, receipts for real full and incremental
+receives, the run's resolved inputs, and A when a golden image was made: its
+installed pair and original image checksum. Read
 it with `sudo` if needed; the run is private. Use A as a golden image: don't
 boot or modify the original. Reflink a writable copy for QEMU. Keep both
 sender RO siblings and A's retained `replication/g1-ro`; downstream B's receive

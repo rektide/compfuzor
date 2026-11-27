@@ -84,7 +84,8 @@ def metadata_gaps(tree, archives):
 
 
 def dump(path, value):
-    with path.open("x") as stream:
+    """Write, or write again: the evidence step may run after each optional step."""
+    with path.open("w") as stream:
         json.dump(value, stream, indent=2, sort_keys=True)
         stream.write("\n")
 
@@ -99,6 +100,8 @@ def main(work):
     lists, = list(apt.glob("cache/*.metadata.cache/lib/apt/lists"))
     archives = apt / "package-cache/cache/apt/archives"
     evidence = work / "evidence"
+    if not (evidence / "senders.json").is_file():
+        raise ValueError("The senders step has not completed: there is no evidence/senders.json")
     log = work / "logs/mkosi-desktop-tree.log"
     k2_package, k2_version, g2_path, g2_sha = (work / "inputs/g2.txt").read_text().split()
     k2 = k2_package.removeprefix("linux-image-")
@@ -159,7 +162,6 @@ def main(work):
 
     incremental = json.loads((evidence / "incremental-receive.json").read_text())
     full = json.loads((evidence / "full-receive.json").read_text())
-    pair = json.loads((evidence / "A.pair.json").read_text())
     if (incremental["plan"]["mode"] != "incremental" or incremental["transport"]["protocol"] != 2 or
             incremental["transport"]["streamIdentity"]["parent"]["uuid"] != full["received"]["receivedUuid"]):
         raise ValueError("Incremental stream receipt does not name the full G1 receive as its parent")
@@ -201,24 +203,46 @@ def main(work):
     }
     if any(m[key] for m in file_metadata.values() for key in ("ownerOnly", "lostPrivilege")):
         raise ValueError(f"files less accessible than their archives: {json.dumps(file_metadata)}")
-    image = work / "A.raw"
-    # install partitions the golden image with a seed that is fresh for each
-    # run. repart derives the disk id, the partition ids and the file system
-    # UUIDs from it, so two golden images can be attached at once. Record the
-    # seed and the disk id that was read back from the image.
-    repart_seed = (work / "inputs/repart-seed").read_text().strip()
-    disk_uuid, = {row["ptuuid"] for row in json.loads((evidence / "A.partitions.json").read_text())["blockdevices"]}
-    for value in (repart_seed, disk_uuid):
-        uuid.UUID(value)
-    dump(work / "handoff.json", {"schema": 1, "sourceCommit": render_commit, "generations": generations,
-                                 "senderCommonParentUuid": generations["g1"]["subvolume"]["Parent UUID"],
-                                 "A": {"raw": {"path": str(image), "bytes": image.stat().st_size, "sha256": sha256(image)},
-                                       "mountedStatus": str(evidence / "A.status.json"),
-                                       "retainedParent": "replication/g1-ro", "pair": pair,
-                                       "repartSeed": repart_seed, "diskUuid": disk_uuid},
-                                 "qualificationReceive": {"rawPath": str(work / "receive.raw"), "full": full, "incremental": incremental},
-                                 "fileMetadata": file_metadata,
-                                 "guestBootsQualified": False, "bitReproducibilityTested": False})
+    # The golden image is optional. With its receipt the section carries the image; without it
+    # the section is null and everything else stands.
+    image, made = work / "A.raw", (evidence / "image.json").is_file()
+    golden = None
+    if made:
+        if not image.is_file():
+            raise ValueError("evidence/image.json names a golden image that is not there")
+        # The image was partitioned with a seed that is fresh for the run. repart derives the disk
+        # id, the partition ids and the file system UUIDs from it, so two images can be attached at
+        # once. Record the seed and the disk id that was read back from the image.
+        repart_seed = (work / "inputs/repart-seed").read_text().strip()
+        disk_uuid, = {row["ptuuid"] for row in json.loads((evidence / "A.partitions.json").read_text())["blockdevices"]}
+        for value in (repart_seed, disk_uuid):
+            uuid.UUID(value)
+        golden = {"raw": {"path": str(image), "bytes": image.stat().st_size, "sha256": sha256(image)},
+                  "mountedStatus": str(evidence / "A.status.json"),
+                  "retainedParent": "replication/g1-ro",
+                  "pair": json.loads((evidence / "A.pair.json").read_text()),
+                  "repartSeed": repart_seed, "diskUuid": disk_uuid}
+
+    # The boot gate is a step of its own and says what it booted: the golden image, bound to the
+    # exact file, or a throwaway made from the same sender and bundle.
+    boot_path = evidence / "verify.json"
+    boot = json.loads(boot_path.read_text()) if boot_path.is_file() else None
+    if boot and boot["subject"] == "A.raw":
+        status = image.stat() if made and image.is_file() else None
+        boot = {**boot, "boundToCurrentImage": status is not None and
+                (boot["image"]["bytes"], boot["image"]["mtimeNs"]) == (status.st_size, status.st_mtime_ns)}
+    qualified = bool(boot and boot["result"] == "PASS" and boot.get("boundToCurrentImage", True))
+
+    handoff = work / "handoff.json"
+    temporary = handoff.with_suffix(".json.new")
+    dump(temporary, {"schema": 1, "sourceCommit": render_commit, "generations": generations,
+                     "senderCommonParentUuid": generations["g1"]["subvolume"]["Parent UUID"],
+                     "A": golden,
+                     "qualificationReceive": {"rawPath": str(work / "receive.raw"), "full": full, "incremental": incremental},
+                     "fileMetadata": file_metadata,
+                     "inputs": inputs, "archives": bases,
+                     "guestBootsQualified": qualified, "guestBoot": boot, "bitReproducibilityTested": False})
+    temporary.replace(handoff)
 
 
 if __name__ == "__main__":
