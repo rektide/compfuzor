@@ -180,7 +180,14 @@ cp -- "$repo/files/repart/defs/universal.d/00-grub.conf" "$repo/files/repart/def
 sed 's/@SWAP@/6G/g' "$repo/files/repart/defs/universal.d/20-swap.conf" > "$defs/20-swap.conf"
 : > "$w/A.raw"
 truncate -s 32G "$w/A.raw"
-systemd-repart --offline=yes --empty=force --dry-run=no --architecture=x86-64 --definitions="$defs" --json=short "$w/A.raw" \
+# A fresh seed for each run. Without one, repart takes this host's machine ID
+# as the seed, so every golden image built here shares its GPT disk id, its
+# partition ids and its file system UUIDs, and two cannot be attached at
+# once. The seed is recorded before it is used.
+repart_seed=$(cat /proc/sys/kernel/random/uuid)
+[[ $repart_seed =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
+printf '%s\n' "$repart_seed" > "$w/inputs/repart-seed"
+systemd-repart --offline=yes --empty=force --dry-run=no --seed="$repart_seed" --architecture=x86-64 --definitions="$defs" --json=short "$w/A.raw" \
     > "$w/evidence/A.layout.json"
 attach "$w/A.raw" --partscan
 disk=$loop

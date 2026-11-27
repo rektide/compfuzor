@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import uuid
 from pathlib import Path
 
 
@@ -191,11 +192,20 @@ def main(work):
     if any(m[key] for m in file_metadata.values() for key in ("ownerOnly", "lostPrivilege")):
         raise ValueError(f"files less accessible than their archives: {json.dumps(file_metadata)}")
     image = work / "A.raw"
+    # install partitions the golden image with a seed that is fresh for each
+    # run. repart derives the disk id, the partition ids and the file system
+    # UUIDs from it, so two golden images can be attached at once. Record the
+    # seed and the disk id that was read back from the image.
+    repart_seed = (work / "inputs/repart-seed").read_text().strip()
+    disk_uuid, = {row["ptuuid"] for row in json.loads((evidence / "A.partitions.json").read_text())["blockdevices"]}
+    for value in (repart_seed, disk_uuid):
+        uuid.UUID(value)
     dump(work / "handoff.json", {"schema": 1, "sourceCommit": render_commit, "generations": generations,
                                  "senderCommonParentUuid": generations["g1"]["subvolume"]["Parent UUID"],
                                  "A": {"raw": {"path": str(image), "bytes": image.stat().st_size, "sha256": sha256(image)},
                                        "mountedStatus": str(evidence / "A.status.json"),
-                                       "retainedParent": "replication/g1-ro", "pair": pair},
+                                       "retainedParent": "replication/g1-ro", "pair": pair,
+                                       "repartSeed": repart_seed, "diskUuid": disk_uuid},
                                  "qualificationReceive": {"rawPath": str(work / "receive.raw"), "full": full, "incremental": incremental},
                                  "fileMetadata": file_metadata,
                                  "guestBootsQualified": False, "bitReproducibilityTested": False})

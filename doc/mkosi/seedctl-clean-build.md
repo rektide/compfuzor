@@ -8,7 +8,7 @@ generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-27}
 sources:
   - resource: 'opencode://ses_de59c51ebffewWBarcY0JWOYEQ'
-    title: Second pass on the recipe; the clean tree as a git archive instead of a worktree, and prepare safe to run twice
+    title: Second pass on the recipe; the clean tree as a git archive instead of a worktree, prepare safe to run twice, and a partition seed for each run's golden image
   - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
     title: Seedctl validation lane, build home; canonical run directory under var/builds and the proposed blessed names
   - resource: 'opencode://ses_df9473b47ffeBpmjQRK58D1fUk'
@@ -174,6 +174,19 @@ sudo -n python3 files/mkosi/seed-clean-evidence.py "$w"
 failed download or render: it fetches the inputs and renders again, and the
 block it adds to `mkosi.images/desktop-tree/mkosi.conf` is there once
 afterwards.
+
+`install` partitions the golden image with a seed that is new for each run.
+Without one, `systemd-repart` takes the build host's machine ID as the seed
+and derives the GPT disk id, the partition ids and the file system UUIDs from
+it, which is why both images of 2026-11-26, in `run.kGy7hk` and `run.McTV6g`,
+have the disk id `451ad068-d719-42a6-a2f0-77e0b6089a02` and the same ids and
+UUIDs after it; two such images cannot be attached at once. The seed is drawn
+from the kernel, kept in `inputs/repart-seed` and written to `handoff.json`
+as `A.repartSeed`, beside the disk id read back from the image as
+`A.diskUuid`. The two retained images keep their shared ids. seedctl's
+`identity` command is unrelated: it clears machine identity on an offline
+clone, the machine ID, host keys and what first boot regenerates, and leaves
+block ids alone.
 The real build uses native-root `image.sh desktop-tree`, no incremental
 root cache, and a fresh run-specific package cache; APT validates Debian's
 signed indexes. Pre-fetching does not loosen the package pins. If the desktop
