@@ -37,6 +37,7 @@ State on 2026-11-26: steps 0 to 4 are done, and step 5 has laid out and provisio
 | The clean recipe's run-directory guard existed in two scripts, and clean builds had no blessed home. | The handoff named one guard. | `var/builds/` is created by the playbook for the rendering user, both scripts accept a run directory only under it, and the guide names the path. `7a7c0de4`. |
 | Twenty lines of the OVMF guest-proof harness existed only in a scratch copy. | The scratch harness was the one delivered to the guest on 2026-11-22. | Promoted unchanged; `bash -n` and the driver's tests pass. `7d914bb3`. |
 | The clean recipe left a git worktree registration behind on every run, `prepare` could not run twice in one run directory, golden images from one host shared all their disk, partition and file-system ids, and `discover` mislabelled a table id. | Each is in the log and in the delegate's proofs. | The render tree is a `git archive` extraction, checked for the playbook's presence and refused if it is a checkout (`0512d9aa`); `prepare` is safe to repeat, with one appended environment block and no nested repart copy (`46c10cd5`); each run's image is partitioned with a seed drawn from the kernel and recorded in `handoff.json` (`f819f42b`); `discover` reports `ptuuid` (`943dd1b7`). |
+| The recipe pinned everything, built from the snapshot archive the cacher could never cache across runs, and made the golden image and its boot part of every build. | The operator's direction of 2026-11-27. | Unpinned by default with the capability kept and every derived value recorded (`4828836d`); the rolling mirror over http through the cacher (`10029505`); the image and boot as optional isolated steps with an honest `handoff.json` either way (`83daeadb`); Debian's own apt sources plus a switched-off cacher entry in the image, checked by the evidence step (`0f9cb869`). |
 
 One consequence to know: every plan saved before the LUN instance existed is now refused, for every disk and not only USB, because the plan id hashes the whole content.
 
@@ -91,9 +92,9 @@ At the operator's direction of 2026-11-27, all images live under `var/builds`. E
 ```text
 var/builds/desktop/
   g1-ro, g2-ro       the read-only snapshots; the -ro suffix is the floating part
-  golden.raw         the golden image
   bundle-g1, bundle-g2
   handoff.json
+  golden.raw         optional: present only when the image step ran
 ```
 
 A floating name is a relative symlink to the current run. Repointing it moves the lineage forward without moving any subvolume, which is what the earlier plan to adopt the parents into `var/replication` could not do: a read-only Btrfs subvolume cannot be renamed. `seedctl` now resolves a floating `--source` to the subvolume it names, and a plan pins that subvolume's identity and re-checks it at apply, so a name that moved between review and application is caught rather than silently followed. The names for `run.McTV6g` were created by hand and verified: `btrfs subvolume show` and `sourceSnapshot` both resolve them, and the golden image, bundles and handoff read through them.
