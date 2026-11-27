@@ -1075,6 +1075,127 @@
       Maintained packaging details and verification limits:
       `doc/mkosi/toolkit.md` in the compfuzor checkout.
 
+      ## intended in-machine additions (not in the clean build)
+
+      The seed is meant to carry more than the OS: the playbooks that build
+      or install the rest of the workstation belong in it too.
+      `etc/provision/mkosi-desktop` lists them; `provision/mkosi-desktop-tree`
+      is its directory-output twin, kept in lockstep, and
+      `provision/mkosi-console` lists `mise`, `mise-languages` and `zim`.
+      None of these runs when mkosi builds the image, and none runs on first
+      boot: no unit in the tree starts provisioning. They run only through
+      `machine-install-provision` (`bin/machine-install.ts`), an operator-run
+      lane on the builder that execs each playbook inside the built tree with
+      systemd-nspawn (no boot), then runs each deployment's `bin/install.sh`
+      and a zim import sweep. The clean-build recipe never calls it:
+      `seed-clean-build.sh` runs `image.sh desktop-tree`, and
+      `seed-clean-install.sh` snapshots that output read-only as `g1-ro`. So
+      the clean-built seed is the OS pkgsets plus the shared toolkit, and
+      nothing from this list.
+
+      The list, grouped where playbooks share a purpose:
+
+      | addition | playbook | what it is, and what lands |
+      |---|---|---|
+      | mise | `mise.opt.pb` | the mise deployment: settings, bash activation, the zim channel that loads mise in zsh. Of everything below only the mise *binary* is in the clean tree, put there by the toolkit postinst |
+      | mise-languages | `mise-languages.etc.pb` | declares node and rust in mise's global config and installs them: node by major (`26`), rust as a moving tag (`nightly`). The image bakes no language runtimes |
+      | mise-pnpm | `mise-pnpm.etc.pb` | pnpm through mise, `PNPM_HOME` and `PATH` carried into shells, a `/usr/local/bin/pnpm` wrapper for non-login execs |
+      | atuin | `atuin.opt.pb` | shell-history search: an unpinned mise-registry binary (no Rust toolchain) plus a zim module |
+      | block-in-file | `block-in-file.src.pb` | the config-assembly processor that zim, kitty and the keybinding runtime exec; global `/usr/local/bin/block-in-file` |
+      | zim | `zim.opt.pb` | the Zim host for zsh: the zimfw release, the house module roster, and the zimrc/zimenv loaders wired into `.zshenv` and `.zshrc`. `zsh`, `git`, `jq` and `ansible` are already baked as `ZIM_HOST_PREREQS` |
+      | git, zsh, kitty | `git.etc.pb` `zsh.etc.pb` `kitty.etc.pb` | publication helpers as zim modules; zsh as the default shell with site content; terminal fonts and symbol map (the kitty binary is baked, `WORKSTATION`) |
+      | jj-waltz | `jj-waltz.src.pb` | `jw`, the jj workspace manager, from the rektide fork's reseed branch (Rust build). Debian's jujutsu is already baked |
+      | opencode | `opencode.src.pb` | the opencode coding agent; its nodejs lane rides mise-pnpm |
+      | atgc | `atgc.src.pb` | the ATproto Git Client, a CLI for Tangled repos and pull requests (Rust build) |
+      | vit | `vit.src.pb` | vit, caps over ATProto (pnpm link) |
+      | hex | `hex.src.pb` | local voice dictation (Rust build, plus a model download at install) |
+      | term-preserver | `term-preserver.opt.pb` | PTY proxy and session launcher that keeps terminal titles (Rust build) |
+      | umbriel | `umbriel.src.pb` | the Wayland compositor (rektide fork pin), built with meson into `/usr/local`; `meson install` also lands its user units and session file |
+      | xdg-desktop-portal-umbriel | `xdg-desktop-portal-umbriel.src.pb` | the ScreenCast/Screenshot portal backend for umbriel plus the GTK share picker; D-Bus activated, no enable step |
+      | umbriel user config | `umbriel.etc.pb` | an include chain over the installed system default, and the keybinding consumer host vicinae delivers its chords into; adopted only by its user-scoped installer |
+      | vicinae | `vicinae.src.pb` | the native command palette (app search, clipboard history, window switching); cmake build into `/usr/local`, a user unit, a keybinding producer into umbriel |
+      | greeter | `noctalia-greeter.src.pb` `noctalia-greeter-dm.etc.pb` | the Noctalia greeter for greetd with its own bundled wlroots compositor, installed under `/usr` (polkit does not normally discover actions under `/usr/local`); the second playbook is the named cutover, writing `/etc/greetd/config.toml` and moving the `display-manager.service` alias from sddm to greetd offline (`systemctl --root=/`) |
+      | resolved-mdns, ssh-key | `resolved-mdns.etc.pb` `ssh-key.etc.pb` | policy roles that close the list: fleet mDNS through systemd-resolved, and the operator's `authorized_keys` for root |
+
+      What the clean-built tree carries today is only what the section above
+      describes: the public `mise` binary at `/usr/local/bin/mise` and private
+      Node under `/opt/compfuzor-toolkit/`, both from the toolkit postinst,
+      with the `repart`, `seedctl`, `fstab-options`, `status-fstab-options`,
+      `identity.sh` and `bdr-*` commands. `/opt` holds only
+      `compfuzor-toolkit`, `compress-tools` and `repart-main`; `/etc/opt` and
+      `/usr/local/src` are empty. The pkgsets do give it a graphical session —
+      Debian's KDE Plasma, Sway and Weston, with sddm as display manager — and
+      the prerequisites named above, but no house desktop, shell host or
+      agent tooling. Checked against the 2026-11-26 run
+      (`var/builds/run.McTV6g`) by path and against its installed-package
+      manifest; its build log has no mention of umbriel, vicinae, greetd,
+      noctalia, atuin, pnpm or opencode.
+
+      The one tree that shows the chain having run is the 2026-11-11
+      `mkosi-desktop-tree` under the host install's `var/output/`,
+      provisioned through that lane. It has umbriel, its portal, vicinae,
+      the zim host, the mise toolsets and the greeter, with the
+      `display-manager.service` alias on greetd; the sticks deployed on
+      2026-11-12 and 2026-11-18 were cut from that line
+      (`doc/btrfs/usb-deployment.md`). It predates seedctl, so it has none
+      of the toolkit's later commands. It also shows what the lane does and
+      does not do, which any wiring has to answer:
+
+      - **Units.** The lane forces `MODULES_BYPASS`, `SYSTEMD_INSTALL_BYPASS`
+        and `SYSTEMD_THUNK_BYPASS`, and the second gates unit-file
+        generation. Units a build system installs still land (umbriel's, the
+        portal's and vicinae's user units), and the greeter cutover writes
+        its alias offline, but no compfuzor-authored unit does:
+        `opencode.service` and `hex.service` are absent from the 2026-11-11
+        tree, and vicinae's unit is installed but not enabled.
+      - **User wiring lands in `/root`**, because the lane execs with
+        `HOME=/root`, and only through `bin/install.sh` and the zim import
+        sweep. The 2026-11-11 tree has the umbriel and kitty deployment
+        material and no live `/root/.config/umbriel` or
+        `/root/.config/kitty`. A non-root desktop account would need the
+        user lanes again.
+      - **It is all online.** Git clones, mise toolchains, pnpm, cargo and
+        hex's model download all happen at provision time. The clean build
+        pins its Debian snapshot and its mise and Node digests; this list
+        carries a fork datestamp for umbriel and `jj-waltz`, `main` for
+        vicinae and atgc, and the floating declarations in the table.
+      - **Size and ownership.** The estimate recorded with the `desktop`
+        root sizing is ~2G for in-machine builds, and provisioning runs as
+        root, leaving root-owned `/root` and `/opt` state in the output (see
+        rebuild-after-provision above).
+
+      Wiring this list into the clean build is intended and is not done.
+      Where it belongs is an open question with three candidate homes:
+
+      - **Build time**: a `mkosi.postinst` on `desktop` and `desktop-tree`,
+        like the toolkit's. Everything would be in the tree before the
+        read-only snapshot, and nothing after the build could forget it.
+        Against it: the postinst runs under `mkosi-chroot` with no user
+        manager, so user wiring has no home; every build would then depend
+        on github, tangled.org and the mise registry; and the rebuild
+        problem above gets worse.
+      - **First boot**: a unit in the tree that runs the playbooks. It can
+        wire the real desktop account and enable user units, and it keeps
+        the seed small. Against it: the tree would have to reach the
+        compfuzor checkout and go online unattended; a failed run leaves a
+        half-built machine with nobody watching; and `ssh-key.etc.pb` bakes
+        the operator's root `authorized_keys` where the clean recipe locks
+        root and bakes no keys (`RootPassword=hashed:!`).
+      - **An operator-run lane**: what exists today, called between
+        `image.sh desktop-tree` and the `g1-ro` snapshot. No new mechanism,
+        the list already runs, and the result is frozen into the read-only
+        parent. Against it: a second command somebody has to remember,
+        every limit above, and a provisioned tree that cannot be rebuilt
+        unprivileged.
+
+      Not in any of the three lists, and not determined here whether that is
+      deliberate: `noctalia.src.pb`, the Noctalia shell (bar, dock,
+      notifications) that umbriel pairs with. The 2026-11-11 tree has no
+      `noctalia` binary either.
+
+      Nothing was built, provisioned or booted for this section. It rests on
+      the two trees, the rendered configs and the playbooks named above.
+
       ## pre-solving package dependencies (`bin/depsolve.ts`)
 
       Each failed `image.sh disk` surfaces exactly ONE apt resolution error
