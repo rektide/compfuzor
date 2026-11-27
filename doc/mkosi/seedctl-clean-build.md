@@ -5,8 +5,10 @@ description: Pinned Debian package and toolkit inputs, local mkosi build, Btrfs 
 resource: /doc/mkosi/seedctl-clean-build.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
-modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-26}
+modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-27}
 sources:
+  - resource: 'opencode://ses_de59c51ebffewWBarcY0JWOYEQ'
+    title: Second pass on the recipe; the clean tree as a git archive instead of a worktree
   - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
     title: Seedctl validation lane, build home; canonical run directory under var/builds and the proposed blessed names
   - resource: 'opencode://ses_df9473b47ffeBpmjQRK58D1fUk'
@@ -105,16 +107,25 @@ archives, and retention/testing headroom. A is a **32 GiB logical** sparse
 image and the independent stream receiver a **24 GiB logical** sparse image.
 No physical device may be passed to either script.
 
-From this repository, the commands below use an exact clean checkout for
-Ansible and the current committed recipe for the host-side steps:
+From this repository, the commands below give Ansible a tree extracted
+from the render commit with `git archive`, and use the current committed
+recipe for the host-side steps:
 
 ```sh
 umask 077
 w=$(mktemp -d /usr/local/src/mkosi-git/var/builds/run.XXXXXX)
 revision=$(sed -n 's/^render_commit=//p' files/mkosi/seed-clean.pins)
-git worktree add --detach "$w/tree" "$revision"
+git archive --format=tar --prefix=tree/ "$revision" | tar -xf - -C "$w"
 mkdir -p "$HOME/.ansible/private" "$w/tree/private"
 ```
+
+An archive is the exact tree of the commit: it can be neither dirty nor at
+another revision, and it registers nothing in the repository. Until
+2026-11-27 the tree was a `git worktree add --detach`, which left a
+registration behind at every run; those of `run.NJWsWp`, `run.kGy7hk` and
+`run.McTV6g` are still there until someone removes them by hand.
+`prepare` checks only that the tree is not a checkout and holds
+`mkosi.src.pb`.
 
 `/usr/local/src/mkosi-git/var/builds/` is the canonical scratch root for
 builds. The playbook creates it for the rendering user (`DIRS` in

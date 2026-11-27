@@ -47,10 +47,13 @@ inputs() {
 case "$step" in
     prepare)
     [[ $EUID != 0 ]]
-    clean=$(realpath -- "${3:?pinned clean checkout}")
+    clean=$(realpath -- "${3:?tree extracted by git archive from the render commit}")
     profile=${4:?relative private profile, for example private/seed-clean.yml}
-    test "$(git -C "$clean" rev-parse HEAD)" = "$render_commit"
-    test -z "$(git -C "$clean" status --porcelain --untracked-files=normal)"
+    # The clean tree is an extracted git archive: the exact tree of the render
+    # commit, which can be neither dirty nor another revision, so there is
+    # nothing to check with git. A checkout can be either, and is refused.
+    [[ ! -e "$clean/.git" ]]
+    test -f "$clean/mkosi.src.pb"
     [[ $profile =~ ^private/[[:alnum:]_.-]+\.yml$ && -L $clean/$profile ]]
     [[ $(realpath -- "$clean/$profile") == "$HOME"/.ansible/private/*.yml ]]
     test "$(stat -Lc %a -- "$clean/$profile")" = 600

@@ -8,7 +8,7 @@
 snapshot=20261126T000000Z
 # date: the build stamp and the writable slot's generation
 date=20261126
-# render_commit: the revision a clean checkout is made of and rendered from
+# render_commit: the revision whose git archive is extracted and rendered from
 render_commit=afc7805341ece0acae4449df004cdc5b5c8dc513
 # node: the toolkit's Node, also extracted for the host-side steps
 node=26.13.1
