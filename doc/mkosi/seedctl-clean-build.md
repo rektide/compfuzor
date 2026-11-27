@@ -157,11 +157,20 @@ SYSTEMD_THUNK_BYPASS: true
 LINKS_BYPASS: true
 GLOBAL_BINS_BYPASS: true
 BINS_RUN_BYPASS: true
-APT_PROXY: ''
+#APT_PROXY: 'http://127.0.0.1:3142/'
 ```
 
 The profile carries no version. The recipe passes the Node pin and the locked
 root password to the render itself, and checks that both arrived.
+
+Uncomment `APT_PROXY` on a host that runs [apt-cacher-rs](/apt-cacher-rs.src.pb)
+listening on `127.0.0.1:3142`: the build then fetches the snapshot's
+content-addressed archives through the cacher over plain http, which is the
+only mode it caches, and the mirror follows the proxy automatically. The proxy
+never reaches the image: it is a build-time setting, and the tree built with
+the cacher on 2026-11-11 carries no proxy anywhere in its `/etc/apt`. apt also
+retries ten times now: one archive once reset its connection four times inside
+seven seconds and cost the whole transaction, with apt's default three spent.
 
 ```sh
 files/mkosi/seed-clean-build.sh prepare "$w" "$w/tree" private/seed-clean.yml

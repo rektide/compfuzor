@@ -78,6 +78,14 @@ case "$step" in
     block=$(printf 'UnifiedKernelImages=no\nKernelModulesInitrdIncludeHost=no\n[Build]\nEnvironment=MKOSI_TOOLKIT_MISE_VERSION=%s\nEnvironment=MKOSI_TOOLKIT_MISE_SHA256=%s\nEnvironment=MKOSI_TOOLKIT_NODE_SHA256=%s' \
         "$mise" "$mise_sha256" "$node_sha256")
     [[ $(tail -n 7 -- "$conf") == "$block" ]] || printf '%s\n' "$block" >> "$conf"
+    # apt's default is three retries; one archive reset four times inside
+    # seven seconds and cost a whole transaction. mkosi's sandbox reads only
+    # the apt.conf it writes plus an empty apt.conf.d, so the setting rides a
+    # sandbox tree and never reaches the image.
+    mkdir -p -- "$w/apt-conf/etc/apt/apt.conf.d"
+    printf '%s\n' 'Acquire::Retries "10";' > "$w/apt-conf/etc/apt/apt.conf.d/80seed-clean-retries"
+    [[ $(tail -n 1 -- "$cfg/mkosi.conf") == "SandboxTrees=$w/apt-conf" ]] || \
+        printf '[Build]\nSandboxTrees=%s\n' "$w/apt-conf" >> "$cfg/mkosi.conf"
     # Copy the contents: copying the directory itself would nest a second
     # repart-main inside the first on every further prepare.
     cp -a -- "$cfg/mkosi.toolkit/mkosi.extra/opt/repart-main/." "$w/host-repart"
@@ -106,8 +114,14 @@ case "$step" in
     esac
     export PATH="$w/host-node/bin:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$w/tmp" LC_ALL=C
     export REPART_DIR="$w/host-repart" MKOSI_DATE=$date
+    # A cacher caches only plain-http client URLs, and this host runs one: the
+    # mirror follows the proxy. Without a proxy the mirror stays https; apt
+    # cannot cache through CONNECT tunnels and snapshot.debian.org is not in
+    # their allow-list.
+    mirror=https://snapshot.debian.org
+    grep -q '^ProxyUrl=' "$cfg/mkosi.conf" && mirror=http://snapshot.debian.org
     exec unshare --mount --propagation private "$w/src/mkosi-git/bin/image.sh" desktop-tree \
-        --mirror=https://snapshot.debian.org --snapshot="$snapshot" --workspace-directory="$w/build-workspace" \
+        --mirror="$mirror" --snapshot="$snapshot" --workspace-directory="$w/build-workspace" \
         --incremental=no --cache-only="$cache" --manifest-format=json --debug-workspace
     ;;
 *) exit 2 ;;
