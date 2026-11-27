@@ -39,6 +39,12 @@ Newest first. One entry per step, naming what was tried, what happened, what was
 
 **Open.** Where the retained parents should be created so that no move is needed. Whether two golden images will ever be attached at once.
 
+## 2026-11-27 — The cacher build, verified
+
+**Happened.** A verification run through this host's apt-cacher-rs: the profile set `APT_PROXY: 'http://127.0.0.1:3142/'`, the build's mirror followed the proxy to plain http, and mkosi accepted the `SandboxTrees` entry carrying `Acquire::Retries "10"`. The build is green. The cacher's journal shows 12,867 lines for the build window, "Encountered new mirror: snapshot.debian.org" — this was its first pass at that snapshot, so the 1,651 MB took 10 minutes 27 seconds instead of the direct seven — and every archive "Served downloading … from mirror snapshot.debian.org". The built tree carries no proxy anywhere in `/etc/apt`, and the retries file did not reach the image: `SandboxTrees` is a sandbox setting. `os-release` is `0644`, so the umask fix held. The scratch run was removed afterwards; nothing was mounted, no loop device, no worktree.
+
+**Learned.** The first pass through the cacher is slower than a direct fetch, because the cacher fetches upstream itself; a warm cache is the payoff. The retries setting's effect is not observable without a failure, only its placement.
+
 ## 2026-11-27 — The user-land design wave
 
 **Happened.** The commissioned wave wrote [skel0.gpt62ast.md](/design/seedctl/skel0.gpt62ast.md) (`5878c8b3`): the two designs the operator asked for — installing a relocatable `/etc/skel`, and a first-login script that runs ordered installers as the authenticated user — plus a third it prefers, preparing the real user's home after the installer commissions the account and before the greeter opens, so the first desktop session does not race its own setup. The document carries an installation inventory of what an account should receive, an input-lock and offline rule for the chain, a comparison with three further alternatives, and a readiness checklist. Prerequisites for every design: an enrolled account on the destination with a stated rollback policy for identity and credentials, and the build lane turned into an installation contract.
