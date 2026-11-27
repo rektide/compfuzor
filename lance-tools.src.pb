@@ -149,21 +149,25 @@
 
       ## Remove the checkout
 
-      The workspace and its `target/` tree are large, and the installed
-      binary does not depend on them. Reclaim the space once `lance-tools`
-      is installed:
+      The workspace and its `target/` tree are large (1.8 GB after the first
+      build, nearly all of it `target/`), and the installed binary does not
+      depend on them. Reclaim the space once `lance-tools` is installed:
 
       ```sh
       jj -R ~/archive/lance-format/lance workspace list    # compfuzor-lance-tools-git-<suffix>
       jj -R ~/archive/lance-format/lance workspace forget compfuzor-lance-tools-git-<suffix>
       rm -rf {{DIR}}/repo
-      git -C ~/archive/lance-format/lance worktree prune
       /usr/local/bin/lance-tools --version                 # still runs
       ```
 
-      The playbook re-creates the workspace on its next run. The archive at
-      `~/archive/lance-format/lance` stays: it is the shared checkout, not
-      part of this deployment.
+      `workspace forget` also removes the workspace's Git worktree from the
+      archive, so nothing is left to prune. The deployment's own files stay
+      (`bin/`, `env`, this README).
+
+      The playbook re-creates the workspace on its next run. To re-render
+      without one, add `-e REPO_BYPASS=True`. The archive at
+      `~/archive/lance-format/lance` stays as well: it is the shared
+      checkout, not part of this deployment.
 
       [repo]: https://github.com/lance-format/lance
       [upstream]: https://github.com/lance-format/lance/blob/main/rust/lance-tools/README.md

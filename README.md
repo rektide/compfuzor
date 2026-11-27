@@ -4,8 +4,10 @@ title: Compfuzor Toolkit
 description: Toolkit entry point and reading map for host-configuration playbooks and subsystems.
 resource: /README.md
 status: active
-modified: {by: 'model:openai/gpt-6.2-sol', at: 2026-11-25}
+modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-26}
 sources:
+  - resource: "opencode://ses_de8f7bb4effeGJ4b7RHTB4FsNK"
+    title: Add the lance-tools source playbook to the storage reading map
   - resource: "opencode://ses_defd949f0ffeIQkDOYYxfngZ76"
     title: Add the standalone btrfs-backup source playbook to the storage reading map
   - resource: opencode://ses_df34f1b93fferuUVPPEqI72dyQ
@@ -67,6 +69,9 @@ filesystems, services, packages, and kernel state.
   and the boundary between installation and boot activation.
 - [btrfs-backup source playbook](/btrfs-backup.src.pb): build and install the
   CLI for incremental Btrfs subvolume backups. Jobs and retention stay manual.
+- [lance-tools source playbook](/lance-tools.src.pb): build and install the
+  Lance format's inspector and dataset-repair CLI from the `lance` monorepo.
+  Installed as a copied file, so the checkout can be removed afterwards.
 - [Rust cache and age-based reclamation](/doc/rust-storage/README.md): independent
   user-scoped sccache and cargo-sweep deployments, inert rendering, explicit
   tool installation, and approved persistent sweep timers.
