@@ -39,6 +39,14 @@ Newest first. One entry per step, naming what was tried, what happened, what was
 
 **Open.** Where the retained parents should be created so that no move is needed. Whether two golden images will ever be attached at once.
 
+## 2026-11-27 — The user-land design wave
+
+**Happened.** The commissioned wave wrote [skel0.gpt62ast.md](/design/seedctl/skel0.gpt62ast.md) (`5878c8b3`): the two designs the operator asked for — installing a relocatable `/etc/skel`, and a first-login script that runs ordered installers as the authenticated user — plus a third it prefers, preparing the real user's home after the installer commissions the account and before the greeter opens, so the first desktop session does not race its own setup. The document carries an installation inventory of what an account should receive, an input-lock and offline rule for the chain, a comparison with three further alternatives, and a readiness checklist. Prerequisites for every design: an enrolled account on the destination with a stated rollback policy for identity and credentials, and the build lane turned into an installation contract.
+
+**Learned.** Design A's hard part is proving that Zim loaders, mise shims, Umbriel registrations and symlinks survive a different home path, and a skeleton update does nothing for existing users. Design B needs the desktop to wait for the installers and a plain repair shell if they fail. Design C needs the installer to commission the account first.
+
+**Open.** The operator's decisions: persistence — a home outside the replaceable slot and a policy that preserves account identity, credentials and revocations across rollback; how enrollment is authorized; which users receive the desktop; which services and personal defaults activate; and the size and redistribution budget for offline toolchains and models. No regeneration until then.
+
 ## 2026-11-27 — The recipe's second pass, and two corrections
 
 **Happened.**
