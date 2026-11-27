@@ -52,7 +52,7 @@ Items that are a bug or a decision carry a bead under `compfuzor-mkosi-seedctl-v
 | A device that exposes LUN 0 on two USB interfaces gets one instance for both and stays refused. udev's `ID_USB_INSTANCE`, or the USB interface number, would cover it. | Open; a design input. |
 | A replug into another port has not been exercised, so the instance's durability rests on how the kernel derives it, not on observation. | Needs the operator. |
 | `wipefs --backup`, run through sudo from a shell that had changed directory, wrote its eight backup files under `/root`. | Observed, not investigated. |
-| A read-only Btrfs subvolume cannot be renamed, so a retained parent cannot be adopted into `var/replication/` by moving it after the build. The golden image and the boot bundles move; the two parents do not. | Open. The recipe should create the parents where they are retained, which waits on the blessed-names decision. `compfuzor-mkosi-seedctl-adopt-parents`. |
+| A read-only Btrfs subvolume cannot be renamed, so a retained parent cannot be adopted into `var/replication/` by moving it after the build. The golden image and the boot bundles move; the two parents do not. | Resolved by design on 2026-11-27, below. Wiring the names into the recipe is `compfuzor-mkosi-seedctl-adopt-parents`. |
 | Every clean-built golden image has the same GPT disk id and partition ids as the 2026-11-22 one, because `systemd-repart --offline=yes` uses a fixed seed. Two of them cannot be attached at once. | Open; a design input. The stick is not affected: `layout apply` seeds each plan freshly. `compfuzor-mkosi-seedctl-golden-ids`. |
 | `provision --help` says that a saved mounted plan takes explicit handles without naming them. It takes five: `--disk`, `--top`, `--esp`, `--source` and `--boot`. | Fixed in the help text on 2026-11-26; the guide's example was already right. |
 
@@ -82,6 +82,22 @@ Not yet, by the [roadmap](/doc/mkosi/seedctl-roadmap.md)'s own conditions.
 
 - **The host sync command, `target-sync`.** The roadmap retires it once its common-parent adoption, its config carry-forward and its transport modes have tested equivalents. This validation exercised the first: seedctl's install produced the golden image's retained `replication/g1-ro`. The other two were not tried. `tests/integration/seedctl-native.sh` still drives `target-sync` as the comparison fixture, and the host's retained parents carry its `.tree-sync.last` markers.
 - **The legacy identity helper, `identity.sh`.** The roadmap retires it once its remaining standalone consumers have an appropriate runtime. One remains outside the toolkit: `pivot-bdr.srv.pb` ships it as `clone-reset.sh`.
+
+## The shape under `var/builds`
+
+At the operator's direction of 2026-11-27, all images live under `var/builds`. Each run stays an immutable directory, `run.<id>`, and one directory per flavor holds the floating names that point at the current run's artifacts:
+
+```text
+var/builds/desktop/
+  g1-ro, g2-ro       the read-only snapshots; the -ro suffix is the floating part
+  golden.raw         the golden image
+  bundle-g1, bundle-g2
+  handoff.json
+```
+
+A floating name is a relative symlink to the current run. Repointing it moves the lineage forward without moving any subvolume, which is what the earlier plan to adopt the parents into `var/replication` could not do: a read-only Btrfs subvolume cannot be renamed. `seedctl` now resolves a floating `--source` to the subvolume it names, and a plan pins that subvolume's identity and re-checks it at apply, so a name that moved between review and application is caught rather than silently followed. The names for `run.McTV6g` were created by hand and verified: `btrfs subvolume show` and `sourceSnapshot` both resolve them, and the golden image, bundles and handoff read through them.
+
+**What "retained parent" means.** An install receives the builder's `g1-ro` onto the target as a read-only subvolume and keeps it there (`replication/g1-ro` on the stick; `sender/g1-ro` in the run). The next update is sent as `btrfs send -p <that parent> <the next snapshot>`, so the parent must exist, be read-only, and be byte-identical on both sides: it is the base the delta is computed against. It is retained because deleting it breaks the incremental chain, which is why the 2026-11-22 guidance told downstream receivers to keep their receives.
 
 ## The stick
 

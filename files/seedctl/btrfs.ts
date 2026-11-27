@@ -2,7 +2,7 @@
 import { Buffer } from 'node:buffer'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { lstat, readFile, readdir, realpath, stat } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -96,17 +96,22 @@ export async function filesystem(mount: Mount): Promise<Filesystem> {
 
 /** Inspect only an immutable snapshot or retained receive, with no nested mounts/subvolumes. */
 export async function sourceSnapshot(path: string): Promise<Snapshot> {
-  if (path === '/' || await realpath(path) !== path) throw new Error(`snapshot needs a canonical path other than /: ${path}`)
+  if (!isAbsolute(path) || path === '/') throw new Error(`snapshot needs an absolute path other than /: ${path}`)
+  // A floating name may be a symlink, such as var/builds/<flavor>/g1-ro. What is verified and
+  // recorded is the resolved subvolume: a plan pins its identity and apply re-checks it, so a
+  // name that moved between review and application is caught, not silently followed.
+  const real = await realpath(path)
+  if (real === '/') throw new Error(`snapshot needs an absolute path other than /: ${path}`)
   const table = await mounts()
-  const mount = mountAt(table, path)
-  rejectDescendants(table, path)
+  const mount = mountAt(table, real)
+  rejectDescendants(table, real)
   if (mount.fs !== 'btrfs') throw new Error(`snapshot is not on Btrfs: ${path}`)
-  const { volume, ...transids } = await details(path)
+  const { volume, ...transids } = await details(real)
   if (!volume.readOnly || (!volume.parentUuid && !volume.receivedUuid)) {
     throw new Error(`source must be an immutable RO Btrfs snapshot or retained RO receive: ${path}`)
   }
-  if (await command('btrfs', ['subvolume', 'list', '-o', path])) throw new Error(`snapshot contains nested subvolumes: ${path}`)
-  return { path, fs: await filesystem(mount), mount, ...volume, ...transids }
+  if (await command('btrfs', ['subvolume', 'list', '-o', real])) throw new Error(`snapshot contains nested subvolumes: ${path}`)
+  return { path: real, fs: await filesystem(mount), mount, ...volume, ...transids }
 }
 
 /** Check the short stream header while forwarding all bytes with backpressure. */

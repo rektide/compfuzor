@@ -39,6 +39,20 @@ Newest first. One entry per step, naming what was tried, what happened, what was
 
 **Open.** Where the retained parents should be created so that no move is needed. Whether two golden images will ever be attached at once.
 
+## 2026-11-27 — The operator's review, and the shape under var/builds
+
+**Happened.**
+
+- The operator reviewed the lane. Decisions and directions: all images live under `var/builds`; a floating `-ro` name moves forward for the snapshots; golden images need distinct ids; `prepare` must be safe to run again; the git worktree has to go; the in-machine provisioning additions (umbriel, greeter, zim, mise and more) are a large missing piece and the playbook's README must discuss them; the `discover` table id should be fixed; and apt's retry behaviour needs an answer.
+- The shape under `var/builds`: each run stays immutable, and `var/builds/desktop/` holds six floating names — `g1-ro`, `g2-ro`, `golden.raw`, `bundle-g1`, `bundle-g2`, `handoff.json` — as relative symlinks to `run.McTV6g`. Repointing a name moves the lineage without moving any subvolume, which no move of the read-only parents could do.
+- `sourceSnapshot` now resolves a floating name to the subvolume it names and records the resolved path. A plan pins that subvolume's identity and apply re-checks it, so a name that moved between review and application is caught rather than silently followed. Verified by hand: `btrfs subvolume show` and `sourceSnapshot` through the link return the same subvolume, and the golden image, bundles and handoff read through the links. A root-only test covers it.
+- Two delegates were dispatched at the operator's request. One researches the in-machine provisioning additions and writes them into the README that `mkosi.src.pb` embeds. The other replaces the git worktree with a `git archive` extraction, makes `prepare` safe to run twice, seeds distinct ids into the golden image, renames `discover`'s table id, and researches apt's retry behaviour.
+- Answers for the operator, recorded in the findings: a retained parent is the read-only subvolume an install receives and keeps — the base the next update's delta is computed against, which is why it is never deleted while the chain lives. seedctl's identity work clears machine identity (machine-id, host keys, first boot), not partition ids. The clean line uses a fresh run-local package cache and no apt proxy, so each run re-downloads its archives; a retry within a run is what the cache makes cheap.
+
+**Learned.** A read-only subvolume cannot be renamed, but its parent directory and anything pointing at it can move freely. The pinned identity is what makes a floating name safe.
+
+**Open.** The delegates' results. Wiring the floating names into the recipe is `compfuzor-mkosi-seedctl-adopt-parents`. The names are proposed, not yet confirmed.
+
 ## 2026-11-26 — Step 5, provisioning: from the fresh build to the stick
 
 **Tried.** With the gate green on run `McTV6g`, provision the blank layout on the stick from the host through the explicit mounted lane, stop by stop, verify it read-only, and tear down.

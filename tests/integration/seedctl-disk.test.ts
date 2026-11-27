@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readlink, rm, symlink } from 'node:fs/promises'
+import { mkdir, mkdtemp, readlink, rm, stat, symlink } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { byIdLinks, diskCandidates, hardware, hardwareTwins, lunInstance, namespaceMounts, sameHardware, type Block, type DiskIdentity } from '../../files/seedctl/disk.ts'
+import { sourceSnapshot } from '../../files/seedctl/btrfs.ts'
 import { diskIdentity } from '../../files/seedctl/plan-schema.ts'
 
 const scratch = fileURLToPath(new URL('../../.test-agent/seedctl-disk', import.meta.url))
@@ -130,6 +131,19 @@ test('namespaceMounts reads a visible mount table directly; only a hidden one ne
   assert.ok(table.some(m => m.path === '/' && m.fs))
   // A process that does not exist holds nothing: the caller skips ENOENT itself.
   await assert.rejects(namespaceMounts('99999999'), (e: Error & { code?: string }) => e.code === 'ENOENT')
+})
+
+test('a floating name may point at a read-only snapshot; sourceSnapshot resolves it', async (t: TestContext) => {
+  const direct = '/usr/local/src/mkosi-git/var/replication/superbfowle-usb/20261118'
+  if (process.getuid?.() !== 0 || !(await stat(direct).catch(() => null))) return t.skip('needs root and the host retained snapshot')
+  await mkdir(scratch, { recursive: true })
+  const link = join(scratch, 'floating-ro')
+  await rm(link, { force: true })
+  await symlink(direct, link)
+  const viaLink = await sourceSnapshot(link), viaPath = await sourceSnapshot(direct)
+  assert.equal(viaLink.path, viaPath.path)
+  assert.equal(viaLink.uuid, viaPath.uuid)
+  assert.ok(viaLink.readOnly)
 })
 
 test('refusals name whole disks by their by-id links, read from symlinks only', async (t: TestContext) => {

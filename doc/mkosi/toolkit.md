@@ -173,7 +173,9 @@ exercised.
 
 With the explicit mounts and `args` from the next section. This is also the
 route from a builder host, which is not a booted seed: mount the destination
-yourself, and pass the same five handles to `provision --plan`.
+yourself, and pass the same five handles to `provision --plan`. A `--source`
+or `--boot` handle may be a floating name such as `var/builds/<flavor>/g1-ro`:
+the tool resolves it, and the plan pins the subvolume's identity.
 
 ```sh
 sudo seedctl plan "${args[@]}" --save

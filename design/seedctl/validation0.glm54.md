@@ -84,7 +84,7 @@ The operator chose each of these when asked.
 | Code under test | [/files/seedctl](/files/seedctl), run from the checkout as `node files/seedctl/cli.ts` until the install lane is itself validated |
 | Tests | `tests/integration/seedctl-*` |
 | Build scratch | `/usr/local/src/mkosi-git/var/builds/`, introduced in step 2 |
-| Golden image and retained read-only parents | `/usr/local/src/mkosi-git/var/replication/<name>/<generation>` |
+| Golden image, read-only parents and bundles | `/usr/local/src/mkosi-git/var/builds/<flavor>/`: the floating names `g1-ro`, `g2-ro`, `golden.raw`, `bundle-g1`, `bundle-g2` and `handoff.json`, pointing at the current run |
 | VM run receipts | `/usr/local/src/mkosi-git/var/qemu/<run>` |
 | Plans and locks, owned by the tool | `/var/lib/seedctl/plans/`, `/run/seedctl-locks` |
 
@@ -135,8 +135,8 @@ Secure Boot, which stays off with unsigned artifacts. arm64. Production use of t
 
 Dispositions of 2026-11-26 are in italics; the [log](/design/seedctl/validation-log.md) has the detail.
 
-- Does `builds/` sit at `/usr/local/src/mkosi-git/var/builds/`, beside `output/` and `replication/`, or beside `var/`? The parent leans to `var/builds/` because the playbook already creates build state there. *Step 2 proceeded on `var/builds/`. Nothing moved, so the operator's confirmation is still wanted.*
-- Which existing directories become blessed names, and which stay as they are? *A proposal is in the clean-build guide, awaiting the operator.*
+- Does `builds/` sit at `/usr/local/src/mkosi-git/var/builds/`, beside `output/` and `replication/`, or beside `var/`? The parent leans to `var/builds/` because the playbook already creates build state there. *Confirmed by the operator on 2026-11-27: all images live under `var/builds`, with floating names per flavor.*
+- Which existing directories become blessed names, and which stay as they are? *Answered for the clean line on 2026-11-27: floating symlink names under `var/builds/<flavor>/`. The legacy `var/replication` entries belong to the target-sync line and wait for its retirement.*
 - Does the image's guest toolkit carry the revision under test? That decides the render commit in step 3. *Yes. Step 3 renders at `7a7c0de4`, which contains the step 1 matcher.*
 - How does the install lane get validated? *Still open. Step 5 will show whether the host can provision through the explicit mounted lane without a host render.*
 - The disk-usage lane has no bead yet.
