@@ -11,6 +11,7 @@ import sys
 import tarfile
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 def sha256(path):
@@ -24,12 +25,28 @@ def checked_archive(path, digest):
     return {"path": str(path), "bytes": path.stat().st_size, "sha256": digest}
 
 
-def locate_package_indices(directory):
+def archives(work, pins):
+    """The suite repositories the run fetched from, by archive, as seed-clean-build.sh chose them."""
+    snapshot = pins.get("snapshot", "")
+    config = (work / "src/mkosi-git/etc/mkosi.conf").read_text()
+    mirror = f"{'http' if 'ProxyUrl=' in config else 'https'}://{'snapshot.debian.org' if snapshot else 'deb.debian.org'}"
+    if snapshot:
+        root = f"{mirror}/archive"
+        return {a: f"{root}/{a}/{snapshot}" for a in ("debian", "debian-debug", "debian-security")}
+    return {"debian": f"{mirror}/debian", "debian-debug": "http://deb.debian.org/debian-debug",
+            "debian-security": "http://deb.debian.org/debian-security"}
+
+
+def locate_package_indices(directory, bases):
     indices = sorted(directory.glob("*_Packages"))
     if not indices:
         raise ValueError(f"No retained plain APT Packages indexes: {directory}")
+    # apt names a list file after its repository: host, then path, with / as _.
+    prefixes = {f"{urlsplit(b).netloc}_{urlsplit(b).path.strip('/').replace('/', '_')}_dists_": b for b in bases.values()}
     for index in indices:
-        base_url = "https://" + index.name.split("_dists_", 1)[0].replace("_", "/")
+        base_url = next((b for p, b in prefixes.items() if index.name.startswith(p)), None)
+        if base_url is None:
+            raise ValueError(f"{index.name}: not from one of the run's archives")
         with index.open(encoding="utf-8") as stream:
             row = {}
             for line in stream:
@@ -98,13 +115,15 @@ def main(work):
     # G1's kernel is whatever the tree built: read it from its own Type-1 entry.
     entry1, = (apt / "output/mkosi-desktop-tree/boot/loader/entries").glob("*+deb14-amd64.conf")
     k1 = re.search(r"^version (.+)$", entry1.read_text(), re.M)[1]
-    base = f"https://snapshot.debian.org/archive/debian/{pins['snapshot']}"
+    bases = archives(work, pins)
+    base = bases["debian"]
     deb2 = work / "inputs" / Path(g2_path).name
     g2_input = (k2_package, "amd64", k2_version)
     prefetch = work / "inputs/g1-prefetch.tsv"
-    cache_policy = ("new run-local APT metadata and archives; initial online snapshot solve, same-run checked archive "
+    source = "pinned snapshot" if "snapshot.debian.org" in base else "rolling mirror"
+    cache_policy = ("new run-local APT metadata and archives; initial online solve, same-run checked archive "
                     "prefetch and cache-only build; no incremental/image cache" if prefetch.exists() else
-                    "new run-local APT metadata and archives, online pinned snapshot; no incremental/image cache")
+                    f"new run-local APT metadata and archives, online {source}; no incremental/image cache")
 
     # The transaction log captures the generic initrd apt installation before
     # mkosi drops its package metadata. Don't conflate it with the desktop set.
@@ -114,7 +133,7 @@ def main(work):
     if not configured or not any(row[0] == "systemd" for row in configured):
         raise ValueError("No observed default-initrd package transaction")
 
-    indices = dict(locate_package_indices(lists))
+    indices = dict(locate_package_indices(lists, bases))
     indices[g2_input] = (f"{base}/{g2_path}", g2_sha)
     lock_rows = {}
 
@@ -166,7 +185,7 @@ def main(work):
                          "runtimeArchives": runtime_lock,
                          "inRelease": inreleases + ([{"path": str(release_path), "sha256": sha256(release_path)}]
                                                    if gen == "g2" else []),
-                         "archiveBase": base, "initrdInheritedFromG1": gen == "g2", "hostTools": versions,
+                         "archiveBases": bases, "initrdInheritedFromG1": gen == "g2", "hostTools": versions,
                          "cachePolicy": cache_policy,
                          "generationLayer": "one verified Trixie .deb via dpkg in an offline chroot" if gen == "g2" else "mkosi desktop-tree",
                          "transportReceipt": {"path": str(prefetch), "sha256": sha256(prefetch)} if prefetch.exists() else None})

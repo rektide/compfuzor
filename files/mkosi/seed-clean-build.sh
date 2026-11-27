@@ -10,7 +10,18 @@ case "$w" in */mkosi-git/var/builds/run.*) ;; *) exit 2 ;; esac
 [[ $w =~ /run\.[[:alnum:]]+$ && $(findmnt -n -o FSTYPE -T "$w") == btrfs ]]
 cfg=$w/etc/mkosi-git
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/seed-clean.pins"
-base=https://snapshot.debian.org/archive/debian/$snapshot
+
+# The Debian mirror the build fetches from: the snapshot archive while a
+# snapshot is pinned, else the rolling mirror. A cacher caches only plain-http
+# client URLs, and this host runs one, so the mirror follows the proxy; without
+# a proxy it stays https. apt cannot cache through CONNECT tunnels. $1 is the
+# proxy, empty for none. mkosi joins /debian onto the mirror for a suite.
+mirror_of() {
+    local scheme=https
+    [[ -z $1 ]] || scheme=http
+    [[ -n $snapshot ]] && echo "$scheme://snapshot.debian.org" || echo "$scheme://deb.debian.org"
+}
+archive_of() { echo "${1}${snapshot:+/archive/debian/$snapshot}/debian"; }
 
 # The second kernel is chosen by package name. Its version, path and digest
 # come from the signed Trixie index and are kept in inputs/g2.txt for the
@@ -29,6 +40,8 @@ second_kernel() {
 
 inputs() {
     local node_archive=node-v$node-linux-x64.tar.xz mise_archive=mise-v$mise-linux-x64.tar.gz digest
+    local base
+    base=$(archive_of "$(mirror_of "$proxy")")
     cd -- "$w/inputs"
     curl --fail --location --retry 2 --output "$node_archive" "https://nodejs.org/dist/v$node/$node_archive"
     curl --fail --location --retry 2 --output "$mise_archive" "https://github.com/jdx/mise/releases/download/v$mise/$mise_archive"
@@ -62,6 +75,9 @@ case "$step" in
     # resumed by running it again, and nothing below may exist only once.
     mkdir -p -- "$w/inputs" "$w/logs" "$w/tmp" "$w/ansible-home" "$w/host-node" "$w/build-workspace"
     printf '%s\n' "$render_commit" > "$w/inputs/source-commits"
+    # The profile's APT_PROXY, as the playbook's `{% if APT_PROXY %}` sees it:
+    # the inputs come from the mirror the build will fetch from.
+    proxy=$(sed -nE "s/^APT_PROXY:[[:space:]]*['\"]?([^'\"[:space:]#]*)['\"]?([[:space:]]*(#.*)?)?$/\1/p" "$clean/$profile")
     (inputs) > "$w/logs/inputs.log" 2>&1
     # The Node pin and the locked root password reach the render as extra
     # variables, so the private profile carries no version.
@@ -115,13 +131,13 @@ case "$step" in
     export PATH="$w/host-node/bin:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$w/tmp" LC_ALL=C
     export REPART_DIR="$w/host-repart" MKOSI_DATE=$date
     # A cacher caches only plain-http client URLs, and this host runs one: the
-    # mirror follows the proxy. Without a proxy the mirror stays https; apt
-    # cannot cache through CONNECT tunnels and snapshot.debian.org is not in
-    # their allow-list.
-    mirror=https://snapshot.debian.org
-    grep -q '^ProxyUrl=' "$cfg/mkosi.conf" && mirror=http://snapshot.debian.org
+    # mirror follows the proxy, read here from the rendered configuration.
+    # mkosi 27.1 takes a suite and its -updates from the mirror, and always
+    # takes -debug and -security from http://deb.debian.org itself.
+    options=(--mirror="$(mirror_of "$(sed -n 's/^ProxyUrl=//p' "$cfg/mkosi.conf")")")
+    [[ -z $snapshot ]] || options+=(--snapshot="$snapshot")
     exec unshare --mount --propagation private "$w/src/mkosi-git/bin/image.sh" desktop-tree \
-        --mirror="$mirror" --snapshot="$snapshot" --workspace-directory="$w/build-workspace" \
+        "${options[@]}" --workspace-directory="$w/build-workspace" \
         --incremental=no --cache-only="$cache" --manifest-format=json --debug-workspace
     ;;
 *) exit 2 ;;

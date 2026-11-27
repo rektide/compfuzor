@@ -1,12 +1,14 @@
 ---
 type: Guide
 title: Build two clean desktop seed generations
-description: Pinned Debian package and toolkit inputs, local mkosi build, Btrfs lineage, and boot-bundle handoff for seedctl rehearsals.
+description: Pinned Debian package and toolkit inputs, local mkosi build from the rolling Debian mirror, Btrfs lineage, and boot-bundle handoff for seedctl rehearsals.
 resource: /doc/mkosi/seedctl-clean-build.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-27}
 sources:
+  - resource: 'opencode://ses_de177ffe2ffefDcX8ZldZI0L2K'
+    title: Third pass on the recipe; the rolling mirror instead of a snapshot archive
   - resource: 'opencode://ses_de59c51ebffewWBarcY0JWOYEQ'
     title: Second pass on the recipe; the clean tree as a git archive instead of a worktree, prepare safe to run twice, and a partition seed for each run's golden image
   - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
@@ -41,9 +43,9 @@ incremental transport source, not a standalone second mkosi build.
 
 | Input | G1 | G2 |
 | --- | --- | --- |
-| OS packages | Debian Forky amd64 from `20261126T000000Z` at `snapshot.debian.org` | G1 package closure plus one installed Debian Trixie kernel package from the same snapshot timestamp |
+| OS packages | Debian Forky amd64 from the rolling mirror, `deb.debian.org` | G1 package closure plus one installed Debian Trixie kernel package from the same mirror |
 | Kernel | `7.3.5+deb14-amd64`, `linux-image-7.3.5+deb14-amd64` `7.3.5-1` | `6.12.117+deb13-amd64`, `linux-image-6.12.117+deb13-amd64` `6.12.117-1` |
-| Kernel `.deb` SHA-256 | `7ed17892e6c1abfec65945a6d65db118e594115771e9c78bbdea0f41ba3259d3`, read from the signed Forky index; APT installs G1 | Read at `prepare` from the signed Trixie index and checked against the downloaded file; kept in the run's `inputs/g2.txt` |
+| Kernel `.deb` SHA-256 | `7ed17892e6c1abfec65945a6d65db118e594115771e9c78bbdea0f41ba3259d3`, read from the signed Forky index of snapshot `20261126T000000Z`; APT installs G1 | Read at `prepare` from the signed Trixie index and checked against the downloaded file; kept in the run's `inputs/g2.txt` |
 | Source | rendered at `afc7805341ece0acae4449df004cdc5b5c8dc513`, the revision under test | Same base and toolkit |
 | Toolkit | Official mise `2026.11.14`, Node `26.13.1`, archive digests checked prior to extraction | Inherited unchanged |
 
@@ -54,10 +56,12 @@ snapshot `20261121T000000Z`, kernels `7.3.4+deb14-amd64` and
 the one GitHub records for the release asset. Each Node checksum list carries
 a Node release key's signature, and each tarball matches the pinned digest.
 
-Every pin is in one file, `files/mkosi/seed-clean.pins`: the snapshot, the
-build date, the render commit, the Node and mise versions with their digests,
-and the second kernel's package name. The scripts derive file names and URLs
-from those values. The second kernel's version, path and digest are read at
+Every pin is in one file, `files/mkosi/seed-clean.pins`: the build date, the
+render commit, the Node and mise versions with their digests, and the second
+kernel's package name. No snapshot is pinned: since 2026-11-27 the recipe builds
+from the rolling mirror, and a `snapshot=` line in that file is the way to hold
+one build to an archive instead. The scripts derive file names and URLs from
+those values. The second kernel's version, path and digest are read at
 `prepare` from the signed Trixie index and kept in the run's `inputs/g2.txt`,
 and G1's kernel is read from the built tree's own boot entry. The render
 commit is the last commit that changes what the playbook renders, so a change
@@ -164,9 +168,14 @@ The profile carries no version. The recipe passes the Node pin and the locked
 root password to the render itself, and checks that both arrived.
 
 Uncomment `APT_PROXY` on a host that runs [apt-cacher-rs](/apt-cacher-rs.src.pb)
-listening on `127.0.0.1:3142`: the build then fetches the snapshot's
-content-addressed archives through the cacher over plain http, which is the
-only mode it caches, and the mirror follows the proxy automatically. The proxy
+listening on `127.0.0.1:3142`: the build then fetches from
+`http://deb.debian.org`, which is the only scheme the cacher caches, and the
+mirror follows the proxy automatically. Without a proxy the mirror is
+`https://deb.debian.org`. Either way mkosi 27.1 takes the suite and its
+`-updates` from the mirror, and takes `-debug` and `-security` from
+`http://deb.debian.org` itself, which it does not mirror. The cacher pays off
+across runs only on this rolling mirror: every snapshot timestamp was a new
+set of addresses, so nothing it cached was ever asked for again. The proxy
 never reaches the image: it is a build-time setting, and the tree built with
 the cacher on 2026-11-11 carries no proxy anywhere in its `/etc/apt`. apt also
 retries ten times now: one archive once reset its connection four times inside
@@ -199,7 +208,7 @@ block ids alone.
 The real build uses native-root `image.sh desktop-tree`, no incremental
 root cache, and a fresh run-specific package cache; APT validates Debian's
 signed indexes. Pre-fetching does not loosen the package pins. If the desktop
-APT transaction is stuck on snapshot transport, preserve the exact no-locking
+APT transaction is stuck on its downloads, preserve the exact no-locking
 `apt-get … --print-uris -qq` output from that transaction's namespace as
 `$w/inputs/g1-apt-uris.txt`. For the inspected `apt-get` PID from **this** mkosi
 run (not a host package process):
@@ -218,8 +227,8 @@ sudo -n python3 files/mkosi/seed-clean-prefetch.py "$w"
 ```
 
 The prefetcher matches all requested files to SHA-256 in the verified indexes,
-tries the official Debian CDN for exact matching bytes (then the CDN snapshot
-or original snapshot), and records the transport used. Stop the stalled build,
+tries the official Debian CDN for exact matching bytes and then the address the
+run built from, and records the transport used. Stop the stalled build,
 let it exit, preserve its log, then run `build "$w" locked-cache` to reconstruct
 the same image with those run-local packages and indexes. Don't reuse archives
 or metadata from a different run. An offline APT transaction is not a networkless

@@ -4,8 +4,9 @@
 # from these values, G1's kernel is read from the built tree, and the second
 # kernel is chosen by package name with its version, path and digest taken at
 # prepare time from the signed Trixie index.
-# snapshot: the Debian archive snapshot both suites are taken from
-snapshot=20261126T000000Z
+# snapshot: a Debian archive snapshot. The recipe builds from the rolling
+# mirror; a value here holds the build to one archive instead.
+#snapshot=20261126T000000Z
 # date: the build stamp and the writable slot's generation
 date=20261126
 # render_commit: the revision whose git archive is extracted and rendered from
