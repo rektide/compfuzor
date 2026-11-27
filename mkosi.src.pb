@@ -1188,10 +1188,11 @@
         every limit above, and a provisioned tree that cannot be rebuilt
         unprivileged.
 
-      Not in any of the three lists, and not determined here whether that is
-      deliberate: `noctalia.src.pb`, the Noctalia shell (bar, dock,
-      notifications) that umbriel pairs with. The 2026-11-11 tree has no
-      `noctalia` binary either.
+      In none of the three lists. That was an open question until the operator
+      decided on 2026-11-27: the Noctalia shell (bar, dock, notifications),
+      the shell umbriel pairs with, is wanted, so `noctalia.src.pb` joins the
+      intended additions and is not yet wired into any list. The 2026-11-11
+      tree has no `noctalia` binary either.
 
       Nothing was built, provisioned or booted for this section. It rests on
       the two trees, the rendered configs and the playbooks named above.
