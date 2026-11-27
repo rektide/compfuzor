@@ -39,6 +39,12 @@ Newest first. One entry per step, naming what was tried, what happened, what was
 
 **Open.** Where the retained parents should be created so that no move is needed. Whether two golden images will ever be attached at once.
 
+## 2026-11-27 — The in-machine provisioning chain, researched
+
+**Happened.** A delegate researched the additions the operator named — umbriel, greeter, zim, mise, and the rest — from the playbooks, the rendered trees of 2026-11-11 and 2026-11-26, `~/src` and the scratch records, and wrote a section into the README that `mkosi.src.pb` embeds (`b245d9ba`). The finding that changes the picture: none of those playbooks runs at first boot or at build time. They run through `machine-install-provision` in `files/mkosi/machine-install.ts`, an operator-run lane on the builder that executes each playbook inside the built tree with systemd-nspawn and then each deployment's `bin/install.sh`. The clean recipe never calls it; the old sticks had these things because their trees went through that lane. The clean seed is not bare — the pkgsets give it Plasma, Sway and Weston with sddm — but `/opt` holds only the toolkit, and `/etc/opt` and `/usr/local/src` are empty. The lane's own gaps are recorded: no compfuzor-authored units land, user wiring goes to `/root`, inputs are loosely pinned, and it bakes root's `authorized_keys` where the clean recipe locks root.
+
+**Open.** Where the chain belongs, which account is the desktop user, and whether noctalia joins the list. Wiring it is `compfuzor-mkosi-seedctl-provision-chain`.
+
 ## 2026-11-27 — The operator's review, and the shape under var/builds
 
 **Happened.**
