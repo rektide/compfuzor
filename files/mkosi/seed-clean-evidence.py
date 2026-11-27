@@ -25,18 +25,6 @@ def checked_archive(path, digest):
     return {"path": str(path), "bytes": path.stat().st_size, "sha256": digest}
 
 
-def archives(work, pins):
-    """The suite repositories the run fetched from, by archive, as seed-clean-build.sh chose them."""
-    snapshot = pins.get("snapshot", "")
-    config = (work / "src/mkosi-git/etc/mkosi.conf").read_text()
-    mirror = f"{'http' if 'ProxyUrl=' in config else 'https'}://{'snapshot.debian.org' if snapshot else 'deb.debian.org'}"
-    if snapshot:
-        root = f"{mirror}/archive"
-        return {a: f"{root}/{a}/{snapshot}" for a in ("debian", "debian-debug", "debian-security")}
-    return {"debian": f"{mirror}/debian", "debian-debug": "http://deb.debian.org/debian-debug",
-            "debian-security": "http://deb.debian.org/debian-security"}
-
-
 def locate_package_indices(directory, bases):
     indices = sorted(directory.glob("*_Packages"))
     if not indices:
@@ -102,9 +90,11 @@ def dump(path, value):
 
 
 def main(work):
-    pins = dict(line.split("=", 1) for line in Path(__file__).with_name("seed-clean.pins").read_text().splitlines()
-                if line and not line.startswith("#"))
-    render_commit = pins["render_commit"]
+    # The run's record says what was used, where it came from and its digest. The pins file may
+    # have changed since, and is not what this run built from.
+    record = json.loads((work / "inputs/resolved.json").read_text())
+    inputs, bases = record["inputs"], record["archives"]
+    render_commit = inputs["renderCommit"]["value"]
     apt = work / "src/mkosi-git/var"
     lists, = list(apt.glob("cache/*.metadata.cache/lib/apt/lists"))
     archives = apt / "package-cache/cache/apt/archives"
@@ -115,7 +105,6 @@ def main(work):
     # G1's kernel is whatever the tree built: read it from its own Type-1 entry.
     entry1, = (apt / "output/mkosi-desktop-tree/boot/loader/entries").glob("*+deb14-amd64.conf")
     k1 = re.search(r"^version (.+)$", entry1.read_text(), re.M)[1]
-    bases = archives(work, pins)
     base = bases["debian"]
     deb2 = work / "inputs" / Path(g2_path).name
     g2_input = (k2_package, "amd64", k2_version)
@@ -153,13 +142,15 @@ def main(work):
         initrd.append(package(key))
 
     runtimes = [
-        ("mise", pins["mise"], f"mise-v{pins['mise']}-linux-x64.tar.gz",
-         f"https://github.com/jdx/mise/releases/download/v{pins['mise']}/", pins["mise_sha256"]),
-        ("node", pins["node"], f"node-v{pins['node']}-linux-x64.tar.xz", f"https://nodejs.org/dist/v{pins['node']}/",
-         pins["node_sha256"]),
+        ("mise", inputs["mise"], f"mise-v{inputs['mise']['value']}-linux-x64.tar.gz",
+         f"https://github.com/jdx/mise/releases/download/v{inputs['mise']['value']}/"),
+        ("node", inputs["node"], f"node-v{inputs['node']['value']}-linux-x64.tar.xz",
+         f"https://nodejs.org/dist/v{inputs['node']['value']}/"),
     ]
-    runtime_lock = [{**checked_archive(work / "inputs" / file, sha), "name": name, "version": ver, "url": url + file}
-                    for name, ver, file, url, sha in runtimes]
+    runtime_lock = [{**checked_archive(work / "inputs" / file, item["archive"]["sha256"]), "name": name,
+                     "version": item["value"], "url": url + file, "origin": item["origin"], "how": item["how"],
+                     "sha256From": item["sha256From"]}
+                    for name, item, file, url in runtimes]
     inreleases = [{"path": str(p), "sha256": sha256(p)} for p in sorted(lists.glob("*_InRelease"))]
     versions = {}
     for tool, args in {"mkosi": ["--version"], "btrfs": ["version"], "systemd-repart": ["--version"],

@@ -8,6 +8,7 @@ run's configuration the fetches go through it, as apt's did.
 """
 import concurrent.futures
 import hashlib
+import json
 import os
 import re
 import shlex
@@ -17,33 +18,14 @@ import urllib.parse
 from pathlib import Path
 
 
-def pins():
-    """The clean build's pins, as KEY=VALUE lines of the one file that holds them."""
-    return dict(line.split("=", 1) for line in Path(__file__).with_name("seed-clean.pins").read_text().splitlines()
-                if line and not line.startswith("#"))
-
-
-def archives(work):
-    """The suite repositories the run fetched from, by archive, as seed-clean-build.sh chose them."""
-    snapshot = pins().get("snapshot", "")
-    config = (work / "src/mkosi-git/etc/mkosi.conf").read_text()
-    mirror = f"{'http' if 'ProxyUrl=' in config else 'https'}://{'snapshot.debian.org' if snapshot else 'deb.debian.org'}"
-    if snapshot:
-        root = f"{mirror}/archive"
-        return {a: f"{root}/{a}/{snapshot}" for a in ("debian", "debian-debug", "debian-security")}
-    return {"debian": f"{mirror}/debian", "debian-debug": "http://deb.debian.org/debian-debug",
-            "debian-security": "http://deb.debian.org/debian-security"}
-
-
-def proxy(work):
-    config = (work / "src/mkosi-git/etc/mkosi.conf").read_text()
-    found = re.search(r"^ProxyUrl=(.+)$", config, re.M)
-    return found[1] if found else None
+def record(work):
+    """The run's record of its inputs, written by seed-clean-resolve.py at prepare time."""
+    return json.loads((work / "inputs/resolved.json").read_text())
 
 
 def main(work):
-    bases = archives(work)
-    through = proxy(work)
+    saved = record(work)
+    bases, through = saved["archives"], saved["inputs"]["aptProxy"]["value"]
     # apt names a list file after its repository: host, then path, with / as _.
     prefixes = {f"{urllib.parse.urlsplit(b).netloc}_{urllib.parse.urlsplit(b).path.strip('/').replace('/', '_')}_dists_": a
                 for a, b in bases.items()}

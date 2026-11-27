@@ -9,53 +9,7 @@ w=$(realpath -- "${2:?run directory}")
 case "$w" in */mkosi-git/var/builds/run.*) ;; *) exit 2 ;; esac
 [[ $w =~ /run\.[[:alnum:]]+$ && $(findmnt -n -o FSTYPE -T "$w") == btrfs ]]
 cfg=$w/etc/mkosi-git
-. "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/seed-clean.pins"
-
-# The Debian mirror the build fetches from: the snapshot archive while a
-# snapshot is pinned, else the rolling mirror. A cacher caches only plain-http
-# client URLs, and this host runs one, so the mirror follows the proxy; without
-# a proxy it stays https. apt cannot cache through CONNECT tunnels. $1 is the
-# proxy, empty for none. mkosi joins /debian onto the mirror for a suite.
-mirror_of() {
-    local scheme=https
-    [[ -z $1 ]] || scheme=http
-    [[ -n $snapshot ]] && echo "$scheme://snapshot.debian.org" || echo "$scheme://deb.debian.org"
-}
-archive_of() { echo "${1}${snapshot:+/archive/debian/$snapshot}/debian"; }
-
-# The second kernel is chosen by package name. Its version, path and digest
-# come from the signed Trixie index and are kept in inputs/g2.txt for the
-# install and evidence steps.
-second_kernel() {
-    local version path digest
-    read -r version path digest < <(xzcat -- trixie-main-amd64.xz | awk -v pkg="$k2" '
-        $0 == "Package: " pkg {wanted=1}
-        wanted && /^Version: / {version=$2} wanted && /^Filename: / {path=$2} wanted && /^SHA256: / {sha=$2}
-        /^$/ { if (wanted && version && path && sha) {print version, path, sha; exit} wanted=0; version=path=sha="" }') || true
-    [[ $version && $path == pool/*/*.deb && $digest =~ ^[0-9a-f]{64}$ ]]
-    curl --fail --location --retry 2 --output "${path##*/}" "$base/$path"
-    printf '%s  %s\n' "$digest" "${path##*/}" | sha256sum --check
-    printf '%s\n' "$k2 $version $path $digest" > g2.txt
-}
-
-inputs() {
-    local node_archive=node-v$node-linux-x64.tar.xz mise_archive=mise-v$mise-linux-x64.tar.gz digest
-    local base
-    base=$(archive_of "$(mirror_of "$proxy")")
-    cd -- "$w/inputs"
-    curl --fail --location --retry 2 --output "$node_archive" "https://nodejs.org/dist/v$node/$node_archive"
-    curl --fail --location --retry 2 --output "$mise_archive" "https://github.com/jdx/mise/releases/download/v$mise/$mise_archive"
-    printf '%s  %s\n' "$node_sha256" "$node_archive" "$mise_sha256" "$mise_archive" | sha256sum --check
-    for suite in forky trixie; do
-        curl --fail --location --retry 2 --output "$suite.InRelease" "$base/dists/$suite/InRelease"
-        gpgv --keyring /usr/share/keyrings/debian-archive-keyring.gpg "$suite.InRelease"
-    done
-    curl --fail --location --retry 2 --output trixie-main-amd64.xz "$base/dists/trixie/main/binary-amd64/Packages.xz"
-    digest=$(awk '/^SHA256:/{in_hash=1; next} /^[^ ]/{in_hash=0} in_hash&&$3=="main/binary-amd64/Packages.xz" {print $1}' trixie.InRelease)
-    printf '%s  trixie-main-amd64.xz\n' "$digest" | sha256sum --check
-    second_kernel
-    tar --extract --xz --file "$node_archive" --strip-components=1 --directory "$w/host-node"
-}
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 
 case "$step" in
     prepare)
@@ -74,18 +28,38 @@ case "$step" in
     # prepare may run again in one run directory: a failed first run is
     # resumed by running it again, and nothing below may exist only once.
     mkdir -p -- "$w/inputs" "$w/logs" "$w/tmp" "$w/ansible-home" "$w/host-node" "$w/build-workspace"
+    # Every input is pinned in seed-clean.pins or derived now: a pin that is
+    # present is used, one that is absent is derived. The resolver verifies
+    # each archive and records every value, with where it came from and its
+    # digest, in inputs/resolved.json. Every later step reads that record and
+    # not the pins file. A record that exists is the run's: its archives are
+    # checked again and nothing is derived a second time, so a later day does
+    # not move a run that was prepared already.
+    (python3 "$here/seed-clean-resolve.py" "$w" "$here/seed-clean.pins" "$clean/$profile") > "$w/logs/inputs.log" 2>&1
+    . "$w/inputs/resolved.txt"
     printf '%s\n' "$render_commit" > "$w/inputs/source-commits"
-    # The profile's APT_PROXY, as the playbook's `{% if APT_PROXY %}` sees it:
-    # the inputs come from the mirror the build will fetch from.
-    proxy=$(sed -nE "s/^APT_PROXY:[[:space:]]*['\"]?([^'\"[:space:]#]*)['\"]?([[:space:]]*(#.*)?)?$/\1/p" "$clean/$profile")
-    (inputs) > "$w/logs/inputs.log" 2>&1
-    # The Node pin and the locked root password reach the render as extra
+    # The host-side Node is the toolkit's own archive. A second prepare with
+    # the same record finds it extracted; another version replaces it whole,
+    # so that no file of one version stays beside another's.
+    if [[ $(cat -- "$w/inputs/host-node.version" 2>/dev/null) != "$node" ]]; then
+        rm -rf -- "$w/host-node" "$w/host-node.new"
+        mkdir -- "$w/host-node.new"
+        tar --extract --xz --file "$w/inputs/node-v$node-linux-x64.tar.xz" --strip-components=1 --directory "$w/host-node.new"
+        printf '%s\n' "$node" > "$w/inputs/host-node.version"
+        mv -- "$w/host-node.new" "$w/host-node"
+    fi
+    # The resolved Node and the locked root password reach the render as extra
     # variables, so the private profile carries no version.
     (cd -- "$clean"; ANSIBLE_HOME=$w/ansible-home TMPDIR=$w/tmp ansible-playbook -i localhost, -c local mkosi.src.pb \
         -e "@$profile" -e MKOSI_TOOLKIT_NODE="$node" -e password='hashed:!') > "$w/logs/render.log" 2>&1
     test "$(grep '^Release=' "$cfg/mkosi.conf")" = Release=forky
     test "$(grep '^RootPassword=' "$cfg/mkosi.images/desktop-tree/mkosi.conf")" = 'RootPassword=hashed:!'
     grep -qF -- "node_version=\"$node\"" "$cfg/mkosi.toolkit/mkosi.postinst"
+    # The render writes a proxy line exactly when the resolver saw one in the
+    # profile; the inputs came from the mirror that proxy selects.
+    rendered=$(sed -n 's/^ProxyUrl=//p' "$cfg/mkosi.conf")
+    [[ $rendered == "$apt_proxy" ]] || {
+        echo "seed-clean: the profile's APT_PROXY '$apt_proxy' and the rendered ProxyUrl '$rendered' differ" >&2; exit 2; }
     # The native tree variant makes UKIs by default. Select mkosi's native
     # split boot lane instead, with no host-module based filtering. A second
     # prepare re-renders the file without the block and appends it once more;
@@ -128,13 +102,20 @@ case "$step" in
             ;;
         *) exit 2 ;;
     esac
+    . "$w/inputs/resolved.txt"
     export PATH="$w/host-node/bin:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$w/tmp" LC_ALL=C
     export REPART_DIR="$w/host-repart" MKOSI_DATE=$date
     # A cacher caches only plain-http client URLs, and this host runs one: the
-    # mirror follows the proxy, read here from the rendered configuration.
-    # mkosi 27.1 takes a suite and its -updates from the mirror, and always
-    # takes -debug and -security from http://deb.debian.org itself.
-    options=(--mirror="$(mirror_of "$(sed -n 's/^ProxyUrl=//p' "$cfg/mkosi.conf")")")
+    # mirror follows the proxy, read here from the rendered configuration. The
+    # run's inputs were resolved for that same mirror, or they are not this
+    # build's. mkosi 27.1 takes a suite and its -updates from the mirror, and
+    # always takes -debug and -security from http://deb.debian.org itself.
+    expected=https://deb.debian.org
+    [[ -z $snapshot ]] || expected=https://snapshot.debian.org
+    grep -q '^ProxyUrl=' "$cfg/mkosi.conf" && expected=${expected/https://http://}
+    test "$expected" = "$mirror" || {
+        echo "seed-clean: inputs were resolved for $mirror; the rendered configuration builds from $expected" >&2; exit 2; }
+    options=(--mirror="$mirror")
     [[ -z $snapshot ]] || options+=(--snapshot="$snapshot")
     exec unshare --mount --propagation private "$w/src/mkosi-git/bin/image.sh" desktop-tree \
         "${options[@]}" --workspace-directory="$w/build-workspace" \

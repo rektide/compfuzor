@@ -1,14 +1,14 @@
 ---
 type: Guide
 title: Build two clean desktop seed generations
-description: Pinned Debian package and toolkit inputs, local mkosi build from the rolling Debian mirror, Btrfs lineage, and boot-bundle handoff for seedctl rehearsals.
+description: Debian package and toolkit inputs, pinned only where a value is present and otherwise resolved at prepare time; local mkosi build from the rolling Debian mirror, Btrfs lineage, and boot-bundle handoff for seedctl rehearsals.
 resource: /doc/mkosi/seedctl-clean-build.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-27}
 sources:
   - resource: 'opencode://ses_de177ffe2ffefDcX8ZldZI0L2K'
-    title: Third pass on the recipe; the rolling mirror instead of a snapshot archive
+    title: Third pass on the recipe; the rolling mirror instead of a snapshot archive, and pinning made a capability
   - resource: 'opencode://ses_de59c51ebffewWBarcY0JWOYEQ'
     title: Second pass on the recipe; the clean tree as a git archive instead of a worktree, prepare safe to run twice, and a partition seed for each run's golden image
   - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
@@ -44,28 +44,65 @@ incremental transport source, not a standalone second mkosi build.
 | Input | G1 | G2 |
 | --- | --- | --- |
 | OS packages | Debian Forky amd64 from the rolling mirror, `deb.debian.org` | G1 package closure plus one installed Debian Trixie kernel package from the same mirror |
-| Kernel | `7.3.5+deb14-amd64`, `linux-image-7.3.5+deb14-amd64` `7.3.5-1` | `6.12.117+deb13-amd64`, `linux-image-6.12.117+deb13-amd64` `6.12.117-1` |
-| Kernel `.deb` SHA-256 | `7ed17892e6c1abfec65945a6d65db118e594115771e9c78bbdea0f41ba3259d3`, read from the signed Forky index of snapshot `20261126T000000Z`; APT installs G1 | Read at `prepare` from the signed Trixie index and checked against the downloaded file; kept in the run's `inputs/g2.txt` |
-| Source | rendered at `afc7805341ece0acae4449df004cdc5b5c8dc513`, the revision under test | Same base and toolkit |
-| Toolkit | Official mise `2026.11.14`, Node `26.13.1`, archive digests checked prior to extraction | Inherited unchanged |
+| Kernel | whatever the tree built: `7.3.5+deb14-amd64` on 2026-11-26 | the newest `linux-image-*+deb13-amd64` in the signed Trixie index at prepare time: `6.12.117+deb13-amd64` that day |
+| Kernel `.deb` SHA-256 | read from the signed Forky index; APT installs G1 | read at `prepare` from the signed Trixie index and checked against the downloaded file; kept in the run's `inputs/g2.txt` |
+| Source | rendered at the `render_commit` of `files/mkosi/seed-clean.pins`, the revision under test | Same base and toolkit |
+| Toolkit | the newest GitHub release of mise and the newest release Node marks LTS, each archive checked against its digest before extraction | Inherited unchanged |
 
-The pins were refreshed on 2026-11-26 from the 2026-11-22 run, which used
-snapshot `20261121T000000Z`, kernels `7.3.4+deb14-amd64` and
-`6.12.107+deb13-amd64`, mise `2026.11.12` and Node `24.22.3`. Node moves to
-`26.13.1`, the current LTS line, at the operator's choice. The mise digest is
-the one GitHub records for the release asset. Each Node checksum list carries
-a Node release key's signature, and each tarball matches the pinned digest.
+**Nothing is pinned unless a value is present.** `files/mkosi/seed-clean.pins`
+keeps the shape of the pins: the snapshot, the build date, the render commit,
+Node and mise with their digests, and the second kernel's package name. A
+line that is commented out is not a pin, and that is how the file ships. When
+`prepare` runs, `seed-clean-resolve.py` uses each pin that is present and
+derives each that is absent:
 
-Every pin is in one file, `files/mkosi/seed-clean.pins`: the build date, the
-render commit, the Node and mise versions with their digests, and the second
-kernel's package name. No snapshot is pinned: since 2026-11-27 the recipe builds
-from the rolling mirror, and a `snapshot=` line in that file is the way to hold
-one build to an archive instead. The scripts derive file names and URLs from
-those values. The second kernel's version, path and digest are read at
-`prepare` from the signed Trixie index and kept in the run's `inputs/g2.txt`,
-and G1's kernel is read from the built tree's own boot entry. The render
-commit is the last commit that changes what the playbook renders, so a change
-to the playbook or to `files/` is committed first and the pins file after it.
+- an absent snapshot is the rolling mirror: the build fetches from
+  `http://deb.debian.org` with a proxy and from `https://deb.debian.org`
+  without one
+- an absent build date is the run day
+- an absent second kernel is the newest `linux-image-*+deb13-amd64` in the
+  signed Trixie main index, by Debian version order
+- an absent mise is the newest GitHub release, with the digest GitHub records
+  for that release's asset
+- an absent node is the newest release that `nodejs.org/dist/index.json`
+  marks LTS. Its digest is that release's `SHASUMS256.txt`, which
+  `seed-clean.node-release-keys.asc` must have signed: the Node release keys
+  as GitHub served them for `nodejs/release-keys`, with the commit recorded
+  in the file. A pinned `node_sha256` must equal that signed digest.
+
+The keys are the one trust anchor the recipe carries; refresh them
+deliberately. The resolver writes every value, pinned or derived, to the
+run's `inputs/resolved.json` with where it came from, how it was chosen and
+where its digest came from, and the same values as `KEY=VALUE` lines to
+`inputs/resolved.txt`. Every step after `prepare` reads that record and not
+the pins file. On 2026-11-27 the unpinned resolve took
+`linux-image-6.12.117+deb13-amd64` `6.12.117-1`, mise `2026.11.14` and Node
+`26.13.1` with the digest `5c063e46…`: the three the pins had held.
+
+**`render_commit` stays required.** Where the render comes from is being
+settled with the operator separately, and that mechanism is not changed here:
+the pin is the last commit that changes what the playbook renders, so a
+change to the playbook or to `files/` is committed first and the pins file
+after it.
+
+**When pinning is worth it.** For two things. To reproduce a recorded run:
+copy the values out of its `inputs/resolved.json` into the pins file, and the
+same versions are built again; a rolling mirror may have moved under them,
+and the InRelease hashes in that record's `suites` say whether it has. To
+hold a known-good set while something else moves: a playbook change, a new
+kernel or a toolkit under test, against inputs that do not change with it.
+Outside those two, a pin hides what a run used, and an unpinned run shows it.
+
+A record that exists is the run's. A second `prepare` checks the recorded
+archives again, downloads only what is missing or different, and derives
+nothing a second time, so a later day does not move a run that was prepared
+already. Inputs of another day are a new run directory.
+
+Until 2026-11-27 every input was pinned. The pins were refreshed on
+2026-11-26 from the 2026-11-22 run, which had used snapshot `20261121T000000Z`,
+kernels `7.3.4+deb14-amd64` and `6.12.107+deb13-amd64`, mise `2026.11.12` and
+Node `24.22.3`; Node moved to `26.13.1`, the current LTS line, at the
+operator's choice.
 
 G2's kernel version is intentionally older: generation order is not version
 order. Using a stable archived distribution package gives an independent real
@@ -164,8 +201,8 @@ BINS_RUN_BYPASS: true
 #APT_PROXY: 'http://127.0.0.1:3142/'
 ```
 
-The profile carries no version. The recipe passes the Node pin and the locked
-root password to the render itself, and checks that both arrived.
+The profile carries no version. The recipe passes the resolved Node version and
+the locked root password to the render itself, and checks that both arrived.
 
 Uncomment `APT_PROXY` on a host that runs [apt-cacher-rs](/apt-cacher-rs.src.pb)
 listening on `127.0.0.1:3142`: the build then fetches from

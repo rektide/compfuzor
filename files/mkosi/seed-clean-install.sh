@@ -12,7 +12,8 @@ if [[ $(readlink /proc/self/ns/mnt) == "$(readlink /proc/1/ns/mnt)" ]]; then
     exec unshare --mount --propagation private bash "$0" "$w"
 fi
 export TMPDIR=$w/tmp LC_ALL=C
-. "$repo/files/mkosi/seed-clean.pins"
+# Every input was resolved at prepare time; the run's record says which were pinned.
+. "$w/inputs/resolved.txt"
 node_version=$node
 node=$w/host-node/bin/node
 root=$w/src/mkosi-git/var/output/mkosi-desktop-tree
