@@ -106,7 +106,7 @@ The operator's review called this a huge loss, and it is: the clean seed carries
 
 The README that `mkosi.src.pb` embeds now lists every addition, what drives it, and what the clean seed carries today (`b245d9ba`). What that lane does not do, and any wiring must answer: its unit-file generation is bypassed, so no compfuzor-authored unit lands and vicinae's is installed but not enabled; its user wiring lands in `/root` and only through each `bin/install.sh`; its inputs are online and loosely pinned; and it bakes root's `authorized_keys` while the clean recipe locks root.
 
-Three decisions gate the wiring: where the chain belongs — build time, first boot, or the operator-run lane wrapped between the tree and the `g1-ro` snapshot, which is the only mechanism that has run for real and whose output freezes into the read-only parent; which account is the desktop user, since the chain wires `/root` and the clean seed locks root; and whether the noctalia shell joins the list.
+Decisions on 2026-11-27: the operator approved wrapping the existing lane as a named step between the tree and the `g1-ro` snapshot, with the installs actually running so units land and are enabled, and the Noctalia shell joins the additions. The desktop-user question went to a commissioned design wave ([`skel0.gpt62ast.md`](/design/seedctl/skel0.gpt62ast.md)): installing into `/etc/skel` versus a first-login script that calls the install scripts in order, and any other options, with what each means for units, accounts, pins, and user state surviving an OS rollback. No regeneration until that design lands.
 
 ## The stick
 
