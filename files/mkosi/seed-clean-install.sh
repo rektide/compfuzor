@@ -92,9 +92,12 @@ make_image() {
     mnt subvolid=5,compress=zstd:3,noatime "${disk}p4" "$top"
     mnt umask=0077 "${disk}p2" "$esp"
     local common=(--disk "$disk" --top "$top" --esp "$esp")
-    seed plan "${common[@]}" --source "$w/sender/g1-ro" --boot "$w/bundle-g1" --entry "$entry1" \
-        --generation "$date" --flavor desktop --tag clean --json > "$out/A.plan.json"
-    seed provision "${common[@]}" --confirm "$(lsblk -dn -o PTUUID "$disk")" --json > "$out/A.provision.json"
+    # The mounted lane takes five handles, not three: the plan and the provision name the same
+    # source and bundle.
+    local args=("${common[@]}" --source "$w/sender/g1-ro" --boot "$w/bundle-g1" --entry "$entry1" \
+        --generation "$date" --flavor desktop --tag clean)
+    seed plan "${args[@]}" --json > "$out/A.plan.json"
+    seed provision "${args[@]}" --confirm "$(lsblk -dn -o PTUUID "$disk")" --json > "$out/A.provision.json"
     seed status "${common[@]}" --json > "$out/A.status.json"
     cp -- "$top/.seedctl/pair/current.json" "$out/A.pair.json"
     btrfs subvolume show "$top/replication/g1-ro" > "$out/A-retained-g1-ro.txt"
