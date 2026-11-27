@@ -8,7 +8,7 @@ generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-27}
 sources:
   - resource: 'opencode://ses_de177ffe2ffefDcX8ZldZI0L2K'
-    title: Third pass on the recipe; the rolling mirror instead of a snapshot archive, pinning made a capability, the golden image an optional step, and the image's apt sources
+    title: Third pass on the recipe; the rolling mirror instead of a snapshot archive, pinning made a capability, the golden image an optional step, the image's apt sources, and the scratch run that verified them
   - resource: 'opencode://ses_de59c51ebffewWBarcY0JWOYEQ'
     title: Second pass on the recipe; the clean tree as a git archive instead of a worktree, prepare safe to run twice, and a partition seed for each run's golden image
   - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
@@ -428,6 +428,50 @@ An earlier run of the same day, `run.kGy7hk`, was built before the build's umask
 was corrected and is kept as the record of thirteen root-only files. Do not ship
 from it. Neither run needed the prefetch lane: one build failed on a single
 connection reset, and its second attempt reused the run's package cache.
+
+### The 2026-11-27 scratch run
+
+A scratch run exercised the four changes end to end and was removed
+afterwards: nothing mounted, no loop device and no worktree were left, and
+the two retained runs were not touched. Its profile set `APT_PROXY` to
+`http://127.0.0.1:3142/`; its tree was the archive of `afc78053`; and every
+input but the render commit resolved unpinned: Node `26.13.1`, the newest LTS
+release, with the digest of its signed list; mise `2026.11.14`, with the
+digest GitHub records; `linux-image-6.12.117+deb13-amd64` `6.12.117-1`, the
+newest in the signed Trixie index; date `20261127`; the rolling mirror over
+http.
+
+| Step | Wall time | Result |
+| --- | --- | --- |
+| `prepare` | 2 min 30 s | inputs resolved and verified, the tree rendered |
+| `prepare` again | 2 min 12 s | the same record, nothing fetched, rendered again |
+| `build` | 9 min 08 s | 2,109 packages in G1's dependency lock |
+| `senders` | 2 min 41 s | `g1-ro`, `g2-ro`, both bundles, both receive receipts |
+| `verify`, no golden image | 6 min 00 s | a throwaway image provisioned and booted under OVMF, then discarded: PASS |
+| evidence | 54 s | `handoff.json` with `A` null and `guestBoot.subject` `throwaway` |
+| `image` | 1 min 25 s | `A.raw`, disk id `6865dc59…` |
+| `image` again, receipt removed | 4 min 40 s | made again whole, with the same seed and disk id |
+| `verify`, golden image | 4 min 23 s | a cold copy booted: PASS, bound to that `A.raw` |
+| evidence | 2 min 03 s | `handoff.json` with `A` and the boot |
+
+The file-metadata gate compared 170,614 files for G1 and 4,254 for G2 and
+found none owner-only and none with a lost privilege bit. Complete, `senders`
+and `image` run again in no time and say so. The built tree's `/etc/apt`
+carried mkosi's four stanzas on `http://deb.debian.org`, the recipe's
+`20apt-cacher-rs` at mode `0644` with nothing active in it, and no other
+mention of a proxy.
+
+The cacher: in the build window its journal has 6,419 lines, all for
+`deb.debian.org`. It downloaded 2,138 files from the mirror and served them
+(2,135 finished, 1,707 MB, in 2 min 20 s) and served 4 from cache. That was
+its first pass at the rolling mirror's current pool, so this run does not
+show the payoff across builds. It does show a second ask being served from
+cache: `prepare` asked for four Debian files some minutes after a trial of the
+resolver had, and all four came from the cache.
+
+The run found two defects, each fixed in its own commit: the build's mirror
+check misread a bash substitution (`9e1b4506`), and the mounted provision
+after the split was given three handles where it takes five (`4b07922f`).
 
 ### Updating B after A installs it
 
