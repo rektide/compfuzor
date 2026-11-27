@@ -99,8 +99,12 @@ ImportCredential={stem}
 ExecStart=/bin/bash ${{CREDENTIALS_DIRECTORY}}/{stem} {' '.join([run, label, *guest_args])}
 '''
     timer = f'[Unit]\nConditionPathExists=!/etc/initrd-release\n[Timer]\nOnActiveSec=1s\nUnit={stem}.service\n'
+    # Hardware virtualization when the host has it; this host's firmware locks
+    # SVM off (dmesg: "kvm_amd: SVM not supported" though cpuid shows svm), so
+    # the fallback is TCG, where a full desktop boot takes minutes.
+    accel = ['-accel', 'kvm'] if os.access('/dev/kvm', os.R_OK | os.W_OK) else ['-accel', 'tcg,thread=multi']
     command = ['qemu-system-x86_64', '-no-user-config', '-nodefaults', '-machine', 'q35',
-               '-accel', 'tcg,thread=multi', '-cpu', 'max', '-smp', '4', '-m', '4G',
+               *accel, '-cpu', 'max', '-smp', '4', '-m', '4G',
                '-nic', 'none', '-display', 'none', '-monitor', 'none', '-no-reboot', '-qmp', 'stdio',
                '-drive', 'if=pflash,format=raw,readonly=on,file=OVMF_CODE.fd',
                '-drive', f'if=pflash,format=raw,file={vars_name}',

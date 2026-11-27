@@ -232,6 +232,16 @@ failed download or render: it fetches the inputs and renders again, and the
 block it adds to `mkosi.images/desktop-tree/mkosi.conf` is there once
 afterwards.
 
+**Verification levels.** The optional steps are the levels, and each run's
+`handoff.json` says which ran:
+
+- *Iterate* (the default): `prepare`, `build`, `senders`, evidence. About
+  fifteen minutes, nine of them the build; the file-metadata gate runs, the
+  image and the boot do not.
+- *Ship*: add `image` and `verify`. The golden image is made, booted, and
+  hashed, and `handoff.json` carries it.
+- *Record only*: skip evidence as well and keep the logs.
+
 ## Steps
 
 `seed-clean-install.sh` takes a step, and each is safe to run again the way
