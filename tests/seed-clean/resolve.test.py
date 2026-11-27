@@ -212,6 +212,55 @@ def test_second_resolve():
         assert json.loads(record.read_text())["resolvedAt"] == "then"  # the record is not derived again
 
 
+def test_apt_sources():
+    """The installed system carries Debian's own sources with the cacher off, or the gate refuses."""
+    spec = importlib.util.spec_from_file_location("seed_clean_evidence", ROOT / "files/mkosi/seed-clean-evidence.py")
+    evidence = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(evidence)
+    canonical = ("Types: deb deb-src\nURIs: http://deb.debian.org/debian\nSuites: forky forky-updates\n"
+                 "Components: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\n"
+                 "Types: deb\nURIs: http://deb.debian.org/debian-security\nSuites: forky-security\nComponents: main\n")
+    cacher = (ROOT / "files/mkosi/seed-clean.apt-cacher-rs").read_text()
+    with tempfile.TemporaryDirectory() as d:
+        tree = Path(d)
+        apt = tree / "etc/apt"
+        (apt / "sources.list.d").mkdir(parents=True)
+        (apt / "apt.conf.d").mkdir()
+        (apt / "sources.list.d/forky.sources").write_text(canonical)
+        (apt / "apt.conf.d/01autoremove").write_text("APT {\n NeverAutoRemove {};\n}\n")
+        (apt / "trusted.gpg.d").mkdir()
+        (apt / "trusted.gpg.d/x.gpg").write_bytes(b"\xb2\x01\x00")  # a keyring is not read as text
+        (tree / evidence.CACHER).write_text(cacher)
+        found = evidence.apt_sources(tree)
+        assert found["uris"] == ["http://deb.debian.org/debian", "http://deb.debian.org/debian-security"], found
+        assert len(found["sources"]) == 2 and found["cacher"]["active"] is False
+        assert "snapshot" not in cacher and "Proxy" in cacher
+
+        def refuse(change, expected):
+            before = {p.relative_to(tree).as_posix(): p.read_bytes() for p in tree.rglob("*") if p.is_file()}
+            change()
+            try:
+                evidence.apt_sources(tree)
+                raise AssertionError("the gate accepted")
+            except ValueError as error:
+                assert expected in str(error), error
+            for name, content in before.items():
+                (tree / name).write_bytes(content)
+
+        refuse(lambda: (tree / evidence.CACHER).write_text(cacher.replace("#Acquire", "Acquire").replace("HOST", "cache")),
+               "cacherOn")
+        refuse(lambda: (tree / evidence.CACHER).unlink(), "carries no")
+        refuse(lambda: (apt / "apt.conf.d/30proxy").write_text('Acquire::http::Proxy "http://10.1.2.3:3142/";\n'), "30proxy")
+        refuse(lambda: (apt / "sources.list.d/forky.sources").write_text(
+            canonical.replace("http://deb.debian.org/debian\n", "https://snapshot.debian.org/archive/debian/20261126T000000Z\n", 1)),
+            "snapshot.debian.org")
+        refuse(lambda: (apt / "sources.list.d/forky.sources").write_text(
+            canonical.replace("http://deb.debian.org/debian-security", "http://cache.lan:3142/debian-security")),
+            "cache.lan")
+        # the shipped cacher file is comments alone: nothing in it acts before someone flips it
+        assert all(line.startswith("#") for line in cacher.splitlines() if line.strip())
+
+
 if __name__ == "__main__":
     failed = 0
     for name, test in sorted((n, t) for n, t in globals().items() if n.startswith("test_")):

@@ -48,6 +48,47 @@ def locate_package_indices(directory, bases):
                     row[m[1]] = m[2]
 
 
+CANONICAL = {"http://deb.debian.org/debian", "http://deb.debian.org/debian-debug",
+             "http://deb.debian.org/debian-security"}
+CACHER = "etc/apt/apt.conf.d/20apt-cacher-rs"
+NOT_DEBIAN = re.compile(r"Proxy|snapshot\.debian\.org|:3142")
+
+
+def apt_sources(tree):
+    """What the built system's apt would use, and whether that is Debian's own mirror alone.
+
+    mkosi writes /etc/apt/sources.list.d/<release>.sources itself: the real mirror, whatever
+    mirror, snapshot or proxy the build used. Refuse a source that is not Debian's, an active
+    line under /etc/apt that names a proxy, or a cacher entry that is not switched off.
+    """
+    apt, stanzas, active = tree / "etc/apt", [], []
+    for path in sorted(apt.rglob("*")):
+        if path.is_symlink() or not path.is_file() or path.suffix in (".gpg", ".pgp"):
+            continue
+        relative = path.relative_to(tree).as_posix()
+        text = path.read_text(errors="replace")
+        if path.suffix == ".sources":
+            for stanza in text.split("\n\n"):
+                fields = {m[1]: m[2].split() for m in re.finditer(r"^(URIs|Suites|Types): (.+)$", stanza, re.M)}
+                if fields:
+                    stanzas.append({"file": relative, **fields})
+        for line in text.splitlines():
+            line = line.strip()
+            if line and line[0] not in "#/*" and NOT_DEBIAN.search(line):
+                active.append(f"{relative}: {line}")
+    uris = sorted({uri for stanza in stanzas for uri in stanza.get("URIs", [])})
+    foreign = sorted(set(uris) - CANONICAL)
+    cacher = tree / CACHER
+    if not cacher.is_file():
+        raise ValueError(f"The tree carries no {CACHER}")
+    switched_on = [line for line in cacher.read_text().splitlines()
+                   if line.strip() and line.strip()[0] not in "#/*"]
+    if not stanzas or foreign or active or switched_on:
+        raise ValueError(f"/etc/apt is not Debian's own sources with the cacher off: "
+                         f"{json.dumps({'sources': stanzas, 'foreign': foreign, 'active': active, 'cacherOn': switched_on})}")
+    return {"sources": stanzas, "uris": uris, "cacher": {"path": CACHER, "active": False, "mode": oct(cacher.stat().st_mode & 0o777)}}
+
+
 def read_snapshot(path):
     return {key.strip(): value.strip()
             for key, value in re.findall(r"^[ \t]*([^\n:]+):[ \t]*([^\n]+)$", path.read_text(), re.M)}
@@ -203,6 +244,9 @@ def main(work):
     }
     if any(m[key] for m in file_metadata.values() for key in ("ownerOnly", "lostPrivilege")):
         raise ValueError(f"files less accessible than their archives: {json.dumps(file_metadata)}")
+    # The installed system carries Debian's own sources and a switched-off cacher, or nothing ships.
+    sources = apt_sources(work / "sender/g1-ro")
+
     # The golden image is optional. With its receipt the section carries the image; without it
     # the section is null and everything else stands.
     image, made = work / "A.raw", (evidence / "image.json").is_file()
@@ -240,7 +284,7 @@ def main(work):
                      "A": golden,
                      "qualificationReceive": {"rawPath": str(work / "receive.raw"), "full": full, "incremental": incremental},
                      "fileMetadata": file_metadata,
-                     "inputs": inputs, "archives": bases,
+                     "inputs": inputs, "archives": bases, "aptSources": sources,
                      "guestBootsQualified": qualified, "guestBoot": boot, "bitReproducibilityTested": False})
     temporary.replace(handoff)
 

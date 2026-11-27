@@ -1,0 +1,6 @@
+# apt-cacher-rs, off. This system's package sources are Debian's own, in
+# /etc/apt/sources.list.d, and need no proxy. Where this machine runs within
+# reach of an apt-cacher-rs, set its host below and remove the comment mark:
+# apt then asks the cacher for those same Debian addresses over plain http and
+# the cacher keeps the packages. Until then apt goes to Debian directly.
+#Acquire::http::Proxy "http://HOST:3142/";

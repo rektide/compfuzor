@@ -68,6 +68,14 @@ case "$step" in
     block=$(printf 'UnifiedKernelImages=no\nKernelModulesInitrdIncludeHost=no\n[Build]\nEnvironment=MKOSI_TOOLKIT_MISE_VERSION=%s\nEnvironment=MKOSI_TOOLKIT_MISE_SHA256=%s\nEnvironment=MKOSI_TOOLKIT_NODE_SHA256=%s' \
         "$mise" "$mise_sha256" "$node_sha256")
     [[ $(tail -n 7 -- "$conf") == "$block" ]] || printf '%s\n' "$block" >> "$conf"
+    # The image's package sources are mkosi's to write: Debian's own
+    # http://deb.debian.org, whatever mirror, snapshot or proxy the build used.
+    # The evidence step refuses a tree whose /etc/apt says otherwise. One file
+    # there is the recipe's, through the subimage's mkosi.extra tree: the
+    # cacher, switched off.
+    cacher=$cfg/mkosi.images/desktop-tree/mkosi.extra/etc/apt/apt.conf.d/20apt-cacher-rs
+    mkdir -p -- "${cacher%/*}"
+    install -m 0644 -- "$here/seed-clean.apt-cacher-rs" "$cacher"
     # apt's default is three retries; one archive reset four times inside
     # seven seconds and cost a whole transaction. mkosi's sandbox reads only
     # the apt.conf it writes plus an empty apt.conf.d, so the setting rides a

@@ -1,14 +1,14 @@
 ---
 type: Guide
 title: Build two clean desktop seed generations
-description: Debian package and toolkit inputs, pinned only where a value is present and otherwise resolved at prepare time; local mkosi build from the rolling Debian mirror, Btrfs lineage, an optional golden image with its own boot gate, and boot-bundle handoff for seedctl rehearsals.
+description: Debian package and toolkit inputs, pinned only where a value is present and otherwise resolved at prepare time; local mkosi build from the rolling Debian mirror, Btrfs lineage, an optional golden image with its own boot gate, Debian's own apt sources with a switched-off cacher, and boot-bundle handoff for seedctl rehearsals.
 resource: /doc/mkosi/seedctl-clean-build.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-27}
 sources:
   - resource: 'opencode://ses_de177ffe2ffefDcX8ZldZI0L2K'
-    title: Third pass on the recipe; the rolling mirror instead of a snapshot archive, pinning made a capability, and the golden image an optional step
+    title: Third pass on the recipe; the rolling mirror instead of a snapshot archive, pinning made a capability, the golden image an optional step, and the image's apt sources
   - resource: 'opencode://ses_de59c51ebffewWBarcY0JWOYEQ'
     title: Second pass on the recipe; the clean tree as a git archive instead of a worktree, prepare safe to run twice, and a partition seed for each run's golden image
   - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
@@ -267,6 +267,36 @@ the golden image because a run without an image would then have no way to
 learn that it boots. The harness refuses root, so `verify` hands it a cold
 reflink copy owned by the invoking account and keeps the logs; the copies are
 removed after a pass and left after a refusal.
+
+### The image's apt sources
+
+The installed system's `/etc/apt` is mkosi's work, not the recipe's. With apt
+in the tree, mkosi 27.1 writes `/etc/apt/sources.list.d/forky.sources` itself,
+and always with Debian's own mirror: `http://deb.debian.org/debian` for
+`forky` and `forky-updates`, `http://deb.debian.org/debian-security` and
+`http://deb.debian.org/debian-debug`, whatever mirror, snapshot or proxy the
+build used. The tree of 2026-11-26 was built from a snapshot and carries only
+that mirror; the tree of 2026-11-11 was built through the cacher and carries
+no proxy. Plain http is Debian's default as well, and the scheme a cacher can
+serve.
+
+The recipe adds one file beside them, through the one seam it owns in the
+image, the desktop-tree subimage's `mkosi.extra` tree that `prepare` already
+writes to: `/etc/apt/apt.conf.d/20apt-cacher-rs`, a copy of
+`files/mkosi/seed-clean.apt-cacher-rs`. It is the cacher's own way of being
+used, `Acquire::http::Proxy "http://HOST:3142/"`, commented out, with a note
+saying what to flip on where apt-cacher-rs serves. The sources stay as they
+are then: the cacher is asked for the same Debian addresses. It is an apt.conf
+entry and not a second sources list because apt-cacher-rs is a proxy and
+documents no other way to be addressed, and a sources list naming it would
+repeat the canonical one and drift from it. The file sorts before `30proxy`,
+the name the fleet's client lane installs, so a pushed snippet wins if the
+two are ever both on.
+
+The evidence step checks the built tree before it writes `handoff.json` and
+refuses otherwise: every source URI is Debian's own, no active line under
+`/etc/apt` names a proxy, a snapshot or the cacher's port, and the cacher file
+is comments alone. `handoff.json` carries the finding as `aptSources`.
 
 `image` partitions with a seed that is new for each run.
 Without one, `systemd-repart` takes the build host's machine ID as the seed
