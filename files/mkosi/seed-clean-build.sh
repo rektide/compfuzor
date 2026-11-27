@@ -120,7 +120,7 @@ case "$step" in
     # always takes -debug and -security from http://deb.debian.org itself.
     expected=https://deb.debian.org
     [[ -z $snapshot ]] || expected=https://snapshot.debian.org
-    grep -q '^ProxyUrl=' "$cfg/mkosi.conf" && expected=${expected/https://http://}
+    grep -q '^ProxyUrl=' "$cfg/mkosi.conf" && expected=${expected/https:/http:}
     test "$expected" = "$mirror" || {
         echo "seed-clean: inputs were resolved for $mirror; the rendered configuration builds from $expected" >&2; exit 2; }
     options=(--mirror="$mirror")
