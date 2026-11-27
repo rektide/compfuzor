@@ -291,7 +291,7 @@ async function main(args: string[]): Promise<void> {
     const d = await (await import('./discover.ts')).discover()
     return console.log(values.json ? JSON.stringify(d, null, 2) : [
       `Running root: ${d.live.mount.root} (${d.live.mount.fs}, disk ${d.live.backing ?? 'unknown'}); next: ${d.live.defaultRoot ?? 'unknown'}; booted entry: ${d.live.entry ?? 'unknown'}`,
-      ...d.disks.map(b => `${b.device}  ${b.bytes} B  ${b.table ?? 'no table'}${b.gpt ? ` ${b.gpt}` : ''}${b.instance ? `  LUN ${b.instance}` : ''}  ${b.isLive ? 'LIVE ' : ''}${b.uses.join(', ')}`),
+      ...d.disks.map(b => `${b.device}  ${b.bytes} B  ${b.table ?? 'no table'}${b.ptuuid ? ` ${b.ptuuid}` : ''}${b.instance ? `  LUN ${b.instance}` : ''}  ${b.isLive ? 'LIVE ' : ''}${b.uses.join(', ')}`),
       ...d.notes, 'Inventory only; select a whole disk explicitly. No mounts acquired.',
     ].join('\n'))
   }

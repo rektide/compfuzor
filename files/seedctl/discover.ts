@@ -13,7 +13,7 @@ import { blsState, listVolumes, storedEvidence, verifyV1 } from './target-status
 import { diskEpoch, inspectCurrent, inspectPair, pairJournal } from './pair.ts'
 
 type Inventory = { live: { mount: Mount; backing: string | null; rootId: number | null; defaultRoot: string | null; entry: string | null };
-  disks: { device: string; deviceNumber: string; type: string; bytes: number; table: string | null; gpt: string | null;
+  disks: { device: string; deviceNumber: string; type: string; bytes: number; table: string | null; ptuuid: string | null;
     serial: string | null; wwn: string | null; model: string | null; instance: string | null; uses: string[]; partitions: unknown[]; isLive: boolean }[]; notes: string[] }
 export async function discover(): Promise<Inventory> {
   const [rows, table] = await Promise.all([census(), mounts()]), live = mountAt(table, '/'), notes: string[] = []
@@ -28,7 +28,7 @@ export async function discover(): Promise<Inventory> {
   const next = live.fs === 'btrfs' ? await attempts('Btrfs next default', () => command('btrfs', ['subvolume', 'get-default', '/'])) : null
   return { live: { mount: live, backing, rootId, defaultRoot: next, entry }, notes, disks: rows.filter(isWhole).map(b => {
     const parts = rows.filter(p => p.pkname === b.name)
-    return { device: b.name, deviceNumber: b['maj:min'], type: b.type, bytes: b.size, table: b.pttype, gpt: b.ptuuid,
+    return { device: b.name, deviceNumber: b['maj:min'], type: b.type, bytes: b.size, table: b.pttype, ptuuid: b.ptuuid,
       serial: b.serial, wwn: b.wwn, model: b.model, instance: lunInstance(b), uses: [b, ...parts].flatMap(p => (p.mountpoints ?? []).filter(Boolean) as string[]), isLive: b.name === backing,
       partitions: parts.map(p => ({ device: p.name, type: p.parttype, partuuid: p.partuuid, fs: p.fstype, uuid: p.uuid, bytes: p.size })) }
   }) }
