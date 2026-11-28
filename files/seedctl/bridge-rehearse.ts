@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { arches, types } from './devices.ts'
 import { stagingNames, type BootFile } from './boot.ts'
 import { openBridgeSource, type BridgeSource } from './bridge-source.ts'
-import { bridgeReceipt, bridgeVerdict, pinText, readyDigest, storedUpdateReady, verifyBridgeVerdict, type BridgeVerdict, type PairVolume, type UpdateReady } from './pair.ts'
+import { bridgeReceipt, bridgeVerdict, pinText, readyDigest, updateReady, verifyBridgeVerdict, type BridgeVerdict, type PairVolume, type UpdateReady } from './pair.ts'
 import { sha256, uuid } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
 
@@ -244,8 +244,7 @@ export async function rehearseBridge(o: Options): Promise<{ run: string; receipt
           ids.some((k, i) => lines[5 + i * 2]?.toLowerCase() !== (k === 'root' ? arches.amd64.root : types[k]))) throw new Error('source GPT differs from confirmed amd64 seed layout')
       if (lines[16] !== 'false') throw new Error('source pair has a pending switch')
       let ready
-      try { ready = storedUpdateReady(JSON.parse(lines.slice(17).join('\n'))) } catch { throw new Error('source has no valid ready record for candidate') }
-      if (ready.version !== 2) throw new Error('legacy ready candidate; prepare and rehearse a new candidate')
+      try { ready = updateReady(JSON.parse(lines.slice(17).join('\n'))) } catch { throw new Error('source has no valid ready record for candidate') }
       const b = ready.binding, rootDefault = Number(lines[15])
       if (b.arch !== 'amd64' || b.target.diskUuid !== confirm || b.candidate !== candidate ||
           ids.some((k, i) => b.target[k].partuuid !== lines[6 + i * 2]?.toLowerCase()) || rootDefault !== b.old.slot.id || rootDefault === b.next.slot.id ||
@@ -280,7 +279,7 @@ export async function rehearseBridge(o: Options): Promise<{ run: string; receipt
     const expected = [confirm, ...epochChecks.map(c => c.expected), before.espDigest, ...[...closure.esp, ...closure.deps].map(c => c.expected)]
     if (cold.length !== closure.volumes.length + 2 || !sameData(cold[0].toLowerCase().split('\n'), expected)) throw new Error('cold clone disk or reviewed boot closure differs from ready evidence')
     for (const [i, v] of closure.volumes.entries()) checkColdVolume(cold[i + 1], v.path, v.volume, v.generation)
-    if (!sameData(storedUpdateReady(JSON.parse(cold.at(-1)!)), before.ready)) throw new Error('cold clone ready record differs from original')
+    if (!sameData(updateReady(JSON.parse(cold.at(-1)!)), before.ready)) throw new Error('cold clone ready record differs from original')
     const changed = (await fish('--rw', clone, [
       'mount-vfs subvolid=5,noatime btrfs /dev/sda4 /', 'btrfs-subvolume-get-default /',
       `btrfs-subvolume-set-default ${rootId} /`, 'btrfs-subvolume-get-default /', 'umount-all', 'sync', 'checksum-device sha256 /dev/sda2',
@@ -298,7 +297,7 @@ export async function rehearseBridge(o: Options): Promise<{ run: string; receipt
     await discard(socketDir)
     signal.throwIfAborted()
     const receipt = join(out, 'bridge.json'), selectors = join(out, 'selectors.json')
-    const proof = bridgeReceipt({ version: 2, kind: 'seed-bridge-rehearsal', binding: before.ready.binding,
+    const proof = bridgeReceipt({ version: 1, kind: 'seed-bridge-rehearsal', binding: before.ready.binding,
       cold: { run, slotGeneration: before.ready.slotGeneration, readySha256: readyDigest(before.ready) }, guest })
     await writeFile(selectors, JSON.stringify({ run, confirm, candidate, original: { before: original, after: after.selectors, unchanged: true },
       cloneBeforeBoot: { ...original, rootDefault: rootId, espUnchanged: true }, qemu: { guestPoweroff: true, network: 'none' },

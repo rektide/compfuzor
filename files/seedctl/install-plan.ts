@@ -22,7 +22,7 @@ export type InstallIntent = Intent & { kind: 'first-install'; method: 'mounted' 
   config: { profile: typeof profile; fstab: string; units: PolicyUnit[]; identity: 'systemd first boot'; mask: string };
   selectors: { from: { defaultRootId: 5; pin: null }; to: { slot: string; pin: string } };
 }
-const decode: Schema<InstallIntent> = record({ version: literal(1), kind: literal('first-install'), policyRevision: literal(3),
+const decode: Schema<InstallIntent> = record({ version: literal(1), kind: literal('first-install'), policyRevision: literal(1),
   method: literal('mounted', 'live'), target: diskIdentity, arch: literal('amd64', 'arm64'),
   source: record({ disk: diskIdentity, fs: uuid, name: segment, id: integer(256), uuid, parentUuid: nullable(uuid),
     receivedUuid: nullable(uuid), sendUuid: uuid, readOnly: literal(true), generation: u64, creationTransid: u64,
@@ -58,7 +58,7 @@ export async function installIntent(opts: InstallOptions, checked: CheckedInstal
         d.partuuid === part.partuuid && d.uuid === part.uuid && d.bytes === part.bytes)) ||
       sourceDisk.diskseq !== s.fs.diskSeq || sameAttachment(sourceDisk, target)) throw new Error('disk or filesystem binding changed, or source is on the destination')
   await idleDisk(target, [p.target.rootMount, p.target.espMount], true)
-  const intent = decodeInstall({ version: 1, kind: 'first-install', policyRevision: 3,
+  const intent = decodeInstall({ version: 1, kind: 'first-install', policyRevision: 1,
     method: live ? 'live' : 'mounted', target: target.identity, arch: p.arch,
     source: { disk: sourceDisk.identity, fs: s.fs.uuid, name: s.name, id: s.id, uuid: s.uuid, parentUuid: s.parentUuid,
       receivedUuid: s.receivedUuid, sendUuid: s.sendUuid, readOnly: s.readOnly, generation: s.generation, creationTransid: s.creationTransid,

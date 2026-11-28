@@ -62,7 +62,7 @@ const updateHelp = `Usage (outputs JSON):
   seedctl update rehearse (--image COLD.raw | --disk OFFLINE-RO-DEVICE) --confirm GPT-DISK-UUID --candidate ID
                           --work-dir PRIVATE [--scratch-format qcow2|raw] [--timeout SECONDS]
   seedctl update bridge-probe --top RO-TOP --esp RO-ESP --candidate ID --run NAME
-  seedctl update select   HANDLES --candidate ID --proof BRIDGE.json --policy ovmf-rehearsed-v2
+  seedctl update select   HANDLES --candidate ID --proof BRIDGE.json --policy ovmf-rehearsed
   seedctl update rollback HANDLES
 
 HANDLES: --disk DEVICE --top RW-ID5 --esp RW-ESP --confirm GPT-DISK-UUID

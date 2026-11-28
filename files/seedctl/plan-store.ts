@@ -16,7 +16,7 @@ export function canonicalData(value: unknown): string {
 }
 export const sameData = (a: unknown, b: unknown): boolean => canonicalData(a) === canonicalData(b)
 export type PlanKind = 'first-install' | 'layout'
-export type Intent = { version: 1; kind: PlanKind; policyRevision: 1 | 3 }
+export type Intent = { version: 1; kind: PlanKind; policyRevision: 1 }
 const prefixes = { 'first-install': 'install-v1', layout: 'layout-v1' } as const
 export const planId = (v: Intent): string => `${prefixes[v.kind]}-${hash(canonicalData(v))}`
 export function idKind(id: string): PlanKind {

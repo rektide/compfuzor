@@ -8,7 +8,7 @@ import { checkArtifact, exists, inspectBundle, inspectGeneration, inspectPrepare
 import { command, type Mount } from './devices.ts'
 import { observeDisk, seedParts } from './disk.ts'
 import { bridgeBinding, bridgePolicy, bridgeReceipt, bridgeVerdict, currentEndpoint, diskEpoch, firstEndpoint, inspectBridgeClosure, inspectCurrent, inspectEndpoint, inspectSwitch,
-  pairJournal, pairVolume, previousEndpoint, readyDigest, selectedEndpoint, stableVolume, statePath, storedUpdateReady, targetEpoch, updateReady, verifyBridgeVerdict,
+  pairJournal, pairVolume, previousEndpoint, readyDigest, selectedEndpoint, stableVolume, statePath, targetEpoch, updateReady, verifyBridgeVerdict,
   withPairTarget, writePair, type BridgeReceipt, type BridgeVerdict, type Endpoint, type EndpointReadback, type Epoch, type Handles, type PairJournal, type PairReadback,
   type PairVolume, type Session, type SwitchReadback, type SwitchResult, type UpdateReady } from './pair.ts'
 import { uuid } from './plan-schema.ts'
@@ -110,7 +110,7 @@ export async function prepareUpdate(o: Mutation & { name: string }): Promise<Upd
     await inspectBridgeClosure(top.path, esp, binding)
     await verifySameMachine(oldRoot, installed.path)
     await flush(top.path)
-    const ready = updateReady({ version: 2, kind: 'seed-update-ready', binding, slotGeneration: (await seedVolume(top.path, installed.path)).generation })
+    const ready = updateReady({ version: 1, kind: 'seed-update-ready', binding, slotGeneration: (await seedVolume(top.path, installed.path)).generation })
     await s.rebind()
     await writeRecord(join(dir, 'ready.json'), ready)
     await flush(top.path)
@@ -118,9 +118,9 @@ export async function prepareUpdate(o: Mutation & { name: string }): Promise<Upd
   })
 }
 
-export async function readyFor(top: Mount, id: string): Promise<ReturnType<typeof storedUpdateReady>> {
+export async function readyFor(top: Mount, id: string): Promise<UpdateReady> {
   const dir = await statePath(top.path, [...updates, uuid(id)])
-  const ready = await load(top, join(dir, 'ready.json'), storedUpdateReady)
+  const ready = await load(top, join(dir, 'ready.json'), updateReady)
   if (ready.binding.candidate !== id) throw new Error('ready candidate record is bound to a different ID')
   return ready
 }
@@ -136,11 +136,10 @@ export async function selectUpdate(o: Mutation & { candidate: string; proof: str
     const data = Buffer.alloc(128 * 1024 + 1), { bytesRead } = await file.read(data)
     if (bytesRead !== st.size) throw new Error('bridge receipt changed while reading')
     try { proof = bridgeReceipt(JSON.parse(data.subarray(0, bytesRead).toString())) }
-    catch { throw new Error('invalid or unsupported bridge receipt; use a v2 one-command rehearsal') }
+    catch { throw new Error('invalid bridge receipt; use the one-command rehearsal') }
   } finally { await file.close() }
   return withUpdate(o, async s => {
     const ready = await readyFor(s.target.rootMount, o.candidate)
-    if (ready.version !== 2) throw new Error('legacy ready candidate; prepare and rehearse a new candidate')
     if ((await newestGeneration(s.target.rootMount, ready.binding.old.slotPath)).path !== ready.binding.next.parentPath) throw new Error('ready candidate is not the newest received generation')
     return writePair(s, { forward: { ready, proof } })
   })
@@ -156,7 +155,6 @@ export async function probeBridge(o: Omit<Handles, 'disk'> & { candidate: string
   const [top, esp] = await Promise.all([mountedPart(o.top, p.root, 'btrfs'), mountedPart(o.esp, p.esp, 'vfat')])
   if (!top.options.includes('ro') || !esp.options.includes('ro')) throw new Error('bridge probe needs read-only ID-5 and ESP views')
   const ready = await readyFor(top, o.candidate), b = ready.binding
-  if (ready.version !== 2) throw new Error('guest probe needs a v2 prepared candidate')
   await command('systemctl', ['--quiet', 'is-active', 'multi-user.target'])
   const { old, next } = b
   const j = await pairJournal(top)
@@ -168,7 +166,7 @@ export async function probeBridge(o: Omit<Handles, 'disk'> & { candidate: string
     inspectEndpoint(top.path, esp.path, next, p.arch, stagingNames(next.boot.id, b.candidate).entry)])
   await inspectBridgeClosure(top.path, esp.path, b)
   await verifySameMachine(join(top.path, old.slotPath), join(top.path, next.slotPath), true)
-  const guest = bridgeVerdict({ version: 2, kind: 'seed-bridge-guest', run: o.run, readySha256: readyDigest(ready), checkedAt: new Date().toISOString(),
+  const guest = bridgeVerdict({ version: 1, kind: 'seed-bridge-guest', run: o.run, readySha256: readyDigest(ready), checkedAt: new Date().toISOString(),
     observed: { kernel: r.kernel, entry: r.entry, rootId: r.id, slotUuid: slot.slot.uuid, espPartUuid: r.esp, rootFsUuid: r.fs,
       userspace: 'multi-user.target', deviceConfig: 'matched', boot: 'pass' } })
   verifyBridgeVerdict(guest, ready, o.run)
@@ -213,7 +211,7 @@ export async function updateStatus(top: Mount, esp: Mount | null, epoch: Epoch, 
             for (const f of [{ ...next.boot.entry, path: inert }, ...next.boot.artifacts]) await checkArtifact(esp.path, f)
             return 'matched (not selected)'
           })
-          candidates.push({ id, state: ready.version === 2 ? 'ready record; recheck before use' : 'legacy ready; unsupported for new selection', checked })
+          candidates.push({ id, state: 'ready record; recheck before use', checked })
         }
       }
     } else {

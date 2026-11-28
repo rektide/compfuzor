@@ -61,7 +61,7 @@ function stable({ generation: _generation, ...ids }: LocalVolume) { return ids }
 
 /** Summary of the slot policy a configure phase applies, for records that are compared later. */
 const policyRecord = (policy: SlotPolicy) => {
-  return { profile, revision: 3 as const, fstabSha256: sha(policy.fstab), unitsSha256: sha(JSON.stringify(policy.units)), mask: `/${healer}`, identity: 'armed' as const }
+  return { profile, revision: 1 as const, fstabSha256: sha(policy.fstab), unitsSha256: sha(JSON.stringify(policy.units)), mask: `/${healer}`, identity: 'armed' as const }
 }
 
 /** Adjacent path is constructed from the requested slot, never from recorded absolute paths. */

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { decodeInstall } from '../../files/seedctl/install-plan.ts'
 import { decodeLayout } from '../../files/seedctl/layout.ts'
 import { array, bootFile, bootManifest, diskIdentity, integer, literal, nullable, record, relativePath, segment, sha256, text, u64, uuid } from '../../files/seedctl/plan-schema.ts'
-import { bridgeBinding, bridgeReceipt, bridgeVerdict, media, pairIntent, pairVolume, readyDigest, storedUpdateReady, updateReady } from '../../files/seedctl/pair.ts'
+import { bridgeBinding, bridgeReceipt, bridgeVerdict, media, pairIntent, pairVolume, readyDigest, updateReady } from '../../files/seedctl/pair.ts'
 import { planId } from '../../files/seedctl/plan-store.ts'
 import { decodeStop } from '../../files/seedctl/provision.ts'
 import { fstabFor, mountUnits } from '../../files/seedctl/seed-profile.ts'
@@ -100,18 +100,18 @@ const NEXT_SLOT = {
 }
 const OLD = { slotPath: 'image/desktop/amd64/20261122-0900', parentPath: 'image/desktop/amd64/20261122-0900-ro', slot: SLOT, parent: PARENT, boot: BOOT, pinStyle: 'first' }
 const NEXT = { slotPath: 'image/desktop/amd64/20261122-0910', parentPath: 'image/desktop/amd64/20261122-0910-ro', slot: NEXT_SLOT, parent: NEXT_PARENT, boot: BOOT2, pinStyle: 'update' }
-const BINDING = { policy: 'ovmf-rehearsed-v2', profile: 'same-machine-v1', target: EPOCH, arch: 'amd64', candidate: '82d07452-a783-43aa-bb3f-3eb652c6905d', old: OLD, next: NEXT, nextParentGeneration: '76' }
-const READY = { version: 2, kind: 'seed-update-ready', binding: BINDING, slotGeneration: '83' }
+const BINDING = { policy: 'ovmf-rehearsed', profile: 'same-machine-v1', target: EPOCH, arch: 'amd64', candidate: '82d07452-a783-43aa-bb3f-3eb652c6905d', old: OLD, next: NEXT, nextParentGeneration: '76' }
+const READY = { version: 1, kind: 'seed-update-ready', binding: BINDING, slotGeneration: '83' }
 const RECEIPT = {
-  version: 2,
+  version: 1,
   kind: 'seed-bridge-rehearsal',
   binding: BINDING,
-  cold: { run: 'bridge-7f0b55e4-28ac-44e7-a6a9-0e108f50a95d', slotGeneration: '83', readySha256: '0ea58916ffa07c81f6f49364d5771871700f4f5798fe018f4bb3208a372931eb' },
+  cold: { run: 'bridge-7f0b55e4-28ac-44e7-a6a9-0e108f50a95d', slotGeneration: '83', readySha256: '3276763b0bfd1c8aff6de9e17a2239b4f2be5e5e5d18d7a2a2419633b9c7da97' },
   guest: {
-    version: 2,
+    version: 1,
     kind: 'seed-bridge-guest',
     run: 'bridge-7f0b55e4-28ac-44e7-a6a9-0e108f50a95d',
-    readySha256: '0ea58916ffa07c81f6f49364d5771871700f4f5798fe018f4bb3208a372931eb',
+    readySha256: '3276763b0bfd1c8aff6de9e17a2239b4f2be5e5e5d18d7a2a2419633b9c7da97',
     checkedAt: '2026-11-23T04:58:54.043Z',
     observed: {
       kernel: '7.3.4+deb14-amd64',
@@ -164,7 +164,7 @@ const SOURCE_DISK = {
 const INSTALL = {
   version: 1,
   kind: 'first-install',
-  policyRevision: 3,
+  policyRevision: 1,
   method: 'live',
   target: DISK,
   arch: 'amd64',
@@ -230,7 +230,7 @@ const LOOP_DISK = { medium: { kind: 'loop', backingDevice: '0:30', inode: '35520
 const withoutInstance = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x) => k === 'instance' ? undefined : x))
 const PLAN_ID = 'install-v1-aee2d4067c060fbeafe229ab393021a42b62ec523dc75779d5bf082190d2b63d'
 const PLAN_ID_WITH_INSTANCE = 'install-v1-864a481a24397819e8a140054c8f4663dc551318fccd0837d7cdeac88361763f'
-const PLAN_ID_WITH_UNITS = 'install-v1-adbbbad854a6afc6ccaab066d238ee75925fca13af22412f3b265ca647bba946'
+const PLAN_ID_WITH_UNITS = 'install-v1-2d4884ba41299bf5188d5014b0e149675967c0778fcfb0bf76bff2d15bf1b4d8'
 const LAYOUT_ID_WITH_INSTANCE = 'layout-v1-389ac012aef07dc3e282609f2e5d144eec3a0f18efe707b7a9aeb1f03c8065fe'
 const STOP = (phase: 'received' | 'ready', pair: unknown): unknown => ({
   version: 1, phase, planId: PLAN_ID, attempt: 'c511689b-4ce5-4318-ae48-e3fd2368525b', received: PARENT, transport: { protocol: 2, bytes: 7136162879 }, pair,
@@ -403,8 +403,6 @@ test('a node is frozen data, and each combinator carries the node it compiled', 
   }
   // A hand-written decoder carries no node and still runs; a combinator keeps it as an opaque custom node.
   const handwritten: Decode = (v, p) => { if (v === 7) return v; throw new Error(`handwritten refusal at ${p}`) }
-  assert.equal(storedUpdateReady.node, undefined)
-  assert.equal(storedUpdateReady(READY).kind, 'seed-update-ready')
   const wrapped = record({ m: handwritten, n: text(/^n$/) }), kept = ofKind(ofKind(node.record({ m: handwritten }), 'record').fields.m, 'custom')
   assert.deepEqual(kept.schema, {})
   assert.deepEqual(node.skeleton(kept), '<undescribed>')
@@ -422,7 +420,7 @@ test('every reachable record schema decodes a recorded example, round-trips its 
     ['bootFile', bootFile, [BOOT.entry], 'intent', true], ['bootManifest', bootManifest, [BOOT], 'intent', true], ['diskIdentity', diskIdentity, [DISK, LOOP_DISK], 'disk', true],
     ['media', media, [EPOCH], 'intent', true], ['pairVolume', pairVolume, [PARENT, SLOT], 'intent', true], ['pairIntent', pairIntent, [PAIR], 'intent', true],
     ['bridgeBinding', bridgeBinding, [BINDING], 'intent', true], ['bridgeVerdict', bridgeVerdict, [RECEIPT.guest], 'intent', true], ['bridgeReceipt', bridgeReceipt, [RECEIPT], 'intent', true],
-    ['updateReady', updateReady, [READY], 'intent', true], ['storedUpdateReady', storedUpdateReady, [READY], 'intent', true],
+    ['updateReady', updateReady, [READY], 'intent', true],
     ['decodeStop', decodeStop, [STOP('received', null), STOP('ready', PAIR)], 'intent', true], ['decodeInstall', decodeInstall, [INSTALL], 'intent', false], ['decodeLayout', decodeLayout, [LAYOUT], 'intent', false],
   ]
   let compared = 0
@@ -448,11 +446,13 @@ test('every reachable record schema decodes a recorded example, round-trips its 
   assert.ok(compared > 3000, `${compared} changed documents compared`)
 })
 
-test('the canonical form is pinned, and a plan older than the LUN instance or the mount units is refused', () => {
+test('the canonical form is pinned and only the current plan shape at revision one decodes', () => {
   assert.equal(readyDigest(updateReady(READY)), RECEIPT.cold.readySha256)
   assert.equal(readyDigest(updateReady(reversed(READY) as ReturnType<typeof updateReady>)), RECEIPT.cold.readySha256)
   assert.equal(RECEIPT.guest.readySha256, RECEIPT.cold.readySha256)
   assert.equal(planId(decodeInstall(INSTALL)), PLAN_ID_WITH_UNITS)
+  assert.throws(() => decodeInstall({ ...INSTALL, policyRevision: 2 }), /schema/)
+  assert.throws(() => decodeInstall({ ...INSTALL, policyRevision: 3 }), /schema/)
   assert.equal(PAIR.origin.id, PLAN_ID)
   assert.equal(planId(decodeInstall(reversed(INSTALL) as typeof INSTALL)), PLAN_ID_WITH_UNITS)
   // The journals on disk still name the plan the tool recorded; the plan itself no longer decodes.

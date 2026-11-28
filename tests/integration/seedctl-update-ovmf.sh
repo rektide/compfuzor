@@ -124,7 +124,7 @@ case "$action" in
     [ ! -e "$w/forward-fixture.raw" ]
     cp --reflink=always "$w/target.raw" "$w/forward-fixture.raw"
     target target
-    seed update select "${handles[@]}" --candidate "$(jq -er .binding.candidate "$w/ready-g2.json")" --proof "$w/bridge.json" --policy ovmf-rehearsed-v2 > "$w/forward.json"
+    seed update select "${handles[@]}" --candidate "$(jq -er .binding.candidate "$w/ready-g2.json")" --proof "$w/bridge.json" --policy ovmf-rehearsed > "$w/forward.json"
     seed status "${common[@]}" --json > "$w/forward-status.json"
     ;;
   rollback)
@@ -160,7 +160,7 @@ case "$action" in
     original=$3 direction=$4 point=$5 recovery=$6 pos=$7
     target test
     id=$(jq -er .binding.candidate "$original/ready-g2.json")
-    select=(update select "${handles[@]}" --candidate "$id" --proof "$original/bridge.json" --policy ovmf-rehearsed-v2)
+    select=(update select "${handles[@]}" --candidate "$id" --proof "$original/bridge.json" --policy ovmf-rehearsed)
     rollback=(update rollback "${handles[@]}")
     args=("${select[@]}")
     [ "$direction" != rollback ] || args=("${rollback[@]}")
