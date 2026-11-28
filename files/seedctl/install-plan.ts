@@ -1,6 +1,6 @@
 /** Review and rebind a first-install intent, with no layout dependency. */
 import { basename, join } from 'node:path'
-import { entryId, manifest, type Manifest } from './boot.ts'
+import { manifest, type Manifest } from './boot.ts'
 import type { Snapshot } from './btrfs.ts'
 import { mountAt, mounts, rejectDescendants, type Arch, type Mount } from './devices.ts'
 import { diskForDevice, idleDisk, observeDisk, sameAttachment, type Disk, type DiskIdentity } from './disk.ts'
@@ -40,27 +40,23 @@ const decode: Schema<InstallIntent> = record({ version: literal(1), kind: litera
 })
 export function decodeInstall(value: unknown): InstallIntent {
   const p = decode(value), name = seedSlotName({ ...p, tag: p.tag ?? undefined })
-  entryId(p.boot.id)
   if (!p.target.gpt || p.target.partitions.length !== 4 || p.slot !== schemePath('image', p.flavor, p.arch, name) ||
       p.retained !== `${p.slot}-ro` || basename(p.retained) !== p.source.name || p.live && (p.live.retained !== `${p.live.slot}-ro` || p.live.retained !== p.retained) ||
       p.source.sendUuid !== (p.source.receivedUuid ?? p.source.uuid) ||
-      !(p.source.receivedUuid || p.source.parentUuid) || p.selectors.to.slot !== p.slot || p.selectors.to.pin !== p.boot.id ||
+      !(p.source.receivedUuid || p.source.parentUuid) || p.selectors.to.slot !== p.slot || p.selectors.to.pin !== p.boot.id || p.boot.id !== `debian-${name}.conf` ||
       p.boot.entry.path !== `loader/entries/${p.boot.id}` || (p.method === 'live') !== Boolean(p.live)) throw new Error('inconsistent first-install plan intent')
   return p
 }
 
-type BoundInstall = { intent: InstallIntent; target: Disk; sourceDisk: Disk; bootMount: Mount; sourceMount: Mount; sourceDevice: string; targetMounts: Mount[] }
+type BoundInstall = { intent: InstallIntent; target: Disk; sourceDisk: Disk; sourceMount: Mount; sourceDevice: string; targetMounts: Mount[] }
 export async function installIntent(opts: InstallOptions, checked: CheckedInstall, live: LiveBinding | null = null): Promise<BoundInstall> {
   const { plan: p, bundle, replication } = checked
   const s = replication.source
-  const [target, sourceDisk, table] = await Promise.all([observeDisk(opts.disk), diskForDevice(s.fs.dev), mounts()])
+  const [target, sourceDisk] = await Promise.all([observeDisk(opts.disk), diskForDevice(s.fs.dev)])
   if (target.diskseq !== p.target.diskSeq || target.whole['maj:min'] !== p.target.diskDev || target.identity.gpt !== p.target.diskUuid ||
       [p.target.root, p.target.boot, p.target.bios, p.target.swap].some(part => !target.identity.partitions.some(d =>
         d.partuuid === part.partuuid && d.uuid === part.uuid && d.bytes === part.bytes)) ||
       sourceDisk.diskseq !== s.fs.diskSeq || sameAttachment(sourceDisk, target)) throw new Error('disk or filesystem binding changed, or source is on the destination')
-  const bootMount = mountAt(table, p.stagedBoot.path)
-  if (bootMount.fs === 'autofs') throw new Error('boot bundle is not mounted')
-  rejectDescendants(table, p.stagedBoot.path)
   await idleDisk(target, [p.target.rootMount, p.target.espMount], true)
   const intent = decodeInstall({ version: 1, kind: 'first-install', policyRevision: 3,
     method: live ? 'live' : 'mounted', target: target.identity, arch: p.arch,
@@ -71,7 +67,7 @@ export async function installIntent(opts: InstallOptions, checked: CheckedInstal
     transport: { mode: 'full', protocol: 2, encoding: 'plain', compression: 'zstd:3' },
     config: { profile, fstab: p.config.fstab, units: p.config.units, identity: p.config.identity, mask: p.config.mask.slice(1) },
     selectors: { from: p.selectors.before, to: p.selectors.desired } })
-  return { intent, target, sourceDisk, bootMount, sourceMount: s.mount, sourceDevice: s.fs.dev, targetMounts: [p.target.rootMount, p.target.espMount] }
+  return { intent, target, sourceDisk, sourceMount: s.mount, sourceDevice: s.fs.dev, targetMounts: [p.target.rootMount, p.target.espMount] }
 }
 
 export async function previewInstall(opts: InstallOptions, store?: string, live: LiveBinding | null = null): Promise<{ plan: Plan; saved: SavedPlan<InstallIntent> | null }> {
@@ -83,9 +79,9 @@ export async function previewInstall(opts: InstallOptions, store?: string, live:
   return { plan: checked.plan, saved }
 }
 
-type MountInputs = Pick<InstallOptions, 'disk' | 'top' | 'esp' | 'source' | 'boot' | 'machineSeed'>
+type MountInputs = Pick<InstallOptions, 'disk' | 'top' | 'esp' | 'source' | 'machineSeed'>
 export const installOptions = (p: InstallIntent, mounts: MountInputs): InstallOptions => ({ ...mounts,
-  entry: p.boot.id, arch: p.arch, generation: p.generation, flavor: p.flavor, tag: p.tag ?? undefined })
+  arch: p.arch, generation: p.generation, flavor: p.flavor, tag: p.tag ?? undefined })
 
 export function assertInstall(expected: InstallIntent, actual: InstallIntent): void {
   for (const key of Object.keys(expected) as (keyof InstallIntent)[]) {
@@ -120,10 +116,8 @@ export async function executeInstall(expected: InstallIntent, opts: InstallOptio
     for (const [now, was] of [[disk, pinned.target], [source, pinned.sourceDisk]] as [Disk, Disk][]) {
       if (!sameAttachment(now, was) || !sameData(now.identity, was.identity)) throw new Error('reviewed disk attachment or identity changed during application')
     }
-    for (const [path, was] of [[opts.source, pinned.sourceMount], [opts.boot, pinned.bootMount]] as const) {
-      if (!sameData(mountAt(table, path), was)) throw new Error(`input mount changed during application: ${path}`)
-      rejectDescendants(table, path)
-    }
+    if (!sameData(mountAt(table, opts.source), pinned.sourceMount)) throw new Error(`source mount changed during application: ${opts.source}`)
+    rejectDescendants(table, opts.source)
     await idleDisk(disk, pinned.targetMounts, true)
     checkAccess?.()
   }
@@ -143,6 +137,6 @@ export async function executeInstall(expected: InstallIntent, opts: InstallOptio
 export function formatPreview(v: Awaited<ReturnType<typeof previewInstall>>): string {
   return [formatPlan(v.plan), ...(v.saved ? [
     `Saved plan: ${v.saved.id}\nStore record: ${v.saved.path}`,
-    `Reapply by ID with --confirm ${v.saved.intent.target.gpt}${v.saved.intent.method === 'mounted' ? ' and explicit disk, top, ESP, source, boot and machine seed paths' : ' (private mounts)'}.`,
+    `Reapply by ID with --confirm ${v.saved.intent.target.gpt}${v.saved.intent.method === 'mounted' ? ' and explicit disk, top, ESP, source and machine seed paths' : ' (private mounts)'}.`,
   ] : [])].join('\n')
 }

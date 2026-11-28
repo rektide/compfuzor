@@ -78,12 +78,12 @@ for step in pending root entry pin receipt clear; do
         *) pos=3 ;;
       esac
       jq -e --argjson p "$pos" '.evidence.pair.pending and .checked.pending.position == $p and .checked.selected == null and
-        .truth.espState.pinFile == ($p == 3) and .truth.espState.entries == (if $p >= 2 then ["fixture.conf"] else [] end)' "$fs" >/dev/null
+        .truth.espState.pinFile == ($p == 3) and .truth.espState.entries == (if $p >= 2 then ["debian-20261119-prepared.conf"] else [] end)' "$fs" >/dev/null
       if [[ $step == receipt && $edge != before || $step == clear ]]; then
         refuse 'terminal decision' "$out/$point-no-restore.log" restore
       fi
       finish > "$out/$point-finish.json"
-      jq -e '.disposition == "selected" and .current.pin == "fixture.conf"' "$out/$point-finish.json" >/dev/null
+      jq -e '.disposition == "selected" and .current.pin == "debian-20261119-prepared.conf"' "$out/$point-finish.json" >/dev/null
       test ! -e "$top/.seedctl/pair/pending.json"
     fi
     cleanup
@@ -114,15 +114,15 @@ rm "$esp/loader/loader.conf"
 btrfs subvolume snapshot "$top/$slot" "$top/third"
 btrfs subvolume set-default "$top/third"
 status > "$out/third-root.json"
-jq -e '.truth.defaultRoot.path == "third" and .truth.espState.entries == ["fixture.conf"] and .checked.pending == null' "$out/third-root.json" >/dev/null
+jq -e '.truth.defaultRoot.path == "third" and .truth.espState.entries == ["debian-20261119-prepared.conf"] and .checked.pending == null' "$out/third-root.json" >/dev/null
 refuse 'third/unrecognized selector state' "$out/third-root-finish.log" finish
 refuse 'third/unrecognized selector state' "$out/third-root-restore.log" restore
 btrfs subvolume set-default "$top/$slot"
-printf 'foreign payload\n' > "$esp/test/initrd"
+printf 'foreign payload\n' > "$esp/seedctl/20261119-prepared/7.1.0-fixture/initrd-2"
 refuse 'boot closure differs' "$out/third-byte-finish.log" finish
 refuse 'boot closure differs' "$out/third-byte-restore.log" restore
 status > "$out/third-byte.json"
-jq -e '.checked.pending == null and .truth.espState.entries == ["fixture.conf"] and (.truth.espState.pinFile | not)' "$out/third-byte.json" >/dev/null
+jq -e '.checked.pending == null and .truth.espState.entries == ["debian-20261119-prepared.conf"] and (.truth.espState.pinFile | not)' "$out/third-byte.json" >/dev/null
 cleanup
 
 printf 'Native paired-selector SIGKILL/recovery matrix passed\n' | tee "$out/verdict.txt"

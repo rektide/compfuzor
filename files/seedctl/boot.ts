@@ -5,7 +5,7 @@ import { constants, type Stats } from 'node:fs'
 import { copyFile, lstat, mkdir, open, readdir, readFile, statfs } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { arches, command, type Arch } from './devices.ts'
-import { equal, flush } from './slots.ts'
+import { equal, flush, slotName } from './slots.ts'
 
 const component = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/
 export function entryId(id: string): string {
@@ -60,7 +60,10 @@ export function parseEntry(text: string, arch: Arch): { kernel: string; linux: s
     }
     single.set(key, value)
   }
-  const kernel = single.get('version') ?? ''
+  const version = single.get('version') ?? ''
+  const emitted = /^\/seedctl\/([^/]+)\/([^/]+)\/linux$/.exec(single.get('linux') ?? '')
+  if (emitted && slotName(emitted[1]) !== version) throw new Error('versioned entry does not identify its payload directory')
+  const kernel = emitted?.[2] ?? version
   if (!component.test(kernel) || !single.get('title') || !single.get('linux') || !initrds.length) {
     throw new Error('type-1 entry requires title, kernel version, one linux path and at least one initrd')
   }
@@ -121,7 +124,12 @@ export async function inspectBundle(source: string, staged: string, id: string, 
   const entryFile = await confined(staged, inertEntry ?? entryPath, 'file')
   if ((await lstat(entryFile)).size > 64 * 1024) throw new Error(`unreasonably large entry: ${entryFile}`)
   const entryBytes = await readFile(entryFile)
+  return inspectClosure(source, staged, id, arch, entryBytes)
+}
+
+async function inspectClosure(source: string, staged: string, id: string, arch: Arch, entryBytes: Buffer): Promise<Bundle> {
   const { kernel, linux, initrds } = parseEntry(new TextDecoder('utf-8', { fatal: true }).decode(entryBytes), arch)
+  const entryPath = `loader/entries/${entryId(id)}`
   const modules = `usr/lib/modules/${kernel}`
   await confined(source, modules, 'directory')
   const payloads: BootArtifact[] = []
@@ -159,6 +167,32 @@ export async function inspectBundle(source: string, staged: string, id: string, 
     .map(path => ({ path, input, ...loader }))
   const entry = { path: entryPath, ...textDigest(entryBytes) }
   return { id, kernel, entry, entryBytes, payloads, loaders, image: { modules, kernel: imageKernel, loader: { path: loaderPath, ...loader } } }
+}
+
+/** A generation is complete only if one native Type-1 entry resolves within its own /boot. */
+export async function inspectGeneration(source: string, name: string, arch: Arch): Promise<Bundle> {
+  const version = slotName(name), boot = await confined(source, 'boot', 'directory')
+  const entries = await confined(boot, 'loader/entries', 'directory')
+  const names = (await readdir(entries)).filter(n => /\.conf$/i.test(n))
+  if (names.length !== 1) throw new Error('generation needs exactly one boot/loader/entries/*.conf')
+  const input = await confined(boot, `loader/entries/${entryId(names[0])}`, 'file')
+  if ((await lstat(input)).size > 64 * 1024) throw new Error('unreasonably large generation boot entry')
+  // The native entry selects the kernel and records initrd order. The seed
+  // uses EFI GPT auto-discovery and does not copy build-time command lines.
+  const native = new TextDecoder('utf-8', { fatal: true }).decode(await readFile(input)).split(/\r?\n/)
+    .filter(line => !/^\s*options(?:\s|$)/.test(line)).join('\n')
+  const old = await inspectClosure(source, boot, names[0], arch, Buffer.from(native)), id = `debian-${version}.conf`
+  const prefix = `seedctl/${version}/${old.kernel}`
+  const payloads = old.payloads.map((f, i) => ({ ...f, path: `${prefix}/${i === 0 ? 'linux' : `initrd-${i}`}` }))
+  const entryBytes = Buffer.from(`title Debian ${version}\nversion ${version}\narchitecture ${arches[arch].efi}\nsort-key debian\n` +
+    `linux /${payloads[0].path}\n` + payloads.slice(1).map(f => `initrd /${f.path}\n`).join(''))
+  return { ...old, id, payloads, entryBytes, entry: { path: `loader/entries/${id}`, ...textDigest(entryBytes) } }
+}
+
+export async function generationSlotBoot(parent: string, slot: string, name: string, arch: Arch): Promise<Bundle> {
+  const [original, child] = await Promise.all([inspectGeneration(parent, name, arch), inspectGeneration(slot, name, arch)])
+  if (!equal(manifest(original), manifest(child))) throw new Error('candidate boot closure does not match its RO parent')
+  return child
 }
 
 export type Manifest = { id: string; kernel: string; entry: BootFile; artifacts: BootFile[]; image: Bundle['image'] }

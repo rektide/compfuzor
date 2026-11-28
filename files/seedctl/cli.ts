@@ -30,18 +30,14 @@ Compare the running root and boot entry with the Btrfs and loader defaults.
 Missing observations are reported as unknown. Status does not mount the ESP.
 Exit 0 means the report was produced; read the comparisons for the result.`
 const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PATH --esp PATH \\
-  --source SNAPSHOT --boot BUNDLE --entry FILE.conf --generation YYYYMMDD${cmd === 'provision' ? ' \\\n  --confirm GPT-DISK-UUID' : ''} [--arch amd64|arm64] [--flavor NAME] [--json]
+  --source SNAPSHOT --machine-seed ARCHIVE --generation YYYYMMDD${cmd === 'provision' ? ' \\\n  --confirm GPT-DISK-UUID' : ''} [--arch amd64|arm64] [--flavor NAME] [--json]
 
   --disk         Whole GPT disk (prefer /dev/disk/by-id); BIOS/ESP/swap/arch-root types.
   --top          Already-mounted Btrfs subvolid=5; default ID 5. Apply requires RW,zstd:3.
   --esp          Already-mounted blank vfat ESP on that same disk; RW for apply.
   --source       Trusted immutable Btrfs RO snapshot or retained RO receive (not /).
   --machine-seed Trusted local compfuzor package archive for the machine store.
-  --boot         Trusted staged boot root: loader/entries/FILE.conf and its referenced
-                 linux/initrd paths. The entry needs title, version, and no cmdline.
-                 Supply a matching generic initrd. Kernel bytes, modules, and the
-                 systemd-boot EFI binary must also be in the immutable source.
-  --entry        Exact basename including .conf; unrelated boot files are ignored.
+                 Boot payload and order come from the generation's own Type-1 entry.
   --generation   Date for the canonical writable root slot.
   --arch         Architecture, defaults to the host (amd64 or arm64).
   --flavor       Image family in image/FLAVOR/ARCH/DATE[-EXTRA] (default: superbfowle).
@@ -49,11 +45,11 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
                  Source basename must be the complete version with -ro appended.
   --json         Output the checked plan or the selected-pair receipt as JSON.
 ${cmd === 'provision' ? '  --confirm      Exact GPT disk UUID printed by plan (root required).\n' : ''}
-Keep source, bundle and target mounts quiescent. Requires btrfs, flock and sync
+Keep source and target mounts quiescent. Requires btrfs, flock and sync
 in PATH. No format, mount, firmware variables, BIOS bootloader, or retry. Existing
 target data is refused; the new writable clone gets a replacement /etc/fstab and
 the mount units for the persistent machine, home and homed sub-volumes.
-${cmd === 'plan' ? 'Use --save [--store ROOT] to save reviewed intent, or plan show ID [--store ROOT].\nPlan does not send a stream, mount or prove boot.' : 'To use a saved plan: provision --plan ID --confirm GPT-DISK-UUID [--store ROOT]\n  [--until received|ready|selected] (default selected). A saved mounted plan also needs\n  --disk, --top, --esp, --source, --boot and --machine-seed. Inspect interruption evidence under\n  TOP/.seedctl/ and both selectors before booting. Success does not prove boot.'}`
+${cmd === 'plan' ? 'Use --save [--store ROOT] to save reviewed intent, or plan show ID [--store ROOT].\nPlan does not send a stream, mount or prove boot.' : 'To use a saved plan: provision --plan ID --confirm GPT-DISK-UUID [--store ROOT]\n  [--until received|ready|selected] (default selected). A saved mounted plan also needs\n  --disk, --top, --esp, --source and --machine-seed. Inspect interruption evidence under\n  TOP/.seedctl/ and both selectors before booting. Success does not prove boot.'}`
 
 const helpArg = { type: 'boolean', short: 'h' } as const
 const jsonArg = { type: 'boolean' } as const
@@ -62,7 +58,7 @@ const selectorArg = { type: 'string', multiple: true } as const
 const hostArch = (): Arch => (process.arch === 'x64' ? 'amd64' : process.arch) as Arch
 const updateHelp = `Usage (outputs JSON):
   seedctl update receive  HANDLES --source RO-SNAPSHOT [--parent SENDER-RO-PARENT]
-  seedctl update prepare  HANDLES --boot BUNDLE --entry FILE.conf --slot YYYYMMDD[-TAG]
+  seedctl update prepare  HANDLES --slot YYYYMMDD[-EXTRA]
   seedctl update rehearse (--image COLD.raw | --disk OFFLINE-RO-DEVICE) --confirm GPT-DISK-UUID --candidate ID
                           --work-dir PRIVATE [--scratch-format qcow2|raw] [--timeout SECONDS]
   seedctl update bridge-probe --top RO-TOP --esp RO-ESP --candidate ID --run NAME
@@ -81,7 +77,7 @@ async function updateCommand(args: string[]): Promise<void> {
   if (!verb || verb === '--help' || verb === '-h') return console.log(updateHelp)
   const probe = verb === 'bridge-probe'
   const rehearse = verb === 'rehearse'
-  const extras: Record<string, string[]> = { receive: ['source'], prepare: ['boot', 'entry', 'slot'],
+  const extras: Record<string, string[]> = { receive: ['source'], prepare: ['slot'],
     rehearse: ['confirm', 'candidate', 'work-dir'], 'bridge-probe': ['candidate', 'run'], select: ['candidate', 'proof', 'policy'], rollback: [] }
   if (!Object.hasOwn(extras, verb)) throw new Error(updateHelp)
   const keys = rehearse ? extras[verb] : ['top', 'esp', ...(probe ? [] : ['disk', 'confirm']), ...extras[verb]]
@@ -105,7 +101,7 @@ async function updateCommand(args: string[]): Promise<void> {
   if (probe) return console.log(JSON.stringify(await probeBridge({ ...views, candidate: get('candidate'), run: get('run') }), null, 2))
   const handles = { ...views, disk: get('disk'), confirm: get('confirm') }
   const output = verb === 'receive' ? await receiveUpdate({ ...handles, source: get('source'), parent: v.parent === undefined ? undefined : get('parent') }) :
-    verb === 'prepare' ? await prepareUpdate({ ...handles, boot: get('boot'), entry: get('entry'), name: get('slot') }) :
+    verb === 'prepare' ? await prepareUpdate({ ...handles, name: get('slot') }) :
     verb === 'select' ? await selectUpdate({ ...handles, candidate: get('candidate'), proof: get('proof'), policy: get('policy') }) : await rollbackUpdate(handles)
   console.log(JSON.stringify(output, null, 2))
 }
@@ -124,9 +120,9 @@ homed state sub-volumes when absent, replaces fstab, writes the mount units,
 masks the healer, and arms first boot (discards clone identity state). Does
 not write to the ESP.`
 const stageHelp = `Usage: seedctl boot stage --disk DEVICE --top DIR --esp DIR \\
-       --slot DIR --boot BUNDLE --entry EXACT.conf [--json]
+       --slot DIR [--json]
 
-Verify a configured candidate and its RO parent, and stage a type-1 bundle on a
+Verify a configured candidate and its RO parent, and stage its generated entry on a
 blank ESP. Leaves Btrfs default ID 5 and no published entry or loader pin. The
 fallback EFI binary is firmware-discoverable. No EFI variables or boot test.`
 const replicateHelp = `Usage: seedctl replicate --source SNAPSHOT --top DIR --into RELATIVE-DIR \\
@@ -229,7 +225,7 @@ async function preparedCommand(cmd: 'slot' | 'boot', args: string[]): Promise<vo
   const { values, tokens } = parseArgs({ args: rest, tokens: true, options: {
     json: jsonArg, help: helpArg, top: pathArg,
     ...(install ? { from: pathArg, generation: pathArg, flavor: pathArg, arch: pathArg, tag: pathArg } :
-      { disk: pathArg, esp: pathArg, slot: pathArg, ...(config ? { profile: pathArg, 'machine-seed': pathArg } : { boot: pathArg, entry: pathArg }) }),
+      { disk: pathArg, esp: pathArg, slot: pathArg, ...(config ? { profile: pathArg, 'machine-seed': pathArg } : {}) }),
   } })
   if (values.help) return console.log(install ? installHelp : config ? configureHelp : stageHelp)
   uniqueOptions(tokens)
@@ -256,7 +252,7 @@ async function preparedCommand(cmd: 'slot' | 'boot', args: string[]): Promise<vo
     const done = await configurePrepared({ ...mounts, profile: required('profile'), machineSeed: required('machine-seed') })
     return console.log(values.json ? JSON.stringify(done, null, 2) : `Configured ${done.slotPath} (${done.slotUuid}); identity armed, selectors unchanged.\nRecord: ${done.recordPath}`)
   }
-  const done = await stagePrepared({ ...mounts, boot: required('boot'), entry: required('entry') })
+  const done = await stagePrepared(mounts)
   console.log(values.json ? JSON.stringify(done, null, 2) : `Prepared ${done.id} for ${done.slotPath}; not selected or boot-tested.\nRecord: ${done.recordPath}`)
 }
 
@@ -412,7 +408,7 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
     return console.log(JSON.stringify(checked, null, 2))
   }
   const { values: parsed, tokens } = parseArgs({ args: rest, tokens: true, options: {
-    disk: pathArg, top: pathArg, esp: pathArg, source: pathArg, boot: pathArg, entry: pathArg, 'machine-seed': pathArg,
+    disk: pathArg, top: pathArg, esp: pathArg, source: pathArg, 'machine-seed': pathArg,
     generation: pathArg, arch: pathArg, flavor: pathArg, tag: pathArg, json: jsonArg, help: helpArg,
     store: pathArg, ...(cmd === 'provision' ? { confirm: pathArg, plan: pathArg, until: pathArg } : { save: jsonArg }),
   } })
@@ -423,7 +419,7 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
   if (until !== 'received' && until !== 'ready' && until !== 'selected') throw new Error('--until must be received, ready or selected')
   if (values.until !== undefined && !values.plan) throw new Error('--until requires --plan')
   if (values.store !== undefined && !(values.plan || values.save)) throw new Error('--store requires a saved plan operation')
-  function required(key: 'disk' | 'top' | 'esp' | 'source' | 'boot' | 'entry' | 'generation' | 'confirm' | 'machine-seed') {
+  function required(key: 'disk' | 'top' | 'esp' | 'source' | 'generation' | 'confirm' | 'machine-seed') {
     const value = values[key]
     if (typeof value !== 'string' || !value) throw new Error(`missing --${key}; see seedctl ${cmd} --help`)
     return value
@@ -431,19 +427,19 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
   const { defaultStore, readPlan } = await import('./plan-store.ts')
   const store = values.store ?? defaultStore
   const install = async () => {
-    const handles = () => ({ disk: required('disk'), top: required('top'), esp: required('esp'), source: required('source'), boot: required('boot'), machineSeed: required('machine-seed') })
+    const handles = () => ({ disk: required('disk'), top: required('top'), esp: required('esp'), source: required('source'), machineSeed: required('machine-seed') })
     if (values.plan !== undefined) {
-      if ([values.entry, values.generation, values.flavor, values.tag, values.arch].some(v => v !== undefined)) throw new Error('saved intent cannot be overridden')
+      if ([values.generation, values.flavor, values.tag, values.arch].some(v => v !== undefined)) throw new Error('saved intent cannot be overridden')
       const { decodeInstall, executeInstall, installOptions } = await import('./install-plan.ts')
       const saved = await readPlan(store, values.plan, 'first-install', decodeInstall)
       if (saved.intent.method === 'live') {
-        if ([values.disk, values.top, values.esp, values.source, values.boot, values['machine-seed']].some(v => v !== undefined)) throw new Error('saved live plans reacquire their own verified mounts; omit explicit handles')
+        if ([values.disk, values.top, values.esp, values.source, values['machine-seed']].some(v => v !== undefined)) throw new Error('saved live plans reacquire their own verified mounts; omit explicit handles')
         await (await import('./access.ts')).runManaged({ action: 'provision', id: saved.id, confirm: required('confirm'), store, json: values.json, until })
         return null
       }
       return executeInstall(saved.intent, installOptions(saved.intent, handles()), required('confirm'), store, undefined, undefined, until)
     }
-    const opts = { ...handles(), entry: required('entry'), generation: required('generation'), flavor: values.flavor ?? 'superbfowle',
+    const opts = { ...handles(), generation: required('generation'), flavor: values.flavor ?? 'superbfowle',
       tag: values.tag, arch: (values.arch ?? hostArch()) as Arch }
     if (cmd === 'plan') {
       const { formatPreview, previewInstall } = await import('./install-plan.ts')
@@ -460,8 +456,7 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
   console.log(values.json ? JSON.stringify(result, null, 2) : [
     `Selected ${result.current.slot} (Btrfs ID ${result.current.rootId}) and ${result.current.pin}; boot not tested.`,
     `Receipt: ${result.receiptPath}`,
-    `To seed another disk: use --source TOP/${result.reuse.sourceRelativeToTop} (mount this disk's Btrfs subvolid=5 at TOP),`,
-    `--boot this disk's mounted ESP, and --entry ${result.reuse.entry}.`,
+    `To seed another disk: use --source TOP/${result.reuse.sourceRelativeToTop} (mount this disk's Btrfs subvolid=5 at TOP) and the original machine seed archive.`,
   ].join('\n'))
 }
 

@@ -4,7 +4,7 @@ import { constants } from 'node:fs'
 import { open, readdir, realpath } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { sourceSnapshot } from './btrfs.ts'
-import { checkArtifact, exists, inspectBundle, inspectPreparedBoot, manifest, stagingNames } from './boot.ts'
+import { checkArtifact, exists, inspectBundle, inspectGeneration, inspectPreparedBoot, manifest, stagingNames } from './boot.ts'
 import { command, type Mount } from './devices.ts'
 import { observeDisk, seedParts } from './disk.ts'
 import { bridgeBinding, bridgePolicy, bridgeReceipt, bridgeVerdict, currentEndpoint, diskEpoch, firstEndpoint, inspectBridgeClosure, inspectCurrent, inspectEndpoint, inspectSwitch,
@@ -76,7 +76,7 @@ export async function receiveUpdate(o: Mutation & { source: string; parent?: str
   })
 }
 
-export async function prepareUpdate(o: Mutation & { boot: string; entry: string; name: string }): Promise<UpdateReady & { budget: EspBudget; selectors: 'unchanged'; boot: string }> {
+export async function prepareUpdate(o: Mutation & { name: string }): Promise<UpdateReady & { budget: EspBudget; selectors: 'unchanged'; boot: string }> {
   return withUpdate(o, async s => {
     const t = s.target, top = t.rootMount, esp = t.espMount.path, epoch = targetEpoch(t)
     const { selected, retained } = await selectedEndpoint(s)
@@ -84,10 +84,9 @@ export async function prepareUpdate(o: Mutation & { boot: string; entry: string;
     const newest = await newestGeneration(top, selected.slotPath)
     if ([selected, ...retained].some(p => p.parent.uuid === newest.parent.uuid)) throw new Error('receive a new immutable generation before preparing an update')
     const source = join(top.path, newest.path), oldRoot = join(top.path, selected.slotPath)
-    const id = randomUUID(), inert = stagingNames(o.entry, id).entry, name = slotName(o.name)
+    const id = randomUUID(), name = slotName(o.name)
     if (imagePath(newest.path, true).version !== name) throw new Error('--slot must name the newest received generation')
-    const boot = await canonical(o.boot)
-    const bundle = await inspectBundle(source, boot, o.entry, s.arch)
+    const bundle = await inspectGeneration(source, name, s.arch), inert = stagingNames(bundle.id, id).entry
     if (!sameData(manifest(await inspectBundle(source, esp, selected.boot.id, s.arch)), selected.boot)) throw new Error('incoming image drops or changes required old kernel/loader bytes')
     const initial = await planUpdateEsp(esp, bundle, inert)
     const policy = await existingPolicy(t, selected.slotPath)
@@ -102,7 +101,7 @@ export async function prepareUpdate(o: Mutation & { boot: string; entry: string;
     await preserveMachine(oldRoot, installed.path, s.rebind)
     await configureSlot(installed.path, policy, id, s.rebind, 'same-machine')
     const budget = await stageUpdateEsp(esp, bundle, inert, id, s.rebind)
-    if (!sameData(manifest(await inspectPreparedBoot(source, installed.path, esp, o.entry, s.arch, inert)), manifest(bundle))) throw new Error('staged update closure differs')
+    if (!sameData(manifest(await inspectPreparedBoot(source, installed.path, esp, bundle.id, s.arch, inert)), manifest(bundle))) throw new Error('staged update closure differs')
     await flush(top.path)
     const slot = await seedVolume(top.path, installed.path)
     const next: Endpoint = { slotPath: installed.snapshot!.slotPath, parentPath: newest.path, slot: pairVolume(stableVolume(slot)), parent: newest.parent, boot: manifest(bundle), pinStyle: 'update' }

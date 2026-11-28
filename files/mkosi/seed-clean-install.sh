@@ -1,7 +1,7 @@
 #!/bin/bash
 # Turn this run's real mkosi desktop-tree into two installable seed generations,
 # and make and prove a golden image as separate, optional steps:
-#   senders  every run: the read-only g1-ro and g2-ro, both boot bundles, the
+#   senders  every run: two self-contained read-only generations, the
 #            receive receipts and the package, module and boot evidence
 #   image    the golden A.raw: systemd-repart and seedctl provision from g1-ro
 #   verify   the VM boot gate: a cold copy of A.raw under OVMF when there is
@@ -74,7 +74,7 @@ release() {
     done
 }
 
-# Make a bootable disk from g1-ro and bundle-g1: systemd-repart applies the
+# Make a bootable disk from the first generation: systemd-repart applies the
 # fixed seed layout definitions to a new regular sparse file, and seedctl
 # provisions G1 into it. $1 is the image, $2 the directory for its definitions
 # and mounts, $3 the directory for its receipts, $4 the repart seed. The
@@ -94,8 +94,7 @@ make_image() {
     mnt subvolid=5,compress=zstd:3,noatime "${disk}p4" "$top"
     mnt umask=0077 "${disk}p2" "$esp"
     local common=(--disk "$disk" --top "$top" --esp "$esp")
-    # Plan and provision name the same source, boot payload and machine seed.
-    local args=("${common[@]}" --source "$g1" --boot "$w/bundle-g1" --entry "$entry1" --machine-seed "$w/inputs/machine-seed.tar" \
+    local args=("${common[@]}" --source "$g1" --machine-seed "$w/inputs/machine-seed.tar" \
         --generation "${v1%-*}" --flavor desktop --tag "${v1#*-}")
     seed plan "${args[@]}" --json > "$out/A.plan.json"
     seed provision "${args[@]}" --confirm "$(lsblk -dn -o PTUUID "$disk")" --json > "$out/A.provision.json"
@@ -129,7 +128,6 @@ case "$step" in
     [[ ! -d $g1 ]] || btrfs subvolume delete -- "$g1" >/dev/null
     release "$w/receive.raw"
     rm -f -- "$w/receive.raw"
-    rm -rf -- "$w/bundle-g1" "$w/bundle-g2"
     [[ ! -d $w/receive-top ]] || rmdir -- "$w/receive-top"
     mkdir -p -- "$w/sender" "$w/evidence"
     root=$w/src/mkosi-git/var/output/mkosi-desktop-tree
@@ -138,18 +136,17 @@ case "$step" in
     [[ $k2 =~ ^linux-image-[0-9][0-9A-Za-z.+-]*\+deb13-amd64$ ]]
     k2=${k2#linux-image-}
     g2deb=$w/inputs/${g2path##*/}
-    entry2=debian-$k2.conf
+    entry2=debian-$v2.conf
     printf '%s  %s\n' "$g2sha" "$g2deb" | sha256sum --check
     # G1's kernel is whatever this tree built: read it from its own Type-1 entry.
     mapfile -t input_entries < <(printf '%s\n' "$root"/boot/loader/entries/*+deb14-amd64.conf)
     test "${#input_entries[@]}" -eq 1
     in=${input_entries[0]}
-    linux=$(awk '$1=="linux"{print $2}' "$in")
     mapfile -t initrds < <(awk '$1=="initrd"{print $2}' "$in")
     [[ ${#initrds[@]} -ge 2 && ${initrds[-1]} == */kernel-modules.initrd ]]
     k1=$(awk '$1=="version"{print $2}' "$in")
     [[ $k1 =~ ^[0-9][0-9A-Za-z.+-]*\+deb14-amd64$ ]]
-    entry1=debian-$k1.conf
+    entry1=debian-$v1.conf
     test -f "$root/usr/lib/modules/$k1/modules.dep"
     test -d "$root/var/lib/dpkg"
     test -z "$(btrfs subvolume list -o "$root")"
@@ -168,29 +165,15 @@ const [repo, root] = process.argv.slice(2);
 const {validateImage} = await import(pathToFileURL(`${repo}/files/seedctl/seed-profile.ts`));
 await validateImage(root);
 JS
-    mkdir -- "$w/bundle-g1" "$w/bundle-g2"
-
-    # Read the native mkosi Type-1 entry. Preserve initrd order. G2 incorporates
-    # the same generic userspace/microcode, but its module overlay is rebuilt
-    # from the installed G2 package; no build-host /boot/modules are consulted.
-    for generation in g1 g2; do
-        case "$generation" in g1) kernel=$k1 ;; g2) kernel=$k2 ;; esac
-        b=$w/bundle-$generation
-        d=$b/debian/$kernel
-        mkdir -p -- "$d" "$b/loader/entries"
-        {
-            printf 'title Debian desktop seed %s\nversion %s\narchitecture x64\nsort-key debian\n' "$generation" "$kernel"
-            printf 'linux /debian/%s/linux\n' "$kernel"
-            for initrd in "${initrds[@]}"; do
-                name=${initrd##*/}
-                printf 'initrd /debian/%s/%s\n' "$kernel" "$name"
-                if [[ $generation == g1 || $name != kernel-modules.initrd ]]; then
-                    install -m 0644 -- "$root/boot$initrd" "$d/$name"
-                fi
-            done
-        } > "$b/loader/entries/debian-$kernel.conf"
-    done
-    install -m 0644 -- "$root/boot$linux" "$w/bundle-g1/debian/$k1/linux"
+    inspect_boot() {
+        "$node" --input-type=module - "$repo" "$1" "$2" <<'JS'
+import {pathToFileURL} from 'node:url';
+const [repo, root, version] = process.argv.slice(2);
+const {inspectGeneration, manifest} = await import(pathToFileURL(`${repo}/files/seedctl/boot.ts`));
+console.log(JSON.stringify(manifest(await inspectGeneration(root, version, 'amd64')), null, 2));
+JS
+    }
+    inspect_boot "$root" "$v1" > "$evidence/g1.boot-manifest.json"
 
     # Conventional root never uses the cross-disk image's mount UUIDs. Its
     # immutable package tree is shared between sibling snapshots.
@@ -199,7 +182,9 @@ JS
     install -m 0644 -- "$g2deb" "$g2/var/tmp/g2.deb"
     unshare --net env TMPDIR=/var/lib/dpkg DEBIAN_FRONTEND=noninteractive INITRD=No chroot "$g2" dpkg --install /var/tmp/g2.deb
     rm -- "$g2/var/tmp/g2.deb"
-    install -m 0644 -- "$g2/boot/vmlinuz-$k2" "$w/bundle-g2/debian/$k2/linux"
+    # The second kernel's generic initrd and microcode come from G1. Only its
+    # module overlay is rebuilt. Publish exactly one native entry inside G2.
+    g2overlay=/seedctl-kernel-modules-$k2.initrd
 
     overlay=$(mktemp -d "$w/tmp/g2-modules.XXXXXX")
     mkdir -p -- "$overlay/usr/lib/modules"
@@ -212,7 +197,14 @@ JS
         fi
     done
     (cd -- "$overlay"; find usr -print0 | sort -z | cpio --quiet --null -o -H newc | zstd -q -3) \
-        > "$w/bundle-g2/debian/$k2/kernel-modules.initrd"
+        > "$g2/boot$g2overlay"
+    rm -- "$g2/boot/loader/entries/${in##*/}"
+    {
+        printf 'title Debian desktop seed\nversion %s\narchitecture x64\nlinux /vmlinuz-%s\n' "$k2" "$k2"
+        for initrd in "${initrds[@]:0:${#initrds[@]}-1}"; do printf 'initrd %s\n' "$initrd"; done
+        printf 'initrd %s\n' "$g2overlay"
+    } > "$g2/boot/loader/entries/debian-$k2.conf"
+    inspect_boot "$g2" "$v2" > "$evidence/g2.boot-manifest.json"
     btrfs property set -ts "$g2" ro true
     sync -f "$w/sender"
 
@@ -228,29 +220,19 @@ JS
 
     for row in "g1 $k1" "g2 $k2"; do
         read -r gen kernel <<< "$row"
-        bundle=$w/bundle-$gen
         dir=${!gen}
-        "$node" --input-type=module - "$repo" "$dir" "$bundle" "debian-$kernel.conf" <<'JS' > "$evidence/$gen.boot-manifest.json"
-import {pathToFileURL} from 'node:url';
-const [repo, root, bundle, entry] = process.argv.slice(2);
-const {inspectBundle, manifest} = await import(pathToFileURL(`${repo}/files/seedctl/boot.ts`));
-console.log(JSON.stringify(manifest(await inspectBundle(root, bundle, entry, 'amd64')), null, 2));
-JS
         for input in "${initrds[@]}"; do
             part=${input##*/}
-            lsinitramfs "$bundle/debian/$kernel/$part" > "$evidence/$gen.$part.contents.txt"
+            if [[ $gen == g2 && $part == kernel-modules.initrd ]]; then input=$g2overlay; fi
+            lsinitramfs "$dir/boot$input" > "$evidence/$gen.$part.contents.txt"
         done
         awk -v k="/modules/$kernel/" 'index($0,k) && /\/btrfs\.ko([.].*)?$/{fs=1} index($0,k) && /\/nvme\.ko([.].*)?$/{disk=1} END{exit !(fs && disk)}' \
             "$evidence/$gen.kernel-modules.initrd.contents.txt"
         grep -q 'systemd-gpt-auto-generator$' "$evidence/$gen."*.contents.txt
     done
-    "$node" --input-type=module - "$repo" "$g2" "$w/bundle-g1" "$entry1" <<'JS' > "$evidence/g2-old-boot-manifest.json"
-import {pathToFileURL} from 'node:url';
-const [repo, root, bundle, entry] = process.argv.slice(2);
-const {inspectBundle, manifest} = await import(pathToFileURL(`${repo}/files/seedctl/boot.ts`));
-console.log(JSON.stringify(manifest(await inspectBundle(root, bundle, entry, 'amd64')), null, 2));
-JS
-    cmp -- "$evidence/g1.boot-manifest.json" "$evidence/g2-old-boot-manifest.json"
+    # The old boot entry's immutable kernel, loader and module inventory
+    # still have to match on G2; bridge rehearsal tests them at runtime.
+    cmp -- "$g1/boot/vmlinuz-$k1" "$g2/boot/vmlinuz-$k1"
     for kernel in "$k1" "$k2"; do
         test -f "$g2/usr/lib/modules/$kernel/modules.dep"
         (cd -- "$g2"; find "usr/lib/modules/$kernel" -type f -print0 | sort -z | xargs -0 sha256sum) \

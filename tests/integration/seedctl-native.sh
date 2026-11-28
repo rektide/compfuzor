@@ -216,7 +216,8 @@ test -e "$B/archive/changed" && test -z "$(grep -l '/archive/changed' "$B"/.seed
 
 # Real identity gates and a provision selection using fake, nonbootable payloads.
 btrfs subvolume create "$A/os"
-os="$A/os" bundle="$work/bundle"
+os="$A/os"
+bundle="$os/boot" # Native Type-1 files ship inside the immutable generation.
 seed_payload="$work/seed-payload" machine_seed="$work/seed.tar"
 mkdir -p "$seed_payload/usr/local/bin"
 printf '#!/bin/sh\nexit 0\n' > "$seed_payload/usr/local/bin/seedctl"
@@ -235,7 +236,8 @@ ln -s ../../../etc/machine-id "$os/var/lib/dbus/machine-id"
 printf 'not a real kernel\n' >"$os/boot/vmlinuz-7.1.0-fixture"
 cp "$os/boot/vmlinuz-7.1.0-fixture" "$bundle/test/linux"
 printf 'not a real initrd\n' >"$bundle/test/initrd"
-printf 'title Seedctl fixture\nversion 7.1.0-fixture\nlinux /test/linux\ninitrd /test/initrd\n' >"$bundle/loader/entries/fixture.conf"
+cp -a "$bundle/test/initrd" "$bundle/test/microcode"
+printf 'title Seedctl fixture\nversion 7.1.0-fixture\nlinux /test/linux\ninitrd /test/microcode\ninitrd /test/initrd\n' >"$bundle/loader/entries/fixture.conf"
 arch=$($node -p 'process.arch === "x64" ? "amd64" : process.arch')
 case "$arch" in
   amd64) root_type=4f68bce3-e8cd-4db1-96e7-fbcaf984b709; efi=x64; pe=0x8664 ;;
@@ -281,12 +283,10 @@ seed_disk Q
 qbefore=$(btrfs subvolume get-default "$top")
 same_selectors() {
   test "$(btrfs subvolume get-default "$top")" = "$qbefore"
-  test ! -e "$esp/loader/loader.conf" && test ! -e "$esp/loader/entries/fixture.conf"
+  test ! -e "$esp/loader/loader.conf" && test -z "$(find "$esp" -name '*.conf' -print)"
 }
 mkdir -p "$top/$family"
 seed replicate --source "$os_ro" --top "$top" --into "$family" --full --json >"$work/prepared-receive.json"
-cp -a "$bundle/test/initrd" "$bundle/test/microcode"
-sed -i '/^initrd/i initrd /test/microcode' "$bundle/loader/entries/fixture.conf"
 make_slot() {
   local tag=$1
   ro="$top/$family/20261119-$tag-ro"
@@ -297,7 +297,7 @@ make_slot() {
   uuid=$(jq -r .slot.uuid "$work/$tag-slot.json")
   phase="$top/.seedctl/prepared/$uuid"
   cfg=(seed slot configure --disk "$disk" --top "$top" --esp "$esp" --slot "$slot" --profile seed-first-install "${seed_arg[@]}" --json)
-  stage=(seed boot stage --disk "$disk" --top "$top" --esp "$esp" --slot "$slot" --boot "$bundle" --entry fixture.conf --json)
+  stage=(seed boot stage --disk "$disk" --top "$top" --esp "$esp" --slot "$slot" --json)
   same_selectors
 }
 make_slot wrong
@@ -433,7 +433,7 @@ umount "$top"; unset 'mounts[-1]'
 top="$work/Q-remounted" esp="$work/Q-esp-remounted"
 mkdir "$top" "$esp"
 slot="$top/${slot#"$old_top"/}" phase="$top/${phase#"$old_top"/}"
-stage=(seed boot stage --disk "$disk" --top "$top" --esp "$esp" --slot "$slot" --boot "$bundle" --entry fixture.conf --json)
+stage=(seed boot stage --disk "$disk" --top "$top" --esp "$esp" --slot "$slot" --json)
 mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
 mount_owned umask=0077 "${disk}p2" "$esp"
 new_mount_ids=$(findmnt -n -M "$top" -o ID),$(findmnt -n -M "$esp" -o ID)
@@ -445,7 +445,7 @@ while read -r path bytes hash; do
   test "$(stat -c %s "$esp/$path")" = "$bytes"
   test "$(sha256sum "$esp/$path" | cut -d ' ' -f1)" = "$hash"
 done < <(jq -r '.staged.files[] | [.path, .bytes, .sha256] | @tsv' "$work/ready.json")
-cmp "$bundle/loader/entries/fixture.conf" "$esp/$(jq -r .staged.temporaryEntry "$work/ready.json")"
+grep -qx 'version 20261119-prepared' "$esp/$(jq -r .staged.temporaryEntry "$work/ready.json")"
 test -z "$(find "$esp/loader/entries" -iname '*.conf' -print)"
 refuse stage-twice 'phase already claimed' "${stage[@]}"
 test ! -e "$top/.seedctl-first-install"
@@ -464,12 +464,13 @@ confirm=$(lsblk -dnro PTUUID "$disk")
 activate=(seed activate --candidate "$candidate" --disk "$disk" --top "$top" --esp "$esp" --confirm "$confirm" --json)
 refuse candidate-wrong-id 'does not name exactly one' seed activate --candidate "ready-v1-$(printf '%064d' 0)" --disk "$disk" --top "$top" --esp "$esp" --confirm "$confirm"
 tmpentry="$esp/$(jq -r .staged.temporaryEntry "$work/ready.json")"
+cp "$tmpentry" "$work/expected.entry"
 printf '\n# drift\n' >>"$tmpentry"
 refuse candidate-drift 'ready record/intent differs' "${activate[@]}"
-cp "$bundle/loader/entries/fixture.conf" "$tmpentry"
+cp "$work/expected.entry" "$tmpentry"
 same_selectors
 "${activate[@]}" >"$work/activate.json"
-jq -e '.disposition == "selected" and .current.pin == "fixture.conf" and .bootTest == "not run"' "$work/activate.json" >/dev/null
+jq -e '.disposition == "selected" and .current.pin == "debian-20261119-prepared.conf" and .bootTest == "not run"' "$work/activate.json" >/dev/null
 umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
 owns "$disk" "$work/Q.img"; losetup -d "$disk"; unset 'devices[-1]' 'images[-1]'; udevadm settle
 rm "$work/Q.img"
@@ -490,7 +491,7 @@ cp "$phase/stage/"{intent,failure}.json "$work/"
 chmod 0644 "$work/"{intent,failure}.json
 
 seed_disk P
-opts=(--disk "$disk" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch" "${seed_arg[@]}")
+opts=(--disk "$disk" --top "$top" --esp "$esp" --source "$os_ro" --generation 20261119 --tag native --arch "$arch" "${seed_arg[@]}")
 seed plan "${opts[@]}" --json >"$work/install-plan.json"
 # The plan store refuses user-owned ancestors even when the leaf is root
 # owned. Keep its bytes in scratch and give them a private trusted mount name.
@@ -524,24 +525,20 @@ mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
 mount_owned umask=0077 "${disk}p2" "$esp"
 printf '%s %s -> %s %s\n' "$attachblock" "$old_mount_ids" "$disk" "$(findmnt -n -M "$top" -o ID),$(findmnt -n -M "$esp" -o ID)" >"$work/reattachment.txt"
 alias=/dev/block/$(lsblk -dnro MAJ:MIN "$disk")
-opts=(--disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch" "${seed_arg[@]}")
+opts=(--disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --generation 20261119 --tag native --arch "$arch" "${seed_arg[@]}")
 seed plan "${opts[@]}" --save --store "$store" --json >"$work/install-resaved.json"
 test "$(jq -r .saved.id "$work/install-resaved.json")" = "$id"
-apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" "${seed_arg[@]}")
+apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" "${seed_arg[@]}")
 printf ' ' >>"$record"
 refuse edited-plan 'digest mismatch' "${apply[@]}"
 cat "$work/install-canonical.json" >"$record"
 chmod 0660 "$record"
 refuse writable-plan 'unsafe or oversized host record' "${apply[@]}"
 chmod 0600 "$record"
-cp "$bundle/test/linux" "$work/linux.expected"
-printf 'corrupt kernel\n' >"$bundle/test/linux"
-refuse changed-kernel 'bytes do not match' "${apply[@]}"
-cp "$work/linux.expected" "$bundle/test/linux"
-cp "$bundle/test/initrd" "$work/initrd.expected"
-printf 'corrupt initrd\n' >"$bundle/test/initrd"
-refuse changed-initrd 'boot binding changed' "${apply[@]}"
-cp "$work/initrd.expected" "$bundle/test/initrd"
+cp "$machine_seed" "$work/machine-seed.expected"
+printf 'different archive\n' >>"$machine_seed"
+refuse changed-machine-input 'saved plan machineSeed binding changed' "${apply[@]}"
+cp "$work/machine-seed.expected" "$machine_seed"
 touch "$top/drift"
 refuse dirty-destination 'not blank' "${apply[@]}"
 rm "$top/drift"
@@ -560,7 +557,7 @@ cp --reflink=auto "$image" "$work/copy.img"
 attach "$work/copy.img"; copydisk=$device; udevadm settle
 mount_owned subvolid=5,compress=zstd:3 "${copydisk}p4" "$top"
 mount_owned umask=0077 "${copydisk}p2" "$esp"
-refuse whole-disk-replacement 'target binding changed' seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$copydisk" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" "${seed_arg[@]}"
+refuse whole-disk-replacement 'target binding changed' seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$copydisk" --top "$top" --esp "$esp" --source "$os_ro" "${seed_arg[@]}"
 test -z "$(ls -A "$top")" && test -z "$(ls -A "$esp")"
 umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
 attach "$image"; disk=$device; udevadm settle
@@ -572,7 +569,7 @@ idx=$((${#devices[@]}-2)); devices[$idx]=$disk; images[$idx]=$image; unset 'devi
 mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
 mount_owned umask=0077 "${disk}p2" "$esp"
 alias=/dev/block/$(lsblk -dnro MAJ:MIN "$disk")
-opts=(--disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch" "${seed_arg[@]}")
+opts=(--disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --generation 20261119 --tag native --arch "$arch" "${seed_arg[@]}")
 relocate() {
   local phase=$1
   umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
@@ -580,9 +577,9 @@ relocate() {
   mkdir "$top" "$esp"
   mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
   mount_owned umask=0077 "${disk}p2" "$esp"
-  apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" "${seed_arg[@]}")
+  apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" "${seed_arg[@]}")
 }
-apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" "${seed_arg[@]}")
+apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" "${seed_arg[@]}")
 "${apply[@]}" --until received --json >"$work/received.json"
 same_selectors
 test ! -e "$top/$family/$native_version" && test -z "$(ls -A "$esp")"
@@ -603,10 +600,11 @@ cp "$work/received-checkpoint.json" "$top/.seedctl/install/checkpoint.json"
 "${apply[@]}" --until ready --json >"$work/install-ready.json"
 same_selectors
 relocate after-ready
-cp "$esp/test/initrd" "$work/staged-initrd.expected"
-printf 'bad initrd\n' > "$esp/test/initrd"
+initrd=$esp/seedctl/$native_version/7.1.0-fixture/initrd-2
+cp "$initrd" "$work/staged-initrd.expected"
+printf 'bad initrd\n' > "$initrd"
 refuse changed-ready-payload 'boot closure differs|artifact changed' "${apply[@]}" --until selected
-cp "$work/staged-initrd.expected" "$esp/test/initrd"
+cp "$work/staged-initrd.expected" "$initrd"
 "${apply[@]}" --until selected --json >"$work/provision.json"
 test "$(jq -r .attempt "$work/received.json")" = "$(jq -r .attempt "$work/provision.json")"
 test "$(jq -r .attempt "$work/install-ready.json")" = "$(jq -r .attempt "$work/provision.json")"
@@ -616,7 +614,7 @@ grep -qx 'uninitialized' "$slot/etc/machine-id"
 grep -qx 'copied ID' "$os_ro/etc/machine-id"
 test ! -e "$slot/etc/ssh/ssh_host_test_key" && test -z "$(ls -A "$slot/var/log/journal")"
 test -e "$os_ro/etc/ssh/ssh_host_test_key"
-grep -qx 'default fixture.conf' "$esp/loader/loader.conf"
+grep -qx 'default debian-20261119-native.conf' "$esp/loader/loader.conf"
 test ! -e "$top/.seedctl/pair/pending.json"
 test "$(btrfs subvolume get-default "$top" | awk '{print $2}')" = "$(jq -r .current.rootId "$work/provision.json")"
 refuse refused-retry 'pair state already exists' "${apply[@]}"
@@ -638,7 +636,7 @@ const t = await mountedPart(top, parts.root, 'btrfs'), e = await mountedPart(esp
 const checked = (await targetStatus({ disk, top, esp })).checked.selected
 // Only EFI/actual-boot observations are supplied. Readback, lineage and ambiguity use actual filesystems.
 const running = { disk: d, root: { ...t, root: `/${slot}` }, fs: parts.root.uuid.toLowerCase(), id: checked.slot.id,
-  entry: 'fixture.conf', kernel: '7.1.0-fixture', esp: parts.esp.partuuid.toLowerCase() }
+  entry: 'debian-20261119-native.conf', kernel: '7.1.0-fixture', esp: parts.esp.partuuid.toLowerCase() }
 if (process.env.DUPLICATE_PARENT) {
   await assert.rejects(resolveRetained(running, t, e), /ambiguous matching retained parent.*RO candidates/)
   console.log('Refused two retained receives of the same stream UUID')
@@ -673,7 +671,7 @@ const d = await observeDisk(donor), parts = seedParts(d)
 const t = await mountedPart(top, parts.root, 'btrfs'), e = await mountedPart(esp, parts.esp, 'vfat')
 const v = (await targetStatus({ disk: donor, top, esp })).checked.selected
 const observer = async () => ({ disk: d, root: { ...t, root: `/${slot}` }, fs: parts.root.uuid.toLowerCase(), id: v.slot.id,
-  entry: 'fixture.conf', kernel: '7.1.0-fixture', esp: parts.esp.partuuid.toLowerCase() })
+  entry: 'debian-20261119-native.conf', kernel: '7.1.0-fixture', esp: parts.esp.partuuid.toLowerCase() })
 const before = await mounts(), temp = (await readdir('/run')).filter(n => n.startsWith('seedctl-mount-')).sort()
 const ns = process.env.NS_ORIGIN
 const run = async () => previewManaged(ns, { action: 'inspect', disk: target, store }, observer)
@@ -694,7 +692,7 @@ for (const until of ['received', 'ready', 'selected']) {
 const applied = stages[2]
 assert.ok(stages.every(s => s.attempt === applied.attempt))
 assert.equal(applied.planId, a.saved.id)
-assert.ok(applied.mountsReleased && applied.current.pin === 'fixture.conf' && applied.bootTest === 'not run')
+assert.ok(applied.mountsReleased && applied.current.pin === 'debian-20261119-native.conf' && applied.bootTest === 'not run')
 assert.deepEqual(await mounts(), before)
 assert.deepEqual((await readdir('/run')).filter(n => n.startsWith('seedctl-mount-')).sort(), temp)
 console.log(JSON.stringify({ preview: a, reappliedPreview: b, stages, applied }, null, 2))

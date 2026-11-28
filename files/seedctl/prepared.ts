@@ -1,9 +1,9 @@
 /** Standalone stops: snapshot, personalize, stage. This module cannot select a pair. */
 import { createHash, randomUUID } from 'node:crypto'
 import { link, mkdir, open, readdir, rename, unlink, type FileHandle } from 'node:fs/promises'
-import { isAbsolute, join, relative } from 'node:path'
+import { basename, join, relative } from 'node:path'
 import type { LocalVolume } from './btrfs.ts'
-import { entryId, espCapacity, inspectPreparedBoot, manifest, stageEsp, stagedFiles, stagingNames, verifyStaged } from './boot.ts'
+import { espCapacity, generationSlotBoot, inspectPreparedBoot, manifest, stageEsp, stagedFiles, stagingNames, verifyStaged } from './boot.ts'
 import { arches, below, guid, observeTarget, type Arch, type Target } from './devices.ts'
 import { checkTopLock, dirFlags, directoryIdentity, fdPath, leafStat, withTopLock } from './offline.ts'
 import { observeMachineSeed } from './machine-seed.ts'
@@ -35,7 +35,6 @@ export async function installSlot(o: Install): Promise<SnapshotBinding & { path:
 }
 
 type Mounted = { disk: string; top: string; esp: string; slot: string }
-type Stage = Mounted & { boot: string; entry: string }
 type Check = () => Promise<void>
 const selectors = { defaultRootId: 5, pin: null, publishedEntries: [] as string[] } as const
 const sha = (data: string) => createHash('sha256').update(data).digest('hex')
@@ -222,14 +221,10 @@ export async function configurePrepared(o: Mounted & { profile: string; machineS
   })
 }
 
-export async function stagePrepared(o: Stage): Promise<{
+export async function stagePrepared(o: Mounted): Promise<{
   version: 1; kind: 'seed-candidate-ready'; id: string; slotPath: string; slotUuid: string; recordPath: string;
 }> {
-  entryId(o.entry)
-  requireAbsolute(o.boot)
   return withCandidate(o, async ({ target, arch, rebind }) => {
-    await canonical(o.boot)
-    if ([o.top, o.esp].some(p => p === o.boot || below(o.boot, p) || below(p, o.boot))) throw new Error('boot bundle must not overlap either target mount')
     const installed = await observeInstalled(o, target, false), parts = stateParts(installed.volume, 'stage')
     await refuseClaim(o.top, parts)
     if ((await readdir(o.esp)).length) throw new Error('ESP is not blank')
@@ -256,10 +251,7 @@ export async function stagePrepared(o: Stage): Promise<{
       return { ...evidence, state: c.state, configDigest: sha(JSON.stringify(c)), configuredGeneration: c.configuredGeneration }
     }
     const config = await configured()
-    const inspect = async () => {
-      await canonical(o.boot)
-      return inspectPreparedBoot(installed.parentPath, o.slot, o.boot, o.entry, arch)
-    }
+    const inspect = () => generationSlotBoot(installed.parentPath, o.slot, basename(o.slot), arch)
     const bundle = await inspect()
     if (!equal(config, await configured())) throw new Error('candidate changed during boot inspection')
     const attempt = randomUUID(), staged = stagingNames(bundle.id, attempt)

@@ -14,9 +14,9 @@ import * as node from '../../files/seedctl/schema.ts'
 const file = (path: string, bytes: number, sha256: string) => ({ path, bytes, sha256 })
 const part = (partuuid: string, uuid: string | null, bytes: number) => ({ partuuid, uuid, bytes })
 const BOOT = {
-  id: 'debian-7.3.4+deb14-amd64.conf',
+  id: 'debian-20261122-0900.conf',
   kernel: '7.3.4+deb14-amd64',
-  entry: file('loader/entries/debian-7.3.4+deb14-amd64.conf', 271, 'c8ae350a6813945f537fcd34c13bb48f31d09e028e74f11ed41cdc7c3b11c1cf'),
+  entry: file('loader/entries/debian-20261122-0900.conf', 271, 'c8ae350a6813945f537fcd34c13bb48f31d09e028e74f11ed41cdc7c3b11c1cf'),
   artifacts: [
     file('debian/7.3.4+deb14-amd64/linux', 14743488, '6be46777bba594c0e5cbcb800142c9b2790bcad8b33da6b5ea56b31378dc6bab'),
     file('debian/7.3.4+deb14-amd64/microcode.initrd', 22844928, '55f0a65736cfc1a81b1a6f8bed7eebc6213401190855a9b157321c4fbffed568'),
@@ -32,9 +32,9 @@ const BOOT = {
   }
 }
 const BOOT2 = {
-  id: 'debian-6.12.107+deb13-amd64.conf',
+  id: 'debian-20261122-0910.conf',
   kernel: '6.12.107+deb13-amd64',
-  entry: file('loader/entries/debian-6.12.107+deb13-amd64.conf', 286, 'a750b80f74d984ce4f452f760939727e434d3b52db8d8d2d7a37fb5faf99c8fa'),
+  entry: file('loader/entries/debian-20261122-0910.conf', 286, 'a750b80f74d984ce4f452f760939727e434d3b52db8d8d2d7a37fb5faf99c8fa'),
   artifacts: [
     file('debian/6.12.107+deb13-amd64/linux', 12142528, '2b2358b37674d2505350528875bb17afae2a36522a9e8a9417eaca65a7da0e08'),
     file('debian/6.12.107+deb13-amd64/microcode.initrd', 22844928, '55f0a65736cfc1a81b1a6f8bed7eebc6213401190855a9b157321c4fbffed568'),
@@ -106,16 +106,16 @@ const RECEIPT = {
   version: 2,
   kind: 'seed-bridge-rehearsal',
   binding: BINDING,
-  cold: { run: 'bridge-7f0b55e4-28ac-44e7-a6a9-0e108f50a95d', slotGeneration: '83', readySha256: '29b587c6881f0f2005bc18313c26d9591c4a7855ea3220b07bd2c7d725224a7f' },
+  cold: { run: 'bridge-7f0b55e4-28ac-44e7-a6a9-0e108f50a95d', slotGeneration: '83', readySha256: '0ea58916ffa07c81f6f49364d5771871700f4f5798fe018f4bb3208a372931eb' },
   guest: {
     version: 2,
     kind: 'seed-bridge-guest',
     run: 'bridge-7f0b55e4-28ac-44e7-a6a9-0e108f50a95d',
-    readySha256: '29b587c6881f0f2005bc18313c26d9591c4a7855ea3220b07bd2c7d725224a7f',
+    readySha256: '0ea58916ffa07c81f6f49364d5771871700f4f5798fe018f4bb3208a372931eb',
     checkedAt: '2026-11-23T04:58:54.043Z',
     observed: {
       kernel: '7.3.4+deb14-amd64',
-      entry: 'debian-7.3.4+deb14-amd64.conf',
+      entry: BOOT.id,
       rootId: 259,
       slotUuid: 'd390e34c-eb3a-cf49-9d22-209e59434f50',
       deviceConfig: 'matched',
@@ -199,7 +199,7 @@ const INSTALL = {
     identity: 'systemd first boot',
     mask: 'etc/systemd/system/xfs_healer@-.service'
   },
-  selectors: { from: { defaultRootId: 5, pin: null }, to: { slot: OLD.slotPath, pin: 'debian-7.3.4+deb14-amd64.conf' } }
+  selectors: { from: { defaultRootId: 5, pin: null }, to: { slot: OLD.slotPath, pin: BOOT.id } }
 }
 const LAYOUT = {
   version: 1,
@@ -230,7 +230,7 @@ const LOOP_DISK = { medium: { kind: 'loop', backingDevice: '0:30', inode: '35520
 const withoutInstance = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x) => k === 'instance' ? undefined : x))
 const PLAN_ID = 'install-v1-aee2d4067c060fbeafe229ab393021a42b62ec523dc75779d5bf082190d2b63d'
 const PLAN_ID_WITH_INSTANCE = 'install-v1-864a481a24397819e8a140054c8f4663dc551318fccd0837d7cdeac88361763f'
-const PLAN_ID_WITH_UNITS = 'install-v1-c5212cfbf67b5e405f7b83d150cd2a54cab9db62a5ce0655c49c3b0c0c580a48'
+const PLAN_ID_WITH_UNITS = 'install-v1-adbbbad854a6afc6ccaab066d238ee75925fca13af22412f3b265ca647bba946'
 const LAYOUT_ID_WITH_INSTANCE = 'layout-v1-389ac012aef07dc3e282609f2e5d144eec3a0f18efe707b7a9aeb1f03c8065fe'
 const STOP = (phase: 'received' | 'ready', pair: unknown): unknown => ({
   version: 1, phase, planId: PLAN_ID, attempt: 'c511689b-4ce5-4318-ae48-e3fd2368525b', received: PARENT, transport: { protocol: 2, bytes: 7136162879 }, pair,

@@ -67,8 +67,7 @@ sender() {
   mnt ro,umask=0077 "${d}p2" "$sp"
   parent="$s/$(jq -er .intent.parentPath "$s/.seedctl/pair/current.json")"
 }
-guest() { install -m 0755 "$repo/tests/integration/seedctl-update-guest.sh" "$1/usr/local/bin/seedctl-e-guest"; install -m 0644 "$repo/files/seedctl/"*.ts "$1/opt/compfuzor-toolkit/seedctl/"; }
-k1=7.3.4+deb14-amd64
+guest() { install -D -m 0755 "$repo/tests/integration/seedctl-update-guest.sh" "$1/usr/lib/seedctl/seedctl-e-guest"; }
 k2=${SEED4_KERNEL:-7.1.0-debplus.1}
 case "$action" in
   setup)
@@ -90,30 +89,34 @@ case "$action" in
     if [ ! -e "$g1/etc/ssh/ssh_host_ed25519_key" ]; then ssh-keygen -q -t ed25519 -N '' -C '' -f "$g1/etc/ssh/ssh_host_ed25519_key"; fi
     # G1's real systemd creates or retains its credential.secret at boot.
     sender
+    k1=$(jq -er .intent.boot.kernel "$s/.seedctl/pair/current.json")
+    bootentry="$parent/boot/loader/entries/$(basename "$(find "$parent/boot/loader/entries" -name '*.conf' -print -quit)")"
+    readarray -t generic < <(awk '$1=="initrd"{print $2}' "$bootentry")
+    [ "${#generic[@]}" -ge 2 ]
     btrfs subvolume snapshot "$parent" "$s/g2-build"
     g2="$s/g2-build"; guest "$g2"
     install -m 0644 "/boot/vmlinuz-$k2" "$g2/boot/vmlinuz-$k2"
     cp -a -- "/usr/lib/modules/$k2" "$g2/usr/lib/modules/"
     # Rebuild the proven generic G1 systemd initramfs around a distinct kernel
     # and its real modules. Reuse generic userspace, not the host's initramfs.
-    mkdir "$w/initrd" "$w/bundle"
-    unmkinitramfs "$sp/debian/$k1/initrd" "$w/initrd"
+    mkdir "$w/initrd"
+    unmkinitramfs "$parent/boot${generic[-2]}" "$w/initrd"
     main="$w/initrd/main"; [ -d "$main/usr" ] || main="$w/initrd"
     for base in usr/lib/modules lib/modules; do
       if [ -d "$main/$base/$k1" ]; then rm -r -- "$main/$base/$k1"; fi
     done
-    install -d "$main/usr/lib/modules" "$w/bundle/debian/$k2" "$w/bundle/loader/entries"
+    install -d "$main/usr/lib/modules"
     cp -a "$g2/usr/lib/modules/$k2" "$main/usr/lib/modules/"
     depmod -b "$main" "$k2"
-    (cd "$main"; find . -print0 | LC_ALL=C sort -z | cpio -o --null -H newc --quiet | zstd -q -3) > "$w/bundle/debian/$k2/initrd"
-    cp -- "$g2/boot/vmlinuz-$k2" "$w/bundle/debian/$k2/linux"
-    printf 'title Debian seed generation 2\nversion %s\nsort-key debian\nlinux /debian/%s/linux\ninitrd /debian/%s/initrd\n' "$k2" "$k2" "$k2" > "$w/bundle/loader/entries/generation-two.conf"
+    (cd "$main"; find . -print0 | LC_ALL=C sort -z | cpio -o --null -H newc --quiet | zstd -q -3) > "$g2/boot/seedctl-fixture.initrd"
+    rm -- "$g2/boot/loader/entries/${bootentry##*/}"
+    printf 'title Debian seed generation 2\nversion %s\nsort-key debian\nlinux /vmlinuz-%s\ninitrd /seedctl-fixture.initrd\n' "$k2" "$k2" > "$g2/boot/loader/entries/generation-two.conf"
     btrfs subvolume snapshot -r "$g2" "$s/20261129-0900-ro"
     ;;
   prepare)
     target target; sender
     seed update receive "${handles[@]}" --source "$s/20261129-0900-ro" --parent "$parent" > "$w/received-g2.json"
-    seed update prepare "${handles[@]}" --boot "$w/bundle" --entry generation-two.conf --slot 20261129-0900 > "$w/ready-g2.json"
+    seed update prepare "${handles[@]}" --slot 20261129-0900 > "$w/ready-g2.json"
     seed status "${common[@]}" --json > "$w/ready-status.json"
     # Detach original before cloning; device UUIDs are deliberately identical.
     ;;

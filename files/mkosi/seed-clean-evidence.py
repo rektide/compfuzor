@@ -228,7 +228,7 @@ def main(work):
         boot_manifest = evidence / f"{gen}.boot-manifest.json"
         generations[gen] = {"senderSnapshot": str(snapshots[gen]),
                             "subvolume": read_snapshot(evidence / f"{gen}-ro.txt"), "readOnly": True,
-                            "bundleDirectory": str(work / f"bundle-{gen}"), "entry": f"debian-{kernel}.conf",
+                            "entry": f"debian-{sender_versions[gen]}.conf",
                             "bootManifest": str(boot_manifest), "bootManifestSha256": sha256(boot_manifest),
                             "kernel": kernel, "moduleChecksums": {k: str(evidence / f"modules-{k}.sha256")
                                                                  for k in ([k1] if gen == "g1" else [k1, k2])},

@@ -73,7 +73,7 @@ export async function resolveRetained(r: RunningSeed, top: Mount, esp: Mount): P
     return { source, entry: r.entry, flavor, arch, binding: { retained: v.rel, slot: v.pair.slot, slotId: r.id, slotUuid: v.slot.uuid, esp: r.esp } }
   } catch (e) {
     const candidates = await listVolumes(top.path, true).catch(() => [])
-    throw new Error(`${(e as Error).message}; RO candidates: ${candidates.map(s => `${s.id} ${s.uuid} ${s.path}`).join(', ') || 'none observed'}. Use explicit --source, --boot and --entry with caller mounts.`, { cause: e })
+    throw new Error(`${(e as Error).message}; RO candidates: ${candidates.map(s => `${s.id} ${s.uuid} ${s.path}`).join(', ') || 'none observed'}. Use an explicit --source with caller mounts.`, { cause: e })
   }
 }
 

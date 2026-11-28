@@ -4,7 +4,7 @@ import { constants } from 'node:fs'
 import { access, mkdir, readdir, realpath, rename, stat, statfs } from 'node:fs/promises'
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { sourceSnapshot, type Snapshot, type Subvolume } from './btrfs.ts'
-import { entryId, espCapacity, exists, inspectBundle, inspectPreparedBoot, manifest, stageEsp, verifyStaged, type BootArtifact, type BootFile, type Bundle } from './boot.ts'
+import { espCapacity, exists, inspectGeneration, manifest, stageEsp, verifyStaged, type BootArtifact, type BootFile, type Bundle } from './boot.ts'
 import { below, command, guid, observeTarget, type Arch, type Target } from './devices.ts'
 import { noAutomount } from './disk.ts'
 import { checkReceive, executeReplication, inspectReplication, type ReplicateOptions, type ReplicationPlan } from './replicate.ts'
@@ -17,16 +17,15 @@ import { integer, literal, nullable, record, text, uuid, type Schema } from './p
 import { sameData } from './plan-store.ts'
 
 export type InstallOptions = {
-  disk: string; top: string; esp: string; source: string; boot: string; entry: string;
+  disk: string; top: string; esp: string; source: string;
   generation: string; flavor: string; tag?: string; arch: Arch; machineSeed: string;
 }
 /** Validate arguments before doing any host inspection. */
 export function validateOptions(opts: InstallOptions): void {
   seedSlotName(opts)
-  for (const key of ['disk', 'source', 'top', 'esp', 'boot', 'machineSeed'] as const) {
+  for (const key of ['disk', 'source', 'top', 'esp', 'machineSeed'] as const) {
     if (!isAbsolute(opts[key])) throw new Error(`${key} must be an absolute path`)
   }
-  entryId(opts.entry)
 }
 
 const replicateOptions = (top: string, source: string, slot: string): ReplicateOptions => ({ mode: 'full', top, source, into: dirname(slot), compress: 'zstd:3' })
@@ -66,10 +65,10 @@ export async function inspectInstall(opts: InstallOptions, access: 'write' | 'ob
   validateOptions(opts)
   // The installed machine seed may live on the running machine's already
   // mounted /var/local. It must not be sourced from the destination or OS tree.
-  await noAutomount([opts.top, opts.esp, opts.source, opts.boot, opts.machineSeed])
-  const [top, esp, source, boot] = await Promise.all([opts.top, opts.esp, opts.source, opts.boot].map(path => realpath(path)))
-  if (source === '/' || [source, boot].some(p => [top, esp].some(t => p === t || below(p, t) || below(t, p)))) {
-    throw new Error('source and bundle must not overlap the target mounts or use the live root as source')
+  await noAutomount([opts.top, opts.esp, opts.source, opts.machineSeed])
+  const [top, esp, source] = await Promise.all([opts.top, opts.esp, opts.source].map(path => realpath(path)))
+  if (source === '/' || [top, esp].some(t => source === t || below(source, t) || below(t, source))) {
+    throw new Error('source must not overlap the target mounts or use the live root as source')
   }
   if ([top, esp, source].some(p => p === opts.machineSeed || below(opts.machineSeed, p))) throw new Error('machine seed cannot come from the target or image generation')
   const machineSeed = await observeMachineSeed(opts.machineSeed)
@@ -83,7 +82,7 @@ export async function inspectInstall(opts: InstallOptions, access: 'write' | 'ob
   if (sourceInfo.name !== basename(retained)) throw new Error(`immutable source must be named ${basename(retained)}`)
   await validateImage(source)
   await preflightConfig(source, false)
-  const bundle = await inspectBundle(source, boot, opts.entry, opts.arch)
+  const bundle = await inspectGeneration(source, basename(slot), opts.arch)
   await Promise.all(['btrfs', 'flock', 'mv', 'sync', 'tar'].map(ensureTool))
   const publicBundle = {
     id: bundle.id, kernel: bundle.kernel, entry: bundle.entry,
@@ -92,7 +91,7 @@ export async function inspectInstall(opts: InstallOptions, access: 'write' | 'ob
   const [{ espAvailable, espMinimum }, rootSpace] = await Promise.all([espCapacity(esp, bundle, !continuation), statfs(top)])
   if (!continuation && rootSpace.bavail <= 0) throw new Error('no available Btrfs space; stream size is unknown')
   const plan: Plan = { mode: 'first-install', generation: opts.generation, tag: opts.tag, arch: opts.arch, target, source: { path: source, ...sourceInfo },
-    stagedBoot: { path: boot, ...publicBundle }, slot, retained, statePath: join(top, ...installDir), machineSeed,
+    stagedBoot: { path: join(source, 'boot'), ...publicBundle }, slot, retained, statePath: join(top, ...installDir), machineSeed,
     space: { espAvailable, espMinimum, btrfsAvailableEstimate: rootSpace.bavail * rootSpace.bsize, streamBytes: null },
     selectors: { before: { defaultRootId: 5, pin: null }, desired: { slot, pin: bundle.id } },
     config: policy(target, slot),
@@ -113,7 +112,7 @@ export function formatPlan(p: Plan): string {
     `Full proto-2 receive to ${p.retained}; mount options ${t.rootMount.superOptions.join(',')}`,
     `Btrfs available estimate: ${p.space.btrfsAvailableEstimate} bytes; receive size unknown`,
     `Writable slot: ${p.slot}; lay out the state sub-volumes, write the fstab and mount units, arm first boot in that slot only`,
-    `Boot: ${b.path}/${b.entry.path} (${b.kernel}); ${b.artifacts.length} payload/loader files`,
+    `Boot: from ${b.path}; publish ${b.entry.path} (${b.kernel}); ${b.artifacts.length} payload/loader files`,
     `Selectors: root ID 5 / no pin -> ${p.slot} / ${b.id}`,
     `Not verified: ${p.notVerified.join('; ')}`,
     `To apply, use provision with --confirm ${t.diskUuid}`,
@@ -190,7 +189,7 @@ export async function verifyStop(checked: CheckedInstall, stop: Stop): Promise<v
 }
 
 type Selection = { phase: 'selected'; attempt: string; planId?: string; transport: Stop['transport']; received: Stop['received'];
-  current: ReturnType<typeof pairView>; reuse: { sourceRelativeToTop: string; bootOnEsp: '.'; entry: string }; bootTest: 'not run'; selectedAt: string; receiptPath: string }
+  current: ReturnType<typeof pairView>; reuse: { sourceRelativeToTop: string }; bootTest: 'not run'; selectedAt: string; receiptPath: string }
 export type InstallResult = Selection | (Stop & { checkpointPath: string })
 
 /** Only an acknowledged saved-plan stop can be consumed; in-flight attempts never retry. */
@@ -291,7 +290,7 @@ async function provisionLocked(opts: InstallOptions, { plan, bundle, replication
       await configureSlot(slotPath, plan.config, attempt, rebindCandidate)
 
       step = 'stage and verify ESP payloads'
-      const inspectCandidateBoot = () => inspectPreparedBoot(receivedPath, slotPath, plan.stagedBoot.path, opts.entry, opts.arch)
+      const inspectCandidateBoot = () => inspectGeneration(slotPath, basename(plan.slot), opts.arch)
       const checked = await inspectCandidateBoot()
       if (!equal(manifest(checked), manifest(bundle))) throw new Error('boot closure changed since plan')
       const staged = await stageEsp(esp, checked, attempt, rebindCandidate)
@@ -307,7 +306,7 @@ async function provisionLocked(opts: InstallOptions, { plan, bundle, replication
     step = 'activate the prepared pair'
     const final = await writePair({ ...session, rebind: recheck }, { activate: pair })
     return { phase: 'selected', attempt, planId: gate?.planId, received, transport, current: pairView(pair), selectedAt: final.at, receiptPath: final.receiptPath,
-      reuse: { sourceRelativeToTop: plan.retained, bootOnEsp: '.', entry: bundle.id }, bootTest: 'not run' }
+      reuse: { sourceRelativeToTop: plan.retained }, bootTest: 'not run' }
   } catch (error) {
     const cause = (error as Error).message
     if (acquired) {

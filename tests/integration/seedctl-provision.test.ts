@@ -73,7 +73,8 @@ test('help requires no privileged probes; CLI refuses ambiguous options', () => 
   for (const cmd of ['plan', 'provision']) {
     const help = spawnSync(process.execPath, [cli, cmd, '--help'], { encoding: 'utf8', env: { PATH: '' } })
     assert.equal(help.status, 0, help.stderr)
-    assert.match(help.stdout, /loader\/entries\/FILE\.conf/)
+    assert.match(help.stdout, /generation's own Type-1 entry/)
+    assert.doesNotMatch(help.stdout, /--boot|--entry/)
   }
   const bad = spawnSync(process.execPath, [cli, 'plan', '--disk', '/dev/one', '--disk', '/dev/two'], { encoding: 'utf8' })
   assert.notEqual(bad.status, 0)
