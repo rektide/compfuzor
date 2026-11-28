@@ -19,7 +19,7 @@ from pathlib import Path
 
 
 def record(work):
-    """The run's record of its inputs, written by seedbuild prepare."""
+    """The run's record of its inputs, written during prepare."""
     return json.loads((work / "inputs/resolved.json").read_text())
 
 

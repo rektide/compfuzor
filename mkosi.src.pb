@@ -1122,7 +1122,7 @@
         user lanes again.
       - **It is all online.** Git clones, mise toolchains, pnpm, cargo and
         hex's model download all happen at provision time. The clean build
-        pins its Debian snapshot and its mise and Node digests; this list
+        records and verifies its Debian, mise and Node inputs; this list
         carries a fork datestamp for umbriel and `jj-waltz`, `main` for
         vicinae and atgc, and the floating declarations in the table.
       - **Size and ownership.** The estimate recorded with the `desktop`

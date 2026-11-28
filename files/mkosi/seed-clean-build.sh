@@ -1,5 +1,5 @@
 #!/bin/bash
-# Private prepare/build implementation for seedbuild. The run directory is
+# Prepare inputs or build a desktop seed. The run directory is
 # made directly under the playbook's mkosi-git/var/builds, on Btrfs; inputs
 # and recipe never use /tmp.
 set -euo pipefail
@@ -9,36 +9,42 @@ w=$(realpath -- "${2:?run directory}")
 case "$w" in */mkosi-git/var/builds/run.*) ;; *) exit 2 ;; esac
 [[ $w =~ /run\.[[:alnum:]]+$ && $(findmnt -n -o FSTYPE -T "$w") == btrfs ]]
 cfg=$w/etc/mkosi-git
-here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+clean=$w/tree
+here=$clean/files/mkosi
 
 case "$step" in
     prepare)
     [[ $EUID != 0 ]]
-    clean=$(realpath -- "${3:?tree extracted by git archive from the render commit}")
-    profile=${4:?relative private profile, for example private/seed-clean.yml}
-    bootstrap_node=${5:?host Node executable from seedbuild}
-    # The clean tree is an extracted git archive: the exact tree of the render
-    # commit, which can be neither dirty nor another revision, so there is
-    # nothing to check with git. A checkout can be either, and is refused.
-    [[ ! -e "$clean/.git" ]]
-    test -f "$clean/mkosi.src.pb"
-    [[ $profile =~ ^private/[[:alnum:]_.-]+\.yml$ && -L $clean/$profile ]]
-    [[ $(realpath -- "$clean/$profile") == "$HOME"/.ansible/private/*.yml ]]
-    test "$(stat -Lc %a -- "$clean/$profile")" = 600
+    [[ $# == 3 ]] || { echo 'usage: seed-clean-build.sh prepare RUN PROFILE' >&2; exit 2; }
+    profile=$(realpath -e -- "$3")
+    [[ $profile == "$HOME"/.ansible/private/*.yml ]]
+    [[ -f $profile && $(stat -Lc %a -- "$profile") == 600 ]]
     (( $(df -B1 --output=avail -- "$w" | tail -1) >= 80 * 1024**3 ))
     # prepare may run again in one run directory: a failed first run is
     # resumed by running it again, and nothing below may exist only once.
     mkdir -p -- "$w/inputs" "$w/logs" "$w/tmp" "$w/ansible-home" "$w/host-node" "$w/build-workspace"
-    # Every input is pinned in seed-clean.pins or derived now: a pin that is
-    # present is used, one that is absent is derived. The resolver verifies
-    # each archive and records every value, with where it came from and its
-    # digest, in inputs/resolved.json. Every later step reads that record and
-    # not the pins file. A record that exists is the run's: its archives are
-    # checked again and nothing is derived a second time, so a later day does
-    # not move a run that was prepared already.
-    "$bootstrap_node" "$here/seedbuild/resolve-run.ts" "$w" "$here/seed-clean.pins" "$clean/$profile" > "$w/logs/inputs.log" 2>&1
+    # Render and install from the same committed tree. Publish it to the run
+    # only after the archive is complete; repeating prepare reuses it.
+    if [[ ! -e $clean && ! -L $clean ]]; then
+        (
+            repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
+            commit=$(git -C "$repo" rev-parse --verify HEAD^{commit})
+            stage=$(mktemp -d "$w/tmp/source.XXXXXX")
+            trap 'rm -rf -- "$stage"' EXIT
+            git -C "$repo" archive "$commit" | tar -xf - -C "$stage"
+            printf '%s\n' "$commit" > "$stage/.seed-source-commit"
+            mv -T -- "$stage" "$clean"
+        )
+    fi
+    if [[ -L $clean || ! -f $clean/.seed-source-commit || ! -f $clean/mkosi.src.pb ]]; then
+        echo 'seed-clean: run has no archived source created by prepare; use a fresh run' >&2; exit 2
+    fi
+    commit=$(cat -- "$clean/.seed-source-commit")
+    mkdir -p -- "$clean/private"
+    ln -sfnT -- "$profile" "$clean/private/seed-clean.yml"
+    profile=private/seed-clean.yml
+    python3 "$here/seed-clean-resolve.py" "$w" "$commit" "$clean/$profile" > "$w/logs/inputs.log" 2>&1
     . "$w/inputs/resolved.txt"
-    printf '%s\n' "$render_commit" > "$w/inputs/source-commits"
     # The host-side Node is the toolkit's own archive. A second prepare with
     # the same record finds it extracted; another version replaces it whole,
     # so that no file of one version stays beside another's.
@@ -49,8 +55,7 @@ case "$step" in
         printf '%s\n' "$node" > "$w/inputs/host-node.version"
         mv -- "$w/host-node.new" "$w/host-node"
     fi
-    # The resolved Node and the locked root password reach the render as extra
-    # variables, so the private profile carries no version.
+    # Keep the image's root password locked regardless of the private profile.
     (cd -- "$clean"; ANSIBLE_HOME=$w/ansible-home TMPDIR=$w/tmp ansible-playbook -i localhost, -c local mkosi.src.pb \
         -e "@$profile" -e MKOSI_SEED_TREE=True -e password='hashed:!') > "$w/logs/render.log" 2>&1
     test "$(grep '^Release=' "$cfg/mkosi.conf")" = Release=forky

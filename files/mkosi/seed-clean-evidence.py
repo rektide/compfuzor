@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Private seedbuild evidence and publication implementation."""
+"""Appraise one clean build, or publish its existing handoff."""
 
 import hashlib
 import io
@@ -196,8 +196,7 @@ def publish_handoff(work):
 
 
 def appraise(work):
-    # The run's record says what was used, where it came from and its digest. The pins file may
-    # have changed since, and is not what this run built from.
+    # The run's record says what was used, where it came from and its digest.
     record = json.loads((work / "inputs/resolved.json").read_text())
     inputs, bases = record["inputs"], record["archives"]
     render_commit = inputs["renderCommit"]["value"]
@@ -367,4 +366,4 @@ if __name__ == "__main__":
         work = Path(sys.argv[2]).resolve(strict=True)
         (appraise if action == "evidence" else publish_handoff)(work)
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
-        sys.exit(f"seedbuild {action}: {error}")
+        sys.exit(f"seed-clean {action}: {error}")

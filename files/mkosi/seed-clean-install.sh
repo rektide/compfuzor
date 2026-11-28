@@ -1,5 +1,5 @@
 #!/bin/bash
-# Private seedbuild implementation. Turn the mkosi desktop-tree into two seed generations,
+# Turn the mkosi desktop-tree into two seed generations,
 # and make and prove a golden image as separate, optional steps:
 #   senders  every run: two self-contained read-only generations, the
 #            receive receipts and the package, module and boot evidence
@@ -13,16 +13,17 @@ set -euo pipefail
 umask 077
 step=${1:?senders|image|verify}
 w=$(realpath -- "${2:?absolute seed-clean run directory}")
-repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 case "$w" in */mkosi-git/var/builds/run.*) ;; *) exit 2 ;; esac
+repo=$w/tree
 [[ $w =~ /run\.[[:alnum:]]+$ && $(findmnt -n -o FSTYPE -T "$w") == btrfs ]]
 [[ $EUID == 0 ]]
+[[ -f $repo/files/seedctl/cli.ts ]] || { echo 'seed-clean: missing seedctl in the run source tree; run prepare first' >&2; exit 2; }
 if [[ $(readlink /proc/self/ns/mnt) == "$(readlink /proc/1/ns/mnt)" ]]; then
     exec unshare --mount --propagation private bash "$0" "$step" "$w"
 fi
 export TMPDIR=$w/tmp LC_ALL=C
 [[ -f $w/inputs/resolved.txt ]] || { echo "seed-clean: no inputs/resolved.txt in $w: run prepare first" >&2; exit 2; }
-# Every input was resolved at prepare time; the run's record says which were pinned.
+# Every input was resolved and recorded at prepare time.
 . "$w/inputs/resolved.txt"
 evidence=$w/evidence
 node=$w/host-node/bin/node
