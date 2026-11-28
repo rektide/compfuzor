@@ -39,6 +39,14 @@ Newest first. One entry per step, naming what was tried, what happened, what was
 
 **Open.** Where the retained parents should be created so that no move is needed. Whether two golden images will ever be attached at once.
 
+## 2026-11-28 — The lineage designed
+
+**Happened.** The commissioned wave wrote [lineage0.glm54.md](/design/seedctl/lineage0.glm54.md) (`4e174086`): `replication/` is absorbed into a rotating sequence of read-only generations, `image:<flavor>:<arch>:g<N>-ro`, beside the writable slot `image:<flavor>:<arch>:<date>`. One type in two states — `parent:` was rejected for naming a relation, and bare `g<N>-ro` for being the one untyped object in a typed top level. A target keeps two generations at rest and three while an update is in flight; deletion is an explicit, journaled `retire` that removes slot, generation and ESP entry together, run once the new generation has booted — `receive` and `select` never delete. The builder's `var/builds/<flavor>/` holds only names: `lineage.json`, `tip`, one `g<K>-ro` and `bundle-g<K>` per generation, with ordinals unique across runs. A lineage is made of segments: siblings inside a run delta in 120 MB, and crossing between runs starts a chain needing a full receive. `machine` is seeded at install from the installed generation's own four trees by reflink, then drifts; add-only bring-forward without touching the slot is real, a machine delta like an image delta is aspiration — `btrfs receive` cannot apply onto a diverged sub-volume. The map for a single-user machine and the seven-step migration are in the document, ordered to start after the mount-unit work lands.
+
+**Learned.** An incremental parent is identified by received UUID and send transaction — pruning strands any downstream still at the pruned generation, and a relayed downstream can only be served by its relay, so the rule is to update the downstream before the relay rotates. And a consequence nobody had named: mounting `/opt` from `machine` shadows the slot's own toolkit payload, so no image update would ever refresh it — the design recommends moving the toolkit under `/usr`.
+
+**Open.** The operator's seven questions: explicit `retire` or automatic rotation in `select`; whether depth two is right and what happens to a generation rolled back from; colon-typed flat names or typed directories; where the toolkit lives once `/opt` is `machine`'s; whether `/opt` is the machine's territory or the image's; what a builder or relay owes a downstream; and whether existing disks keeping legacy names until they rotate is acceptable.
+
 ## 2026-11-27 — The recipe restructured: unpinned, on the rolling mirror, golden image optional
 
 **Happened.**
