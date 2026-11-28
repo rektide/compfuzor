@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record and verify the clean build's exact inputs; emit handoff only on success."""
+"""Private seedbuild evidence and publication implementation."""
 
 import hashlib
 import io
@@ -178,7 +178,24 @@ def publish_current(work, snapshot):
         os.close(directory)
 
 
-def main(work, publish=False):
+def publish_handoff(work):
+    """Project an existing handoff, not a new appraisal, into the build store."""
+    handoff, senders = work / "handoff.json", work / "evidence/senders.json"
+    for path in (handoff, senders):
+        if not path.is_file() or path.is_symlink():
+            raise ValueError(f"publication needs an existing run-local {path.relative_to(work)}")
+    saved, sender = json.loads(handoff.read_text()), json.loads(senders.read_text())
+    primary = saved["generations"]["g1"]
+    snapshot = work / "sender" / f"{sender['g1']}-ro"
+    if (saved["schema"] != 1 or sender["schema"] != 1 or sender["step"] != "senders" or
+            primary["senderSnapshot"] != str(snapshot) or primary["readOnly"] is not True or
+            primary["kernel"] != sender["k1"] or snapshot.resolve(strict=True) != snapshot or
+            primary["subvolume"] != read_snapshot(work / "evidence/g1-ro.txt")):
+        raise ValueError("handoff does not match the current primary sender evidence; run evidence again")
+    publish_current(work, snapshot)
+
+
+def appraise(work):
     # The run's record says what was used, where it came from and its digest. The pins file may
     # have changed since, and is not what this run built from.
     record = json.loads((work / "inputs/resolved.json").read_text())
@@ -340,11 +357,14 @@ def main(work, publish=False):
                      "inputs": inputs, "archives": bases, "aptSources": sources,
                      "guestBootsQualified": qualified, "guestBoot": boot, "bitReproducibilityTested": False})
     temporary.replace(handoff)
-    if publish:
-        publish_current(work, snapshots["g1"])
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3) or len(sys.argv) == 3 and sys.argv[2] != "--publish":
-        sys.exit("usage: seed-clean-evidence.py RUN [--publish]")
-    main(Path(sys.argv[1]).resolve(strict=True), len(sys.argv) == 3)
+    if len(sys.argv) != 3 or sys.argv[1] not in ("evidence", "publish"):
+        sys.exit("usage: seed-clean-evidence.py evidence|publish RUN")
+    action = sys.argv[1]
+    try:
+        work = Path(sys.argv[2]).resolve(strict=True)
+        (appraise if action == "evidence" else publish_handoff)(work)
+    except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(f"seedbuild {action}: {error}")

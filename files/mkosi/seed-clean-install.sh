@@ -1,5 +1,5 @@
 #!/bin/bash
-# Turn this run's real mkosi desktop-tree into two installable seed generations,
+# Private seedbuild implementation. Turn the mkosi desktop-tree into two seed generations,
 # and make and prove a golden image as separate, optional steps:
 #   senders  every run: two self-contained read-only generations, the
 #            receive receipts and the package, module and boot evidence

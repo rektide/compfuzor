@@ -1,4 +1,4 @@
-# The clean build's pins, in one place. seed-clean-resolve.py reads this file
+# The clean build's pins, in one place. The seedbuild resolver reads this file
 # as KEY=VALUE lines when `prepare` runs. Nothing is pinned unless a value is
 # present: a line that is absent is derived at prepare time, and the run
 # records what was used, where it came from and its digest in

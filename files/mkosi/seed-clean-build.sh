@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run-local recipe for a Debian amd64 desktop-tree seed. The run directory is
+# Private prepare/build implementation for seedbuild. The run directory is
 # made directly under the playbook's mkosi-git/var/builds, on Btrfs; inputs
 # and recipe never use /tmp.
 set -euo pipefail
@@ -16,6 +16,7 @@ case "$step" in
     [[ $EUID != 0 ]]
     clean=$(realpath -- "${3:?tree extracted by git archive from the render commit}")
     profile=${4:?relative private profile, for example private/seed-clean.yml}
+    bootstrap_node=${5:?host Node executable from seedbuild}
     # The clean tree is an extracted git archive: the exact tree of the render
     # commit, which can be neither dirty nor another revision, so there is
     # nothing to check with git. A checkout can be either, and is refused.
@@ -35,7 +36,7 @@ case "$step" in
     # not the pins file. A record that exists is the run's: its archives are
     # checked again and nothing is derived a second time, so a later day does
     # not move a run that was prepared already.
-    (python3 "$here/seed-clean-resolve.py" "$w" "$here/seed-clean.pins" "$clean/$profile") > "$w/logs/inputs.log" 2>&1
+    "$bootstrap_node" "$here/seedbuild/resolve-run.ts" "$w" "$here/seed-clean.pins" "$clean/$profile" > "$w/logs/inputs.log" 2>&1
     . "$w/inputs/resolved.txt"
     printf '%s\n' "$render_commit" > "$w/inputs/source-commits"
     # The host-side Node is the toolkit's own archive. A second prepare with
