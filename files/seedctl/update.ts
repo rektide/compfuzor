@@ -53,6 +53,8 @@ export async function receiveUpdate(o: Mutation & { source: string; parent?: str
   return withUpdate(o, async s => {
     const top = s.target.rootMount
     const { selected } = await selectedEndpoint(s)
+    const names = await generationNames(top.path, selected.slotPath)
+    if (names.length >= 4) throw new Error('four generations already retained; retire explicitly before receiving again')
     const parent = (await newestGeneration(top, selected.slotPath)).path, into = dirname(selected.slotPath)
     const path = `${into}/${basename(await realpath(o.source))}`
     if (imagePath(path, true).version <= imagePath(parent, true).version) throw new Error('receive requires a newer generation name')
@@ -78,7 +80,7 @@ export async function prepareUpdate(o: Mutation & { boot: string; entry: string;
   return withUpdate(o, async s => {
     const t = s.target, top = t.rootMount, esp = t.espMount.path, epoch = targetEpoch(t)
     const { selected, retained } = await selectedEndpoint(s)
-    if (retained.length > 6) throw new Error('fallback retention limit reached; no new candidate permitted')
+    if (retained.length >= 3) throw new Error('four selected generations are still retained; retire explicitly before preparing another')
     const newest = await newestGeneration(top, selected.slotPath)
     if ([selected, ...retained].some(p => p.parent.uuid === newest.parent.uuid)) throw new Error('receive a new immutable generation before preparing an update')
     const source = join(top.path, newest.path), oldRoot = join(top.path, selected.slotPath)
@@ -117,7 +119,7 @@ export async function prepareUpdate(o: Mutation & { boot: string; entry: string;
   })
 }
 
-async function readyFor(top: Mount, id: string) {
+export async function readyFor(top: Mount, id: string): Promise<ReturnType<typeof storedUpdateReady>> {
   const dir = await statePath(top.path, [...updates, uuid(id)])
   const ready = await load(top, join(dir, 'ready.json'), storedUpdateReady)
   if (ready.binding.candidate !== id) throw new Error('ready candidate record is bound to a different ID')

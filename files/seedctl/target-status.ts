@@ -150,6 +150,7 @@ export async function targetStatus(input: { disk: string; top?: string; esp?: st
     m.dev === b['maj:min'] || m.source === b.name)) : []
   const advice = !handle ? 'Disk unavailable; connect the intended disk and inspect again.' : !top || !esp ? 'Inspect the missing view(s) before drawing conclusions; no mounts were acquired.' :
     !journal ? 'Unreadable or conflicting pair state; do not write or boot based on this report.' :
+    journal.retiring ? 'Retirement is in progress; rerun retire to finish before any update or rollback.' :
     journal.switching ? update?.pending ? `Interrupted ${journal.switching.direction}: ${update.pending.position === 0 ? 'original pair' : update.pending.position === update.pending.terminal ? 'destination pair' : 'old kernel + new root bridge'}; do not boot while pending. ${journal.active?.attempt === journal.switching.after.attempt ? 'Recover finish only.' : journal.switchRestored ? 'Recover restore only.' : 'Inspect and explicitly choose recover finish or restore; writer rechecks bridge and device policy.'}` :
       'Pending switch, but selector combination or required closure unrecognized. Do not recover or boot.' :
     journal.pending ? pending ?

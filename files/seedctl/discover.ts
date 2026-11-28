@@ -52,7 +52,7 @@ export async function resolveRetained(r: RunningSeed, top: Mount, esp: Mount): P
     entry: string; arch: Arch; flavor: string }> {
   try {
     const journal = await pairJournal(top)
-    if (journal.pending || journal.switching || (!journal.current && !journal.active)) throw new Error('running seed has no unambiguous committed selection')
+    if (journal.pending || journal.switching || journal.retiring || (!journal.current && !journal.active)) throw new Error('running seed has no unambiguous committed selection')
     const v = {
       ...(journal.active ? await inspectCurrent(top.path, esp.path, journal.active, diskEpoch(r.disk)) :
         await inspectPair(top.path, esp.path, journal.current!.intent, diskEpoch(r.disk), true)),

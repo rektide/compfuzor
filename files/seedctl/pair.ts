@@ -54,7 +54,7 @@ export const pairView = (p: Pick<PairIntent, 'slotPath' | 'slot' | 'boot'>): Pai
   entry: p.boot.entry.path, kernel: p.boot.kernel })
 
 export type Endpoint = Pick<PairIntent, 'slotPath' | 'parentPath' | 'slot' | 'parent' | 'boot'> & { pinStyle: 'first' | 'update' }
-const endpoint: Schema<Endpoint> = record({ slotPath, parentPath: generationPath, slot: pairVolume, parent: pairVolume,
+export const endpoint: Schema<Endpoint> = record({ slotPath, parentPath: generationPath, slot: pairVolume, parent: pairVolume,
   boot: bootManifest, pinStyle: literal('first', 'update') })
 export const firstEndpoint = (p: PairIntent): Endpoint => ({ slotPath: p.slotPath, parentPath: p.parentPath, slot: p.slot, parent: p.parent, boot: p.boot, pinStyle: 'first' })
 export const bridgePolicy = 'ovmf-rehearsed-v2' as const
@@ -90,8 +90,8 @@ export const updateReady: Schema<UpdateReady> = record({ version: literal(2), ki
 const legacyReady: Schema<LegacyReady> = record({ version: literal(1), kind: literal('seed-update-ready'), binding: legacyBinding, slotGeneration: u64 })
 export const storedUpdateReady: Schema<UpdateReady | LegacyReady> = (v, p) => version(v) === 1 ? legacyReady(v, p) : updateReady(v, p)
 export type PairCurrent = { version: 2; kind: 'seed-pair-current'; attempt: string; selected: 'old' | 'next'; bridge: JournalBridge; fallbacks: Endpoint[]; at: string; bootTest: 'not run' }
-const activeSchema: Schema<PairCurrent> = record({ version: literal(2), kind: literal('seed-pair-current'), attempt: uuid, selected: literal('old', 'next'),
-  bridge: journalBridge, fallbacks: array(endpoint, 0, 6), at: dateText, bootTest: literal('not run') })
+export const activeSchema: Schema<PairCurrent> = record({ version: literal(2), kind: literal('seed-pair-current'), attempt: uuid, selected: literal('old', 'next'),
+  bridge: journalBridge, fallbacks: array(endpoint, 0, 2), at: dateText, bootTest: literal('not run') })
 export type SwitchIntent = { version: 2; kind: 'seed-pair-switch'; direction: 'forward' | 'rollback'; before: string; after: PairCurrent; publishEntry: boolean; slotGeneration: string | null }
 const switchSchema: Schema<SwitchIntent> = record({ version: literal(2), kind: literal('seed-pair-switch'), direction: literal('forward', 'rollback'),
   before: sha256, after: activeSchema, publishEntry: literal(true, false), slotGeneration: nullable(u64) })
@@ -99,7 +99,7 @@ type Resolution = { version: 2; attempt: string; disposition: 'restored'; at: st
 const resolution: Schema<Resolution> = record({ version: literal(2), attempt: uuid, disposition: literal('restored'), at: dateText })
 export const pinText = (p: Endpoint): string => p.pinStyle === 'first' ? stagingNames(p.boot.id, '').pinText : `# seedctl same-machine update\ntimeout 5\ndefault ${p.boot.id}\n`
 const fileText = (path: string, value: string) => ({ path, bytes: Buffer.byteLength(value), sha256: createHash('sha256').update(value).digest('hex') })
-const outcomeDigest = (value: object) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+export const outcomeDigest = (value: object): string => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 export const readyDigest = (value: UpdateReady): string => outcomeDigest(updateReady(value))
 export const currentEndpoint = (p: PairCurrent): Endpoint => p.bridge.binding[p.selected]
 export const previousEndpoint = (p: PairCurrent): Endpoint => p.bridge.binding[p.selected === 'old' ? 'next' : 'old']
@@ -115,7 +115,7 @@ export async function statePath(top: string, parts: string[], create = false): P
 }
 
 export type PairJournal = { claimed: boolean; pending: PairIntent | null; current: Outcome | null; restored: Outcome | null;
-  switching: SwitchIntent | null; active: PairCurrent | null; switchRestored: Resolution | null }
+  switching: SwitchIntent | null; active: PairCurrent | null; switchRestored: Resolution | null; retiring: boolean }
 export async function pairJournal(top: Mount): Promise<PairJournal> {
   const dir = await statePath(top.path, pairDir)
   const claimed = Boolean(await exists(dir))
@@ -128,11 +128,13 @@ export async function pairJournal(top: Mount): Promise<PairJournal> {
   const pending = intent?.version === 1 ? intent : null, switching = intent?.version === 2 ? intent : null
   const current = committed?.version === 1 ? committed : null, active = committed?.version === 2 ? committed : null
   const switchRestored = switching && await read(`restore-${switching.after.attempt}`, resolution)
+  const retiring = Boolean(await exists(join(dir, 'retire.json')))
   if ((current && current.disposition !== 'selected') || (restored && restored.disposition !== 'restored') || (current && restored) ||
       (pending && [current, restored].some(r => r && !sameData(r.intent, pending))) || (active && (pending || restored)) ||
       (switching && (restored || !committed || !sameData(committed, switching.after) && outcomeDigest(committed) !== switching.before)) ||
       (switchRestored && (switchRestored.attempt !== switching?.after.attempt || sameData(committed, switching?.after)))) throw new Error('conflicting pair journal records')
-  return { claimed, pending, current, restored, switching, active, switchRestored }
+  if (retiring && (!active || pending || switching)) throw new Error('retirement competes with an incomplete pair')
+  return { claimed, pending, current, restored, switching, active, switchRestored, retiring }
 }
 
 export function switchPosition(direction: 'forward' | 'rollback', root: number, pin: string, entry: boolean,
@@ -169,13 +171,14 @@ export async function inspectEndpoint(top: string, esp: string, p: Endpoint, arc
   return { pair: pairView(p), rel: p.parentPath, parent, slot, boot: p.boot }
 }
 
-export async function inspectCurrent(top: string, esp: string, p: PairCurrent, epoch: Epoch): Promise<PairReadback> {
+export async function inspectCurrent(top: string, esp: string, p: PairCurrent, epoch: Epoch, partialRetire?: Endpoint): Promise<PairReadback> {
   const b = p.bridge.binding, selected = currentEndpoint(p)
   if (!sameData(epoch, b.target)) throw new Error('current pair target epoch differs')
   verifyJournalBridge(p.bridge)
   const readback = await inspectEndpoint(top, esp, selected, b.arch)
   await checkArtifact(esp, fileText(pinPath, pinText(selected)))
-  await inventory(esp, [b.old, b.next, ...p.fallbacks])
+  await inventory(esp, [b.old, b.next, ...p.fallbacks.filter(e => e.slotPath !== partialRetire?.slotPath),
+    ...(partialRetire && await exists(join(esp, partialRetire.boot.entry.path)) ? [partialRetire] : [])])
   if (await defaultRoot(top) !== selected.slot.id) throw new Error('Btrfs selector differs from current record')
   return { ...readback, rootDefault: selected.slot.id, position: 3 as const, selectorsMatch: true }
 }
@@ -316,6 +319,7 @@ export async function writePair(s: Session, request: { activate: PairIntent } | 
   const { target: t, rebind, lock } = s, top = t.rootMount.path, esp = t.espMount.path
   await rebind()
   const epoch = targetEpoch(t), journal = await pairJournal(t.rootMount)
+  if (journal.retiring) throw new Error('retirement in progress; run retire again before switching')
   if ('forward' in request || 'rollback' in request || 'recover' in request && journal.switching) return switchPair(s, journal, request, fault)
   const newAttempt = 'activate' in request, restore = 'recover' in request && request.recover === 'restore'
   if (newAttempt && journal.claimed) throw new Error('pair state already exists; inspect it, do not retry activation')
@@ -389,7 +393,7 @@ export async function writePair(s: Session, request: { activate: PairIntent } | 
 export async function selectedEndpoint(s: Session, journal?: PairJournal): Promise<{ selected: Endpoint; retained: Endpoint[]; before: Outcome | PairCurrent }> {
   const { rootMount, espMount } = s.target
   const j = journal ?? await pairJournal(rootMount)
-  if (j.pending || j.switching || !(j.active || j.current)) throw new Error('same-machine update requires an unambiguous seedctl current pair; inspect pending first')
+  if (j.pending || j.switching || j.retiring || !(j.active || j.current)) throw new Error('same-machine update requires an unambiguous seedctl current pair; inspect pending first')
   const epoch = targetEpoch(s.target)
   if (j.active) {
     if (j.active.bridge.binding.arch !== s.arch) throw new Error('current pair architecture differs')

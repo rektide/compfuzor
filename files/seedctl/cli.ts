@@ -17,6 +17,7 @@ const usage = `Usage: seedctl COMMAND [options]
   boot stage       Stage files for a configured seed candidate without selecting it.
   activate         Select a verified standalone ready candidate with both selectors.
   update           Receive, prepare, rehearse, select or roll back a same-machine update.
+  retire           Record a normal boot, then explicitly reclaim one old generation.
   recover          Explicitly finish or restore an interrupted paired switch.
   identity         Preview or arm first boot on an offline clone.
   firstboot        List, preview or reset selected settings on an offline clone.
@@ -289,6 +290,21 @@ async function main(args: string[]): Promise<void> {
   if (cmd === 'identity') return identityCommand(rest)
   if (cmd === 'replicate') return replicateCommand(rest)
   if (cmd === 'update') return updateCommand(rest)
+  if (cmd === 'retire') {
+    const help = 'Usage: seedctl retire mark-boot --top RW-ID5 (on the normally booted seed)\n       seedctl retire --disk DEVICE --top RW-ID5 --esp RW-ESP --confirm GPT-DISK-UUID --version YYYYMMDD[-EXTRA] (offline)'
+    const mark = rest[0] === 'mark-boot'
+    const { values, tokens } = parseArgs({ args: mark ? rest.slice(1) : rest, tokens: true, options: {
+      top: pathArg, help: helpArg, ...(mark ? {} : { disk: pathArg, esp: pathArg, confirm: pathArg, version: pathArg }),
+    } })
+    if (values.help) return console.log(help)
+    uniqueOptions(tokens)
+    const { top, disk, esp, confirm, version } = values
+    if (typeof top !== 'string' || !top) throw new Error(help)
+    const { recordBoot, retire } = await import('./retire.ts')
+    if (mark) return console.log(JSON.stringify(await recordBoot(top), null, 2))
+    if (typeof disk !== 'string' || !disk || typeof esp !== 'string' || !esp || typeof confirm !== 'string' || !confirm || typeof version !== 'string' || !version) throw new Error(help)
+    return console.log(JSON.stringify(await retire({ top, disk, esp, confirm, version }), null, 2))
+  }
   if (cmd === 'slot' || cmd === 'boot') return preparedCommand(cmd, rest)
   if (cmd === 'discover') {
     const { values, tokens } = parseArgs({ args: rest, tokens: true, options: { json: jsonArg, help: helpArg } })
