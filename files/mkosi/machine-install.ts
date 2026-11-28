@@ -207,7 +207,7 @@ async function assertTreeMetadata(tree) {
   const reject = () => {
     throw new Error(`directory image ${tree} failed its Debian metadata check:\n` +
       failures.map((failure) => `  ${failure}`).join("\n") +
-      "\nRebuild from clean inputs as native root (sudo bin/image.sh <variant>); " +
+      "\nRebuild from clean inputs as native root (sudo bin/seedbuild.ts build <variant>); " +
       "recursive chown cannot restore package ownership, modes or capabilities.")
   }
   async function inspect(rel, optional = false) {

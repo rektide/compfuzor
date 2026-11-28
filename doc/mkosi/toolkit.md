@@ -4,8 +4,9 @@ title: Shared mkosi image toolkit
 description: Repart and generic compression tools on desktop, desktop-tree, and disk without adopting builder host policy or changing boot layout.
 resource: /doc/mkosi/toolkit.md
 status: draft
-modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-28}
+modified: {by: 'model:openai/gpt-6.2-sol#xhigh', at: 2026-11-28}
 sources:
+  - {resource: 'opencode://ses_ddea3ac5cffeN381JlPS7Zb1qE', title: 'Replace both mkosi build callers; verify summary, native-root admission, and raw kit rendering'}
   - {resource: 'opencode://ses_ddeb2e429ffe9bW9f2CgmrbyEi', title: 'Share the static toolkit render and verify both staging layouts and ETC bypasses'}
   - {resource: 'opencode://ses_ddf46bd13ffelZbxCXd2am5kU0', title: 'Typed volumes, installed machine packages and generated ESP entries'}
   - resource: 'opencode://ses_ddfa27412ffekXEt1J15sZdAkX'
@@ -77,9 +78,23 @@ Repart's existing `/opt/repart-main/bin/repart` entrypoint remains available;
 it invokes the opaque source at sibling `repart.ts` through the private runtime.
 Definitions stay under `/opt/repart-main/etc/defs/`; the mounted-slot library is
 packaged with standalone repart too, under `etc/slot-lib/`. Durable state stays under
-`/opt/repart-main/var/`. `image.sh` preserves the entire shared extra tree
+`/opt/repart-main/var/`. `seedbuild.ts build` preserves the entire shared extra tree
 while rendering build-time partition definitions. Guest `@TOKEN@` strings are
 not accidentally bound to the builder's date, architecture, or source mount.
+
+In the rendered host kit, use `bin/seedbuild.ts build [VARIANT] [-- MKOSI-ARGS…]`
+with TypeScript-capable Node on your trusted `PATH` and the independent renderer
+from [`repart.opt.pb`](/repart.opt.pb) (`REPART_DIR` selects its installation).
+With no variant the kit builds its default OCI dependency. An explicit variant
+adds a dependency; further mkosi configuration options go after `--`.
+For example, `sudo bin/seedbuild.ts build desktop-tree -- --profile=extra`
+adds the native `extra` profile to the builder's Btrfs profile. The builder
+checks every effective directory image for native root and `ForeignUIDRange=no`
+before executing mkosi. To version outputs, set `--image-version` explicitly:
+mkosi's automatic bump is not applied in `summary` and can change the graph
+between the check and the build. The builder removes its token-rendered scratch
+config after use; keep the configured output directory separate from it.
+This command builds mkosi artifacts; it does not seal or publish a seed.
 
 The shared package list explicitly includes `btrfs-progs`, `systemd-repart`,
 `util-linux`, `fdisk`, `mount`, and `coreutils`, plus shell/download dependencies.
@@ -341,7 +356,7 @@ architectures fail explicitly. The existing default package sets remain
 amd64-oriented; this is not a claim of full arm64 image support.
 
 Actual image construction needs network access to GitHub and Node downloads;
-`image.sh` enables network for these variants. This work did not download,
+`seedbuild.ts build` enables network for these variants. This work did not download,
 build, provision, mount, format, or boot an image.
 
 ## Mount options before target identity
@@ -589,9 +604,11 @@ trees, explicit slot installation, target configuration, and activation differ.
 
 Compfuzor regeneration does not prune old output. Existing generated configs can
 retain the obsolete disk-local repart and identity payloads and desktop-local postinsts; these
-could mask the shared tools or execute duplicate installers. `image.sh` refuses
-those known stale locations. Inspect and explicitly retire them, or render
-into a fresh config directory. No automatic cleanup is introduced.
+could mask the shared tools or execute duplicate installers. `seedbuild.ts build`
+refuses those known stale locations. Inspect and explicitly retire them, or
+render into a fresh kit. On an in-place upgrade, also retire any previously
+generated `bin/image.sh` yourself. A new render ships no alias and does not
+delete old installation files.
 
 ## Verification
 
@@ -599,6 +616,7 @@ Run the focused suite without building images:
 
 ```sh
 python3 -m pytest -q tests/integration/test_mkosi_toolkit.py
+node --test tests/seed-clean/build.test.ts
 python3 -m pytest -q tests/integration/test_mkosi_identity.py
 ansible-playbook mkosi.src.pb --syntax-check
 sh -n files/mkosi/toolkit.postinst.sh
@@ -619,7 +637,7 @@ sudo unshare --mount --propagation private bash tests/integration/seedctl-access
 The suite renders into isolated scratch roots with fetch/install/run/service/link
 lanes bypassed; checks canonical payloads and shared prerequisites; uses mkosi's
 actual parser for include discovery; exercises the real repart renderer through
-`image.sh` with mkosi mocked; checks postinst success/failure with downloads and
+`seedbuild.ts build` with mkosi execution mocked; checks postinst success/failure with downloads and
 chroot mocked; and runs the actual compression processors on an explicit fixture.
 These checks establish packaging and safety boundaries, not successful downloads,
 guest runtime installation, hardware boot, or a real target's compression state.

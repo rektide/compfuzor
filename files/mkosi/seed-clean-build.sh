@@ -184,7 +184,7 @@ JS
     options=(--mirror="$mirror")
     [[ -z $snapshot ]] || options+=(--snapshot="$snapshot")
     printf 'seed-clean: build mode %s%s\n' "$mode" "${previous:+ from $previous ($parent_uuid)}"
-    unshare --mount --propagation private "$w/src/mkosi-git/bin/image.sh" desktop-tree \
+    unshare --mount --propagation private "$w/src/mkosi-git/bin/seedbuild.ts" build desktop-tree -- \
         "${options[@]}" --workspace-directory="$w/build-workspace" \
         --incremental=no --cache-only=never --manifest-format=json --debug-workspace
     if [[ -n $previous ]]; then

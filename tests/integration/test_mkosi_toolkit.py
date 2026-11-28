@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import stat
 import subprocess
 import tarfile
@@ -59,8 +60,8 @@ def render_mkosi(root, **overrides):
 @pytest.fixture(scope="module")
 def rendered():
     SCRATCH.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
-        yield render_mkosi(Path(tmp))
+    with tempfile.TemporaryDirectory(dir=SCRATCH, prefix="render with spaces ") as tmp:
+        yield render_mkosi(Path(tmp), SWAP_SIZE="5G")
 
 
 def test_shared_include_and_canonical_payloads(rendered):
@@ -247,88 +248,167 @@ tree.make_tree(Path(sys.argv[1]), use_subvolumes=ConfigFeature.enabled)
     assert not target.exists()
 
 
-@pytest.mark.parametrize("variant", ["desktop", "desktop-tree", "disk", "console"])
-def test_image_wrapper_preserves_all_opaque_toolkit_tokens(rendered, variant):
+@pytest.fixture
+def seedbuild_fixture(rendered):
     root, deployment, etc = rendered
-    cli = root / "repart-main/bin/repart"
-    cli.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(ROOT / "files/repart/repart.ts", cli)
-    (cli.parent.parent / "package.json").write_text('{"type":"commonjs"}')
-    cli.chmod(0o755)
-    mockbin = root / "mock-bin"
-    capture = root / f"captured-{variant}"
-    executable(mockbin / "mkosi", """
-case " $* " in
-    *' --json summary '*) printf '%s\\n' "$MKOSI_SUMMARY"; exit ;;
-esac
-printf '%s\\n' "$@" > "$CAPTURE.args"
-while [ "$#" -gt 0 ]; do
-    if [ "$1" = -C ]; then shift; cp -a "$1" "$CAPTURE"; exit; fi
-    shift
-done
-exit 9
-""")
-    is_directory = variant in ("console", "desktop-tree")
-    graph = {"Images": [{"Format": "directory" if is_directory else "disk",
-                          "ForeignUIDRange": False}]}
-    env = os.environ | {"PATH": f"{mockbin}:{os.environ['PATH']}",
-                        "REPART_DIR": str(cli.parent.parent), "MKOSI_DATE": "20261105",
-                        "CAPTURE": str(capture), "MKOSI_SUMMARY": json.dumps(graph)}
-    result = run("bash", str(deployment / "bin/image.sh"), variant, env=env)
-    if is_directory and os.geteuid() != 0:
-        assert result.returncode != 0
-        assert "directory images require native root" in result.stderr
-        assert not Path(str(capture) + ".args").exists()
-        return
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        fixture = Path(tmp)
+        # Use the same installed layout and explicit PATH pattern as the clean
+        # build. Fake only mkosi execution; summary can use native parsing.
+        repart = fixture / "host-repart/bin/repart"
+        repart.parent.mkdir(parents=True)
+        shutil.copy2(ROOT / "files/repart/repart.ts", repart)
+        repart.chmod(0o755)
+        (repart.parent.parent / "package.json").write_text('{"type":"commonjs"}')
+        host_bin = fixture / "host-node/bin"
+        host_bin.mkdir(parents=True)
+        node = run("node", "-p", "process.execPath").stdout.strip()
+        (host_bin / "node").symlink_to(Path(node).resolve(strict=True))
+        mock = host_bin / "mkosi"
+        mock.write_text('''#!/usr/bin/python3
+import json, os, shutil, signal, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+with open(os.environ["CAPTURE"] + ".args", "a") as log:
+    print(json.dumps(args), file=log)
+if args[-2:] == ["--json", "summary"]:
+    print("mock summary stderr", file=sys.stderr)
+    case = os.environ.get("SUMMARY_CASE")
+    if case == "exit":
+        sys.exit(23)
+    if case == "malformed":
+        print("not JSON")
+        sys.exit(0)
+    import mkosi
+    from mkosi.config import dump_json, parse_config
+    _, tools, images = parse_config(args, resources=Path(mkosi.__file__).parent / 'resources')
+    print(dump_json({"Images": [i.to_dict() for i in images], "Tools": tools.to_dict() if tools else None}))
+    sys.exit(0)
+if os.environ.get("BUILD_FAIL") == "signal":
+    os.kill(os.getpid(), signal.SIGTERM)
+if os.environ.get("BUILD_FAIL") == "exit":
+    sys.exit(29)
+shutil.copytree(args[args.index("-C") + 1], os.environ["CAPTURE"])
+print("mock mkosi stdout")
+print("mock mkosi stderr", file=sys.stderr)
+''')
+        mock.chmod(0o755)
+        capture = fixture / "captured"
+        env = {"PATH": f"{host_bin}:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "TMPDIR": tmp,
+               "REPART_DIR": str(repart.parent.parent), "MKOSI_DATE": "20261105", "CAPTURE": str(capture)}
+        yield deployment / "bin/seedbuild.ts", etc, capture, env
+        assert not list((repart.parent.parent / "var").glob("seedbuild-*"))
+
+
+@pytest.mark.parametrize(("variant", "flags"), [
+    ([], ["--repart-offline=yes"]),
+    (["vps-seed"], ["--dependency", "vps-seed", "--repart-offline=yes"]),
+    (["desktop"], ["--dependency", "desktop", "--with-network=yes", "--repart-offline=yes"]),
+    (["disk"], ["--dependency", "disk", "--with-network=yes"]),
+])
+def test_seedbuild_preserves_all_opaque_toolkit_tokens(seedbuild_fixture, rendered, variant, flags):
+    cli, etc, capture, env = seedbuild_fixture
+    _, deployment, _ = rendered
+    assert cli.read_bytes() == (ROOT / "files/mkosi/seedbuild.ts").read_bytes()
+    assert stat.S_IMODE(cli.stat().st_mode) == 0o755
+    assert not (cli.parent / "image.sh").exists()
+    assert not (deployment / "etc").exists()
+    config = cli.with_name("mkosi-paths.json")
+    assert json.loads(config.read_text()) == {"work": str(deployment), "etc": str(etc), "swap": "5G"}
+    assert stat.S_IMODE(config.stat().st_mode) == 0o644
+    native = ["--output-directory", str(capture.with_name("other output")), "--profile=extra",
+              "--environment=KEY=value with spaces"]
+    result = run(str(cli), "build", *variant, "--", *native, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout == "mock mkosi stdout\n"
+    assert "mock summary stderr" in result.stderr and "mock mkosi stderr" in result.stderr
+    summary, build = map(json.loads, Path(f"{capture}.args").read_text().splitlines())
+    assert summary == [*build, "--json", "summary"]
+    assert build == ["-f", "-C", build[2], *flags, *native]
+    assert not Path(build[2]).exists()
     extra = Path("mkosi.toolkit/mkosi.extra")
     for source in (etc / extra).rglob("*"):
         if source.is_file():
             assert (capture / extra / source.relative_to(etc / extra)).read_bytes() == source.read_bytes()
-    assert "@DATE@" not in (capture / "mkosi.images/disk/mkosi.repart/50-root.conf").read_text()
-    assert "20261105" in (capture / "mkosi.images/disk/mkosi.repart/50-root.conf").read_text()
-    assert "--with-network=yes" in Path(str(capture) + ".args").read_text()
-    args = Path(str(capture) + ".args").read_text().splitlines()
-    assert ("--profile=btrfs" in args) == (variant in ("console", "desktop-tree"))
-    assert "--use-subvolumes=yes" not in args
+    defs = Path("mkosi.images/disk/mkosi.repart")
+    assert "20261105" in (capture / defs / "50-root.conf").read_text()
+    assert "@DATE@" in (etc / defs / "50-root.conf").read_text()
+    assert "5G" in (capture / defs / "20-swap.conf").read_text()
+    assert "@SWAP@" in (etc / defs / "20-swap.conf").read_text()
 
 
-def test_image_wrapper_checks_added_directory_dependency_before_build(rendered, tmp_path):
-    _, deployment, _ = rendered
-    scratch = tmp_path / "rendered-config"
-    scratch.mkdir()
-    cli = tmp_path / "repart/bin/repart"
-    executable(cli, f"printf '%s\\n' '{scratch}'")
-    mockbin = tmp_path / "bin"
-    capture = tmp_path / "commands"
-    executable(mockbin / "mkosi", """
-printf '%s\\n' "$*" >> "$CAPTURE"
-case " $* " in
-    *' --dependency custom-dir --json summary '*)
-        printf '%s\\n' '{"Images":[{"Format":"oci"},{"Format":"directory","ForeignUIDRange":true}]}' ;;
-    *) exit 9 ;;
-esac
-""")
-    env = os.environ | {"PATH": f"{mockbin}:{os.environ['PATH']}",
-                        "REPART_DIR": str(cli.parent.parent), "CAPTURE": str(capture)}
-    result = run("bash", str(deployment / "bin/image.sh"), "oci", "--dependency", "custom-dir", env=env)
-    assert result.returncode != 0
-    assert ("directory images require native root" if os.geteuid() else "ForeignUIDRange=no") in result.stderr
-    assert len(capture.read_text().splitlines()) == 1
-    assert not scratch.exists()
+def test_seedbuild_checks_added_directory_dependency_before_build(seedbuild_fixture):
+    cli, etc, capture, env = seedbuild_fixture
+    custom = etc / "mkosi.images/custom-dir.conf"
+    custom.write_text("[Output]\nFormat=directory\nOutput=custom with spaces\n")
+    try:
+        # ForeignUIDRange is main-only in current mkosi. When running this
+        # fixture as root, make the main image a foreign directory as well.
+        native = [] if os.geteuid() else ["--format=directory", "--foreign-uid-range=yes"]
+        result = run(str(cli), "build", "oci", "--", *native, "--dependency", "custom-dir", env=env)
+        assert result.returncode == 1
+        assert "directory images require native root" in result.stderr or "ForeignUIDRange=no" in result.stderr
+        summary, = map(json.loads, Path(f"{capture}.args").read_text().splitlines())
+        assert summary[-4:] == ["--dependency", "custom-dir", "--json", "summary"]
+        assert custom.is_file()
+    finally:
+        custom.unlink()
 
 
-def test_image_wrapper_refuses_stale_overlays_without_deleting_them(rendered):
-    _, deployment, etc = rendered
+@pytest.mark.parametrize(("options", "status", "commands"), [
+    ({"SUMMARY_CASE": "exit"}, 23, 1),
+    ({"SUMMARY_CASE": "malformed"}, 1, 1),
+    ({"BUILD_FAIL": "exit"}, 29, 2),
+    ({"BUILD_FAIL": "signal"}, -signal.SIGTERM, 2),
+])
+def test_seedbuild_refuses_failed_native_commands(seedbuild_fixture, options, status, commands):
+    cli, etc, capture, env = seedbuild_fixture
+    conf = (etc / "mkosi.conf").read_bytes()
+    result = run(str(cli), "build", env=env | options)
+    assert result.returncode == status, result.stderr
+    assert result.stdout == "" and not capture.exists()
+    calls = list(map(json.loads, Path(f"{capture}.args").read_text().splitlines()))
+    assert len(calls) == commands
+    assert not Path(calls[0][2]).exists()
+    assert (etc / "mkosi.conf").read_bytes() == conf
+
+
+def test_seedbuild_refuses_stale_overlays_and_bad_cli(seedbuild_fixture):
+    cli, etc, capture, env = seedbuild_fixture
+    config = cli.with_name("mkosi-paths.json")
+    original = config.read_bytes()
+    config.unlink()
+    try:
+        assert run(str(cli), "build", "--help", env=env).returncode == 0
+        assert run(str(cli), "--help", env=env).returncode == 0
+        for args in (["build", "--dependency", "oci"], ["build", "oci", "disk"], ["publish"]):
+            assert run(str(cli), *args, env=env).returncode == 2
+        config.write_text('{"work":"relative","etc":"/scratch","swap":"5G","unexpected":true}')
+        result = run(str(cli), "build", env=env)
+        assert result.returncode == 1 and "expected absolute" in result.stderr
+    finally:
+        config.write_bytes(original)
     legacy = etc / "mkosi.images/desktop/mkosi.postinst"
     legacy.write_text("legacy installer\n")
     try:
-        result = run("bash", str(deployment / "bin/image.sh"), "desktop")
-        assert result.returncode != 0
-        assert "retire legacy generated" in result.stderr
+        result = run(str(cli), "build", "desktop", env=env)
+        assert result.returncode == 1 and "retire legacy generated" in result.stderr
         assert legacy.read_text() == "legacy installer\n"
+        assert not Path(f"{capture}.args").exists()
     finally:
         legacy.unlink()
+
+
+@pytest.mark.parametrize("bypass", ["BINS_BYPASS", "ETC_BYPASS", "FS_BYPASS"])
+def test_seedbuild_respects_render_bypass(tmp_path, bypass):
+    alternate_bins = tmp_path / "custom bins"
+    etc = tmp_path / "etc/mkosi-git"
+    render_mkosi(tmp_path, ETC=str(etc), BINS_DIR=str(alternate_bins), **{bypass: True})
+    assert not (alternate_bins / "mkosi-paths.json").exists()
+    assert not (alternate_bins / "image.sh").exists()
+    assert (alternate_bins / "seedbuild.ts").exists() == (bypass != "BINS_BYPASS")
+    assert (etc / "mkosi.toolkit").exists() == (bypass == "BINS_BYPASS")
 
 
 @pytest.mark.parametrize("typescript_ok", [True, False])

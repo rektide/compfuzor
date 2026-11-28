@@ -3,7 +3,7 @@
   vars:
     REPO: https://github.com/systemd/mkosi
     # Swap size for mkosi.repart/20-swap.conf's @SWAP@ token (stamped at build
-    # by image.sh). Fixed min==max: swap sits BEFORE root so root stays last
+    # by seedbuild.ts). Fixed min==max: swap sits BEFORE root so root stays last
     # and grows to fill (repart won't move swap to grow it later). Sized >=
     # RAM for hibernate; Type=swap auto-activates + auto-resume via
     # systemd-gpt-auto-generator. ESP size lives in the kit
@@ -171,10 +171,10 @@
           {% endif %}
 
           [Config]
-          # Build only these subimages by default. `image.sh <variant>` overrides
-          # via mkosi --dependency to build just one.
+          # Build only these subimages by default. `seedbuild.ts build <variant>`
+          # selects an additional image via mkosi --dependency.
           # vps-seed is not in the default set on purpose (lean default: oci
-          # only) -- build it with `image.sh vps-seed`. Its old trixie breakage
+          # only) -- build it with `seedbuild.ts build vps-seed`. Its old trixie breakage
           # (mkosi-initrd RemovePackages=dpkg purge cascade) is fixed in the
           # subimage conf: the trigger was trixie xfsprogs -> python3-minimal
           # (Depends: dpkg), so no mkosi bump was ever going to help; xfsprogs
@@ -324,7 +324,7 @@
           Output=mkosi-oci
       # console: headless mid tier -- same pkgset machinery, Format=directory
       # (no repart/GPT; build as native root to preserve metadata) feeding the btrfs-native
-      # machined path. image.sh selects the btrfs profile for this variant;
+      # machined path. seedbuild.ts selects the btrfs profile for this variant;
       # its universal UseSubvolumes setting belongs at main level, not here.
       # mise has no Debian package; its binary lands via mkosi.postinst.
       - name: mkosi.images/console/mkosi.conf
@@ -370,7 +370,7 @@
       # (fallback: the ADDRESSES column of `machinectl list`).
       - name: ansible-machines.ini
         content: |
-          # Machines built by image.sh, installed via machine-install.
+          # Machines built by seedbuild.ts, installed via machine-install.
           [mkosi-machines]
           mkosi-console ansible_user=root
       # Data-driven provisioning: which playbooks each machine gets.
@@ -575,7 +575,7 @@
           CopyFiles=/:/
           MountPoint=/:compress=zstd,noatime,lazytime
       # Tree-model output: the same desktop (pkgsets, postinst) as a
-      # directory-shaped BTRFS SUBVOLUME -- image.sh selects the native
+      # directory-shaped BTRFS SUBVOLUME -- seedbuild.ts selects the native
       # btrfs profile (UseSubvolumes=yes). No deployment slot is required.
       # Boots nothing by itself: consumers replicate/install/personalize
       # it separately. Deliberate parity
@@ -610,7 +610,7 @@
       # multiple Packages= lines, so we emit one commented line per set for
       # easy review. Toggle sets via MKOSI_PKGSETS at the top of the playbook;
       # this image picks them up with no bin edit. Not in the default
-      # Dependencies= (heavy) — build with: image.sh disk
+      # Dependencies= (heavy) — build with: seedbuild.ts build disk
       - name: mkosi.images/disk/mkosi.conf
         content: |
           [Include]
@@ -667,94 +667,17 @@
           # packages, so this ships fs *kernel modules* (mount ext4/xfs/btrfs) but
           # NOT the mkfs.* formatting tools. For an initrd WITH formatting tools
           # (generic, not host-tailored), build the mkosi.images/vps-seed/ subimage
-          # via `image.sh vps-seed`. $1 = output name (default vps-seed), rest
+          # via `seedbuild.ts build vps-seed`. $1 = output name (default vps-seed), rest
           # passed through to mkosi-initrd, e.g.:
           #   vps-seed.sh myseed --profile network,lvm --kernel-version $(uname -r)
           NAME="${1:-vps-seed}"; shift || true
           OUTDIR="${VPS_SEED_OUTDIR:-${DIR}/var/output}"
           mkdir -p "$OUTDIR"
           mkosi-initrd --format cpio --output "$NAME" --output-dir "$OUTDIR" "$@"
-      - name: image.sh
-        basedir: etc
-        exec: |
-          # image.sh [variant] — build the mkosi.conf graph from etc/.
-          # No arg: build the subimages listed in mkosi.conf [Config] Dependencies=.
-          # With a variant: build just that mkosi.images/<variant>/ via
-          # mkosi --dependency. Examples: image.sh vps-seed ; image.sh oci
-          #
-          # @DATE@ tokens in the config tree (e.g. the dated home subvol) are
-          # rendered at BUILD time by `repart render` (env
-          # MKOSI_DATE=YYYYMMDD, else today) into an on-disk scratch copy
-          # (/opt/repart-main/var — never tmpfs); etc/ stays tokenized, never stale.
-          DATE="${MKOSI_DATE:-}"
-          case "$DATE" in *[!0-9]*) echo "Error: bad MKOSI_DATE '$DATE' (want YYYYMMDD)" >&2; exit 1 ;; esac
-          # Regeneration does not prune old generated files. Never let a stale
-          # per-image payload mask the shared toolkit (or run a second postinst).
-          # Retirement is operator-owned; a fresh generated config tree is safe.
-          for legacy in mkosi.images/disk/mkosi.extra/opt/repart-main \
-            mkosi.images/disk/mkosi.extra/usr/local/bin/identity.sh \
-            mkosi.images/desktop/mkosi.postinst mkosi.images/desktop-tree/mkosi.postinst; do
-            [ ! -e "{{ETC}}/$legacy" ] || {
-              echo "Error: retire legacy generated $legacy explicitly before building; see README.md: shared image toolkit" >&2
-              exit 1
-            }
-          done
-          mkdir -p "{{DIR}}/var/output" "{{DIR}}/var/cache" "{{DIR}}/var/package-cache" "{{DIR}}/var/tmp"
-          # Render the whole mkosi tree through the public repart seam. This
-          # resolves DATE, ARCH, and SWAP before mkosi sees any configuration.
-          REPART="${REPART_DIR:-/opt/repart-main}"
-          [ -x "$REPART/bin/repart" ] || { echo "Error: install repart.opt.pb first" >&2; exit 1; }
-          # The toolkit copied into the guest is an opaque payload: preserve
-          # its tokens so the spawned machine renders its own future trees.
-          args=(render --from {{ETC}} --swap "{{SWAP_SIZE}}" \
-            --preserve mkosi.toolkit/mkosi.extra)
-          [ -z "$DATE" ] || args+=(--date "$DATE")
-          BUILD="$("$REPART/bin/repart" "${args[@]}")"
-          trap 'rm -rf "$BUILD"' EXIT
-          echo "date stamp: ${MKOSI_DATE:-today}" >&2
-          # RepartOffline=no lives in the MAIN config (universal scope:
-          # subimages cannot set it) because disk builds need loop devices --
-          # but that makes mkosi demand root for EVERY build. Lean variants
-          # (no disk in the set: vps-seed, oci, or the no-arg default) never
-          # touch repart: re-enable offline for them so they build as a
-          # normal user. Extra args after the variant pass through to mkosi.
-          variant=""; [ "$#" -gt 0 ] && { variant="$1"; shift; }
-          [ "$variant" = disk ] || set -- --repart-offline=yes "$@"
-          # A build subvolume is independent of a deployment root slot.
-          # The main-level btrfs profile carries universal UseSubvolumes=yes;
-          # additional caller profiles compose through mkosi's native parser.
-          case "$variant" in console|desktop-tree) set -- --profile=btrfs "$@" ;; esac
-          # console/desktop postinsts fetch the mise release from github.com:
-          # the sandbox has no DNS by default (apt only works through the
-          # apt-cacher, which resolves hostnames for its clients).
-          # network for postinsts that fetch (mise from github; the cacher
-          # is bare-IP but github is not). desktop-tree matches desktop* --
-          # any future tier twin (X-tree etc.) gets it too.
-          case "$variant" in console|desktop*|disk) set -- --with-network=yes "$@" ;; esac
-          [ -n "$variant" ] && set -- --dependency "$variant" "$@"
-          # Ask mkosi for the effective graph: caller options or an added
-          # dependency/profile can select directory outputs under any name.
-          # A rootless directory loses native package UID/GID and privileged
-          # metadata. Do not try to reconstruct it after the build.
-          (
-            set -o pipefail
-            mkosi -B -f -C "$BUILD" "$@" --json summary | python3 -c '
-          import os, sys, json
-          from pathlib import Path
-
-          directories = [i for i in json.load(sys.stdin)["Images"] if i["Format"] == "directory"]
-          if directories:
-              native = (os.getuid() == os.geteuid() == os.getgid() == os.getegid() == 0
-                        and all(Path(f"/proc/self/{kind}_map").read_text().split() == ["0", "0", "4294967295"]
-                                for kind in ("uid", "gid")))
-              if not native:
-                  sys.exit("Error: directory images require native root; run sudo bin/image.sh <variant> "
-                           "(not root in a user namespace)")
-              if any(i["ForeignUIDRange"] for i in directories):
-                  sys.exit("Error: directory images for native provisioning require ForeignUIDRange=no")
-          '
-          ) || exit 1
-          mkosi -B -f -C "$BUILD" "$@"
+      - name: seedbuild.ts
+        src: seedbuild.ts
+        raw: true
+        mode: "0755"
       # depsolve.ts (files/mkosi/depsolve.ts, copied raw): pre-solve the
       # subimage Packages= lists against a scratch apt root BEFORE burning a
       # build on apt resolution failures (one conflict per mkosi run
@@ -816,10 +739,10 @@
 
           ansible-playbook -i 'localhost,' -c local mkosi.src.pb
           cd /usr/local/src/mkosi-git
-          bin/image.sh                          # build default subimage (oci)
-          bin/image.sh disk                     # full disk image, universal layout
+          bin/seedbuild.ts build                # build default subimage (oci)
+          sudo bin/seedbuild.ts build disk      # full disk image, universal layout
           bin/depsolve.ts                       # pre-solve disk pkgsets (see below)
-          MKOSI_DATE=20260901 bin/image.sh disk # explicit slot date
+          sudo MKOSI_DATE=20260901 bin/seedbuild.ts build disk # explicit slot date
           bin/vps-seed.sh myseed                # host-tailored initrd (this kernel)
           sudo bin/seedctl identity arm --root /mnt  # arm an offline clone's next boot
 
@@ -829,7 +752,7 @@
       |---|---|
       | `build.sh` | legacy: builds `image.raw` (Debian disk + mkosi-vm, vars suite) from `etc/pkgs.txt` via CLI |
       | `run-nspawn.sh` | boots `image.raw` in systemd-nspawn |
-      | `image.sh [variant]` | **config-driven multi-build** — builds the `etc/mkosi.conf` graph; `image.sh vps-seed` / `oci` builds one subimage via `mkosi --dependency` |
+      | `seedbuild.ts build [VARIANT] [-- MKOSI-ARGS…]` | **config-driven multi-build** — builds the `etc/mkosi.conf` graph; a variant adds a dependency via mkosi |
       | `depsolve.ts` | **pre-solve dependencies** — simulate a subimage's `Packages=` against a scratch apt root; `--fix` converges stale names/conflicts in seconds instead of one failed build per apt error |
       | `vps-seed.sh [name] [mkosi-initrd opts…]` | HOST-tailored initrd (cpio) for this box's kernel via `mkosi-initrd`. Ships fs *kernel modules* (mount ext4/xfs/btrfs) but NOT mkfs.\* tools |
       | `seedctl` | Inspect/install a seed; arm an offline clone or replicate a Btrfs snapshot independently |
@@ -844,7 +767,7 @@
 
       ## config-driven multi-build (`etc/mkosi.conf` + `etc/mkosi.images/`)
 
-      `image.sh console` and `image.sh desktop-tree` select the native `btrfs`
+      `seedbuild.ts build console` and `seedbuild.ts build desktop-tree` select the native `btrfs`
       profile (`mkosi.profiles/btrfs/mkosi.conf`, `UseSubvolumes=yes`): their
       roots/outputs are btrfs subvolumes, not dated deployment slots. Workspace
       and output locations must support btrfs subvolumes; failure is an error
@@ -859,12 +782,13 @@
       only directly under it (`var/builds/run.*`, on Btrfs), `prepare` runs
       unprivileged and `build` as root inside that run.
 
-      `image.sh` drives the mkosi config tree in `etc/`:
+      `seedbuild.ts build` drives the mkosi config tree in `etc/` (or the
+      separately rendered ETC path recorded in `bin/mkosi-paths.json`):
 
       - `etc/mkosi.conf` — main config: universal settings (Distribution/Release/
         Repositories, Output\*/Cache\* dirs → `var/`). `Format=none` (no main
         artifact); `Dependencies=oci` selects which subimages build (lean
-        default; `image.sh <variant>` builds any one subimage explicitly).
+        default; `seedbuild.ts build <variant>` selects another subimage explicitly).
       - `mkosi.images/vps-seed/` — bootable cpio initrd (`Include=mkosi-initrd`
         + ext4/btrfs/dos formatting tools + socket-activated sshd: `ssh.socket`
         enabled via `mkosi.extra/…/81-vps-seed-ssh.preset` — first-match preset
@@ -892,14 +816,19 @@
         home subvol. 10-root.conf embeds files/repart/defs/format.d/50-root.conf
         verbatim and adds only CopyFiles/MountPoint — the subvolume layout is
         declared in ONE place. Not in
-        default `Dependencies=` (heavy) — build with `image.sh disk`. See
+        default `Dependencies=` (heavy) — build with `seedbuild.ts build disk`. See
         "wiring PKGSETS into a subimage" below.
 
       To add a build: drop another `mkosi.images/<name>/mkosi.conf`. Build one
-      with `image.sh <name>` (no bin edit needed). Note: mkosi's `--dependency`
+      with `seedbuild.ts build <name>` (no bin edit needed). Note: mkosi's `--dependency`
       **appends** to the main's `Dependencies=` rather than replacing it, so
-      `image.sh disk` builds disk *plus* the default lean set (vps-seed, oci);
-      to isolate one, comment the main's `Dependencies=` line.
+      `seedbuild.ts build disk` builds disk *plus* the default OCI image.
+      Pass native mkosi configuration options after `--` (for example,
+      `bin/seedbuild.ts build oci -- --output-directory='/path/to/my output'`).
+      Use an explicit `--image-version` for versioned builds; automatic version
+      bumping can change the graph between mkosi's summary and build.
+      The host needs TypeScript-capable Node on its trusted PATH and the
+      separate `repart.opt.pb` renderer (`REPART_DIR` selects its installation).
 
       ## wiring PKGSETS into a subimage
 
@@ -944,13 +873,13 @@
       discovery. Builds fail unless actual guest type stripping, the toolkit
       command help paths, and required system tools execute successfully.
       Building these variants needs network access for mise/Node downloads;
-      `image.sh` enables it. No image build was performed as packaging validation.
+      `seedbuild.ts build` enables it. No image build was performed as packaging validation.
       Rebuild-after-provision: provisioning runs as root (nspawn), so a
       provisioned tree carries root-owned /root and /opt state the
       unprivileged build cannot `rm -rf` (mkosi -f dies wiping the old
       output). Privileged wipe first, then rebuild:
       `sudo rm -rf var/output/<tree>{,.efi,.initrd,.vmlinuz} && sudo btrfs
-      subvolume delete var/output/<tree> 2>/dev/null; bin/image.sh <variant>`
+      subvolume delete var/output/<tree> 2>/dev/null; sudo bin/seedbuild.ts build <variant>`
 
       Compression is tool-only: no fleet mount declaration, kernel parameters,
       install/apply lane, or automatic remount is shipped. For an offline target:
@@ -973,8 +902,10 @@
       updating an existing mkosi config tree, inspect and explicitly retire
       `mkosi.images/disk/mkosi.extra/opt/repart-main/` and the old
       `mkosi.images/{desktop,desktop-tree}/mkosi.postinst` files, or render into
-      a fresh directory. `image.sh` refuses these known stale overlays rather
-      than deleting them or silently running old code.
+      a fresh directory. `seedbuild.ts build` refuses these known stale overlays
+      rather than deleting them or silently running old code. On upgrade also
+      retire the previously generated `bin/image.sh` yourself; the new render
+      neither installs an alias nor deletes old files.
 
       Maintained packaging details and verification limits:
       `doc/mkosi/toolkit.md` in the compfuzor checkout.
@@ -992,7 +923,7 @@
       lane on the builder that execs each playbook inside the built tree with
       systemd-nspawn (no boot), then runs each deployment's `bin/install.sh`
       and a zim import sweep. The clean-build recipe never calls it:
-      `seed-clean-build.sh` runs `image.sh desktop-tree`, and
+      `seed-clean-build.sh` runs `seedbuild.ts build desktop-tree`, and
       `seed-clean-install.sh` snapshots that output read-only as `g1-ro`. The
       clean tree carries the OS pkgsets but not the toolkit payload; the machine
       seed installs it separately. Neither stage runs this provision list.
@@ -1086,7 +1017,7 @@
         the operator's root `authorized_keys` where the clean recipe locks
         root and bakes no keys (`RootPassword=hashed:!`).
       - **An operator-run lane**: what exists today, called between
-        `image.sh desktop-tree` and the `g1-ro` snapshot. No new mechanism,
+        `seedbuild.ts build desktop-tree` and the `g1-ro` snapshot. No new mechanism,
         the list already runs, and the result is frozen into the read-only
         parent. Against it: a second command somebody has to remember,
         every limit above, and a provisioned tree that cannot be rebuilt
@@ -1128,7 +1059,7 @@
 
       ## pre-solving package dependencies (`bin/depsolve.ts`)
 
-      Each failed `image.sh disk` surfaces exactly ONE apt resolution error
+      Each failed `seedbuild.ts build disk` surfaces exactly ONE apt resolution error
       per multi-minute run. `bin/depsolve.ts` (source: `files/mkosi/depsolve.ts`)
       converges the same answer in seconds without building: it simulates
       `apt-get install` of a subimage's `Packages=` list against a **scratch
@@ -1161,7 +1092,7 @@
         `--protect`).
 
       Run it after changing `MKOSI_PKGSETS` or `vars/pkgs.yaml`, **before**
-      `image.sh disk`. No root needed (simulate only — no debs download).
+      `seedbuild.ts build disk`. No root needed (simulate only — no debs download).
       Suite/components/arch/mirror default from `etc/mkosi.conf`
       `[Distribution]` (`--suite`/`--components`/`--arch`/`--mirror`
       override); proxy defaults to this host's apt-cacher (`--proxy ""`
@@ -1179,7 +1110,7 @@
       into the build sandbox (which shares the host netns, so loopback
       reaches the daemon). Build with `-e APT_PROXY=` to drop it for
       portable/offline configs. Watch it work: <http://127.0.0.1:3142/> while
-      `image.sh` runs.
+      `seedbuild.ts build` runs.
 
       ## mkosi output formats
 
@@ -1262,7 +1193,7 @@
       | anything from a GPT raw | cross-fs (raw holds its own btrfs) | full copy |
 
       Build `Format=directory` images such as `console` and `desktop-tree`
-      with `sudo bin/image.sh <variant>`. They do not need repart/loops, but
+      with `sudo bin/seedbuild.ts build <variant>`. They do not need repart/loops, but
       need native root for numeric ownership, setuid/setgid bits and file
       capabilities. Rebuild any old rootless or recursively chowned tree.
       `sudo bin/machine-install.ts check-tree SOURCE_DIR` checks the Debian
@@ -1303,6 +1234,22 @@
       - apt
   tasks:
     - import_tasks: tasks/compfuzor.includes
+    # This is non-executable data beside the raw bin, not a shell BINS body
+    # or an ETC symlink. Only materialize it for an enabled bin and ETC render.
+    - name: Write the rendered mkosi builder paths beside seedbuild.ts
+      ansible.builtin.copy:
+        dest: "{{ _mkosi_paths }}"
+        content: "{{ {'work': DIR, 'etc': ETC, 'swap': SWAP_SIZE | string} | to_nice_json }}\n"
+        mode: '0644'
+        owner: "{{ OWNER | default(omit) }}"
+        group: "{{ GROUP | default(omit) }}"
+      become: "{{ (_mkosi_paths | become_calc).become }}"
+      vars:
+        _mkosi_paths: "{{ BINS_DIR }}/mkosi-paths.json"
+      when:
+        - BINS_BYPASS is deffalsy
+        - _ARTIFACTS.families.ETC_FILES is defined
+        - not _ARTIFACTS.families.ETC_FILES.bypassed
     # Use the active ETC family, which may be materialized away from DIR/etc.
     # The generic-only helpers already require ETC_DIRS' mkosi.extra/usr/local/bin.
     - name: Render the static image toolkit in ETC

@@ -25,6 +25,8 @@
     "files/config/**/*.ts",
     "files/links/**/*.ts",
     "files/seedctl/**/*.ts",
+    "files/mkosi/seedbuild.ts",
+    "tests/seed-clean/build.test.ts",
     "files/zim/**/*.ts",
     "tests/zim/**/*.ts",
     "files/runtime/**/*.ts",

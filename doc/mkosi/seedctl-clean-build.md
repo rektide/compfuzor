@@ -5,8 +5,9 @@ description: Prepare verified Debian and machine-toolkit inputs, build a clean o
 resource: /doc/mkosi/seedctl-clean-build.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
-modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-28}
+modified: {by: 'model:openai/gpt-6.2-sol#xhigh', at: 2026-11-28}
 sources:
+  - {resource: 'opencode://ses_ddea3ac5cffeN381JlPS7Zb1qE', title: 'Run the rendered seedbuild entry under the clean run’s existing private namespace and Node PATH'}
   - {resource: 'opencode://ses_ddeb2e429ffe9bW9f2CgmrbyEi', title: 'Remove the external APT cache replay lane and check command refusal before path access'}
   - {resource: 'opencode://ses_ddf08c533ffeBT6OrxMSo2mLVD', title: 'Remove the builder dispatcher and bind rendering and installation to one archived source'}
   - {resource: 'opencode://ses_ddef33227ffe5F6h2jxsaQLQm3', title: 'Builder-only seedbuild CLI and offline fixtures for the resolver port'}
@@ -64,6 +65,10 @@ generation's own `/boot`. There is no separate boot bundle.
 Run the scripts directly from the checkout. Prepare uses Python 3, `curl`,
 `gpg`, `gpgv` and the host Debian archive keyring. No host Node is required to
 start; `prepare` extracts verified Node into `RUN/host-node/` for toolkit calls.
+The `build` stage puts that Node first on its explicit `PATH` and calls the
+rendered `bin/seedbuild.ts build desktop-tree` in the private mount namespace.
+Use a fresh run for the cutover; a previously generated `bin/image.sh` in an
+older kit is not an alias and is not removed by rerendering.
 
 Use mkosi 27.1 or a compatible build, native root for build/installation,
 ordinary user for rendering, and at least 80 GiB free. The golden disk and

@@ -69,7 +69,7 @@ render copies the lines verbatim into the `[systems]` group.
 
 ## what is mkosi-console (historically debos-console)
 
-The console-tier machine built by `mkosi.src.pb` (`bin/image.sh
+The console-tier machine built by `mkosi.src.pb` (`sudo bin/seedbuild.ts build
 console`, `mkosi.images/console`): a headless mid tier — dev, container
 runtimes, cli media/audio; no graphical environment, no virt daemons, no
 database — 384 packages on forky/sid. Delivered btrfs-natively as a

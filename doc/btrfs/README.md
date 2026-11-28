@@ -4,8 +4,10 @@ title: Btrfs image delivery and root slots
 description: How portable mkosi trees, repart-managed root slots, compression policy, and explicit boot activation fit together.
 resource: /doc/btrfs/README.md
 status: draft
-modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-28}
+modified: {by: 'model:openai/gpt-6.2-sol#xhigh', at: 2026-11-28}
 sources:
+  - resource: opencode://ses_ddea3ac5cffeN381JlPS7Zb1qE
+    title: Adopt the rendered seedbuild command for native console and desktop tree builds
   - resource: opencode://ses_ddef448f4ffeBTh1mlmN2tUH8a
     title: Point to the generic mount-options utility shipped in the toolkit
   - resource: opencode://ses_e32716cfaffe6v8rL74zNWqxKK
@@ -69,7 +71,7 @@ filesystem's slot rack.
 
 ## Build an OS subvolume first
 
-`bin/image.sh console` and `bin/image.sh desktop-tree` request mkosi's native
+`sudo bin/seedbuild.ts build console` and `sudo bin/seedbuild.ts build desktop-tree` request mkosi's native
 `btrfs` profile, which sets `UseSubvolumes=yes`. Mkosi creates build roots as
 btrfs subvolumes and uses snapshots for tree copies where possible; the output is a
 subvolume. There is no slot preparation, deployment date, or root-mount change
@@ -119,7 +121,7 @@ source constraints, and the mocked-versus-real verification boundary.
 
 ## Operations stay separate
 
-1. **Build:** `bin/image.sh desktop-tree` produces the portable OS subvolume.
+1. **Build:** `sudo bin/seedbuild.ts build desktop-tree` produces the portable OS subvolume.
    Native mkosi subvolume creation is not a deployment-slot or send/receive
    lifecycle contract.
 2. **Prepare/install:** operate on an already-mounted, explicitly selected
