@@ -18,6 +18,7 @@ const usage = `Usage: seedctl COMMAND [options]
   activate         Select a verified standalone ready candidate with both selectors.
   update           Receive, prepare, rehearse, select or roll back a same-machine update.
   retire           Record a normal boot, then explicitly reclaim one old generation.
+  machine install  Install a new dated machine revision on an offline seed.
   recover          Explicitly finish or restore an interrupted paired switch.
   identity         Preview or arm first boot on an offline clone.
   firstboot        List, preview or reset selected settings on an offline clone.
@@ -286,6 +287,19 @@ async function main(args: string[]): Promise<void> {
   if (cmd === 'identity') return identityCommand(rest)
   if (cmd === 'replicate') return replicateCommand(rest)
   if (cmd === 'update') return updateCommand(rest)
+  if (cmd === 'machine') {
+    const help = 'Usage: seedctl machine install --disk DEVICE --top RW-ID5 --esp RW-ESP --confirm GPT-DISK-UUID --version YYYYMMDD[-EXTRA] --machine-seed ARCHIVE'
+    if (!rest.length || rest[0] === '--help') return console.log(help)
+    if (rest[0] !== 'install') throw new Error(help)
+    const { values, tokens } = parseArgs({ args: rest.slice(1), tokens: true, options: {
+      disk: pathArg, top: pathArg, esp: pathArg, confirm: pathArg, version: pathArg, 'machine-seed': pathArg, help: helpArg,
+    } })
+    if (values.help) return console.log(help)
+    uniqueOptions(tokens)
+    const { disk, top, esp, confirm, version, 'machine-seed': seed } = values
+    if (!disk || !top || !esp || !confirm || !version || !seed) throw new Error(help)
+    return console.log(JSON.stringify(await (await import('./machine-rotate.ts')).rotateMachine({ disk, top, esp, confirm, version, seed }), null, 2))
+  }
   if (cmd === 'retire') {
     const help = 'Usage: seedctl retire mark-boot --top RW-ID5 (on the normally booted seed)\n       seedctl retire --disk DEVICE --top RW-ID5 --esp RW-ESP --confirm GPT-DISK-UUID --version YYYYMMDD[-EXTRA] (offline)'
     const mark = rest[0] === 'mark-boot'

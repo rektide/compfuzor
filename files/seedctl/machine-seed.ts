@@ -9,7 +9,7 @@ import { canonical, flush, heldCommand } from './slots.ts'
 import { leafStat } from './offline.ts'
 
 export const machineSeedLeaf = 'var/local/seedctl/machine-seed.tar'
-const packages = ['compfuzor-toolkit', 'repart-main', 'compress-tools'] as const
+export const machinePackages = ['compfuzor-toolkit', 'repart-main', 'compress-tools'] as const
 export type SeedArtifact = { bytes: number; sha256: string }
 export async function observeMachineSeed(path: string): Promise<SeedArtifact> {
   await canonical(path)
@@ -19,7 +19,7 @@ export async function observeMachineSeed(path: string): Promise<SeedArtifact> {
 }
 
 export async function machinePackageIds(machine: string): Promise<number[]> {
-  const revisions = await Promise.all(packages.map(async name => {
+  const revisions = await Promise.all(machinePackages.map(async name => {
     const path = await confined(machine, `opt/${name}`, 'directory'), st = await leafStat(path)
     const v = await localVolume(path)
     const text = await readFile(await confined(path, 'README.md', 'file'), 'utf8')
@@ -33,11 +33,14 @@ export async function machinePackageIds(machine: string): Promise<number[]> {
 export async function installMachineSeed(machine: string, source: string, expected: SeedArtifact, lock: FileHandle, check: () => Promise<void>): Promise<void> {
   const artifact = join(machine, machineSeedLeaf)
   await check()
-  await mkdir(dirname(artifact), { mode: 0o700 })
+  await mkdir(dirname(artifact), { mode: 0o700 }).catch(async (e: NodeJS.ErrnoException) => {
+    const st = await leafStat(dirname(artifact))
+    if (e.code !== 'EEXIST' || !st?.isDirectory() || st.uid !== 0n || (st.mode & 0o077n) !== 0n) throw e
+  })
   await copyFile(source, artifact, constants.COPYFILE_EXCL)
   const actual = await observeMachineSeed(artifact)
   if (actual.sha256 !== expected.sha256 || actual.bytes !== expected.bytes) throw new Error('reviewed machine seed changed before install')
-  for (const name of packages) {
+  for (const name of machinePackages) {
     await check()
     await heldCommand(lock, 'btrfs', ['subvolume', 'create', '--', join(machine, 'opt', name)])
   }
@@ -46,7 +49,7 @@ export async function installMachineSeed(machine: string, source: string, expect
   // supplied by the target or network. Restrict its install surface to these
   // named packages and the public commands, not other machine state.
   await heldCommand(lock, 'tar', ['--extract', '--file', artifact, '--directory', machine, '--same-permissions',
-    '--', ...packages.map(name => `opt/${name}`), 'usr/local'])
+    '--', ...machinePackages.map(name => `opt/${name}`), 'usr/local'])
   await machinePackageIds(machine)
   await confined(machine, 'usr/local/bin/seedctl', 'file')
   await flush(machine)

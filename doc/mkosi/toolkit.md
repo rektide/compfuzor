@@ -380,8 +380,8 @@ Both parents must be immutable and match by stream identity; incremental never
 falls back to full. The verified RO destination is the product. No ESP, OS
 files, selector changes, marker or writable slot are needed. Inspect the
 attempt under `TOP/.seedctl/replicate/` after failure; nothing is automatically
-pruned or retried. `target-sync.ts` remains the distinct legacy slot updater
-with marker, config carry-forward, encoded transport and root-only flip modes.
+pruned or retried. For a deployed seed use the [paired update lane](/doc/mkosi/seedctl-update.md),
+not a root-only selector change.
 
 ## Prepare a slot without selecting it
 
@@ -435,6 +435,15 @@ units for the persistent stores into the slot's `/etc/systemd/system/` with
 their enablement symlinks, and arms first boot **in the child only**. Review
 the [identity losses](#arm-first-boot-on-a-clone) before running
 it. This is not an update policy or a way to re-identify an existing machine.
+
+On an installed seed, use `seedctl machine install` with the offline disk,
+ID-5 and ESP handles, its GPT confirmation, a newer `--version`, and a
+trusted `--machine-seed` archive. It snapshots the previous machine store,
+recreates the three package subvolumes and their public command files, and
+then advances `current`. It preserves ordinary local drift and leaves the old
+machine revision intact. It refuses extra nested machine subvolumes rather
+than silently omitting them from the nonrecursive snapshot. It changes neither
+the image selection nor the home/homed stores.
 
 ### The mount policy: what is a unit and what stays fstab
 
@@ -500,7 +509,7 @@ sudo seedctl activate --candidate "$READY_ID" --disk "$DEST_DEVICE" \
 An ordinary local RO parent suffices to activate. To use this disk as a future
 automatic live seed, its checked parent must also satisfy live discovery's
 immutable send-source and uniqueness requirements. When it does not, prepare
-and supply an explicit sendable RO snapshot and matching bundle. Do not flip
+and supply an explicit sendable, complete RO generation. Do not flip
 the root alone using `repart` or rerun `provision` to adopt a prepared slot.
 
 **Inspect after a stop or interruption.** Use the printed record paths and

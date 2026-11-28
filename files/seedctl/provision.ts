@@ -1,7 +1,7 @@
 /** First install only: prepare an offline root and UEFI entry from trusted local inputs. */
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, mkdir, readdir, realpath, rename, stat, statfs } from 'node:fs/promises'
+import { access, lstat, mkdir, readdir, readlink, realpath, rename, stat, statfs } from 'node:fs/promises'
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { sourceSnapshot, type Snapshot, type Subvolume } from './btrfs.ts'
 import { espCapacity, exists, inspectGeneration, manifest, stageEsp, verifyStaged, type BootArtifact, type BootFile, type Bundle } from './boot.ts'
@@ -26,6 +26,16 @@ export function validateOptions(opts: InstallOptions): void {
   for (const key of ['disk', 'source', 'top', 'esp', 'machineSeed'] as const) {
     if (!isAbsolute(opts[key])) throw new Error(`${key} must be an absolute path`)
   }
+}
+
+/** Follow only file-level publication links, checking every literal path before touching it. */
+export async function installSource(path: string): Promise<string> {
+  for (let i = 0; i < 8; i++) {
+    await noAutomount([path], true)
+    if (!(await lstat(path)).isSymbolicLink()) return path
+    path = resolve(dirname(path), await readlink(path))
+  }
+  throw new Error('too many floating source links')
 }
 
 const replicateOptions = (top: string, source: string, slot: string): ReplicateOptions => ({ mode: 'full', top, source, into: dirname(slot), compress: 'zstd:3' })
@@ -65,8 +75,8 @@ export async function inspectInstall(opts: InstallOptions, access: 'write' | 'ob
   validateOptions(opts)
   // The installed machine seed may live on the running machine's already
   // mounted /var/local. It must not be sourced from the destination or OS tree.
-  await noAutomount([opts.top, opts.esp, opts.source, opts.machineSeed])
-  const [top, esp, source] = await Promise.all([opts.top, opts.esp, opts.source].map(path => realpath(path)))
+  await noAutomount([opts.top, opts.esp, opts.machineSeed])
+  const [top, esp, source] = await Promise.all([realpath(opts.top), realpath(opts.esp), installSource(opts.source)])
   if (source === '/' || [top, esp].some(t => source === t || below(source, t) || below(t, source))) {
     throw new Error('source must not overlap the target mounts or use the live root as source')
   }

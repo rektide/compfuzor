@@ -97,7 +97,7 @@ export async function filesystem(mount: Mount): Promise<Filesystem> {
 /** Inspect only an immutable snapshot or retained receive, with no nested mounts/subvolumes. */
 export async function sourceSnapshot(path: string): Promise<Snapshot> {
   if (!isAbsolute(path) || path === '/') throw new Error(`snapshot needs an absolute path other than /: ${path}`)
-  // A floating name may be a symlink, such as var/builds/<flavor>/g1-ro. What is verified and
+  // A floating name may be a symlink from var/builds/<flavor>/<arch>/. What is verified and
   // recorded is the resolved subvolume: a plan pins its identity and apply re-checks it, so a
   // name that moved between review and application is caught, not silently followed.
   const real = await realpath(path)

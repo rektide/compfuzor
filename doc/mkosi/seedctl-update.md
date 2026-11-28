@@ -183,10 +183,8 @@ The updater neither executes nor copies these helpers. Changed bytes, extra
 files (including supplicant configuration and credentials), unsafe modes,
 links, and unreviewed package revisions still refuse.
 
-Refresh the maintenance-host toolkit **and** put the revised toolkit into
-the incoming OS **before** `update prepare`; the candidate's own toolkit
-runs `bridge-probe`. Rebuild from the pinned inputs or render the fix into
-a separately named incoming generation, record its delta, then snapshot
-and receive that new version. Do not patch the prepared root or rewrite a
-ready record: a changed candidate requires fresh preparation and proof.
-Keep pre-existing golden inputs and prior evidence intact.
+Refresh the maintenance-host toolkit and install the reviewed machine seed
+before `update prepare`: `bridge-probe` runs from the machine store, not from
+the incoming OS. Do not patch the prepared root or rewrite a ready record.
+A changed candidate needs fresh preparation and proof. Keep pre-existing
+golden inputs and prior evidence intact.

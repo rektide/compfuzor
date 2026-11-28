@@ -265,7 +265,7 @@ export async function idleDisk(d: Disk, allowed: Mount[] = [], scanPeers = false
 }
 
 /** Avoid path resolution through autofs in observational commands and exact mounted lanes. */
-export async function noAutomount(paths: string[]): Promise<void> {
+export async function noAutomount(paths: string[], floatingSource = false): Promise<void> {
   const table = await mounts()
   for (const p of paths) {
     if (!isAbsolute(p) || resolve(p) !== p) throw new Error(`use canonical absolute paths: ${p}`)
@@ -277,7 +277,7 @@ export async function noAutomount(paths: string[]): Promise<void> {
     let name = ''
     for (const part of p.slice(1).split('/')) {
       name += `/${part}`
-      if ((await lstat(name)).isSymbolicLink()) throw new Error(`symbolic link is not an explicit mounted path: ${name}`)
+      if ((await lstat(name)).isSymbolicLink() && !(floatingSource && name === p)) throw new Error(`symbolic link is not an explicit mounted path: ${name}`)
     }
   }
 }

@@ -6,6 +6,7 @@ resource: /doc/mkosi/seedctl-built.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-astra', at: 2026-11-19}
 sources:
+  - {resource: 'opencode://ses_ddf46bd13ffelZbxCXd2am5kU0', title: 'Removed obsolete first-install and root-only transport readers'}
   - resource: opencode://ses_e0beb1e55ffeJ20lDaEciOpJeK
     title: Architecture and integration review through two-generation rollback
   - resource: /design/seedctl/update0.gpt62sol.md
@@ -42,11 +43,11 @@ Two other operations are available independently: a rescue system can arm an off
 
 ### Where these fit in a seed install
 
-Both [explicit and managed first install](/doc/mkosi/toolkit.md#first-install-from-a-booted-seed) use the shared slot, configuration and staging operations. The same pair writer serves `provision`, `activate` and explicit recovery. `TOP/.seedctl/pair/current.json` records the committed selection; historical `.seedctl-first-install/` receipts remain readable. Independent `repart btrfs-install` retains its prepared-empty copy/reflink/auto methods. Host `target-sync.ts` uses the identity command but retains its own incremental transport and root-only activation.
+Both [explicit and managed first install](/doc/mkosi/toolkit.md#first-install-from-a-booted-seed) use the shared slot, configuration and staging operations. The same pair writer serves `provision`, `activate` and explicit recovery. `TOP/.seedctl/pair/current.json` records the committed selection. Historical layouts and receipts are not accepted. Independent `repart btrfs-install` retains its prepared-empty copy/reflink/auto methods.
 
 ### Evidence and deployment status
 
-**Building the seed from declared inputs:** The [clean build walkthrough](/doc/mkosi/seedctl-clean-build.md#recorded-clean-run) produced a complete desktop seed and a second kernel generation using pinned Debian inputs. A 119,605,939-byte incremental stream transferred G2 using G1 as parent, and both installed module trees matched their inventories on the receiver. For the later update rehearsal, [`seedctl update rehearse`](/doc/mkosi/seedctl-update.md#rehearse-the-bridge-then-select) automates the old-kernel/new-root guest boot on a private clone of a prepared raw disk image.
+**Building the seed from declared inputs:** The [clean build guide](/doc/mkosi/seedctl-clean-build.md) describes the current recipe. The early qualification recorded a 119,605,939-byte incremental transfer of the second kernel generation and matched both installed module inventories on the receiver. [`seedctl update rehearse`](/doc/mkosi/seedctl-update.md#rehearse-the-bridge-then-select) automates the old-kernel/new-root guest boot on a private clone.
 
 **Two-generation rollback:** On the same disposable disk, OVMF booted G1 (`7.3.4+deb14-amd64`, slot 257), G2 (`7.1.0-debplus.1`, slot 259), then G1 again on the normal pin. Guest probes verified machine ID, host keys, credential secret and declared device config without recording their values. The G2 receive then served as the actual parent of a 537-byte G3 delta. All 11 native fault cases passed, including missing boot files, full ESP, changed root contents, and recovery of interrupted forward and rollback writes. The [qualification report](/design/seedctl/update0.gpt62sol.md) includes reproduction commands, boot evidence and limits.
 

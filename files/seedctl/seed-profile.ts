@@ -35,10 +35,12 @@ export async function statePaths(top: string, slot: string, allowBlank = false):
     const versions = leaves.filter(leaf => name !== 'machine' || leaf !== 'current').map(slotName).sort()
     if (allowBlank && !leaves.length) return [name, initialState(slot)[name]] as const
     if (!versions.length || name !== 'machine' && versions.length !== 1) throw new Error(`missing or ambiguous ${name} store in ${family}`)
-    const version = versions.at(-1)!
+    let version = versions.at(-1)!
     if (name === 'machine') {
       const pointer = join(dir, 'current'), st = await leafStat(pointer)
-      if (!st?.isSymbolicLink() || st.uid !== 0n || await readlink(pointer) !== version) throw new Error('machine current pointer must name the newest machine store')
+      if (!st?.isSymbolicLink() || st.uid !== 0n || !versions.includes(version = await readlink(pointer))) {
+        throw new Error('machine current pointer must name a dated machine store in this family')
+      }
     }
     return [name, `${family}/${version}`] as const
   }))

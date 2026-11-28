@@ -495,7 +495,7 @@ seed plan "${opts[@]}" --json >"$work/install-plan.json"
 ln -s -- "$os_ro" "$work/floating-ro"
 floating=("${opts[@]}"); floating[7]="$work/floating-ro"
 seed plan "${floating[@]}" --json >"$work/install-plan-floating.json"
-cmp "$work/install-plan.json" "$work/install-plan-floating.json"
+test "$(jq -r .source.uuid "$work/install-plan.json")" = "$(jq -r .source.uuid "$work/install-plan-floating.json")"
 # The plan store refuses user-owned ancestors even when the leaf is root
 # owned. Keep its bytes in scratch and give them a private trusted mount name.
 store_data=$(mktemp -d "$work/store.XXXXXX")
@@ -702,5 +702,13 @@ console.log(JSON.stringify({ preview: a, reappliedPreview: b, stages, applied },
 JS
 unshare --mount --propagation private "$node" "$work/managed-check.mjs" "$repo" "$p_disk" "$p_top" "$p_esp" "${slot#"$p_top"/}" "$disk" "$store" >"$work/managed.json"
 disk=$p_disk top=$p_top esp=$p_esp
+machine_dir="$top/machine/superbfowle/$arch"
+printf 'local drift\n' > "$machine_dir/current/srv/local-drift"
+old_package=$(btrfs inspect-internal rootid "$machine_dir/current/opt/repart-main")
+seed machine install --top "$top" --esp "$esp" --disk "$disk" --confirm "$gpt" --version 20261120-0900 "${seed_arg[@]}" > "$work/rotated-machine.json"
+test "$(readlink "$machine_dir/current")" = 20261120-0900
+test "$(btrfs inspect-internal rootid "$machine_dir/current/opt/repart-main")" != "$old_package"
+grep -qx 'local drift' "$machine_dir/current/srv/local-drift"
+seed status --disk "$disk" --top "$top" --esp "$esp" --json | jq -e '.checked.selected.selectorsMatch' >/dev/null
 
 echo 'PASS native replication, bare-Btrfs slot and repart methods, standalone activation, paired selector faults, bound saved stops, and current pair (not booted)'

@@ -7,7 +7,7 @@ import { diskForDevice, idleDisk, observeDisk, sameAttachment, type Disk, type D
 import { bootManifest, diskIdentity, generationPath, integer, literal, nullable, array, record, sha256, slotPath, segment, text, u64, uuid, type Schema } from './plan-schema.ts'
 import { canonicalData, exclusiveRecord, hash, sameData, planId, readPlan, savePlan, trustedBytes, trustedDirectory, type Intent, type SavedPlan } from './plan-store.ts'
 import { seedSlotName } from './prepared.ts'
-import { formatPlan, inspectInstall, provision, type CheckedInstall, type InstallOptions, type Plan, type Stop, type Until } from './provision.ts'
+import { formatPlan, inspectInstall, installSource, provision, type CheckedInstall, type InstallOptions, type Plan, type Stop, type Until } from './provision.ts'
 import { healer, profile, type PolicyUnit } from './seed-profile.ts'
 import { schemePath } from './slots.ts'
 import type { SeedArtifact } from './machine-seed.ts'
@@ -48,7 +48,7 @@ export function decodeInstall(value: unknown): InstallIntent {
   return p
 }
 
-type BoundInstall = { intent: InstallIntent; target: Disk; sourceDisk: Disk; sourceMount: Mount; sourceDevice: string; targetMounts: Mount[] }
+type BoundInstall = { intent: InstallIntent; target: Disk; sourceDisk: Disk; sourcePath: string; sourceMount: Mount; sourceDevice: string; targetMounts: Mount[] }
 export async function installIntent(opts: InstallOptions, checked: CheckedInstall, live: LiveBinding | null = null): Promise<BoundInstall> {
   const { plan: p, bundle, replication } = checked
   const s = replication.source
@@ -67,7 +67,7 @@ export async function installIntent(opts: InstallOptions, checked: CheckedInstal
     transport: { mode: 'full', protocol: 2, encoding: 'plain', compression: 'zstd:3' },
     config: { profile, fstab: p.config.fstab, units: p.config.units, identity: p.config.identity, mask: p.config.mask.slice(1) },
     selectors: { from: p.selectors.before, to: p.selectors.desired } })
-  return { intent, target, sourceDisk, sourceMount: s.mount, sourceDevice: s.fs.dev, targetMounts: [p.target.rootMount, p.target.espMount] }
+  return { intent, target, sourceDisk, sourcePath: s.path, sourceMount: s.mount, sourceDevice: s.fs.dev, targetMounts: [p.target.rootMount, p.target.espMount] }
 }
 
 export async function previewInstall(opts: InstallOptions, store?: string, live: LiveBinding | null = null): Promise<{ plan: Plan; saved: SavedPlan<InstallIntent> | null }> {
@@ -116,8 +116,9 @@ export async function executeInstall(expected: InstallIntent, opts: InstallOptio
     for (const [now, was] of [[disk, pinned.target], [source, pinned.sourceDisk]] as [Disk, Disk][]) {
       if (!sameAttachment(now, was) || !sameData(now.identity, was.identity)) throw new Error('reviewed disk attachment or identity changed during application')
     }
-    if (!sameData(mountAt(table, opts.source), pinned.sourceMount)) throw new Error(`source mount changed during application: ${opts.source}`)
-    rejectDescendants(table, opts.source)
+    const sourcePath = await installSource(opts.source)
+    if (sourcePath !== pinned.sourcePath || !sameData(mountAt(table, sourcePath), pinned.sourceMount)) throw new Error(`source path or mount changed during application: ${opts.source}`)
+    rejectDescendants(table, sourcePath)
     await idleDisk(disk, pinned.targetMounts, true)
     checkAccess?.()
   }
