@@ -6,7 +6,7 @@
   vars:
     toolkit: "{{ seed_root }}/opt/compfuzor-toolkit"
     repart: "{{ seed_root }}/opt/repart-main"
-    compress: "{{ seed_root }}/opt/compress-tools"
+    mount_options: "{{ seed_root }}/opt/mount-options"
     public: "{{ seed_root }}/usr/local"
   tasks:
     - name: Check the input contract
@@ -26,7 +26,7 @@
         - '{{ repart }}/bin'
         - '{{ repart }}/etc/slot-lib'
         - '{{ repart }}/var'
-        - '{{ compress }}/bin'
+        - '{{ mount_options }}/bin'
         - '{{ public }}/bin'
         - '{{ public }}/share/man/man1'
     - name: Render compfuzor-toolkit source
@@ -68,18 +68,18 @@
       loop:
         - {path: '.', type: commonjs}
         - {path: 'etc/slot-lib', type: module}
-    - name: Render fstab-option tools
+    - name: Render mount-options and its option library
       ansible.builtin.copy:
-        src: 'files/compress/{{ item }}.ts'
-        dest: '{{ compress }}/bin/{{ item }}.ts'
+        src: 'files/mount-options/{{ item }}.ts'
+        dest: '{{ mount_options }}/bin/{{ item }}.ts'
         mode: '0644'
-      loop: [fstab-options, status-fstab-options]
+      loop: [mount-options, main, options]
     - name: Mark package provenance
       ansible.builtin.copy:
         dest: '{{ item }}/README.md'
         content: "Compfuzor revision {{ seed_revision }}\n"
         mode: '0644'
-      loop: ['{{ toolkit }}', '{{ repart }}', '{{ compress }}']
+      loop: ['{{ toolkit }}', '{{ repart }}', '{{ mount_options }}']
     - name: Render installed command entry points
       ansible.builtin.copy:
         dest: '{{ public }}/bin/{{ item.name }}'
@@ -90,8 +90,7 @@
       loop:
         - {name: seedctl, script: 'compfuzor-toolkit/seedctl/cli.ts'}
         - {name: repart, script: 'repart-main/bin/repart.ts'}
-        - {name: fstab-options, script: 'compress-tools/bin/fstab-options.ts'}
-        - {name: status-fstab-options, script: 'compress-tools/bin/status-fstab-options.ts'}
+        - {name: mount-options, script: 'mount-options/bin/mount-options.ts'}
     - name: Render repart's package-local entry point
       ansible.builtin.copy:
         src: '{{ public }}/bin/repart'

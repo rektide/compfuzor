@@ -4,8 +4,10 @@ title: Btrfs image delivery and root slots
 description: How portable mkosi trees, repart-managed root slots, compression policy, and explicit boot activation fit together.
 resource: /doc/btrfs/README.md
 status: draft
-modified: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-06}
+modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-28}
 sources:
+  - resource: opencode://ses_ddef448f4ffeBTh1mlmN2tUH8a
+    title: Point to the generic mount-options utility shipped in the toolkit
   - resource: opencode://ses_e32716cfaffe6v8rL74zNWqxKK
     title: Linked the commissioned USB deployment and incremental APT replication trial
   - resource: opencode://ses_e5f71206effeDzieTUO8ZOUuzg
@@ -21,7 +23,7 @@ sources:
   - resource: /files/repart/README.md
     title: Implemented slot preparation, installation methods, and completion-record safeguards
   - resource: /doc/mkosi/toolkit.md
-    title: Shared image include, private TypeScript runtime, generic compression processors, and isolated packaging checks
+    title: Shared image include, private TypeScript runtime, mount-options, and isolated packaging checks
   - resource: /tests/integration/test_mkosi_toolkit.py
     title: Native profile composition, directory-build profile selection, and fail-closed subvolume behavior
   - resource: opencode://ses_e5377d8a3ffeXcHbgs6h58nZDi
@@ -162,8 +164,8 @@ self-contained artifact.
 
 ## Compression tools are not activation
 
-The [shared image toolkit](/doc/mkosi/toolkit.md) packages `repart`,
-`fstab-options`, and `status-fstab-options` for `desktop`, `desktop-tree`, and
+The [shared image toolkit](/doc/mkosi/toolkit.md) packages `repart` and
+[`mount-options`](/doc/mount-options/README.md) for `desktop`, `desktop-tree`, and
 `disk`. It uses the canonical source payloads and a private official Node
 runtime, with build-time guest executable/TypeScript probes. Existing generated
 configs can retain older per-image payloads; the image wrapper refuses those

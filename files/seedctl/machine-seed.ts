@@ -9,7 +9,7 @@ import { canonical, flush, heldCommand } from './slots.ts'
 import { leafStat } from './offline.ts'
 
 export const machineSeedLeaf = 'var/local/seedctl/machine-seed.tar'
-export const machinePackages = ['compfuzor-toolkit', 'repart-main', 'compress-tools'] as const
+export const machinePackages = ['compfuzor-toolkit', 'repart-main', 'mount-options'] as const
 export type SeedArtifact = { bytes: number; sha256: string }
 export async function observeMachineSeed(path: string): Promise<SeedArtifact> {
   await canonical(path)
@@ -52,6 +52,7 @@ export async function installMachineSeed(machine: string, source: string, expect
     '--', ...machinePackages.map(name => `opt/${name}`), 'usr/local'])
   await machinePackageIds(machine)
   await confined(machine, 'usr/local/bin/seedctl', 'file')
+  await confined(machine, 'usr/local/bin/mount-options', 'file')
   await flush(machine)
   await check()
 }

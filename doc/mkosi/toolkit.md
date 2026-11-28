@@ -37,10 +37,10 @@ sources:
     title: Shared mkosi include, canonical payload wiring, and image wrapper
   - resource: /files/mkosi/toolkit.postinst.sh
     title: Private Node installation and actual guest executable probes
-  - resource: /files/compress/fstab-options.ts
-    title: Existing explicit-file fstab editor
-  - resource: /files/compress/status-fstab-options.ts
-    title: Existing desired-versus-deployed fstab reporter
+  - resource: opencode://ses_ddef448f4ffeBTh1mlmN2tUH8a
+    title: Ship mount-options through both toolkit paths
+  - resource: /doc/mount-options/README.md
+    title: Bounded fstab and systemd mount options interface
   - resource: /tests/integration/test_mkosi_toolkit.py
     title: Isolated packaging and runtime-boundary checks
 ---
@@ -57,8 +57,7 @@ assumed from the configuration spelling.
 | Guest command | Payload | Purpose |
 | --- | --- | --- |
 | `/usr/local/bin/repart` | `files/repart/repart.ts`, shared mounted-slot library, and eight layout definitions | Layout and independent mounted Btrfs administration |
-| `/usr/local/bin/fstab-options` | Canonical `files/compress/fstab-options.ts` | Explicit per-mount edits or a caller-supplied JSON policy against an existing fstab |
-| `/usr/local/bin/status-fstab-options` | Canonical `files/compress/status-fstab-options.ts` | Compare a caller-supplied desired policy with a selected fstab |
+| `/usr/local/bin/mount-options` | `files/mount-options/` on private Node | Plan, edit or check mount options in explicit fstab files and native `.mount` units |
 | `/usr/local/bin/identity.sh` | Canonical `files/mkosi/identity.sh` | Clear clone identity and arm systemd first boot on an offline target |
 | `/usr/local/bin/seedctl` | [seedctl source](/files/seedctl/cli.ts) and private Node | Inspect the running seed, provision a blank mounted seed, or use independent identity, replication, slot and boot staging commands |
 
@@ -84,7 +83,7 @@ the [roadmap](/doc/mkosi/seedctl-roadmap.md) tracks the proposed shorter install
 
 A booted seed should be able to answer **what am I running, what is selected
 for next boot, and do they agree?** The commands above give pieces of that
-answer. `status-fstab-options` compares files; it cannot tell which subvolume
+answer. `mount-options status` compares files; it cannot tell which subvolume
 became `/`. Likewise the `systemd-boot-efi` payload provides firmware binaries;
 the recipe also requests `systemd-boot-tools` for the guest `bootctl` executable.
 
@@ -333,29 +332,29 @@ Actual image construction needs network access to GitHub and Node downloads;
 `image.sh` enables network for these variants. This work did not download,
 build, provision, mount, format, or boot an image.
 
-## Compression before target identity
+## Mount options before target identity
 
-The generic processors are useful before an image has a final filesystem UUID
+The generic utility is useful before an image has a final filesystem UUID
 or machine identity. Select the **target file and target policy** explicitly:
 
 ```sh
-fstab-options --fstab /mnt/target/etc/fstab --mount / --assert compress=zstd:7
-status-fstab-options --compfuzor /path/to/target-policy.json --system /mnt/target/etc/fstab
+mount-options plan --fstab /mnt/target/etc/fstab --mount / --assert compress=zstd:7
+mount-options status --fstab /mnt/target/etc/fstab --spec /path/to/target-policy.json
 ```
 
 The policy file is a JSON object keyed by target mount point, for example:
 
 ```json
-{"/": {"assert": {"compress": "zstd:7"}}}
+{"/": {"assert": ["compress=zstd:7"]}}
 ```
 
-The editor requires matching existing fstab entries; it does not discover or
-invent target identity. The reporter compares files, not live mount options.
-No desired policy is installed by this include, and no fleet `FSTAB_OPTIONS_JSON`
-is sourced. The processors retain their native CLI defaults, so pass explicit
-paths for offline work rather than relying on `/etc/fstab`.
+The editor requires existing fstab entries or an explicit `.mount` fragment
+and declared lookup paths. It does not discover or invent target identity or
+apply options live. Both this include and `seed-machine.opt.pb` install the
+same command and `/opt/mount-options` sources, with no desired policy. See
+[mount-options](/doc/mount-options/README.md) for the supported unit subset.
 
-The [fleet compression playbook](/compress-etc-fstab.etc.pb) remains unchanged.
+The [fleet compression playbook](/compress-etc-fstab.etc.pb) uses this utility.
 Its install/apply/uninstall lanes are not added to image provisioning: they can
 carry fleet-specific rootflags and live remount behavior. Boot cmdline policy,
 including any `rootflags=`, is a separate target-specific action.

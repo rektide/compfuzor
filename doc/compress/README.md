@@ -4,8 +4,10 @@ title: Btrfs compression and boot policy
 description: Staged fstab, systemd-boot and optional CONFIG-owned GRUB delivery with target-pinned Node execution across sudo.
 resource: /doc/compress/README.md
 status: active
-modified: {at: '2026-11-05', by: 'model:openai/gpt-6.1-sol#high'}
+modified: {at: '2026-11-28', by: 'model:openai/gpt-6.2-sol#high'}
 sources:
+  - resource: opencode://ses_ddef448f4ffeBTh1mlmN2tUH8a
+    title: Migrate the staged and live compression actions to generic mount-options
   - resource: opencode://ses_e61f4a277ffedFDNqffaqdzpDe
     title: Correct bootloader inference, preserve root selection, stage nano, then extract standalone GRUB ownership and argument-configured misebin support
   - resource: /compress-etc-fstab.etc.pb
@@ -53,9 +55,8 @@ precedence without checking the running kernel and btrfs-progs versions.
 
 Fstab still describes every declared mount, including the root's explicit
 `subvol=` path. Matching boot-time rootflags avoids disagreement between
-early mounting and systemd's later remount. Uninstall retains the root's
-subvolume selector through `keep_on_uninstall: [subvol]`; removing compression
-must not remove root selection.
+early mounting and systemd's later remount. The separate uninstall declaration
+removes only `compress`; removing compression must not remove root selection.
 
 `COMPRESS_ALGO` accepts `zstd`, `lzo`, or `zlib`. `ZSTD_LEVEL` controls the
 positive zstd level (1–15); lzo and zlib use their default levels here. Both
@@ -100,10 +101,11 @@ bash /etc/opt/compress-etc-fstab/bin/status.sh
 Install updates `/etc/fstab` and `/etc/kernel/cmdline`. Apply remounts the
 already mounted Btrfs targets; it does not mount missing drives. Existing
 space-cache settings are left alone (nano has both v1 and v2 filesystems).
-The fstab processor validates all requested targets before one atomic write,
-preserving unrelated fields and whitespace. It does not restore previous
-compression values on uninstall: uninstall removes owned keys, except those
-explicitly retained.
+[Mount-options](/doc/mount-options/README.md) validates all requested targets
+before one atomic fstab write, preserving unrelated fields and whitespace.
+The playbook stages `etc/fstab.options.json` for install and file status and
+`etc/fstab.uninstall.json` for removing compression, not restoring its previous
+value. Apply uses the assertions from the fstab plan; it does not write fstab.
 
 For next-boot early mounting, review `/etc/kernel/cmdline`, then opt in to
 regeneration of the current kernel's BLS entry:
@@ -133,7 +135,7 @@ is inert and the registration action is not composed. There is no GRUB
 auto-detection, fallback, or native GRUB installer inside compression anymore.
 Superseded rendered GRUB files from the earlier compression-owned experiment
 are not automatically pruned; no such native configuration was installed by
-this session. The generic fstab uninstall still does not remove boot parameters.
+this session. Uninstall still does not remove boot parameters.
 
 ## Verification and history
 

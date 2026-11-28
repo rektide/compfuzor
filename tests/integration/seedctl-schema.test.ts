@@ -7,6 +7,7 @@ import { bridgeBinding, bridgeReceipt, bridgeVerdict, media, pairIntent, pairVol
 import { planId } from '../../files/seedctl/plan-store.ts'
 import { decodeStop } from '../../files/seedctl/provision.ts'
 import { fstabFor, mountUnits } from '../../files/seedctl/seed-profile.ts'
+import { fragmentOptions, optionPlan, parseChange, parseSpec, planFstab } from '../../files/mount-options/options.ts'
 import * as node from '../../files/seedctl/schema.ts'
 
 // Records the tool wrote before this change, under `.test-agent/`: `.test-agent/seedctl-guest-proof/clean.NJWsWp.g0nmK0/clean-build-install-1l_fbmim/` (a-install-*), `.test-agent/seedctl-update/cold-v2.wg2ywm/` (bridge.json, ready-g2.json)
@@ -220,6 +221,23 @@ const LAYOUT = {
     { type: '4f68bce3-e8cd-4db1-96e7-fbcaf984b709', offset: 7115636736, bytes: 27244081152, partuuid: '925b4113-d0dc-4820-8f86-7b9b3788389a' }
   ]
 }
+
+test('mount-options reads the current seedctl fstab and native Mount options without changing policy', () => {
+  const { fstab, units } = INSTALL.config
+  const root = planFstab(fstab, parseSpec({ '/': { assert: ['compress=zstd:3', 'ssd', 'noatime', 'lazytime'] } }))
+  assert.equal(root.text, fstab)
+  assert.equal(root.rows[0].changed, false)
+  for (const unit of units.filter(unit => unit.name.endsWith('.mount'))) {
+    const before = fragmentOptions(unit.content)
+    const expected = unit.name === 'home.mount' || unit.name === 'run-machine.mount' || unit.name === 'var-lib-systemd-home.mount'
+      ? 'compress=zstd:3' : unit.name === 'efi.mount' ? 'umask=0077' : 'bind'
+    assert.equal(optionPlan(before, parseChange({ assert: [expected] }), 'unit').changed, false, unit.name)
+    if (expected === 'compress=zstd:3') {
+      const plan = optionPlan(before, parseChange({ assert: ['compress=zstd:7'] }), 'unit')
+      assert.equal(plan.after, before.replace('compress=zstd:3', 'compress=zstd:7'))
+    }
+  }
+})
 const LOOP_DISK = { medium: { kind: 'loop', backingDevice: '0:30', inode: '355206204', birthNs: '1795212351466160661' }, bytes: 17179869184, logicalSector: 512, physicalSector: 512, gpt: null, partitions: [] }
 // The install plan and the layout plan the tool recorded on 2026-11-22 hashed to PLAN_ID and LAYOUT_ID with no LUN
 // instance in a medium. That field (2026-11-26) changes the canonical form: the same documents now carry `instance: null`

@@ -138,7 +138,7 @@
       - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/format.d
       - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/seed.d
       - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/bdr.d
-      - mkosi.toolkit/mkosi.extra/opt/compress-tools/bin
+      - mkosi.toolkit/mkosi.extra/opt/mount-options/bin
     ETC_FILES:
       - name: pkgs.txt
         content: "{{ lookup('template', '../../files/_pkgs') }}"
@@ -292,20 +292,17 @@
         content: "{{ lookup('file', '../../files/repart/defs/seed.d/50-root.conf') }}"
       - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/bdr.d/50-root.conf
         content: "{{ lookup('file', '../../files/repart/defs/bdr.d/50-root.conf') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/compress-tools/bin/fstab-options.ts
-        content: "{{ lookup('file', '../../files/compress/fstab-options.ts') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/compress-tools/bin/status-fstab-options.ts
-        content: "{{ lookup('file', '../../files/compress/status-fstab-options.ts') }}"
-      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/fstab-options
+      - name: mkosi.toolkit/mkosi.extra/opt/mount-options/bin/mount-options.ts
+        content: "{{ lookup('file', '../../files/mount-options/mount-options.ts') }}"
+      - name: mkosi.toolkit/mkosi.extra/opt/mount-options/bin/main.ts
+        content: "{{ lookup('file', '../../files/mount-options/main.ts') }}"
+      - name: mkosi.toolkit/mkosi.extra/opt/mount-options/bin/options.ts
+        content: "{{ lookup('file', '../../files/mount-options/options.ts') }}"
+      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/mount-options
         mode: "0755"
         content: |
           #!/bin/sh
-          exec /opt/compfuzor-toolkit/bin/node /opt/compress-tools/bin/fstab-options.ts "$@"
-      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/status-fstab-options
-        mode: "0755"
-        content: |
-          #!/bin/sh
-          exec /opt/compfuzor-toolkit/bin/node /opt/compress-tools/bin/status-fstab-options.ts "$@"
+          exec /opt/compfuzor-toolkit/bin/node /opt/mount-options/bin/mount-options.ts "$@"
       # Live-transfer helpers: the same bdr-* wrappers pivot-bdr.srv.pb
       # installs, shipped at /usr/local/bin so a running desktop (whose root
       # is single-device btrfs) can migrate itself onto the internal disk:
@@ -993,8 +990,8 @@
 
       `desktop`, `desktop-tree`, and `disk` include `mkosi.toolkit/`: one extra
       tree and postinst, not per-variant copies of source or definitions.
-      Public guest commands are `repart`, `fstab-options`, and
-      `status-fstab-options`, and `seedctl status --live` under `/usr/local/bin`.
+      Public guest commands include `repart`, `mount-options`, and `seedctl`
+      under `/usr/local/bin`.
       The kit's `bin/seedctl` runs the same live report on the builder. Repart's compatible private
       entrypoint remains `/opt/repart-main/bin/repart`; its canonical definitions
       remain tokenized for the target's future renders. The toolkit also
@@ -1020,8 +1017,8 @@
       Compression is tool-only: no fleet mount declaration, kernel parameters,
       install/apply lane, or automatic remount is shipped. For an offline target:
 
-          fstab-options --fstab /mnt/target/etc/fstab --mount / --assert compress=zstd:7
-          status-fstab-options --compfuzor /path/to/target-policy.json --system /mnt/target/etc/fstab
+          mount-options plan --fstab /mnt/target/etc/fstab --mount / --assert compress=zstd:7
+          mount-options status --fstab /mnt/target/etc/fstab --spec /path/to/target-policy.json
 
       These edit/report existing fstab entries, not filesystem or machine
       identity — and on a seedctl-installed target the fstab carries only the
@@ -1089,9 +1086,9 @@
       What the clean-built tree carries today is only what the section above
       describes: the public `mise` binary at `/usr/local/bin/mise` and private
       Node under `/opt/compfuzor-toolkit/`, both from the toolkit postinst,
-      with the `repart`, `seedctl`, `fstab-options`, `status-fstab-options`,
+      with the `repart`, `seedctl`, `mount-options`,
       `identity.sh` and `bdr-*` commands. `/opt` holds only
-      `compfuzor-toolkit`, `compress-tools` and `repart-main`; `/etc/opt` and
+      `compfuzor-toolkit`, `mount-options` and `repart-main`; `/etc/opt` and
       `/usr/local/src` are empty. The pkgsets do give it a graphical session —
       Debian's KDE Plasma, Sway and Weston, with sddm as display manager — and
       the prerequisites named above, but no house desktop, shell host or

@@ -29,20 +29,23 @@ def render(directory, **extra):
 
 
 def test_compression():
-    with tempfile.TemporaryDirectory(dir="/tmp/opencode", prefix="compress-") as tmp:
+    scratch = ROOT / ".test-agent"
+    scratch.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=scratch, prefix="compress-") as tmp:
         root = Path(tmp)
         nano = root / "nano"
         spec = render(nano)
         assert set(spec) == {"/", "/mnt/keepstar", "/mnt/bitblaster"}
-        assert all(entry["assert"]["compress"] == "zstd:5" for entry in spec.values())
-        assert spec["/"]["assert"]["subvol"] == "/root/default/voodoowarez/amd64"
+        assert all("compress=zstd:5" in entry["assert"] for entry in spec.values())
+        assert "subvol=/root/default/voodoowarez/amd64" in spec["/"]["assert"]
+        assert set(json.loads((nano / "etc/fstab.uninstall.json").read_text())) == set(spec)
         params = json.loads((nano / "etc/kernel.params.json").read_text())
         assert params == ["rootflags=rw,compress=zstd:5,subvol=/root/default/voodoowarez/amd64"]
         assert "rootflags=" in (nano / "README.md").read_text() or "systemd-boot" in (nano / "README.md").read_text()
         assert "install-grub-contribution.sh" not in (nano / "bin/install.sh").read_text()
         env = (nano / "env.export").read_text()
         assert 'export NODE_BIN="/' in env and "/shims/" not in env
-        for leaf in ("install-fstab-options.sh", "apply-fstab-options.sh", "uninstall-fstab-options.sh"):
+        for leaf in ("install-compression.sh", "apply-compression.sh", "uninstall-compression.sh", "status-compression.sh"):
             script = (nano / "bin" / leaf).read_text()
             assert "_cf_misebin_resolve()" in script
             run(["bash", "-n", str(nano / "bin" / leaf)])
@@ -54,17 +57,43 @@ def test_compression():
                     "LABEL=k /mnt/keepstar btrfs defaults,noatime 0 0\n")
         fixture.write_text(original)
         fixture.chmod(0o640)
-        command = ["node", str(nano / "bin/fstab-options.ts"), "--fstab", str(fixture),
-                   "--spec", str(nano / "etc/fstab.options.json")]
-        run(command)
+        env = os.environ | {"FSTAB": str(fixture)}
+        # No sudo or mount: generated leaves see fake id/findmnt/mount ahead
+        # of PATH; only the temporary fstab is written.
+        mock = root / "mock"
+        mock.mkdir()
+        for name, body in {
+            "id": "echo 0",
+            "findmnt": '''
+case "$*" in
+  *'/mnt/keepstar') exit 1 ;;
+  *'/mnt/bitblaster') echo xfs ;;
+  *FSTYPE*) printf 'autofs\\nbtrfs\\n' ;;
+  *SOURCE*) printf 'systemd-1\\n/dev/nanostore\\n' ;;
+esac''',
+            "mount": 'printf "%s\\n" "$*" >> "$FIXTURE_MOUNT_LOG"',
+        }.items():
+            tool = mock / name
+            tool.write_text(f"#!/bin/sh\n{body}\n")
+            tool.chmod(0o755)
+        mount_log = root / "mount.log"
+        env |= {"PATH": f"{mock}:{env['PATH']}", "FIXTURE_MOUNT_LOG": str(mount_log)}
+        action = lambda name: ["bash", str(nano / "bin" / name)]
+        status = subprocess.run(action("status-compression.sh"), env=env, text=True, capture_output=True)
+        assert status.returncode == 1 and "DRIFT" in status.stdout, status.stdout + status.stderr
+        run(action("apply-compression.sh"), env=env)
+        assert fixture.read_text() == original  # apply does not install
+        assert mount_log.read_text() == "-o remount,compress=zstd:5,subvol=/root/default/voodoowarez/amd64 /dev/nanostore /\n"
+        run(action("install-compression.sh"), env=env)
         applied = fixture.read_text()
         assert applied.count("compress=zstd:5") == 3
         assert "subvol=/root/default/voodoowarez/amd64" in applied
         assert "LABEL=nano\t/ btrfs " in applied
         assert fixture.stat().st_mode & 0o777 == 0o640
-        run(command)
+        run(action("install-compression.sh"), env=env)
         assert fixture.read_text() == applied
-        run(command + ["--reverse"])
+        assert "OK" in run(action("status-compression.sh"), env=env)
+        run(action("uninstall-compression.sh"), env=env)
         assert "compress=" not in fixture.read_text()
         assert "subvol=/root/default/voodoowarez/amd64" in fixture.read_text()
 
@@ -77,33 +106,6 @@ def test_compression():
         assert contribution["rootflags"]["set"]["compress"] == "lzo"
         assert (grub / "bin/install-grub-contribution.sh").exists()
 
-        # A seedctl-installed fstab: root and swap only. The persistent mounts
-        # are unit files there, so the root line is editable and /home is
-        # honestly reported as having no fstab entry, with the hint saying why.
-        seed = root / "seed-fstab"
-        seed.write_text("# seedctl first install: use the disk's selected Btrfs default\n"
-                        "PARTUUID=925b4113 / btrfs compress=zstd:3,ssd,noatime,lazytime 0 1\n"
-                        "PARTUUID=de8b3d97 none swap defaults 0 0\n")
-        run(["node", str(nano / "bin/fstab-options.ts"), "--fstab", str(seed),
-             "--mount", "/", "--assert", "compress=zstd:5"])
-        assert "PARTUUID=925b4113 / btrfs ssd,noatime,lazytime,compress=zstd:5 0 1" in seed.read_text()
-        assert " none swap defaults 0 0" in seed.read_text()
-        unit_mount = subprocess.run(["node", str(nano / "bin/fstab-options.ts"), "--fstab", str(seed),
-                                     "--mount", "/home", "--assert", "compress=zstd:5"],
-                                    cwd=ROOT, text=True, capture_output=True)
-        assert unit_mount.returncode == 1
-        assert "no fstab entry for /home" in unit_mount.stderr
-        assert "/etc/systemd/system" in unit_mount.stderr
-        spec = root / "seed-policy.json"
-        spec.write_text('{"/":{"assert":{"compress":"zstd:5"}},"/home":{"assert":{"compress":"zstd:5"}}}')
-        drift = subprocess.run(["node", str(nano / "bin/status-fstab-options.ts"), "--compfuzor", str(spec),
-                                "--system", str(seed)], cwd=ROOT, text=True, capture_output=True)
-        assert drift.returncode == 1
-        rows = [line.split("\t") for line in drift.stdout.strip().splitlines()[1:]]
-        assert [r[0] for r in rows] == ["/", "/home"]
-        assert rows[0][2] == "OK" and rows[1][2] == "DRIFT" and rows[1][4] == "<no-entry>"
-
-
 if __name__ == "__main__":
     test_compression()
-    print("ok: nano policy, misebin pin/helpers, multi-mount fstab, GRUB producer isolation, lzo, seed-shaped fstab")
+    print("ok: nano policy, Node pin, install/apply/status/uninstall in fixtures, optional GRUB and lzo")

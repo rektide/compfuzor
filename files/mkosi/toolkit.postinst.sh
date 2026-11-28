@@ -74,6 +74,5 @@ mkosi-chroot /usr/local/bin/repart --help
 mkosi-chroot /usr/local/bin/seedctl --help
 mkosi-chroot sh -ec 'out=$(/usr/local/bin/seedctl layout show not-an-id 2>&1) && exit 1; printf "%s\n" "$out" | grep -F "invalid plan ID"'
 mkosi-chroot bootctl --version
-mkosi-chroot /usr/local/bin/fstab-options --help
-mkosi-chroot /usr/local/bin/status-fstab-options --help
+mkosi-chroot /usr/local/bin/mount-options --help
 mkosi-chroot sh -ec 'for tool in btrfs systemd-repart lsblk blkid sfdisk wipefs findmnt mount umount losetup unshare flock udevadm cp; do command -v "$tool"; done'

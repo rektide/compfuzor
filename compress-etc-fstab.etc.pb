@@ -32,9 +32,14 @@
     FSTAB_OPTIONS: >-
       {%- set result = {} -%}
       {%- for mount in COMPRESS_MOUNTS -%}
-      {%- set options = {'compress': COMPRESS} -%}
-      {%- if mount == '/' -%}{%- set _ = options.update({'subvol': COMPRESS_ROOT_SUBVOL}) -%}{%- endif -%}
-      {%- set _ = result.update({mount: {'assert': options, 'keep_on_uninstall': ['subvol'] if mount == '/' else []}}) -%}
+      {%- set options = ['compress=' ~ COMPRESS] + (['subvol=' ~ COMPRESS_ROOT_SUBVOL] if mount == '/' else []) -%}
+      {%- set _ = result.update({mount: {'assert': options}}) -%}
+      {%- endfor -%}
+      {{ result }}
+    FSTAB_UNINSTALL: >-
+      {%- set result = {} -%}
+      {%- for mount in COMPRESS_MOUNTS -%}
+      {%- set _ = result.update({mount: {'remove': ['compress']}}) -%}
       {%- endfor -%}
       {{ result }}
 
@@ -45,37 +50,45 @@
     ETC_FILES:
       - name: fstab.options.json
         content: "{{ FSTAB_OPTIONS | to_nice_json }}"
+      - name: fstab.uninstall.json
+        content: "{{ FSTAB_UNINSTALL | to_nice_json }}"
       - name: grub-contribution.json
         json:
           rootflags:
             remove: [ro, subvolid]
             set: {rw: true, compress: "{{COMPRESS}}", subvol: "{{COMPRESS_ROOT_SUBVOL}}"}
     ENV:
-      FSTAB_OPTIONS_JSON: "{{ DIR }}/etc/fstab.options.json"
       COMPRESS_ALGO: "{{COMPRESS_ALGO}}"
       ZSTD_LEVEL: "{{ZSTD_LEVEL}}"
       COMPRESS: "{{COMPRESS}}"
       GRUB_RECEIVER_DIR: "{{COMPRESS_GRUB_RECEIVER}}"
-    ENV_LIST: [FSTAB_OPTIONS_JSON, COMPRESS_ALGO, ZSTD_LEVEL, COMPRESS]
+    ENV_LIST: [COMPRESS_ALGO, ZSTD_LEVEL, COMPRESS]
 
     # GRUB itself is owned by grub.etc.pb. Only a selected GRUB policy joins
     # the contributor registration leaf to install.sh; current hosts do not.
     BINS:
-      - name: fstab-options.ts
+      - name: mount-options.ts
+        src: ../mount-options/mount-options.ts
         raw: true
-      - name: status-fstab-options.ts
+      - name: main.ts
+        src: ../mount-options/main.ts
         raw: true
-      - name: install-fstab-options.sh
+      - name: options.ts
+        src: ../mount-options/options.ts
+        raw: true
+      - name: install-compression.sh
         helpers: &mise_node [{name: misebin, args: {tools: {node: {check: node-typescript}}}}]
-      - name: uninstall-fstab-options.sh
+      - name: uninstall-compression.sh
         helpers: *mise_node
-      - name: apply-fstab-options.sh
+      - name: apply-compression.sh
+        helpers: *mise_node
+      - name: status-compression.sh
         helpers: *mise_node
       - name: install-grub-contribution.sh
         deployment_rooted: true
         compose: "{{ COMPRESS_BOOTLOADER == 'grub' }}"
         helpers: *mise_node
-    STATUSES: [status-fstab-options.ts]
+    STATUSES: [{name: status-compression.sh, exit2: error}]
     README: |
       # compress-etc-fstab
 

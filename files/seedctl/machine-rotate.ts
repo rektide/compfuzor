@@ -31,6 +31,7 @@ export async function rotateMachine(o: Options): Promise<{ machine: string; prev
       await machinePackageIds(path)
       if (!sameData(await observeMachineSeed(join(path, machineSeedLeaf)), artifact)) throw new Error('machine revision has a different installed seed')
       await confined(path, 'usr/local/bin/seedctl', 'file')
+      await confined(path, 'usr/local/bin/mount-options', 'file')
     }
     await check()
     if (next === paths.machine) { await valid(dest); return { machine: next, previous: next } }
@@ -45,7 +46,7 @@ export async function rotateMachine(o: Options): Promise<{ machine: string; prev
       await heldCommand(s.lock, 'btrfs', ['subvolume', 'snapshot', '--', old, stage])
       for (const pkg of machinePackages) await rmdir(join(stage, 'opt', pkg)) // Nonrecursive snapshot stubs, not the old packages.
       await unlink(await confined(stage, machineSeedLeaf, 'file'))
-      for (const leaf of ['bin/seedctl', 'bin/repart', 'bin/fstab-options', 'bin/status-fstab-options', 'bin/mise', 'share/man/man1/mise.1']) {
+      for (const leaf of ['bin/seedctl', 'bin/repart', 'bin/mount-options', 'bin/mise', 'share/man/man1/mise.1']) {
         const path = join(stage, 'usr/local', leaf)
         if (await exists(path)) await unlink(await confined(stage, `usr/local/${leaf}`, 'file'))
       }

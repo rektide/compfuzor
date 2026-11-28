@@ -108,14 +108,14 @@ def test_shared_include_and_canonical_payloads(rendered):
         source = ROOT / "files/repart/defs" / destination.relative_to(extra / "opt/repart-main/etc/defs")
         assert destination.read_bytes().rstrip() == source.read_bytes().rstrip()
     assert len(list((extra / "opt/repart-main/etc/defs").rglob("*.conf"))) == 8
-    for name in ("fstab-options", "status-fstab-options"):
-        assert (extra / f"opt/compress-tools/bin/{name}.ts").read_bytes().rstrip() == (ROOT / f"files/compress/{name}.ts").read_bytes().rstrip()
-        wrapper = extra / f"usr/local/bin/{name}"
-        assert "/opt/compfuzor-toolkit/bin/node" in wrapper.read_text()
-        assert run("sh", "-n", str(wrapper)).returncode == 0
+    for name in ("mount-options", "main", "options"):
+        assert (extra / f"opt/mount-options/bin/{name}.ts").read_bytes().rstrip() == (ROOT / f"files/mount-options/{name}.ts").read_bytes().rstrip()
+    wrapper = extra / "usr/local/bin/mount-options"
+    assert "/opt/compfuzor-toolkit/bin/node /opt/mount-options/bin/mount-options.ts" in wrapper.read_text()
+    assert run("sh", "-n", str(wrapper)).returncode == 0
     # No desired mount declaration, kernel command line, or remount action.
     assert not list(extra.rglob("fstab.options.json"))
-    assert not list(extra.rglob("*fstab-options.sh"))
+    assert not list(extra.rglob("*compression.sh"))
     for tier in ("desktop", "desktop-tree"):
         assert "compress-etc-fstab" not in (etc / f"provision/mkosi-{tier}").read_text()
     desktop_root = (etc / "mkosi.images/desktop/mkosi.repart/50-root.conf").read_text()
@@ -350,20 +350,51 @@ esac
     assert "--input-type=module-typescript" in commands
     assert os.readlink(buildroot / "opt/compfuzor-toolkit/bin/node") == "/opt/compfuzor-toolkit/mise/installs/node/26.99.0/bin/node"
     assert os.readlink(buildroot / "usr/local/bin/repart") == "/opt/repart-main/bin/repart"
-    assert ("/usr/local/bin/fstab-options --help" in commands) == typescript_ok
+    assert ("/usr/local/bin/mount-options --help" in commands) == typescript_ok
 
 
-def test_compress_payload_edits_explicit_offline_target_without_fleet_policy(rendered, tmp_path):
+def test_mount_options_payload_edits_explicit_offline_target_without_fleet_policy(rendered, tmp_path):
     _, _, etc = rendered
-    payload = etc / "mkosi.toolkit/mkosi.extra/opt/compress-tools/bin"
+    payload = etc / "mkosi.toolkit/mkosi.extra/opt/mount-options/bin/mount-options.ts"
     fstab = tmp_path / "fstab"
     fstab.write_text("LABEL=target / btrfs defaults,compress=lzo 0 0\nLABEL=data /data btrfs defaults 0 0\n")
     spec = tmp_path / "policy.json"
-    spec.write_text('{"/":{"assert":{"compress":"zstd:7"}}}')
-    edit = run("node", str(payload / "fstab-options.ts"), "--fstab", str(fstab), "--spec", str(spec))
+    spec.write_text('{"/":{"assert":["compress=zstd:7"]}}')
+    edit = run("node", str(payload), "edit", "--fstab", str(fstab), "--spec", str(spec))
     assert edit.returncode == 0, edit.stderr
     assert fstab.read_text() == "LABEL=target / btrfs defaults,compress=zstd:7 0 0\nLABEL=data /data btrfs defaults 0 0\n"
-    report = run("node", str(payload / "status-fstab-options.ts"), "--compfuzor", str(spec), "--system", str(fstab), "-q",
+    report = run("node", str(payload), "status", "--fstab", str(fstab), "--spec", str(spec),
                  env=os.environ | {"FSTAB_OPTIONS_JSON": "/builder/policy/must-not-be-read.json"})
     assert report.returncode == 0, report.stderr
-    assert report.stdout.strip() == "OK"
+    assert report.stdout.strip() == "/\tOK"
+
+
+def test_mount_options_machine_seed_payload(tmp_path):
+    """Use synthetic runtime archives; verify the playbook payload, not the asset supply chain."""
+    root = tmp_path / "seed"
+    assets = tmp_path / "assets"
+    executable(assets / "node-fixture/bin/node", 'exec node "$@"')
+    executable(assets / "mise/bin/mise", 'exit 0')
+    (assets / "mise/man/man1").mkdir(parents=True)
+    (assets / "mise/man/man1/mise.1").touch()
+    node_tar, mise_tar = tmp_path / "node.tar.xz", tmp_path / "mise.tar.gz"
+    assert run("tar", "-cJf", str(node_tar), "node-fixture", cwd=assets).returncode == 0
+    assert run("tar", "-czf", str(mise_tar), "mise", cwd=assets).returncode == 0
+    values = {"seed_root": str(root), "seed_revision": "0123456", "seed_arch": "amd64",
+              "seed_node": str(node_tar), "seed_mise": str(mise_tar)}
+    rendered = run("ansible-playbook", "-i", "localhost,", "-c", "local", "seed-machine.opt.pb", "-e", json.dumps(values))
+    assert rendered.returncode == 0, rendered.stdout + rendered.stderr
+    assert (root / "opt/mount-options/README.md").read_text() == "Compfuzor revision 0123456\n"
+    wrapper = root / "usr/local/bin/mount-options"
+    assert os.access(wrapper, os.X_OK)
+    expected = 'exec /opt/compfuzor-toolkit/bin/node /opt/mount-options/bin/mount-options.ts "$@"'
+    assert expected in wrapper.read_text()
+    # Relocate the two absolute paths for a nonprivileged fixture, then use the
+    # rendered wrapper and imports to plan against a native unit.
+    wrapper.write_text(wrapper.read_text().replace(" /opt/", f" {root}/opt/"))
+    unit = tmp_path / "data.mount"
+    unit.write_text("[Mount]\nWhat=tmpfs\nWhere=/data\nType=tmpfs\nOptions=nodev,size=64M\n")
+    plan = run(str(wrapper), "plan", "--unit", str(unit), "--unit-path", str(tmp_path), "--assert", "size=32M")
+    assert plan.returncode == 0, plan.stderr
+    assert plan.stdout.strip() == "data.mount\tnodev,size=64M -> nodev,size=32M"
+    assert not (tmp_path / "data.mount.d").exists()

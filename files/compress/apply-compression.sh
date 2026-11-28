@@ -1,13 +1,12 @@
-# apply-fstab-options.sh -- live remount carrying the declared asserted options.
+# apply-compression.sh -- explicit live Btrfs remount for this host policy.
 #
-# The apply sibling of install-fstab-options.sh: what install writes into
+# The apply sibling of install-compression.sh: what install writes into
 # /etc/fstab takes effect at the next mount; this leaf puts the asserted
 # options on the RUNNING mounts without a reboot:
 #
 #   mount -o remount,<asserts> <source> <mount>
 #
-# Rows come from the processor's --plan (mount + asserts straight from the
-# declaration -- no jq/IFS parsing here), then:
+# Rows come from the mount-options plan (mount + validated assertions), then:
 #   - systemd automounts report stacked findmnt rows (autofs then the real
 #     fs); the LAST row is the backing filesystem we mean to remount.
 #   - remount passes the RESOLVED source, not the fstab spec: mount(8)
@@ -21,12 +20,10 @@
 #
 # Root required (mount(8)); re-execs under sudo -n like the install leaf.
 
-: "${FSTAB_OPTIONS_JSON:?FSTAB_OPTIONS_JSON is required (env from DIR/etc/fstab.options.json)}"
-
 if [ "$(id -u)" -ne 0 ]; then
   _cf_misebin_select node
   exec sudo -n env \
-    FSTAB_OPTIONS_JSON="$FSTAB_OPTIONS_JSON" \
+    FSTAB="${FSTAB:-/etc/fstab}" \
     NODE_BIN="$NODE_BIN" \
     "$0" "$@"
 fi
@@ -36,33 +33,40 @@ _skipped=0
 
 # Capture first: a failing process substitution used to look like an empty,
 # successful plan. Validation must complete before any remount begins.
-_plan="$(_cf_misebin node "$DIR/bin/fstab-options.ts" --spec "$FSTAB_OPTIONS_JSON" --plan)"
+_plan="$(_cf_misebin node "$DIR/bin/mount-options.ts" plan --fstab "${FSTAB:-/etc/fstab}" --spec "$DIR/etc/fstab.options.json" --json | \
+  _cf_misebin node --input-type=module -e '
+    let plan = "";
+    for await (const chunk of process.stdin.setEncoding("utf8")) plan += chunk;
+    for (const row of JSON.parse(plan).rows) {
+      if (row.assert.length) console.log(`${row.target}\t${row.assert.join(",")}`);
+    }
+  ')"
 if [ -z "$_plan" ]; then
-  echo "apply-fstab-options: no asserted options to apply"
+  echo "apply-compression: no asserted options to apply"
   exit 0
 fi
 while IFS=$'\t' read -r _mount _asserts; do
   [ -n "$_mount" ] || continue
   if ! findmnt --mountpoint "$_mount" >/dev/null 2>&1; then
-    echo "apply-fstab-options: skip $_mount (not mounted; options land on next mount)"
+    echo "apply-compression: skip $_mount (not mounted; options land on next mount if installed)"
     _skipped=$(( _skipped + 1 ))
     continue
   fi
   _fstype="$(findmnt -n -o FSTYPE --mountpoint "$_mount" | tail -n 1)"
   if [ "$_fstype" != btrfs ]; then
-    echo "apply-fstab-options: skip $_mount ($_fstype, not btrfs)"
+    echo "apply-compression: skip $_mount ($_fstype, not btrfs)"
     _skipped=$(( _skipped + 1 ))
     continue
   fi
   _src="$(findmnt -n -o SOURCE --nofsroot --mountpoint "$_mount" | tail -n 1)"
   if mount -o "remount,$_asserts" "$_src" "$_mount"; then
-    echo "apply-fstab-options: remounted $_mount with $_asserts"
+    echo "apply-compression: remounted $_mount with $_asserts"
     _applied=$(( _applied + 1 ))
   else
-    echo "apply-fstab-options: FAILED to remount $_mount with $_asserts" >&2
+    echo "apply-compression: FAILED to remount $_mount with $_asserts" >&2
     exit 1
   fi
 done <<<"$_plan"
 
-echo "apply-fstab-options: $_applied remounted, $_skipped skipped"
-echo "apply-fstab-options: live options updated; boot cmdline changes require loader regeneration and reboot"
+echo "apply-compression: $_applied remounted, $_skipped skipped"
+echo "apply-compression: boot cmdline changes require loader regeneration and reboot"

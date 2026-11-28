@@ -221,8 +221,9 @@ bundle="$os/boot" # Native Type-1 files ship inside the immutable generation.
 seed_payload="$work/seed-payload" machine_seed="$work/seed.tar"
 mkdir -p "$seed_payload/usr/local/bin"
 printf '#!/bin/sh\nexit 0\n' > "$seed_payload/usr/local/bin/seedctl"
-chmod 0755 "$seed_payload/usr/local/bin/seedctl"
-for package in compfuzor-toolkit repart-main compress-tools; do
+cp "$seed_payload/usr/local/bin/seedctl" "$seed_payload/usr/local/bin/mount-options"
+chmod 0755 "$seed_payload/usr/local/bin/"{seedctl,mount-options}
+for package in compfuzor-toolkit repart-main mount-options; do
   mkdir -p "$seed_payload/opt/$package"
   printf 'Compfuzor revision 0123456\n' > "$seed_payload/opt/$package/README.md"
 done
