@@ -143,6 +143,6 @@ export async function executeInstall(expected: InstallIntent, opts: InstallOptio
 export function formatPreview(v: Awaited<ReturnType<typeof previewInstall>>): string {
   return [formatPlan(v.plan), ...(v.saved ? [
     `Saved plan: ${v.saved.id}\nStore record: ${v.saved.path}`,
-    `Reapply by ID with --confirm ${v.saved.intent.target.gpt}${v.saved.intent.method === 'mounted' ? ' and explicit disk, top, ESP, source and boot paths' : ' (private mounts)'}.`,
+    `Reapply by ID with --confirm ${v.saved.intent.target.gpt}${v.saved.intent.method === 'mounted' ? ' and explicit disk, top, ESP, source, boot and machine seed paths' : ' (private mounts)'}.`,
   ] : [])].join('\n')
 }

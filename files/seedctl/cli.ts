@@ -53,7 +53,7 @@ Keep source, bundle and target mounts quiescent. Requires btrfs, flock and sync
 in PATH. No format, mount, firmware variables, BIOS bootloader, or retry. Existing
 target data is refused; the new writable clone gets a replacement /etc/fstab and
 the mount units for the persistent machine, home and homed sub-volumes.
-${cmd === 'plan' ? 'Use --save [--store ROOT] to save reviewed intent, or plan show ID [--store ROOT].\nPlan does not send a stream, mount or prove boot.' : 'To use a saved plan: provision --plan ID --confirm GPT-DISK-UUID [--store ROOT]\n  [--until received|ready|selected] (default selected). A saved mounted plan also needs the five handles\n  handles, --disk, --top, --esp, --source and --boot. Inspect interruption evidence under\n  TOP/.seedctl/ and both selectors before booting. Success does not prove boot.'}`
+${cmd === 'plan' ? 'Use --save [--store ROOT] to save reviewed intent, or plan show ID [--store ROOT].\nPlan does not send a stream, mount or prove boot.' : 'To use a saved plan: provision --plan ID --confirm GPT-DISK-UUID [--store ROOT]\n  [--until received|ready|selected] (default selected). A saved mounted plan also needs\n  --disk, --top, --esp, --source, --boot and --machine-seed. Inspect interruption evidence under\n  TOP/.seedctl/ and both selectors before booting. Success does not prove boot.'}`
 
 const helpArg = { type: 'boolean', short: 'h' } as const
 const jsonArg = { type: 'boolean' } as const

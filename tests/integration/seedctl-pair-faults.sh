@@ -5,7 +5,7 @@ umask 022
 export LC_ALL=C
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 node=${1:?} work=${2:?}
-[[ $# = 2 && $EUID = 0 && $work == "$repo"/.test-agent/seedctl-primitives/native.* ]]
+[[ $# = 2 && $EUID = 0 && $work == "$repo"/.test-agent/*/native.* ]]
 test "$(readlink /proc/self/ns/mnt)" != "$(readlink /proc/1/ns/mnt)"
 test "$(findmnt -n -o PROPAGATION /)" = private
 test -f "$work/pair-ready.img" && test ! -L "$work/pair-ready.img"

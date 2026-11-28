@@ -30,6 +30,7 @@ cleanup() {
     echo "Mount cleanup failed; leaving loops and backing files in $work for inspection" >&2
     exit 1
   fi
+  if [[ -n ${store:-} ]]; then umount -- "$store" && rmdir -- "$store" || rc=1; fi
   for ((i=${#devices[@]}-1;i>=0;i--)); do
     if owns "${devices[i]}" "${images[i]}"; then
       losetup -d "${devices[i]}" && rm -- "${images[i]}" || rc=1
@@ -491,7 +492,11 @@ chmod 0644 "$work/"{intent,failure}.json
 seed_disk P
 opts=(--disk "$disk" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch" "${seed_arg[@]}")
 seed plan "${opts[@]}" --json >"$work/install-plan.json"
-store=$(mktemp -d "$work/store.XXXXXX")
+# The plan store refuses user-owned ancestors even when the leaf is root
+# owned. Keep its bytes in scratch and give them a private trusted mount name.
+store_data=$(mktemp -d "$work/store.XXXXXX")
+store=$(mktemp -d /run/seedctl-native.XXXXXX)
+mount -o bind -- "$store_data" "$store"
 printf '%s\n' "$store" > "$work/store-path"
 seed plan "${opts[@]}" --save --store "$store" --json >"$work/install-saved.json"
 id=$(jq -r .saved.id "$work/install-saved.json")

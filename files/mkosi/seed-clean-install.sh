@@ -94,8 +94,7 @@ make_image() {
     mnt subvolid=5,compress=zstd:3,noatime "${disk}p4" "$top"
     mnt umask=0077 "${disk}p2" "$esp"
     local common=(--disk "$disk" --top "$top" --esp "$esp")
-    # The mounted lane takes five handles, not three: the plan and the provision name the same
-    # source and bundle.
+    # Plan and provision name the same source, boot payload and machine seed.
     local args=("${common[@]}" --source "$g1" --boot "$w/bundle-g1" --entry "$entry1" --machine-seed "$w/inputs/machine-seed.tar" \
         --generation "${v1%-*}" --flavor desktop --tag "${v1#*-}")
     seed plan "${args[@]}" --json > "$out/A.plan.json"
@@ -154,8 +153,12 @@ case "$step" in
     test -f "$root/usr/lib/modules/$k1/modules.dep"
     test -d "$root/var/lib/dpkg"
     test -z "$(btrfs subvolume list -o "$root")"
-    # Debian's skeleton includes empty FHS directories below /usr/local.
-    # Remove empty descendants only; refuse any actual shadowed content.
+    # Debian's skeleton includes empty FHS directories and the conventional
+    # man -> share/man link below /usr/local. Drop only that exact generated
+    # link and empty descendants; refuse any actual shadowed content.
+    if [[ -L $root/usr/local/man && $(readlink -- "$root/usr/local/man") == share/man ]]; then
+        unlink -- "$root/usr/local/man"
+    fi
     for tree in opt srv var/local etc/opt usr/local home var/lib/systemd/home; do
         [[ ! -d $root/$tree || -L $root/$tree ]] || find "$root/$tree" -mindepth 1 -type d -empty -delete
     done
