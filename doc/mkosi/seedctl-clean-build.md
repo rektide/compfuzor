@@ -495,6 +495,30 @@ The run found two defects, each fixed in its own commit: the build's mirror
 check misread a bash substitution (`9e1b4506`), and the mounted provision
 after the split was given three handles where it takes five (`4b07922f`).
 
+### The 2026-11-28 mount-unit scratch run
+
+A scratch run of the mount-unit policy — the slot's persistent mounts as
+systemd units instead of fstab entries — went through `prepare`, `build`,
+`senders`, `image`, `verify` and the evidence step, and was removed
+afterwards. Its tree was archived from the mount-unit commits rather than
+the pins' `render_commit` (a pins refresh belongs to the lane owner), so the
+guest toolkit inside the image carried the new seedctl too. `prepare`
+resolved Node `26.13.1`, mise `2026.11.14` and date `20261128` unpinned over
+the cacher, and wrote the new `/etc/systemd/homed.conf` (sub-volume homes)
+through the mkosi.extra seam beside the cacher entry; the build carried it
+into the tree at mode `0644`. `image` provisioned the golden `A.raw` with
+the `machine`, `home` and `homed` sub-volumes beside the slot, the shrunken
+root-and-swap fstab, and the nine mount units with their enablement
+symlinks in the slot, the machine store seeded from the slot's `/opt`.
+`verify` booted a cold copy under OVMF: **PASS**, with the harness's new
+qualification-mount read-out showing all nine units `loaded`/`active` and
+findmnt showing `/opt`, `/srv`, `/var/local` and `/etc/opt` on
+`nvme0n1p4[/machine/…]`, `/home` on `nvme0n1p4[/home]` with
+`nosuid,nodev`, and `/var/lib/systemd/home` on `nvme0n1p4[/homed]` with
+`nosuid,nodev,noexec` — the binds inheriting `compress=zstd:3` from the
+staging mount. The serial log, `handoff.json` and the run directory were
+removed with the run; the two retained runs were not touched.
+
 ### Updating B after A installs it
 
 **Boot verdict:** The unmodified clean build passed A→B provision and B-alone
