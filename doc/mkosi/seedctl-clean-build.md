@@ -7,6 +7,8 @@ status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
 modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-27}
 sources:
+  - resource: 'opencode://ses_ddfa27412ffekXEt1J15sZdAkX'
+    title: The 2026-11-28 mount-unit scratch run and the homed storage default through the image seam
   - resource: 'opencode://ses_de177ffe2ffefDcX8ZldZI0L2K'
     title: Third pass on the recipe; the rolling mirror instead of a snapshot archive, pinning made a capability, the golden image an optional step, the image's apt sources, and the scratch run that verified them
   - resource: 'opencode://ses_de59c51ebffewWBarcY0JWOYEQ'

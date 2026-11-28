@@ -6,6 +6,8 @@ resource: /doc/mkosi/toolkit.md
 status: draft
 modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-26}
 sources:
+  - resource: 'opencode://ses_ddfa27412ffekXEt1J15sZdAkX'
+    title: Mount units for the persistent stores, replacing fstab; the /efi automount; the homed storage default; verified by a green boot
   - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
     title: Seedctl validation lane; LUN instance in the disk matcher, confirmed read-only on the two-LUN stick
   - resource: 'opencode://ses_dfa80fa4cffe1L6IEG1cdOyK6R'
