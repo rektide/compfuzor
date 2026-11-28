@@ -4,6 +4,7 @@
 import hashlib
 import io
 import json
+import os
 import re
 import stat
 import subprocess
@@ -131,7 +132,53 @@ def dump(path, value):
         stream.write("\n")
 
 
-def main(work):
+def publish_current(work, snapshot):
+    """Publish only the primary generation; the synthetic kernel sibling is test evidence."""
+    import fcntl
+    if not re.fullmatch(r"run\.[A-Za-z0-9]+", work.name) or work.parent.parts[-3:] != ("mkosi-git", "var", "builds"):
+        raise ValueError("publication requires a run in mkosi-git/var/builds")
+    stamp = r"[0-9]{8}-(?:[01][0-9]|2[0-3])[0-5][0-9]-ro"
+    snapshot = snapshot.resolve(strict=True)
+    if snapshot.parent != work / "sender" or not re.fullmatch(stamp, snapshot.name):
+        raise ValueError("invalid publication generation name")
+    if subprocess.check_output(["btrfs", "property", "get", "-ts", snapshot, "ro"], text=True).strip() != "ro=true":
+        raise ValueError("publication source must be a read-only Btrfs generation")
+    family = work.parent / "desktop"
+    dest = family / "amd64"
+    for directory in (family, dest):
+        directory.mkdir(mode=0o755, exist_ok=True)
+        if directory.is_symlink() or not directory.is_dir():
+            raise ValueError(f"not an ordinary output directory: {directory}")
+    directory = os.open(dest, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        leaves = os.listdir(directory)
+        old = []
+        for leaf in leaves:
+            content = os.readlink(leaf, dir_fd=directory)
+            if leaf == "handoff.json" and re.fullmatch(r"\.\./\.\./run\.[A-Za-z0-9]+/handoff\.json", content):
+                continue
+            if not re.fullmatch(stamp, leaf) or not re.fullmatch(r"\.\./\.\./run\.[A-Za-z0-9]+/sender/" + re.escape(leaf), content):
+                raise ValueError(f"not a managed publication name: {leaf}")
+            if leaf > snapshot.name or (leaf == snapshot.name and (dest / leaf).resolve() != snapshot):
+                raise ValueError("refusing to replace a newer generation or reuse a minute for another build")
+            if leaf != snapshot.name:
+                old.append(leaf)
+        for target in (snapshot, work / "handoff.json"):
+            temp = work / f".publish-{uuid.uuid4()}"
+            temp.symlink_to(os.path.relpath(target, dest))
+            try:
+                os.replace(temp, target.name, dst_dir_fd=directory)
+            finally:
+                temp.unlink(missing_ok=True)
+        for leaf in old:
+            os.unlink(leaf, dir_fd=directory)
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def main(work, publish=False):
     # The run's record says what was used, where it came from and its digest. The pins file may
     # have changed since, and is not what this run built from.
     record = json.loads((work / "inputs/resolved.json").read_text())
@@ -291,7 +338,11 @@ def main(work):
                      "inputs": inputs, "archives": bases, "aptSources": sources,
                      "guestBootsQualified": qualified, "guestBoot": boot, "bitReproducibilityTested": False})
     temporary.replace(handoff)
+    if publish:
+        publish_current(work, snapshots["g1"])
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(strict=True))
+    if len(sys.argv) not in (2, 3) or len(sys.argv) == 3 and sys.argv[2] != "--publish":
+        sys.exit("usage: seed-clean-evidence.py RUN [--publish]")
+    main(Path(sys.argv[1]).resolve(strict=True), len(sys.argv) == 3)

@@ -8,6 +8,7 @@ No network and no run directory: each function gets text that stands for what pr
 import importlib.util
 import json
 from pathlib import Path
+from unittest.mock import patch
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,33 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("seed_clean_resolve", ROOT / "files/mkosi/seed-clean-resolve.py")
 resolve = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(resolve)
+
+
+def test_publish_current():
+    spec = importlib.util.spec_from_file_location("seed_clean_evidence", ROOT / "files/mkosi/seed-clean-evidence.py")
+    evidence = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(evidence)
+    with tempfile.TemporaryDirectory() as temp, patch.object(evidence.subprocess, "check_output", return_value="ro=true\n"):
+        store = Path(temp) / "mkosi-git/var/builds"
+
+        def generation(run, version):
+            work = store / f"run.{run}"
+            path = work / "sender" / f"{version}-ro"
+            path.mkdir(parents=True)
+            (work / "handoff.json").write_text("{}\n")
+            return work, path
+
+        a, x = generation("a", "20261128-1400")
+        b, y = generation("b", "20261128-1401")
+        c, z = generation("c", "20261128-1401")
+        evidence.publish_current(a, x)
+        evidence.publish_current(b, y)
+        evidence.publish_current(b, y)
+        dest = store / "desktop/amd64"
+        assert sorted(p.name for p in dest.iterdir()) == [y.name, "handoff.json"]
+        assert (dest / y.name).resolve() == y and (dest / "handoff.json").resolve() == b / "handoff.json"
+        refuses(evidence.publish_current, c, z)
+        refuses(evidence.publish_current, a, x)
 
 INDEX = [{"version": "v27.0.0-alpha.0.2.0", "lts": False}, {"version": "v26.13.1", "lts": "Lithium"},
          {"version": "v26.13.0", "lts": "Lithium"}, {"version": "v24.22.3", "lts": "Krypton"}]
