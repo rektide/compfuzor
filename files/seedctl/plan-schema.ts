@@ -3,6 +3,7 @@ import { btrfsSegment } from './btrfs.ts'
 import type { BootFile, Manifest } from './boot.ts'
 import { guid } from './devices.ts'
 import type { DiskIdentity, Medium } from './disk.ts'
+import { imagePath } from './slots.ts'
 import * as node from './schema.ts'
 
 /** A decoder `(value, path?)`. The combinators return one that also carries its node; a hand-written one does not. */
@@ -25,6 +26,12 @@ export const relativePath: node.Decoder<string> = named('relativePath', 'a relat
   if (typeof v !== 'string' || v.length > 1024 || v.split('/').some(s => !btrfsSegment.test(s))) return node.invalid(p)
   return v
 }, 'path/to/entry'))
+const imageName = (ro: boolean) => named<string>(ro ? 'generationPath' : 'slotPath', 'typed, versioned image path',
+  node.custom({ type: 'string', maxLength: 1024, pattern: '^image/[^/]+/(amd64|arm64)/[0-9]{8}[^/]*$' }, (v, p = 'path') => {
+    try { const path = relativePath(v, p); imagePath(path, ro); return path } catch { return node.invalid(p) }
+  }, `image/desktop/amd64/20261122${ro ? '-ro' : ''}`))
+export const slotPath: node.Decoder<string> = imageName(false)
+export const generationPath: node.Decoder<string> = imageName(true)
 const hardware = node.name('hardwareMedium', 'a physical disk, identified by its WWN or by serial and model, with its USB LUN instance', node.refine<Extract<Medium, { kind: 'hardware' }>>(record({
   kind: literal('hardware'), wwn: nullable(text(/^[!-~]+$/)), serial: nullable(text(/^[!-~]+$/)),
   model: nullable(text(/^[ -~]+$/)), transport: nullable(text(/^[ -~]+$/)), instance: nullable(text(/^\d+:\d+:\d+$/)) }), m =>

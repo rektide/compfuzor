@@ -47,7 +47,7 @@ lsblk -w 160 -o NAME,TYPE,PKNAME,FSTYPE,SERIAL,PTUUID,PARTUUID
 # Ignore guest-created RAM-backed zram swap, not other disks or host-style loops.
 actual=$(lsblk -dnro KNAME,TYPE,SERIAL | awk '$1 !~ /^zram[0-9]+$/ && ($2=="disk" || $2=="loop") {print $2, $3}' | sort)
 if [[ $mode == install ]]; then
-  a_serial=$5 generation=$6 tag=$7 layout=$8
+  a_serial=$5 layout=$6
   expected=$(printf 'disk %s\n' "$a_serial" "$b_serial" | sort)
   live_serial=$a_serial
 else
@@ -94,7 +94,7 @@ if [[ $mode == install ]]; then
   fi
   stage=inspect
   printf 'Checking the live source and saving the deployment plan\n'
-  "$seed" inspect --disk "$b" --from live --generation "$generation" --tag "$tag" --save-plan --store "$store" --json >"$work/inspect.json"
+  "$seed" inspect --disk "$b" --from live --save-plan --store "$store" --json >"$work/inspect.json"
   emit inspect
   id=$(value inspect saved.id)
   gpt=$(value inspect saved.intent.target.gpt)

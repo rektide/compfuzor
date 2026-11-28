@@ -1,76 +1,76 @@
 /** Delivery, preparation and rehearsal; only pair.ts changes selectors. */
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open, readdir, rename } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { open, readdir, realpath } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import { sourceSnapshot } from './btrfs.ts'
 import { checkArtifact, exists, inspectBundle, inspectPreparedBoot, manifest, stagingNames } from './boot.ts'
 import { command, type Mount } from './devices.ts'
 import { observeDisk, seedParts } from './disk.ts'
 import { bridgeBinding, bridgePolicy, bridgeReceipt, bridgeVerdict, currentEndpoint, diskEpoch, firstEndpoint, inspectBridgeClosure, inspectCurrent, inspectEndpoint, inspectSwitch,
-  media, pairJournal, pairVolume, previousEndpoint, readyDigest, selectedEndpoint, stableVolume, statePath, storedUpdateReady, targetEpoch, updateReady, verifyBridgeVerdict,
+  pairJournal, pairVolume, previousEndpoint, readyDigest, selectedEndpoint, stableVolume, statePath, storedUpdateReady, targetEpoch, updateReady, verifyBridgeVerdict,
   withPairTarget, writePair, type BridgeReceipt, type BridgeVerdict, type Endpoint, type EndpointReadback, type Epoch, type Handles, type PairJournal, type PairReadback,
   type PairVolume, type Session, type SwitchReadback, type SwitchResult, type UpdateReady } from './pair.ts'
-import { integer, literal, nullable, record, relativePath, text, u64, uuid, type Schema } from './plan-schema.ts'
+import { uuid } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
-import { checkUniqueParent, executeReplication, inspectReplication } from './replicate.ts'
-import { configureSlot, policyFor, verifyConfig } from './seed-profile.ts'
+import { executeReplication, inspectReplication, type ReplicationReceipt } from './replicate.ts'
+import { configureSlot, existingPolicy, verifyConfig } from './seed-profile.ts'
 import { preflightMachine, preserveMachine, sameMachine, verifySameMachine } from './same-machine.ts'
-import { canonical, defaultRoot, flush, installMountedSlot, readRecord, seedVolume, slotName, writeRecord } from './slots.ts'
+import { canonical, defaultRoot, flush, imagePath, installMountedSlot, ordinaryParents, readRecord, seedVolume, slotName, writeRecord } from './slots.ts'
 import { planUpdateEsp, stageUpdateEsp, switchBudget, type EspBudget } from './update-esp.ts'
 
 const updates = ['.seedctl', 'update'], transport = ['.seedctl', 'transport']
-export type Tip = { version: 1; kind: 'seed-transport-tip'; target: Epoch; path: string; parent: PairVolume; generation: string;
-  sender: { path: string; fs: string; uuid: string; streamUuid: string; transid: string }; used: { path: string; streamUuid: string; sender: string } | null; bytes: number }
-const tipSchema: Schema<Tip> = record({ version: literal(1), kind: literal('seed-transport-tip'), target: media, path: relativePath, parent: pairVolume, generation: u64,
-  sender: record({ path: text(/^\/[^\0\r\n]+$/, 4096), fs: uuid, uuid, streamUuid: uuid, transid: u64 }),
-  used: nullable(record({ path: relativePath, streamUuid: uuid, sender: text(/^\/[^\0\r\n]+$/, 4096) })), bytes: integer(1) })
 type Mutation = Handles & { confirm: string }
 export async function withUpdate<T>(o: Mutation, fn: (s: Session) => Promise<T>): Promise<T> {
   return withPairTarget(o, seedParts(await observeDisk(o.disk)).arch, o.confirm, fn)
 }
 const load = async <T>(top: Mount, path: string, parse: (x: unknown) => T) => parse(await readRecord(path, top.id))
 
-export async function readTip(top: Mount, target: Epoch): Promise<Tip | null> {
-  const dir = await statePath(top.path, transport), path = join(dir, 'tip.json')
-  if (!await exists(path)) return null
-  const tip = await load(top, path, tipSchema), dest = join(top.path, tip.path)
-  const vol = await seedVolume(top.path, dest), sn = await sourceSnapshot(dest)
-  if (!sameData(target, tip.target) || !vol.readOnly || vol.generation !== tip.generation || !sameData(stableVolume(vol), tip.parent) ||
-      sn.receivedUuid !== tip.sender.streamUuid || sn.sendTransid !== tip.sender.transid || sn.mount.id !== top.id) throw new Error('independent RO transport tip no longer matches the checked receive')
-  checkUniqueParent(await command('btrfs', ['subvolume', 'list', '-u', '-R', top.path]), tip.sender.streamUuid, vol.id)
-  return tip
+export async function generationNames(top: string, slot: string): Promise<string[]> {
+  imagePath(slot)
+  const family = dirname(slot)
+  await ordinaryParents(top, family.split('/'))
+  return (await readdir(join(top, family))).filter(n => n.endsWith('-ro')).map(n => {
+    const path = `${family}/${n}`
+    imagePath(path, true)
+    return path
+  }).sort((a, b) => {
+    const x = imagePath(a, true).version, y = imagePath(b, true).version
+    return x < y ? -1 : x > y ? 1 : 0
+  })
 }
 
-export async function receiveUpdate(o: Mutation & { source: string; parent: string }): Promise<{ attempt: string; tip: Tip; selectors: 'unchanged' }> {
+type ReceivedGeneration = { path: string; parent: PairVolume; generation: string }
+async function newestGeneration(top: Mount, slot: string): Promise<ReceivedGeneration> {
+  const path = (await generationNames(top.path, slot)).at(-1)
+  if (!path) throw new Error('expected at least one named RO generation')
+  const vol = await seedVolume(top.path, join(top.path, path))
+  if (!vol.readOnly || !vol.generation) throw new Error(`expected an immutable generation: ${path}`)
+  return { path, parent: pairVolume(stableVolume(vol)), generation: vol.generation }
+}
+
+export async function receiveUpdate(o: Mutation & { source: string; parent?: string }): Promise<{ attempt: string; received: ReceivedGeneration; receipt: ReplicationReceipt; selectors: 'unchanged' }> {
   return withUpdate(o, async s => {
-    const top = s.target.rootMount, epoch = targetEpoch(s.target)
+    const top = s.target.rootMount
     const { selected } = await selectedEndpoint(s)
-    const prior = await readTip(top, epoch)
-    const parent = prior?.path ?? selected.parentPath
-    const opts = { mode: 'incremental' as const, source: o.source, parent: o.parent, receivedParent: join(top.path, parent),
-      top: top.path, into: 'replication', compress: 'zstd:3' }
+    const parent = (await newestGeneration(top, selected.slotPath)).path, into = dirname(selected.slotPath)
+    const path = `${into}/${basename(await realpath(o.source))}`
+    if (imagePath(path, true).version <= imagePath(parent, true).version) throw new Error('receive requires a newer generation name')
+    const common = { source: o.source, top: top.path, into, compress: 'zstd:3' as const }
+    const opts = o.parent ? { ...common, mode: 'incremental' as const, parent: o.parent, receivedParent: join(top.path, parent) } : { ...common, mode: 'full' as const }
     const plan = await inspectReplication(opts)
     const dir = await statePath(top.path, transport, true), attempt = randomUUID()
     const log = join(dir, `${attempt}.receive.json`)
     await s.rebind()
-    await writeRecord(log, { kind: 'receive-attempt', before: parent, destination: 'replication/' + basename(o.source), plan })
+    await writeRecord(log, { kind: 'receive-attempt', before: parent, destination: path, plan })
     await flush(top.path)
     const receipt = await executeReplication(opts, plan, s.lock)
     await s.rebind()
-    const relative = 'replication/' + basename(receipt.received.path)
-    const vol = await seedVolume(top.path, receipt.received.path), stream = receipt.transport.streamIdentity
-    const tip = tipSchema({ version: 1, kind: 'seed-transport-tip', target: epoch, path: relative, parent: stableVolume(vol), generation: vol.generation,
-      sender: { path: receipt.plan.source.path, fs: receipt.plan.source.fs.uuid, uuid: receipt.plan.source.uuid, streamUuid: stream.uuid, transid: stream.transid },
-      used: { path: parent, streamUuid: stream.parent!.uuid, sender: receipt.plan.parent!.path }, bytes: receipt.transport.bytes })
-    await writeRecord(join(dir, `${attempt}.verified.json`), tip)
-    await s.rebind()
-    const temp = join(dir, `${attempt}.tip.tmp`)
-    await writeRecord(temp, tip)
-    await rename(temp, join(dir, 'tip.json'))
+    const received = await newestGeneration(top, selected.slotPath)
+    if (path !== received.path || received.parent.uuid !== receipt.received.uuid) throw new Error('transport readback differs')
+    await writeRecord(join(dir, `${attempt}.verified.json`), receipt)
     await flush(top.path)
-    if (!sameData(await readTip(top, epoch), tip)) throw new Error('transport readback differs')
-    return { attempt, tip, selectors: 'unchanged' }
+    return { attempt, received, receipt, selectors: 'unchanged' as const }
   })
 }
 
@@ -79,31 +79,33 @@ export async function prepareUpdate(o: Mutation & { boot: string; entry: string;
     const t = s.target, top = t.rootMount, esp = t.espMount.path, epoch = targetEpoch(t)
     const { selected, retained } = await selectedEndpoint(s)
     if (retained.length > 6) throw new Error('fallback retention limit reached; no new candidate permitted')
-    const tip = await readTip(top, epoch)
-    if (!tip || [selected, ...retained].some(p => p.parent.uuid === tip.parent.uuid)) throw new Error('receive a new immutable generation before preparing an update')
-    const source = join(top.path, tip.path), oldRoot = join(top.path, selected.slotPath)
+    const newest = await newestGeneration(top, selected.slotPath)
+    if ([selected, ...retained].some(p => p.parent.uuid === newest.parent.uuid)) throw new Error('receive a new immutable generation before preparing an update')
+    const source = join(top.path, newest.path), oldRoot = join(top.path, selected.slotPath)
     const id = randomUUID(), inert = stagingNames(o.entry, id).entry, name = slotName(o.name)
+    if (imagePath(newest.path, true).version !== name) throw new Error('--slot must name the newest received generation')
     const boot = await canonical(o.boot)
     const bundle = await inspectBundle(source, boot, o.entry, s.arch)
     if (!sameData(manifest(await inspectBundle(source, esp, selected.boot.id, s.arch)), selected.boot)) throw new Error('incoming image drops or changes required old kernel/loader bytes')
     const initial = await planUpdateEsp(esp, bundle, inert)
-    await verifyConfig(oldRoot, policyFor(t), 'same-machine')
+    const policy = await existingPolicy(t, selected.slotPath)
+    await verifyConfig(oldRoot, policy, 'same-machine')
     await preflightMachine(oldRoot, source)
     const dir = await statePath(top.path, [...updates, id], true)
     const [, flavor] = selected.slotPath.split('/')
-    await writeRecord(join(dir, 'intent.json'), { candidate: id, target: epoch, profile: sameMachine, source: tip.path, old: selected,
-      slotPath: `root/${flavor}/${s.arch}/${name}`, boot: manifest(bundle), inert, budget: initial.budget })
+    await writeRecord(join(dir, 'intent.json'), { candidate: id, target: epoch, profile: sameMachine, source: newest.path, old: selected,
+      slotPath: newest.path.slice(0, -3), boot: manifest(bundle), inert, budget: initial.budget })
     await flush(top.path)
     const installed = await installMountedSlot({ top: top.path, from: source, flavor, arch: s.arch, name, method: 'snapshot', lane: 'composite' }, s.lock)
     await preserveMachine(oldRoot, installed.path, s.rebind)
-    await configureSlot(installed.path, policyFor(t), id, s.rebind, 'same-machine')
+    await configureSlot(installed.path, policy, id, s.rebind, 'same-machine')
     const budget = await stageUpdateEsp(esp, bundle, inert, id, s.rebind)
     if (!sameData(manifest(await inspectPreparedBoot(source, installed.path, esp, o.entry, s.arch, inert)), manifest(bundle))) throw new Error('staged update closure differs')
     await flush(top.path)
     const slot = await seedVolume(top.path, installed.path)
-    const next: Endpoint = { slotPath: installed.snapshot!.slotPath, parentPath: tip.path, slot: pairVolume(stableVolume(slot)), parent: tip.parent, boot: manifest(bundle), pinStyle: 'update' }
+    const next: Endpoint = { slotPath: installed.snapshot!.slotPath, parentPath: newest.path, slot: pairVolume(stableVolume(slot)), parent: newest.parent, boot: manifest(bundle), pinStyle: 'update' }
     const binding = bridgeBinding({ policy: bridgePolicy, profile: sameMachine, target: epoch, arch: s.arch, candidate: id, old: selected, next,
-      nextParentGeneration: tip.generation })
+      nextParentGeneration: newest.generation })
     await inspectBridgeClosure(top.path, esp, binding)
     await verifySameMachine(oldRoot, installed.path)
     await flush(top.path)
@@ -138,7 +140,7 @@ export async function selectUpdate(o: Mutation & { candidate: string; proof: str
   return withUpdate(o, async s => {
     const ready = await readyFor(s.target.rootMount, o.candidate)
     if (ready.version !== 2) throw new Error('legacy ready candidate; prepare and rehearse a new candidate')
-    await readTip(s.target.rootMount, targetEpoch(s.target)).then(tip => { if (!tip) throw new Error('expected independent RO transport tip') })
+    if ((await newestGeneration(s.target.rootMount, ready.binding.old.slotPath)).path !== ready.binding.next.parentPath) throw new Error('ready candidate is not the newest received generation')
     return writePair(s, { forward: { ready, proof } })
   })
 }
@@ -173,27 +175,28 @@ export async function probeBridge(o: Omit<Handles, 'disk'> & { candidate: string
 }
 
 /** A non-destructive keep set; unlisted objects are never classified as deletable. */
-export type UpdateStatus = { selected: PairReadback | null; previous: EndpointReadback | null; pending: SwitchReadback | null; tip: Tip | null;
+export type UpdateStatus = { selected: PairReadback | null; previous: EndpointReadback | null; pending: SwitchReadback | null; newest: Awaited<ReturnType<typeof newestGeneration>> | null;
   candidates: { id: string; state: string; checked?: string | null; partial?: unknown }[]; keep: { reason: string; btrfs: string[]; esp: string[] }[];
   budget: EspBudget | null; notes: string[]; boot: string }
 export async function updateStatus(top: Mount, esp: Mount | null, epoch: Epoch, j: PairJournal): Promise<UpdateStatus> {
   const notes: string[] = []
   const observe = async <T>(label: string, f: () => Promise<T>) => { try { return await f() } catch (e) { notes.push(`${label}: ${(e as Error).message}`); return null } }
-  const tip = await observe('transport tip', () => readTip(top, epoch))
   const keep: { reason: string; btrfs: string[]; esp: string[] }[] = []
   const add = (reason: string, ep: Endpoint, entry = ep.boot.entry.path) => keep.push({ reason, btrfs: [ep.slotPath, ep.parentPath], esp: [entry, ...ep.boot.artifacts.map(f => f.path)] })
   const active = j.active, first = j.current && firstEndpoint(j.current.intent)
+  const slot = active ? currentEndpoint(active).slotPath : first?.slotPath
+  const newest = slot ? await observe('newest generation', () => newestGeneration(top, slot)) : null
   if (active) {
     add('committed current', currentEndpoint(active))
     add(active.selected === 'next' ? 'older rollback endpoint' : 'newer previously selected endpoint retained after rollback', previousEndpoint(active))
     for (const p of active.fallbacks) add('retained fallback (not rollback target)', p)
-  } else if (first) add('committed first pair; initial transport parent before first independent tip', first)
+  } else if (first) add('committed first pair', first)
   if (j.switching) {
     const { old, next, candidate } = j.switching.after.bridge.binding
     add('pending switch old endpoint', old); add('pending switch new endpoint (both possible entry names)', next)
     keep.at(-1)!.esp.push(stagingNames(next.boot.id, candidate).entry)
   }
-  if (tip) keep.push({ reason: 'independent RO receive tip; keep sender counterpart for next delta', btrfs: [tip.path], esp: [] })
+  if (newest) keep.push({ reason: 'newest RO generation; keep sender counterpart for next delta', btrfs: [newest.path], esp: [] })
   const dir = await observe('update state', () => statePath(top.path, updates))
   const candidates = []
   if (dir && await exists(dir)) for (const id of await readdir(dir)) {
@@ -229,5 +232,5 @@ export async function updateStatus(top: Mount, esp: Mount | null, epoch: Epoch, 
     return p
   }) : null
   const budget = esp && await observe('ESP reserve', () => switchBudget(esp.path, [], 0, false))
-  return { selected, previous, pending, tip, candidates, keep, budget, notes, boot: 'not assessed by offline status' }
+  return { selected, previous, pending, newest, candidates, keep, budget, notes, boot: 'not assessed by offline status' }
 }

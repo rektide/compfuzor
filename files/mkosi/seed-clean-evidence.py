@@ -201,6 +201,8 @@ def main(work):
                        "apt": ["--version"], "dpkg": ["--version"], "ansible-playbook": ["--version"]}.items():
         versions[tool] = subprocess.check_output([tool, *args], text=True).splitlines()[0]
 
+    sender_versions = json.loads((evidence / "senders.json").read_text())
+    snapshots = {gen: work / "sender" / f"{sender_versions[gen]}-ro" for gen in ("g1", "g2")}
     incremental = json.loads((evidence / "incremental-receive.json").read_text())
     full = json.loads((evidence / "full-receive.json").read_text())
     if (incremental["plan"]["mode"] != "incremental" or incremental["transport"]["protocol"] != 2 or
@@ -224,7 +226,7 @@ def main(work):
                          "generationLayer": "one verified Trixie .deb via dpkg in an offline chroot" if gen == "g2" else "mkosi desktop-tree",
                          "transportReceipt": {"path": str(prefetch), "sha256": sha256(prefetch)} if prefetch.exists() else None})
         boot_manifest = evidence / f"{gen}.boot-manifest.json"
-        generations[gen] = {"senderSnapshot": str(work / "sender" / f"{gen}-ro"),
+        generations[gen] = {"senderSnapshot": str(snapshots[gen]),
                             "subvolume": read_snapshot(evidence / f"{gen}-ro.txt"), "readOnly": True,
                             "bundleDirectory": str(work / f"bundle-{gen}"), "entry": f"debian-{kernel}.conf",
                             "bootManifest": str(boot_manifest), "bootManifestSha256": sha256(boot_manifest),
@@ -237,15 +239,15 @@ def main(work):
     # Nothing ships with a file less accessible than its archive. G2 is G1 plus one package, so
     # every archive is compared against g1-ro and the second kernel's against g2-ro.
     file_metadata = {
-        "g1": metadata_gaps(work / "sender/g1-ro", [archive for archive in (
+        "g1": metadata_gaps(snapshots["g1"], [archive for archive in (
             archives / f"{name}_{version.replace(':', '%3a')}_{arch}.deb" for name, arch, version in sorted(package_sets[0]))
             if archive.is_file()]),
-        "g2": metadata_gaps(work / "sender/g2-ro", [deb2]),
+        "g2": metadata_gaps(snapshots["g2"], [deb2]),
     }
     if any(m[key] for m in file_metadata.values() for key in ("ownerOnly", "lostPrivilege")):
         raise ValueError(f"files less accessible than their archives: {json.dumps(file_metadata)}")
     # The installed system carries Debian's own sources and a switched-off cacher, or nothing ships.
-    sources = apt_sources(work / "sender/g1-ro")
+    sources = apt_sources(snapshots["g1"])
 
     # The golden image is optional. With its receipt the section carries the image; without it
     # the section is null and everything else stands.
@@ -263,7 +265,7 @@ def main(work):
             uuid.UUID(value)
         golden = {"raw": {"path": str(image), "bytes": image.stat().st_size, "sha256": sha256(image)},
                   "mountedStatus": str(evidence / "A.status.json"),
-                  "retainedParent": "replication/g1-ro",
+                  "retainedParent": f"image/desktop/amd64/{snapshots['g1'].name}",
                   "pair": json.loads((evidence / "A.pair.json").read_text()),
                   "repartSeed": repart_seed, "diskUuid": disk_uuid}
 

@@ -328,11 +328,11 @@ def test_subvol_path_scheme(install) -> None:
     env["REPART_ARCH"] = "amd64"
     result = run(cli, env, "subvol-path", "20260817")
     assert result.returncode == 0
-    assert result.stdout == "/root/superbfowle/amd64/20260817\n"
+    assert result.stdout == "/image/superbfowle/amd64/20260817\n"
     home = run(cli, env, "subvol-path", "--base", "home", "20260817")
-    assert home.stdout == "/home/superbfowle/20260817\n"
+    assert home.stdout == "/home/superbfowle/amd64/20260817\n"
     flavored = run(cli, env, "subvol-path", "--flavor", "lab", "--base", "home", "20260901")
-    assert flavored.stdout == "/home/lab/20260901\n"
+    assert flavored.stdout == "/home/lab/amd64/20260901\n"
 
 
 def test_render_and_subvol_path_share_the_scheme(install, tmp_path: Path) -> None:
@@ -344,9 +344,9 @@ def test_render_and_subvol_path_share_the_scheme(install, tmp_path: Path) -> Non
     rendered = run(cli, env, "render", "--from", str(base), "--date", "20260817")
     assert rendered.returncode == 0, rendered.stderr
     tree = Path(rendered.stdout.strip())
-    assert (tree / "root.conf").read_text() == "Dirs=/root/lab/amd64/20260817 /home/lab/20260817\n"
+    assert (tree / "root.conf").read_text() == "Dirs=/image/lab/amd64/20260817 /home/lab/20260817\n"
     path = run(cli, env, "subvol-path", "20260817")
-    assert path.stdout == "/root/lab/amd64/20260817\n"
+    assert path.stdout == "/image/lab/amd64/20260817\n"
 
 
 def test_btrfs_subvols_and_default_keep_data_and_narration_separate(install, tmp_path: Path) -> None:
@@ -358,23 +358,23 @@ def test_btrfs_subvols_and_default_keep_data_and_narration_separate(install, tmp
         "btrfs",
         """case "$1 $2" in
           'inspect-internal rootid') echo 5 ;;
-          'subvolume get-default') echo 'ID 257 gen 1 top level 5 path root/superbfowle/amd64/20260101' ;;
-          'subvolume list') printf 'ID 257 gen 1 top level 5 path root/superbfowle/amd64/20260101\\nID 258 gen 2 top level 5 path root/superbfowle/amd64/20260817\\nID 259 gen 2 top level 5 path home/superbfowle/20260817\\n' ;;
+          'subvolume get-default') echo 'ID 257 gen 1 top level 5 path image/superbfowle/amd64/20260101' ;;
+          'subvolume list') printf 'ID 257 gen 1 top level 5 path image/superbfowle/amd64/20260101\\nID 258 gen 2 top level 5 path image/superbfowle/amd64/20260817\\nID 259 gen 2 top level 5 path home/superbfowle/amd64/20260817\\n' ;;
           'subvolume set-default') echo "$3 $4" >>"$MOCK_LOG" ;;
         esac""",
     )
     mountpoint = tmp_path / "mount"; mountpoint.mkdir()
     for date in ["20260101", "20260817"]:
-        slot = mountpoint / f"root/superbfowle/amd64/{date}"
+        slot = mountpoint / f"image/superbfowle/amd64/{date}"
         (slot / "usr").mkdir(parents=True)
     mock(mock_bin, "findmnt", f"echo '{json.dumps({'filesystems': [{'target': str(mountpoint), 'fstype': 'btrfs', 'fsroot': '/', 'options': 'rw,subvolid=5'}]})}'")
     shown = run(cli, env, "btrfs-subvols", str(mountpoint))
     assert shown.returncode == 0, shown.stderr
     assert shown.stdout.splitlines() == [
         "kind\tdate\tpath\tdefault",
-        "root\t20260101\t/root/superbfowle/amd64/20260101\ttrue",
-        "root\t20260817\t/root/superbfowle/amd64/20260817\tfalse",
-        "home\t20260817\t/home/superbfowle/20260817\tfalse",
+        "root\t20260101\t/image/superbfowle/amd64/20260101\ttrue",
+        "root\t20260817\t/image/superbfowle/amd64/20260817\tfalse",
+        "home\t20260817\t/home/superbfowle/amd64/20260817\tfalse",
     ]
     changed = run(cli, env, "btrfs-default", str(mountpoint), "latest")
     assert changed.returncode == 0, changed.stderr
@@ -454,7 +454,7 @@ else:
 
 
 def slot_path(mountpoint: Path, date: str = "20261105") -> Path:
-    return mountpoint / f"root/superbfowle/amd64/{date}"
+    return mountpoint / f"image/superbfowle/amd64/{date}"
 
 
 def install_record(slot: Path) -> Path:
@@ -484,11 +484,11 @@ def test_prepare_root_only_is_idempotent_for_empty_subvolume(slots) -> None:
 
 def test_prepare_home_is_opt_in_and_preflights_all_slots(slots) -> None:
     cli, env, _, mountpoint, _, log, _ = slots
-    home = mountpoint / "home/superbfowle/20261105"
+    home = mountpoint / "home/superbfowle/amd64/20261105"
     home.mkdir(parents=True)  # Ordinary empty directory, not a subvolume.
     rejected = run(cli, env, "btrfs-prepare", str(mountpoint), "20261105", "--home")
     assert rejected.returncode != 0
-    assert not (mountpoint / "root").exists()
+    assert not (mountpoint / "image").exists()
     assert not mutations(log)
     home.rmdir()
     prepared = run(cli, env, "btrfs-prepare", str(mountpoint), "20261105", "--home")
@@ -547,7 +547,7 @@ def test_slot_symlink_parents_are_never_followed(slots, tmp_path: Path, dangling
     cli, env, _, mountpoint, source, log, _ = slots
     outside = tmp_path / "outside"
     if not dangling: outside.mkdir()
-    (mountpoint / "root").symlink_to(outside, target_is_directory=True)
+    (mountpoint / "image").symlink_to(outside, target_is_directory=True)
     for command, args in [("btrfs-prepare", []), ("btrfs-install", ["--from", str(source)])]:
         result = run(cli, env, command, str(mountpoint), "20261105", *args)
         assert result.returncode != 0
@@ -670,7 +670,7 @@ def test_snapshot_requires_same_filesystem_subvolume_without_nested_subvols(slot
     env["MOCK_NESTED"] = "ID 999 gen 1 top level 5 path child\n"
     assert run(cli, env, *args).returncode != 0
     assert not mutations(log)
-    assert not (mountpoint / "root").exists()
+    assert not (mountpoint / "image").exists()
     env.pop("MOCK_NESTED")
     (source / "file").write_text("snapshot contents")
     installed = run(cli, env, *args)
@@ -703,9 +703,9 @@ def test_slot_flags_override_scheme_environment(slots) -> None:
     env["REPART_ARCH"] = "arm64"
     result = run(cli, env, "btrfs-prepare", str(mountpoint), "20261105", "--flavor", "lab", "--arch", "x86_64")
     assert result.returncode == 0, result.stderr
-    assert result.stdout == f"{mountpoint}/root/lab/amd64/20261105\n"
+    assert result.stdout == f"{mountpoint}/image/lab/amd64/20261105\n"
     pure = run(cli, env, "subvol-path", "20261105", "--flavor", "lab", "--arch", "x86_64")
-    assert pure.stdout == "/root/lab/amd64/20261105\n"
+    assert pure.stdout == "/image/lab/amd64/20261105\n"
 
 
 @pytest.mark.parametrize("method", ["auto", "copy", "reflink", "snapshot"])
@@ -774,7 +774,7 @@ def test_default_cannot_activate_incomplete_or_invalid_slot_and_latest_skips_it(
     registry.write_text(json.dumps([str(legacy), str(incomplete)]))
     record = install_record(incomplete)
     record.write_text("bad json" if state == "invalid" else json.dumps({"version": 1, "status": state}))
-    for selector in ["20261105", "/root/superbfowle/amd64/20261105"]:
+    for selector in ["20261105", "/image/superbfowle/amd64/20261105"]:
         result = run(cli, env, "btrfs-default", str(mountpoint), selector)
         assert result.returncode != 0
         assert f"installation {state}" in result.stderr
@@ -815,7 +815,7 @@ def test_subvolume_paths_with_spaces_cannot_impersonate_scheme_slots(slots) -> N
     cli, env, _, mountpoint, _, log, registry = slots
     legacy = slot_path(mountpoint); legacy.mkdir(parents=True)
     (legacy / "usr").mkdir()
-    impostor = mountpoint / "unrelated root/superbfowle/amd64/20991231"
+    impostor = mountpoint / "unrelated image/superbfowle/amd64/20991231"
     impostor.mkdir(parents=True)
     registry.write_text(json.dumps([str(legacy), str(impostor)]))
     result = run(cli, env, "btrfs-default", str(mountpoint), "latest")
@@ -840,13 +840,13 @@ def test_default_refuses_empty_slots_regardless_of_record_and_latest_skips_them(
     assert result.returncode == 0, result.stderr
     assert list(slot_path(mountpoint).iterdir()) == []
     before = mutations(log)
-    for selector in ["20261105", "/root/superbfowle/amd64/20261105"]:
+    for selector in ["20261105", "/image/superbfowle/amd64/20261105"]:
         refused = run(cli, env, "btrfs-default", str(mountpoint), selector)
         assert refused.returncode != 0
         assert "slot is empty" in refused.stderr
         assert mutations(log) == before
     latest = run(cli, env, "btrfs-default", str(mountpoint), "latest")
-    assert "skipping /root/superbfowle/amd64/20261105: slot is empty" in latest.stderr
+    assert "skipping /image/superbfowle/amd64/20261105: slot is empty" in latest.stderr
     if nonempty_legacy:
         assert latest.returncode == 0, latest.stderr
         assert mutations(log)[len(before):] == [["btrfs", "subvolume", "set-default", "256", str(mountpoint)]]

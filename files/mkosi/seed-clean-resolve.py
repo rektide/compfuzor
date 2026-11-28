@@ -166,10 +166,19 @@ def inrelease_hash(text, path):
     raise ValueError(f"InRelease does not list {path}")
 
 
+def versions(record):
+    """Reserve two ordered UTC-minute names for the tree and its synthetic kernel sibling."""
+    date = datetime.datetime.strptime(record["inputs"]["date"]["value"], "%Y%m%d")
+    now = datetime.datetime.fromisoformat(record["resolvedAt"])
+    start = date.replace(hour=now.hour, minute=now.minute)
+    return tuple((start + datetime.timedelta(minutes=i)).strftime("%Y%m%d-%H%M") for i in range(2))
+
+
 def lines(record):
     """resolved.txt: the values the shell steps source."""
     inputs = record["inputs"]
-    values = {"snapshot": inputs["snapshot"]["value"] or "", "mirror": inputs["mirror"]["value"],
+    v1, v2 = versions(record)
+    values = {"v1": v1, "v2": v2, "snapshot": inputs["snapshot"]["value"] or "", "mirror": inputs["mirror"]["value"],
               "apt_proxy": inputs["aptProxy"]["value"] or "", "date": inputs["date"]["value"],
               "render_commit": inputs["renderCommit"]["value"], "node": inputs["node"]["value"],
               "node_sha256": inputs["node"]["archive"]["sha256"], "mise": inputs["mise"]["value"],
@@ -235,13 +244,15 @@ def resolve(work, pins, proxy):
     snapshot = pins.get("snapshot", "")
     if snapshot and not SNAPSHOT.fullmatch(snapshot):
         raise ValueError(f"snapshot: not a Debian archive timestamp: {snapshot!r}")
-    if not DATE.fullmatch(date := pins.get("date") or datetime.date.today().strftime("%Y%m%d")):
+    now = datetime.datetime.now(datetime.UTC)
+    if not DATE.fullmatch(date := pins.get("date") or now.strftime("%Y%m%d")):
         raise ValueError(f"date: not a build stamp: {date!r}")
     if not re.fullmatch(r"[0-9a-f]{7,40}", commit := pins.get("render_commit", "")):
         raise ValueError("render_commit is required in seed-clean.pins: the render source is not derived")
     mirror = mirror_of(snapshot, proxy)
     bases = archives_of(snapshot, mirror)
-    record = {"schema": 1, "resolvedAt": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+    datetime.datetime.strptime(date, "%Y%m%d")
+    record = {"schema": 1, "resolvedAt": now.isoformat(timespec="seconds"),
               "pins": pins, "archives": bases, "inputs": {
                   "snapshot": {"value": snapshot or None, "origin": "pin" if snapshot else "default",
                                "how": "a pinned Debian archive snapshot" if snapshot else "not pinned: the rolling mirror"},

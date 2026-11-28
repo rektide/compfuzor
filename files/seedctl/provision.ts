@@ -1,16 +1,16 @@
 /** First install only: prepare an offline root and UEFI entry from trusted local inputs. */
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, lstat, mkdir, readdir, realpath, rename, stat, statfs } from 'node:fs/promises'
-import { basename, delimiter, isAbsolute, join, resolve } from 'node:path'
+import { access, mkdir, readdir, realpath, rename, stat, statfs } from 'node:fs/promises'
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { sourceSnapshot, type Snapshot, type Subvolume } from './btrfs.ts'
 import { entryId, espCapacity, exists, inspectBundle, inspectPreparedBoot, manifest, stageEsp, verifyStaged, type BootArtifact, type BootFile, type Bundle } from './boot.ts'
 import { below, command, guid, observeTarget, type Arch, type Target } from './devices.ts'
 import { noAutomount } from './disk.ts'
 import { checkReceive, executeReplication, inspectReplication, type ReplicateOptions, type ReplicationPlan } from './replicate.ts'
-import { defaultRoot, equal, flush, installMountedSlot, readRecord, seedVolume, writeRecord } from './slots.ts'
+import { defaultRoot, equal, flush, installMountedSlot, ordinaryParents, readRecord, schemePath, seedVolume, writeRecord } from './slots.ts'
 import { seedSlotName } from './prepared.ts'
-import { configureSlot, ensureStateVolumes, healer, legacyState, policyFor, preflightConfig, profile, stateSubvolumes, stateVolumeFacts, validateImage, verifyConfig, verifyStateVolumes, type SlotPolicy, type StateVolume } from './seed-profile.ts'
+import { configureSlot, ensureStateVolumes, healer, initialState, policyFor, preflightConfig, statePaths, stateSubvolumes, stateVolumeFacts, validateImage, verifyConfig, verifyStateVolumes, type SlotPolicy, type StateVolume } from './seed-profile.ts'
 import { inspectPair, installDir, pairIntent, pairJournal, pairView, pairVolume, stableVolume, statePath, targetEpoch, withPairTarget, writePair, type PairIntent, type PairVolume } from './pair.ts'
 import { integer, literal, nullable, record, text, uuid, type Schema } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
@@ -28,20 +28,14 @@ export function validateOptions(opts: InstallOptions): void {
   entryId(opts.entry)
 }
 
-const replicateOptions = (top: string, source: string): ReplicateOptions => ({ mode: 'full', top, source, into: 'replication', compress: 'zstd:3' })
+const replicateOptions = (top: string, source: string, slot: string): ReplicateOptions => ({ mode: 'full', top, source, into: dirname(slot), compress: 'zstd:3' })
 /** The plan's config view: the whole slot policy plus the arm-first-boot framing. */
-const policy = (t: Target) => { const p = policyFor(t); return { fstab: p.fstab, units: p.units, identity: 'systemd first boot' as const, mask: `/${healer}` } }
+const policy = (t: Target, slot: string) => ({ ...policyFor(t, initialState(slot)), identity: 'systemd first boot' as const, mask: `/${healer}` })
 const volumeFacts = ({ name, id, uuid, parentUuid, receivedUuid, sendUuid, readOnly }: Snapshot): Subvolume =>
   ({ name, id, uuid, parentUuid, receivedUuid, sendUuid, readOnly })
 
 async function blankTarget(top: string, esp: string) {
-  // The format stage may create the empty ordinary replication directory, not an active slot.
-  const paths = await readdir(top)
-  if (paths.includes(legacyState)) throw new Error(`legacy first-install state already exists: ${join(top, legacyState)}; read-only evidence, no automatic retry`)
-  if (paths.some(name => name !== 'replication')) throw new Error(`${top} is not blank`)
-  if (paths.includes('replication') && (!(await lstat(join(top, 'replication'))).isDirectory() || (await readdir(join(top, 'replication'))).length)) {
-    throw new Error('target replication path must be absent or an empty ordinary directory')
-  }
+  if ((await readdir(top)).length) throw new Error(`${top} is not blank`)
   if (await command('btrfs', ['subvolume', 'list', '-o', top])) throw new Error(`${top} already contains subvolumes`)
   if (await defaultRoot(top) !== 5) throw new Error('initial Btrfs default must be ID 5')
   if ((await readdir(esp)).length) throw new Error(`${esp} is not an empty ESP`)
@@ -75,16 +69,16 @@ export async function inspectInstall(opts: InstallOptions, access: 'write' | 'ob
   }
   const target = await observeTarget(opts.disk, top, esp, opts.arch, access === 'observe')
   if (!continuation) await blankTarget(top, esp)
-  const replication = await inspectReplication(replicateOptions(top, source), !continuation, access, continuation)
+  const slot = schemePath('image', opts.flavor, opts.arch, seedSlotName(opts)), retained = `${slot}-ro`
+  const replication = await inspectReplication(replicateOptions(top, source, slot), !continuation, access, continuation)
   if (replication.target.fs.uuid !== target.root.uuid || replication.target.fs.dev !== target.root.dev ||
       replication.target.mount.id !== target.rootMount.id) throw new Error('replication mount differs from installed target root mount')
   const sourceInfo = volumeFacts(replication.source)
+  if (sourceInfo.name !== basename(retained)) throw new Error(`immutable source must be named ${basename(retained)}`)
   await validateImage(source)
   await preflightConfig(source, false)
   const bundle = await inspectBundle(source, boot, opts.entry, opts.arch)
   await Promise.all(['btrfs', 'flock', 'mv', 'sync'].map(ensureTool))
-  const slot = `root/${opts.flavor}/${opts.arch}/${opts.generation}${opts.tag ? `-${opts.tag}` : ''}`
-  const retained = `replication/${sourceInfo.name}`
   const publicBundle = {
     id: bundle.id, kernel: bundle.kernel, entry: bundle.entry,
     artifacts: [...bundle.payloads, ...bundle.loaders],
@@ -95,7 +89,7 @@ export async function inspectInstall(opts: InstallOptions, access: 'write' | 'ob
     stagedBoot: { path: boot, ...publicBundle }, slot, retained, statePath: join(top, ...installDir),
     space: { espAvailable, espMinimum, btrfsAvailableEstimate: rootSpace.bavail * rootSpace.bsize, streamBytes: null },
     selectors: { before: { defaultRootId: 5, pin: null }, desired: { slot, pin: bundle.id } },
-    config: policy(target),
+    config: policy(target, slot),
     notVerified: ['source initrd is generic and matches the kernel', 'Btrfs receive fits', 'firmware/Secure Boot, actual boot and live assessment'],
   }
   return { plan, bundle, replication }
@@ -134,7 +128,7 @@ export async function checkContinuation(opts: InstallOptions, t: Target, planId:
   if (!await exists(join(opts.top, ...installDir))) return null
   const path = await statePath(opts.top, installDir)
   const journal = await pairJournal(t.rootMount)
-  if (journal.claimed || await exists(join(opts.top, legacyState))) throw new Error('pair/legacy state already exists; inspect status, do not retry provision')
+  if (journal.claimed) throw new Error('pair state already exists; inspect status, do not retry provision')
   if (await exists(join(path, 'failure.json'))) throw new Error('failed first install; inspect status, no automatic retry')
   const checkpoint = await readRecord(join(path, checkpointName), t.rootMount.id)
   const stop = (() => { try { return decodeStop(checkpoint) } catch (cause) {
@@ -151,17 +145,28 @@ export async function verifyStop(checked: CheckedInstall, stop: Stop): Promise<v
   const receivedPath = join(top, p.retained), received = await seedVolume(top, receivedPath)
   const claimed = await sourceSnapshot(receivedPath)
   checkReceive(replication.source, claimed)
-  if (!sameData(stableVolume(received), stop.received) || claimed.mount.id !== rootMount.id || claimed.fs.uuid !== p.target.root.uuid ||
-      (await readdir(join(top, 'replication'))).join() !== p.source.name) throw new Error('retained receive differs from the deliberate stop')
-  const expectedTop = stop.phase === 'received' ? ['.seedctl', 'replication'] : [...stateSubvolumes, '.seedctl', 'replication', 'root'].sort()
+  if (!sameData(stableVolume(received), stop.received) || claimed.mount.id !== rootMount.id || claimed.fs.uuid !== p.target.root.uuid) throw new Error('retained receive differs from the deliberate stop')
+  const expectedTop = stop.phase === 'received' ? ['.seedctl', 'image'] : [...stateSubvolumes, '.seedctl', 'image'].sort()
   if (!sameData((await readdir(top)).sort(), expectedTop) || !sameData((await readdir(join(top, '.seedctl'))).sort(), ['install'])) {
     throw new Error('unrelated target state appeared after the deliberate stop')
   }
+  const exactFamily = async (path: string, leaves: string[]) => {
+    const [type, flavor, arch] = path.split('/')
+    for (const [dir, names] of [[type, [flavor]], [`${type}/${flavor}`, [arch]], [path, leaves]] as const) {
+      if (!sameData((await readdir(join(top, dir))).sort(), [...names].sort())) throw new Error(`unrelated names in ${dir} after the deliberate stop`)
+    }
+  }
+  await exactFamily(dirname(p.slot), stop.pair ? [p.source.name, basename(p.slot), `.${basename(p.slot)}.install.json`] : [p.source.name])
+  const paths = initialState(p.slot)
+  if (stop.pair) {
+    if (!sameData(paths, await statePaths(top, p.slot))) throw new Error('persistent state paths differ from first install')
+    for (const name of stateSubvolumes) await exactFamily(dirname(paths[name]), [basename(paths[name]), ...(name === 'machine' ? ['current'] : [])])
+  }
   // Check all actual subvolumes, including otherwise-unrelated roots with the same stream UUID.
   const ids = (await command('btrfs', ['subvolume', 'list', top])).split('\n').map(line => Number(/^ID (\d+) /.exec(line)?.[1])).sort((a, b) => a - b)
-  const state = await stateVolumeFacts(top)
-  if (stop.phase !== 'received' && stateSubvolumes.some(name => !state[name])) throw new Error('persistent state sub-volumes are missing after the deliberate stop')
-  const expected = [received.id, ...(stop.phase === 'received' ? [] : stateSubvolumes.map(name => state[name]!.id)),
+  const state = stop.pair ? await stateVolumeFacts(top, paths) : null
+  if (state && stateSubvolumes.some(name => !state[name])) throw new Error('persistent state sub-volumes are missing after the deliberate stop')
+  const expected = [received.id, ...(state ? stateSubvolumes.map(name => state[name]!.id) : []),
     ...(stop.pair ? [stop.pair.slot.id] : [])].sort((a, b) => a - b)
   if (!sameData(ids, expected)) throw new Error('unexpected subvolume(s) after the deliberate stop')
   if (stop.pair) {
@@ -230,14 +235,14 @@ async function provisionLocked(opts: InstallOptions, { plan, bundle, replication
     if (stop) ({ received, transport } = stop)
     else {
       step = 'full Btrfs receive'
-      const options = replicateOptions(top, source.path)
+      const options = replicateOptions(top, source.path, plan.slot)
       const compare = async (allowMissing: boolean) => {
         const now = await inspectReplication(options, allowMissing)
         if (!equal({ ...now, directories: replication.directories }, replication)) throw new Error('reviewed replication input changed')
         return now
       }
       await compare(true)
-      if (!(await exists(join(top, 'replication')))) await mkdir(join(top, 'replication'))
+      await ordinaryParents(top, dirname(plan.slot).split('/'), true)
       const ready = await compare(false)
       if (replication.directories.length && !equal(ready.directories, replication.directories)) throw new Error('reviewed replication directory changed')
       const delivery = await executeReplication(options, ready, lock)

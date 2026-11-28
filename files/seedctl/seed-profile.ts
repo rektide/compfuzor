@@ -1,21 +1,48 @@
 /** Shared first-install policy; custody of claims/selection stays with the caller. */
 import { constants } from 'node:fs'
-import { mkdir, open, readlink, rename, symlink, type FileHandle } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, open, readdir, readlink, rename, symlink, type FileHandle } from 'node:fs/promises'
+import { basename, join, relative } from 'node:path'
 import { localVolume } from './btrfs.ts'
 import { command, type Target } from './devices.ts'
 import { confined, exists, writeNew } from './boot.ts'
 import { identity, verifyIdentity } from './identity.ts'
 import { dirFlags, directoryIdentity, fdPath, leafStat, sameLeaf, withOfflineRoot } from './offline.ts'
-import { flush, heldCommand, trusted } from './slots.ts'
+import { familyPath, flush, heldCommand, imagePath, ordinaryParents, slotName, trusted } from './slots.ts'
 
 export const profile = 'seed-first-install' as const
-export const legacyState = '.seedctl-first-install'
 export const pinPath = 'loader/loader.conf'
 export const healer = 'etc/systemd/system/xfs_healer@-.service'
 
 /** Persistent state sub-volumes laid out beside the slots, typed like the 0pointer scheme. */
 export const stateSubvolumes = ['machine', 'home', 'homed'] as const
+type Store = typeof stateSubvolumes[number]
+export type StatePaths = Record<Store, string>
+function stateMap<T>(f: (store: Store) => T): Record<Store, T> {
+  return Object.fromEntries(stateSubvolumes.map(name => [name, f(name)])) as Record<Store, T>
+}
+export function initialState(slot: string): StatePaths {
+  const { flavor, arch, version } = imagePath(slot)
+  return stateMap(name => `${familyPath(name, flavor, arch)}/${version}`)
+}
+/** Home and homed keep their creation version. Machine's pointer can advance independently. */
+export async function statePaths(top: string, slot: string, allowBlank = false): Promise<StatePaths> {
+  const { flavor, arch } = imagePath(slot)
+  const entries = await Promise.all(stateSubvolumes.map(async name => {
+    const family = familyPath(name, flavor, arch), dir = join(top, family)
+    await ordinaryParents(top, family.split('/'))
+    const leaves = await readdir(dir).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return []; throw e })
+    const versions = leaves.filter(leaf => name !== 'machine' || leaf !== 'current').map(slotName).sort()
+    if (allowBlank && !leaves.length) return [name, initialState(slot)[name]] as const
+    if (!versions.length || name !== 'machine' && versions.length !== 1) throw new Error(`missing or ambiguous ${name} store in ${family}`)
+    const version = versions.at(-1)!
+    if (name === 'machine') {
+      const pointer = join(dir, 'current'), st = await leafStat(pointer)
+      if (!st?.isSymbolicLink() || st.uid !== 0n || await readlink(pointer) !== version) throw new Error('machine current pointer must name the newest machine store')
+    }
+    return [name, `${family}/${version}`] as const
+  }))
+  return Object.fromEntries(entries) as StatePaths
+}
 /** The machine store's trees, named as they are mounted in the boot. */
 export const machineTrees = ['opt', 'srv', 'var/local', 'etc/opt'] as const
 
@@ -64,7 +91,7 @@ const subvolumeOptions = 'compress=zstd:3,ssd,noatime'
  * /efi alone is lazy — the ESP is touched only by boot-loader updates — and
  * keeps the automount semantics the fstab line had.
  */
-export function mountUnits(t: Target): PolicyUnit[] {
+export function mountUnits(t: Target, state: StatePaths): PolicyUnit[] {
   const root = `/dev/disk/by-partuuid/${t.root.partuuid}`, esp = `/dev/disk/by-partuuid/${t.boot.partuuid}`
   const subvolume = (name: string, where: string, description: string, options: string, comment: string): PolicyUnit => ({
     name, enable: requires,
@@ -77,14 +104,14 @@ export function mountUnits(t: Target): PolicyUnit[] {
   return [
     {
       name: 'run-machine.mount', enable: null,
-      content: `# seedctl first install: the machine store, staged for its bind mounts\n[Unit]\nDescription=Machine subvolume (persistent local additions)\n\n[Mount]\nWhat=${root}\nWhere=/run/machine\nType=btrfs\nOptions=subvol=machine,${subvolumeOptions}\n`,
+      content: `# seedctl first install: the machine store, staged for its bind mounts\n[Unit]\nDescription=Machine subvolume (persistent local additions)\n\n[Mount]\nWhat=${root}\nWhere=/run/machine\nType=btrfs\nOptions=subvol=${state.machine.replace(/[^/]+$/, 'current')},${subvolumeOptions}\n`,
     },
     bind('opt.mount', '/opt', '/opt from the machine subvolume'),
     bind('srv.mount', '/srv', '/srv from the machine subvolume'),
     bind('var-local.mount', '/var/local', '/var/local from the machine subvolume'),
     bind('etc-opt.mount', '/etc/opt', '/etc/opt from the machine subvolume'),
-    subvolume('home.mount', '/home', 'Persistent home subvolume (/home)', `subvol=home,${subvolumeOptions},nodev,nosuid`, '/home from the persistent home subvolume'),
-    subvolume('var-lib-systemd-home.mount', '/var/lib/systemd/home', 'Homed state subvolume (/var/lib/systemd/home)', `subvol=homed,${subvolumeOptions},nodev,nosuid,noexec`, "homed's records and signing keys, persistent across slot changes"),
+    subvolume('home.mount', '/home', 'Persistent home subvolume (/home)', `subvol=${state.home},${subvolumeOptions},nodev,nosuid`, '/home from the persistent home subvolume'),
+    subvolume('var-lib-systemd-home.mount', '/var/lib/systemd/home', 'Homed state subvolume (/var/lib/systemd/home)', `subvol=${state.homed},${subvolumeOptions},nodev,nosuid,noexec`, "homed's records and signing keys, persistent across slot changes"),
     {
       name: 'efi.mount', enable: null,
       content: `# seedctl first install: the ESP, mounted through efi.automount\n[Unit]\nDescription=EFI System Partition\n\n[Mount]\nWhat=${esp}\nWhere=/efi\nType=vfat\nOptions=umask=0077\n`,
@@ -102,8 +129,14 @@ export const mountUnitNames = ['opt.mount', 'srv.mount', 'var-local.mount', 'etc
 
 /** The whole slot policy: the shrunken fstab plus its mount units. */
 export type SlotPolicy = { fstab: string; units: PolicyUnit[] }
-export function policyFor(t: Target): SlotPolicy {
-  return { fstab: fstabFor(t), units: mountUnits(t) }
+export function policyFor(t: Target, state: StatePaths): SlotPolicy {
+  return { fstab: fstabFor(t), units: mountUnits(t, state) }
+}
+export async function existingPolicy(t: Target, slot: string): Promise<SlotPolicy> {
+  const state = await statePaths(t.rootMount.path, slot)
+  const facts = await stateVolumeFacts(t.rootMount.path, state)
+  if (stateSubvolumes.some(name => !facts[name])) throw new Error('missing persistent state volume')
+  return policyFor(t, state)
 }
 
 /** The identity of one state sub-volume, without its mutable generation. */
@@ -112,15 +145,18 @@ export type StateVolume = { name: string; id: number; uuid: string }
 async function stateVolume(top: string, name: string): Promise<StateVolume | null> {
   const path = join(top, name), st = await leafStat(path)
   if (!st) return null
-  if (!st.isDirectory()) throw new Error(`state sub-volume path is not a directory: ${path}`)
+  if (st.ino !== 256n || !st.isDirectory() || !trusted(st)) throw new Error(`not a trusted state sub-volume: ${path}`)
   if (await command('btrfs', ['property', 'get', '-ts', path, 'ro']) !== 'ro=false') throw new Error(`state sub-volume must be writable: ${path}`)
   const volume = await localVolume(path)
   return { name, id: volume.id, uuid: volume.uuid }
 }
 
 /** Observe the state sub-volumes; absent ones are null, foreign ones are refused. */
-export async function stateVolumeFacts(top: string): Promise<Record<(typeof stateSubvolumes)[number], StateVolume | null>> {
-  const observed = await Promise.all(stateSubvolumes.map(name => stateVolume(top, name)))
+export async function stateVolumeFacts(top: string, paths: StatePaths): Promise<Record<Store, StateVolume | null>> {
+  const observed = await Promise.all(stateSubvolumes.map(async name => {
+    await ordinaryParents(top, paths[name].split('/').slice(0, -1))
+    return stateVolume(top, paths[name])
+  }))
   return Object.fromEntries(stateSubvolumes.map((name, i) => [name, observed[i]])) as Record<(typeof stateSubvolumes)[number], StateVolume | null>
 }
 
@@ -134,29 +170,32 @@ export async function stateVolumeFacts(top: string): Promise<Record<(typeof stat
 export async function ensureStateVolumes(top: string, slot: string, lock: FileHandle | null, check: () => Promise<void>): Promise<Record<(typeof stateSubvolumes)[number], StateVolume>> {
   const run = (tool: string, args: string[]) => lock ? heldCommand(lock, tool, args) : command(tool, args)
   await check()
-  const before = await stateVolumeFacts(top), fresh: string[] = []
+  const paths = await statePaths(top, relative(top, slot), true)
+  const before = await stateVolumeFacts(top, paths), fresh: string[] = []
   for (const name of stateSubvolumes) {
     if (before[name]) continue
-    await run('btrfs', ['subvolume', 'create', '--', join(top, name)])
+    await ordinaryParents(top, paths[name].split('/').slice(0, -1), true)
+    await run('btrfs', ['subvolume', 'create', '--', join(top, paths[name])])
     fresh.push(name)
   }
   await check()
-  for (const tree of machineTrees) await mkdir(join(top, 'machine', tree), { recursive: true })
+  for (const tree of machineTrees) await mkdir(join(top, paths.machine, tree), { recursive: true })
   await check()
   if (fresh.includes('machine')) {
     for (const tree of machineTrees) {
-      if (await exists(join(slot, tree))) await run('cp', ['--archive', '--preserve=xattr', '--reflink=auto', '--', `${join(slot, tree)}/.`, join(top, 'machine', tree)])
+      if (await exists(join(slot, tree))) await run('cp', ['--archive', '--preserve=xattr', '--reflink=auto', '--', `${join(slot, tree)}/.`, join(top, paths.machine, tree)])
     }
+    await symlink(basename(paths.machine), join(top, paths.machine.replace(/[^/]+$/, 'current')))
   }
   if (fresh.includes('home') && await exists(join(slot, 'home'))) {
-    await run('cp', ['--archive', '--preserve=xattr', '--reflink=auto', '--', `${join(slot, 'home')}/.`, join(top, 'home')])
+    await run('cp', ['--archive', '--preserve=xattr', '--reflink=auto', '--', `${join(slot, 'home')}/.`, join(top, paths.home)])
   }
   if (fresh.includes('homed') && await exists(join(slot, 'var/lib/systemd/home'))) {
-    await run('cp', ['--archive', '--preserve=xattr', '--reflink=auto', '--', `${join(slot, 'var/lib/systemd/home')}/.`, join(top, 'homed')])
+    await run('cp', ['--archive', '--preserve=xattr', '--reflink=auto', '--', `${join(slot, 'var/lib/systemd/home')}/.`, join(top, paths.homed)])
   }
   await flush(top)
   await check()
-  const after = await stateVolumeFacts(top)
+  const after = await stateVolumeFacts(top, await statePaths(top, relative(top, slot)))
   for (const name of stateSubvolumes) {
     const volume = after[name]
     if (!volume || (before[name] && (before[name]!.id !== volume.id || before[name]!.uuid !== volume.uuid))) {
@@ -168,7 +207,7 @@ export async function ensureStateVolumes(top: string, slot: string, lock: FileHa
 
 /** The state sub-volumes must still be the ones the policy laid out. */
 export async function verifyStateVolumes(top: string, expected: Record<(typeof stateSubvolumes)[number], StateVolume>): Promise<void> {
-  const now = await stateVolumeFacts(top)
+  const now = await stateVolumeFacts(top, stateMap(name => expected[name].name))
   for (const name of stateSubvolumes) {
     if (!now[name] || now[name]!.id !== expected[name].id || now[name]!.uuid !== expected[name].uuid) {
       throw new Error(`state sub-volume ${name} differs from the reviewed layout`)
@@ -177,18 +216,18 @@ export async function verifyStateVolumes(top: string, expected: Record<(typeof s
 }
 
 /** Parse recorded state-volume facts; a record is evidence, not live truth. */
-export function decodeStateVolumes(value: unknown): Record<(typeof stateSubvolumes)[number], StateVolume> {
+export function decodeStateVolumes(value: unknown, paths: StatePaths): Record<(typeof stateSubvolumes)[number], StateVolume> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid state sub-volume record')
   const source = value as Record<string, unknown>, out = {} as Record<(typeof stateSubvolumes)[number], StateVolume>
   for (const name of stateSubvolumes) {
     const entry = source[name]
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error(`invalid state sub-volume record: ${name}`)
     const v = entry as Record<string, unknown>
-    if (v.name !== name || !Number.isSafeInteger(v.id) || (v.id as number) < 256 || typeof v.uuid !== 'string' ||
+    if (v.name !== paths[name] || !Number.isSafeInteger(v.id) || (v.id as number) < 256 || typeof v.uuid !== 'string' ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v.uuid)) {
       throw new Error(`invalid state sub-volume record: ${name}`)
     }
-    out[name] = { name, id: v.id as number, uuid: v.uuid }
+    out[name] = { name: paths[name], id: v.id as number, uuid: v.uuid }
   }
   return out
 }

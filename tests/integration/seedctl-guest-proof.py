@@ -267,7 +267,7 @@ def main():
             if args.mode == 'install' else {'expectedFrom': str(args.expect.absolute())})})
         if args.mode == 'install':
             a = boot(work, args, run, 'a-install', [('A.raw', args.a_serial), ('B.raw', args.b_serial)],
-                     ['install', args.b_serial, args.a_serial, args.generation, args.tag, 'prelaid' if args.prelaid else 'blank'])
+                     ['install', args.b_serial, args.a_serial, 'prelaid' if args.prelaid else 'blank'])
             plan, attempt, expected = first_install(a, args)
             receipt.update(planId=plan, attempt=attempt)
             label = 'b-g1'

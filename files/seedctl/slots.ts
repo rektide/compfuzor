@@ -26,13 +26,25 @@ export function schemeSegment(value: string, what: string): string {
 
 export function slotName(value: string): string {
   const match = slotPattern.exec(value)
-  if (!match) throw new Error(`bad date or slot '${value}' (want YYYYMMDD[-TAG])`)
+  if (!match || /-ro$/i.test(value)) throw new Error(`bad version '${value}' (want YYYYMMDD[-EXTRA]; -ro is reserved)`)
   calendarDate(match[1])
+  if (/^\d{4}$/.test(match[2] ?? '') && !/^(?:[01]\d|2[0-3])[0-5]\d$/.test(match[2])) throw new Error('minute version must use 24-hour HHMM')
   return value
 }
 
-export function schemePath(base: 'root' | 'home', flavor: string, arch: string, name: string): string {
-  return [base, schemeSegment(flavor, 'flavor'), ...(base === 'root' ? [schemeSegment(arch, 'architecture')] : []), slotName(name)].join('/')
+export type VolumeType = 'image' | 'machine' | 'home' | 'homed'
+export function familyPath(base: VolumeType, flavor: string, arch: string): string {
+  return [base, schemeSegment(flavor, 'flavor'), schemeSegment(arch, 'architecture')].join('/')
+}
+export function schemePath(base: VolumeType, flavor: string, arch: string, name: string): string {
+  return `${familyPath(base, flavor, arch)}/${slotName(name)}`
+}
+export function imagePath(path: string, ro = false): { flavor: string; arch: 'amd64' | 'arm64'; version: string } {
+  const [base, flavor, arch, name, ...extra] = path.split('/')
+  if (base !== 'image' || !flavor || !name || extra.length || (arch !== 'amd64' && arch !== 'arm64') || (ro && !name.endsWith('-ro'))) {
+    throw new Error(`expected a shaped image ${ro ? 'generation' : 'slot'}: ${path}`)
+  }
+  return { flavor: schemeSegment(flavor, 'flavor'), arch, version: slotName(ro ? name.slice(0, -3) : name) }
 }
 
 export const recordPath = (slot: string): string => join(dirname(slot), `.${basename(slot)}.install.json`)
@@ -216,7 +228,7 @@ async function rejectOverlap(top: string, from: string, slot: string) {
 /** Caller may already hold the shared lock (the first-install composite). */
 export async function installMountedSlot(o: Options, held?: FileHandle): Promise<Result> {
   const top = await canonical(o.top), from = await canonical(o.from)
-  const rel = schemePath('root', o.flavor, o.arch, o.name), slot = join(top, rel), record = recordPath(slot)
+  const rel = schemePath('image', o.flavor, o.arch, o.name), slot = join(top, rel), record = recordPath(slot)
   if (!(await leafStat(from))?.isDirectory()) throw new Error(`source is not a directory: ${from}`)
   const parents = rel.split('/').slice(0, -1), seed = o.lane !== 'repart'
   if (seed && o.method !== 'snapshot') throw new Error('the seed slot operation requires snapshot mode')
@@ -232,6 +244,7 @@ export async function installMountedSlot(o: Options, held?: FileHandle): Promise
       if (seed) {
         const s = await seedVolume(top, from)
         if (!s.readOnly) throw new Error(`seed slot source must be a RO Btrfs subvolume: ${from}`)
+        if (relative(top, from) !== `${rel}-ro`) throw new Error(`seed slot source must be its adjacent generation: ${rel}-ro`)
         return s
       }
       if (o.method !== 'snapshot') return null

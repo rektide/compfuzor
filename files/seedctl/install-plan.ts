@@ -1,14 +1,15 @@
 /** Review and rebind a first-install intent, with no layout dependency. */
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { entryId, manifest, type Manifest } from './boot.ts'
 import type { Snapshot } from './btrfs.ts'
 import { mountAt, mounts, rejectDescendants, type Arch, type Mount } from './devices.ts'
 import { diskForDevice, idleDisk, observeDisk, sameAttachment, type Disk, type DiskIdentity } from './disk.ts'
-import { bootManifest, diskIdentity, integer, literal, nullable, array, record, relativePath, segment, text, u64, uuid, type Schema } from './plan-schema.ts'
+import { bootManifest, diskIdentity, generationPath, integer, literal, nullable, array, record, slotPath, segment, text, u64, uuid, type Schema } from './plan-schema.ts'
 import { canonicalData, exclusiveRecord, hash, sameData, planId, readPlan, savePlan, trustedBytes, trustedDirectory, type Intent, type SavedPlan } from './plan-store.ts'
 import { seedSlotName } from './prepared.ts'
 import { formatPlan, inspectInstall, provision, type CheckedInstall, type InstallOptions, type Plan, type Stop, type Until } from './provision.ts'
 import { healer, profile, type PolicyUnit } from './seed-profile.ts'
+import { schemePath } from './slots.ts'
 
 export type LiveBinding = { retained: string; slot: string; slotId: number; slotUuid: string; esp: string }
 export type InstallIntent = Intent & { kind: 'first-install'; method: 'mounted' | 'live'; target: DiskIdentity; arch: Arch;
@@ -24,21 +25,22 @@ const decode: Schema<InstallIntent> = record({ version: literal(1), kind: litera
   source: record({ disk: diskIdentity, fs: uuid, name: segment, id: integer(256), uuid, parentUuid: nullable(uuid),
     receivedUuid: nullable(uuid), sendUuid: uuid, readOnly: literal(true), generation: u64, creationTransid: u64,
     sendTransid: nullable(u64), receiveTransid: nullable(u64) }),
-  live: nullable(record({ retained: relativePath, slot: relativePath, slotId: integer(256), slotUuid: uuid, esp: uuid })),
+  live: nullable(record({ retained: generationPath, slot: slotPath, slotId: integer(256), slotUuid: uuid, esp: uuid })),
   boot: bootManifest,
-  generation: text(/^\d{8}$/), flavor: segment, tag: nullable(segment), slot: relativePath, retained: relativePath,
+  generation: text(/^\d{8}$/), flavor: segment, tag: nullable(segment), slot: slotPath, retained: generationPath,
   transport: record({ mode: literal('full'), protocol: literal(2), encoding: literal('plain'), compression: literal('zstd:3') }),
   config: record({ profile: literal(profile), fstab: text(/^[\x20-\x7e\n]+$/, 4096),
     units: array(record({ name: text(/^[a-z0-9][a-z0-9.-]*\.(mount|automount)$/, 96), content: text(/^[\x20-\x7e\n]+$/, 2048),
       enable: nullable(text(/^[a-z0-9][a-z0-9.-]*\.target\.(requires|wants)$/, 96)) }), 7, 12),
     identity: literal('systemd first boot'), mask: literal(healer) }),
-  selectors: record({ from: record({ defaultRootId: literal(5), pin: literal(null) }), to: record({ slot: relativePath, pin: segment }) }),
+  selectors: record({ from: record({ defaultRootId: literal(5), pin: literal(null) }), to: record({ slot: slotPath, pin: segment }) }),
 })
 export function decodeInstall(value: unknown): InstallIntent {
   const p = decode(value), name = seedSlotName({ ...p, tag: p.tag ?? undefined })
   entryId(p.boot.id)
-  if (!p.target.gpt || p.target.partitions.length !== 4 || p.slot !== `root/${p.flavor}/${p.arch}/${name}` ||
-      p.retained !== `replication/${p.source.name}` || p.source.sendUuid !== (p.source.receivedUuid ?? p.source.uuid) ||
+  if (!p.target.gpt || p.target.partitions.length !== 4 || p.slot !== schemePath('image', p.flavor, p.arch, name) ||
+      p.retained !== `${p.slot}-ro` || basename(p.retained) !== p.source.name || p.live && (p.live.retained !== `${p.live.slot}-ro` || p.live.retained !== p.retained) ||
+      p.source.sendUuid !== (p.source.receivedUuid ?? p.source.uuid) ||
       !(p.source.receivedUuid || p.source.parentUuid) || p.selectors.to.slot !== p.slot || p.selectors.to.pin !== p.boot.id ||
       p.boot.entry.path !== `loader/entries/${p.boot.id}` || (p.method === 'live') !== Boolean(p.live)) throw new Error('inconsistent first-install plan intent')
   return p

@@ -27,6 +27,9 @@ export TMPDIR=$w/tmp LC_ALL=C
 evidence=$w/evidence
 node_version=$node
 node=$w/host-node/bin/node
+family=image/desktop/amd64
+g1=$w/sender/$v1-ro
+g2=$w/sender/$v2-ro
 seed() { "$node" "$repo/files/seedctl/cli.ts" "$@"; }
 complete() { [[ -f $evidence/$1.json ]]; }
 need() { complete "$1" || { echo "seed-clean: $step needs the $1 step first" >&2; exit 2; }; }
@@ -94,13 +97,13 @@ make_image() {
     local common=(--disk "$disk" --top "$top" --esp "$esp")
     # The mounted lane takes five handles, not three: the plan and the provision name the same
     # source and bundle.
-    local args=("${common[@]}" --source "$w/sender/g1-ro" --boot "$w/bundle-g1" --entry "$entry1" \
-        --generation "$date" --flavor desktop --tag clean)
+    local args=("${common[@]}" --source "$g1" --boot "$w/bundle-g1" --entry "$entry1" \
+        --generation "${v1%-*}" --flavor desktop --tag "${v1#*-}")
     seed plan "${args[@]}" --json > "$out/A.plan.json"
     seed provision "${args[@]}" --confirm "$(lsblk -dn -o PTUUID "$disk")" --json > "$out/A.provision.json"
     seed status "${common[@]}" --json > "$out/A.status.json"
     cp -- "$top/.seedctl/pair/current.json" "$out/A.pair.json"
-    btrfs subvolume show "$top/replication/g1-ro" > "$out/A-retained-g1-ro.txt"
+    btrfs subvolume show "$top/$family/$v1-ro" > "$out/A-retained-g1-ro.txt"
     lsblk -Jpo NAME,TYPE,FSTYPE,UUID,PARTUUID,PARTTYPE,PTUUID "$disk" > "$out/A.partitions.json"
     sync -f "$top"
     sync -f "$esp"
@@ -124,8 +127,8 @@ case "$step" in
     fi
     # An interrupted attempt left partial products. They are this step's own,
     # and are made again whole: nothing downstream reads them before the receipt.
-    [[ ! -d $w/sender/g2-ro ]] || btrfs subvolume delete -- "$w/sender/g2-ro" >/dev/null
-    [[ ! -d $w/sender/g1-ro ]] || btrfs subvolume delete -- "$w/sender/g1-ro" >/dev/null
+    [[ ! -d $g2 ]] || btrfs subvolume delete -- "$g2" >/dev/null
+    [[ ! -d $g1 ]] || btrfs subvolume delete -- "$g1" >/dev/null
     release "$w/receive.raw"
     rm -f -- "$w/receive.raw"
     rm -rf -- "$w/bundle-g1" "$w/bundle-g2"
@@ -158,8 +161,6 @@ case "$step" in
     cmp -- "$runtime/bin/node" "$node"
     chown -hR 0:0 -- "$runtime"
     mkdir -- "$w/bundle-g1" "$w/bundle-g2"
-    g1=$w/sender/g1-ro
-    g2=$w/sender/g2-ro
 
     # Read the native mkosi Type-1 entry. Preserve initrd order. G2 incorporates
     # the same generic userspace/microcode, but its module overlay is rebuilt
@@ -208,7 +209,7 @@ case "$step" in
     sync -f "$w/sender"
 
     for dir in "$g1" "$g2"; do
-        name=${dir##*/}
+        case "$dir" in "$g1") name=g1-ro ;; "$g2") name=g2-ro ;; esac
         test "$(btrfs property get -ts "$dir" ro)" = ro=true
         btrfs subvolume show "$dir" > "$evidence/$name.txt"
         dpkg-query --admindir="$dir/var/lib/dpkg" -W -f='${db:Status-Abbrev}\t${Package}\t${Architecture}\t${Version}\n' \
@@ -220,7 +221,7 @@ case "$step" in
     for row in "g1 $k1" "g2 $k2"; do
         read -r gen kernel <<< "$row"
         bundle=$w/bundle-$gen
-        dir=$w/sender/$gen-ro
+        dir=${!gen}
         "$node" --input-type=module - "$repo" "$dir" "$bundle" "debian-$kernel.conf" <<'JS' > "$evidence/$gen.boot-manifest.json"
 import {pathToFileURL} from 'node:url';
 const [repo, root, bundle, entry] = process.argv.slice(2);
@@ -257,17 +258,17 @@ JS
     attach "$w/receive.raw"
     receive=$w/receive-top
     mnt subvolid=5,compress=zstd:3,noatime "$loop" "$receive"
-    mkdir -- "$receive/replication"
-    seed replicate --source "$g1" --top "$receive" --into replication --full --json > "$evidence/full-receive.json"
-    seed replicate --source "$g2" --top "$receive" --into replication --parent "$g1" \
-        --received-parent "$receive/replication/g1-ro" --json > "$evidence/incremental-receive.json"
-    btrfs subvolume show "$receive/replication/g2-ro" > "$evidence/received-g2-ro.txt"
-    (cd -- "$receive/replication/g2-ro"; sha256sum --check "$evidence/modules-$k1.sha256" "$evidence/modules-$k2.sha256") \
+    mkdir -p -- "$receive/$family"
+    seed replicate --source "$g1" --top "$receive" --into "$family" --full --json > "$evidence/full-receive.json"
+    seed replicate --source "$g2" --top "$receive" --into "$family" --parent "$g1" \
+        --received-parent "$receive/$family/$v1-ro" --json > "$evidence/incremental-receive.json"
+    btrfs subvolume show "$receive/$family/$v2-ro" > "$evidence/received-g2-ro.txt"
+    (cd -- "$receive/$family/$v2-ro"; sha256sum --check "$evidence/modules-$k1.sha256" "$evidence/modules-$k2.sha256") \
         > "$evidence/received-g2-modules-check.log"
     teardown
     # The receipt is written last, with nothing attached: it is what the other steps require.
-    printf '{"schema":1,"step":"senders","completedAt":"%s","k1":"%s","k2":"%s","entry1":"%s","entry2":"%s","parentUuid":"%s"}\n' \
-        "$(at)" "$k1" "$k2" "$entry1" "$entry2" "$parent" > "$evidence/senders.json"
+    printf '{"schema":1,"step":"senders","completedAt":"%s","k1":"%s","k2":"%s","entry1":"%s","entry2":"%s","parentUuid":"%s","g1":"%s","g2":"%s"}\n' \
+        "$(at)" "$k1" "$k2" "$entry1" "$entry2" "$parent" "$v1" "$v2" > "$evidence/senders.json"
     ;;
     image)
     need senders

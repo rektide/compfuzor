@@ -159,15 +159,16 @@ def test_inrelease():
 
 def test_lines():
     """What the shell steps source: every value, and nothing the shell would read another way."""
-    lines = resolve.lines(RECORD)
-    assert lines == ["snapshot=", "mirror=http://deb.debian.org", "apt_proxy=http://127.0.0.1:3142/", "date=20261127",
+    record = {**RECORD, "resolvedAt": "2026-11-27T23:59:20+00:00"}
+    lines = resolve.lines(record)
+    assert lines == ["v1=20261127-2359", "v2=20261128-0000", "snapshot=", "mirror=http://deb.debian.org", "apt_proxy=http://127.0.0.1:3142/", "date=20261127",
                      f"render_commit={COMMIT}", "node=26.13.1", f"node_sha256={'a' * 64}", "mise=2026.11.14",
                      f"mise_sha256={'b' * 64}", "k2=linux-image-6.12.117+deb13-amd64"]
     sourced = subprocess.run(["bash", "-eu", "-c", "\n".join(lines) + '\necho "$node $k2 ${apt_proxy:-none} [$snapshot]"'],
                              capture_output=True, text=True)
     assert sourced.returncode == 0, sourced.stderr
     assert sourced.stdout == "26.13.1 linux-image-6.12.117+deb13-amd64 http://127.0.0.1:3142/ []\n", sourced.stdout
-    bad = json.loads(json.dumps(RECORD))
+    bad = json.loads(json.dumps(record))
     bad["inputs"]["node"]["value"] = "26.13.1; touch x"
     refuses(resolve.lines, bad)
     assert not (Path.cwd() / "x").exists()

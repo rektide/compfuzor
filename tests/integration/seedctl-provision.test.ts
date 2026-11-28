@@ -31,10 +31,10 @@ test('type-1 rejects cmdline overrides, path escapes, boot counting and FAT alia
 })
 
 test('resend expects upstream UUID, not the local UUID of the retained receive', () => {
-  const show = (received: string) => `/replication/20261119\n Name: 20261119\n UUID: ${local}\n Parent UUID: -\n Received UUID: ${received}\n Subvolume ID: 256\n`
+  const show = (received: string) => `/image/desktop/amd64/20261119-ro\n Name: 20261119-ro\n UUID: ${local}\n Parent UUID: -\n Received UUID: ${received}\n Subvolume ID: 256\n`
   assert.equal(parseSubvolume(show('-'), true).sendUuid, local)
   assert.deepEqual(parseSubvolume(show(upstream), true), {
-    name: '20261119', id: 256, uuid: local, parentUuid: null, receivedUuid: upstream, sendUuid: upstream, readOnly: true,
+    name: '20261119-ro', id: 256, uuid: local, parentUuid: null, receivedUuid: upstream, sendUuid: upstream, readOnly: true,
   })
   assert.throws(() => parseSubvolume(show('unknown'), true), /stream UUID/)
 })

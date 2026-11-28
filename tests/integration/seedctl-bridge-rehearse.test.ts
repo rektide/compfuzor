@@ -13,8 +13,8 @@ const slot = { id: 257, name: 'g1', uuid: ID, parentUuid: ID, receivedUuid: null
 const artifact = { path: 'loader/entries/old.conf', sha256: checksum, bytes: 1 }
 const boot = { id: 'old.conf', kernel: '7.1-old', entry: artifact, artifacts: Array.from({ length: 4 }, () => artifact),
   image: { modules: 'usr/lib/modules/7.1-old', kernel: artifact, loader: artifact } }
-const old = { slotPath: 'root/seed/amd64/g1', parentPath: 'replication/g1', slot, parent: { ...slot, readOnly: true }, boot, pinStyle: 'first' }
-const next = { ...old, slotPath: 'root/seed/amd64/g2', parentPath: 'replication/g2', slot: { ...slot, id: 259 },
+const old = { slotPath: 'image/seed/amd64/20261122', parentPath: 'image/seed/amd64/20261122-ro', slot, parent: { ...slot, readOnly: true }, boot, pinStyle: 'first' }
+const next = { ...old, slotPath: 'image/seed/amd64/20261123', parentPath: 'image/seed/amd64/20261123-ro', slot: { ...slot, id: 259 },
   boot: { ...boot, id: 'new.conf', kernel: '7.2-new' }, pinStyle: 'update' }
 const binding = bridgeBinding({ policy: 'ovmf-rehearsed-v2', profile: 'same-machine-v1', target: { diskUuid: ID, bios: part, esp: part, swap: part, root: part },
   arch: 'amd64', candidate: ID, old, next, nextParentGeneration: '1' })

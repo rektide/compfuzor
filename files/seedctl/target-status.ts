@@ -1,13 +1,13 @@
 /** Disk truth and untrusted on-disk evidence are reported separately. Never mounts. */
 import { readdir, readFile, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
-import { filesystem, type LocalVolume } from './btrfs.ts'
-import { checkArtifact, confined, entryId, exists, inspectPreparedBoot, manifest, stagedFiles, stagingNames, type BootFile, type Manifest } from './boot.ts'
+import { filesystem } from './btrfs.ts'
+import { checkArtifact, confined, entryId, exists, inspectPreparedBoot, manifest, stagedFiles, stagingNames, type BootFile } from './boot.ts'
 import { command, guid, mountAt, mounts, rejectDescendants, type Mount } from './devices.ts'
 import { census, diskHandle, bindDisk, noAutomount, seedParts, type Disk, type Block, type DiskIdentity } from './disk.ts'
-import { array, bootFile, bootManifest, integer, record, relativePath, sha256, text, uuid } from './plan-schema.ts'
+import { array, bootManifest, generationPath, integer, record, slotPath as decodeSlotPath, sha256, text, uuid } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
-import { legacyState, pinPath } from './seed-profile.ts'
+import { pinPath } from './seed-profile.ts'
 import { diskEpoch, inspectPair, installDir, pairJournal } from './pair.ts'
 import type { UpdateStatus } from './update.ts'
 import { defaultRoot, object, ordinaryParents, readRecord, seedVolume } from './slots.ts'
@@ -49,47 +49,6 @@ export async function storedEvidence(top: Mount, dirs: string[], leaf: string): 
   return optional(path, () => readRecord(path, top.id).then(object))
 }
 
-type Pair = { slot: string; rootId: number; slotUuid: string; pin: string; entry: string; kernel: string }
-const pairFields = record({ slot: relativePath, rootId: integer(256), slotUuid: uuid, pin: text(/^[A-Za-z0-9._+-]+$/),
-  entry: relativePath, kernel: text(/^[A-Za-z0-9._+-]+$/) })
-
-/** V1 receipt paths are only relative hints; the grandparent path is never read. */
-type V1Readback = { pair: Pair; rel: string; parent: LocalVolume; slot: LocalVolume; boot: Manifest; rootDefault: number; espState: BlsState; selectorsMatch: boolean }
-export async function verifyV1(top: Mount, esp: Mount, disk: Disk, receipt: Record<string, unknown>): Promise<V1Readback> {
-  const d = seedParts(disk), info = object(receipt.plan), savedTarget = object(info.target), reuse = object(receipt.reuse)
-  if (receipt.version !== 1 || receipt.bootTest !== 'not run' || typeof receipt.attempt !== 'string' || !guid.test(receipt.attempt) ||
-      typeof receipt.selectedAt !== 'string' || savedTarget.diskUuid !== disk.identity.gpt || reuse.bootOnEsp !== '.') throw new Error('unrecognized or stale v1 selected receipt')
-  for (const key of ['bios', 'boot', 'swap', 'root'] as const) {
-    const p = object(savedTarget[key]), dev = d[key === 'boot' ? 'esp' : key]
-    const part = disk.identity.partitions.find(p => p.partuuid === dev.partuuid?.toLowerCase())!
-    if (p.partuuid !== part.partuuid || p.uuid !== part.uuid || p.bytes !== part.bytes) throw new Error('v1 receipt partition binding differs')
-  }
-  const pair = pairFields(receipt.current), rel = relativePath(reuse.sourceRelativeToTop), entry = entryId(String(reuse.entry))
-  if (!/^replication\/[^/]+$/.test(rel) || entry !== pair.pin || pair.entry !== `loader/entries/${entry}` ||
-      pair.slot !== info.slot || rel !== info.retained || info.arch !== d.arch || !(pair.slot.startsWith('root/') && pair.slot.split('/').length === 4)) {
-    throw new Error('v1 receipt names do not identify one seed slot and retained parent')
-  }
-  // Historical mounted installs can retain build-tree uid/mode at their subvolume roots.
-  // This path only observes, never configures such a root; lineage, RO and bytes still bind it.
-  const [slot, parent, rootDefault, espState] = await Promise.all([seedVolume(top.path, join(top.path, pair.slot), false),
-    seedVolume(top.path, join(top.path, rel), false), defaultRoot(top.path), blsState(esp.path)])
-  const r = object(receipt.received), original = object(info.source)
-  if (slot.readOnly || slot.id !== pair.rootId || slot.uuid !== pair.slotUuid || slot.parentUuid !== parent.uuid ||
-      !parent.readOnly || !parent.receivedUuid || parent.receivedUuid !== original.sendUuid ||
-      (['name', 'id', 'uuid', 'parentUuid', 'receivedUuid', 'sendUuid', 'readOnly'] as const).some(k => r[k] !== parent[k])) throw new Error('v1 slot or immutable received parent binding differs')
-  const bundle = await inspectPreparedBoot(join(top.path, rel), join(top.path, pair.slot), esp.path, entry, d.arch)
-  const observed = manifest(bundle), recorded = object(info.stagedBoot)
-  const files = array((v: unknown) => {
-    const { path, bytes, sha256 } = object(v)
-    return bootFile({ path, bytes, sha256 })
-  }, 4, 35)(recorded.artifacts)
-  if (pair.kernel !== bundle.kernel || recorded.id !== entry || recorded.kernel !== bundle.kernel || !sameData(bootFile(recorded.entry), observed.entry) ||
-      !sameData(files, observed.artifacts)) throw new Error('v1 boot manifest differs from the observed kernel, entry or payloads')
-  for (const f of [observed.entry, ...observed.artifacts]) await checkArtifact(esp.path, f)
-  return { pair, rel, parent, slot, boot: observed, rootDefault, espState,
-    selectorsMatch: rootDefault === pair.rootId && espState.pinKind === 'value' && espState.pin === entry } as const
-}
-
 type ListedVolume = { id: number; receivedUuid: string | null; uuid: string; path: string }
 export async function listVolumes(top: string, ro = false): Promise<ListedVolume[]> {
   const raw = await command('btrfs', ['subvolume', 'list', '-u', '-R', ...(ro ? ['-r'] : []), top])
@@ -102,7 +61,8 @@ export async function listVolumes(top: string, ro = false): Promise<ListedVolume
 
 const stagedFile = record({ path: text(/^(?:[A-Za-z0-9._+-]+\/)*[A-Za-z0-9._+-]+$/), bytes: integer(1, 1024 ** 3), sha256 })
 async function validateReady(top: Mount, esp: Mount, d: Disk, candidate: string, r: Record<string, unknown>) {
-  const bind = object(r.binding), slotPath = relativePath(r.slotPath), parentPath = relativePath(bind.sourcePath), staged = object(r.staged)
+  const bind = object(r.binding), slotPath = decodeSlotPath(r.slotPath), parentPath = generationPath(bind.sourcePath), staged = object(r.staged)
+  if (parentPath !== `${slotPath}-ro`) throw new Error('prepared slot and generation are not adjacent')
   const [slot, parent] = await Promise.all([seedVolume(top.path, join(top.path, slotPath)), seedVolume(top.path, join(top.path, parentPath))])
   const stable = ({ generation: _gen, ...rest }: typeof slot) => rest
   const savedTarget = object(r.target), arch = seedParts(d).arch
@@ -131,9 +91,9 @@ type Journal = Awaited<ReturnType<typeof pairJournal>>
 type TargetStatus = { mode: 'offline'; disk: { device: string; identity: DiskIdentity | null; mounts: Mount[] } | null;
   truth: { top: Mount | null; esp: Mount | null; defaultRoot: { id: number; path: string | null } | null; espState: BlsState | null;
     readOnlyVolumes: ListedVolume[] | null; capacity: { btrfsAvailableEstimate: number | null; espAvailable: number | null; streamBytes: null } };
-  evidence: { legacyClaim: boolean | null; v1: Record<string, EvidenceObject | null> | null; prepared: EvidenceObject[] | null;
+  evidence: { prepared: EvidenceObject[] | null;
     pair: Journal | null; install: Record<string, EvidenceObject | null> | null };
-  checked: { selected: V1Readback | PairReadback | null; pending: PairReadback | null; restored: PairReadback | null; boot: 'unknown' }; update: UpdateStatus | null; advice: string; notes: string[];
+  checked: { selected: PairReadback | null; pending: PairReadback | null; restored: PairReadback | null; boot: 'unknown' }; update: UpdateStatus | null; advice: string; notes: string[];
 }
 export async function targetStatus(input: { disk: string; top?: string; esp?: string }): Promise<TargetStatus> {
   const notes: string[] = []
@@ -156,9 +116,6 @@ export async function targetStatus(input: { disk: string; top?: string; esp?: st
   const capacity = await Promise.all([top, esp].map(m => m && observe('free space', async () => {
     const s = await statfs(m.path); return s.bavail * s.bsize
   })))
-  const names = ['checkpoint', 'pending', 'receipt', 'failure'] as const
-  const legacy = top && Object.fromEntries(await Promise.all(names.map(async n => [n, await observe(`v1 ${n}`, () => storedEvidence(top, [legacyState], `${n}.json`))])))
-  const v1Claim = top && await observe('legacy claim', async () => Boolean(await exists(join(top.path, legacyState))))
   const journal = top && await observe('pair journal', () => pairJournal(top))
   const install = top && Object.fromEntries(await Promise.all(['checkpoint', 'failure'].map(async n => [n, await observe(`install ${n}`, () => storedEvidence(top, installDir, `${n}.json`))])))
   const checkPair = async (p: NonNullable<Journal['pending']>, expected?: number) => {
@@ -176,8 +133,6 @@ export async function targetStatus(input: { disk: string; top?: string; esp?: st
   if (update) notes.push(...update.notes)
   const selected = journal?.current && !journal.pending && !journal.switching ? await checkPair(journal.current.intent, 3) : update?.selected ?? null
   const restored = journal?.restored && !journal.pending ? await checkPair(journal.restored.intent, 0) : null
-  const v1 = top && esp && disk && journal && !journal.claimed && legacy?.receipt &&
-    await observe('v1 selected pair readback', () => verifyV1(top, esp, disk, legacy.receipt!)) || null
   const prepared = top && await observe('prepared evidence', async () => {
     await ordinaryParents(top.path, ['.seedctl', 'prepared'])
     return await optional(join(top.path, '.seedctl/prepared'), async () => Promise.all((await readdir(join(top.path, '.seedctl/prepared'))).slice(0, 128).map(async name => {
@@ -204,9 +159,6 @@ export async function targetStatus(input: { disk: string; top?: string; esp?: st
     journal.active ? selected ? 'Current selectors and closure match; see previous closure and independent tip separately. Normal boot not assessed.' : 'Current receipt differs from disk; do not boot based on this receipt.' :
     journal.restored ? restored ? 'Restored to unselected ID 5; staged data retained, no prior OS restored.' : 'Restored receipt differs from disk; do not boot based on this receipt.' :
     journal.claimed ? 'Pair claim without pending or terminal evidence. No automatic retry or pair recovery is authorized.' :
-    legacy?.pending || legacy?.failure ? 'Interrupted or failed attempt; inspect both observed selectors and records. Do not retry or boot based on evidence alone.' :
-    v1 ? (v1.selectorsMatch ? 'Selected pair matches v1 on-disk evidence; boot not rehearsed.' : 'Selector mismatch; do not boot based on this receipt.') :
-    v1Claim ? 'Legacy claim present without a verified pair; do not retry or boot.' :
     install?.failure ? 'Install failed without a pending pair; no automatic retry. Inspect checkpoint and actual disk.' :
     install?.checkpoint ? 'Install checkpoint only, not a selected pair. Continuation requires a verified intentional stop and matching acknowledgment in the initiating host store.' :
     prepared?.some(p => 'checked' in p && p.checked) ? 'Staged bytes matched a prepared record; not selected or boot-tested. Activate only after checking the ready candidate.' :
@@ -214,5 +166,5 @@ export async function targetStatus(input: { disk: string; top?: string; esp?: st
   return { mode: 'offline', disk: handle ? { device: handle.name, identity: disk?.identity ?? null, mounts: visibleMounts } : null,
     truth: { top, esp, defaultRoot: defaultId === null ? null : { id: defaultId, path: defaultPath }, espState, readOnlyVolumes: retains,
       capacity: { btrfsAvailableEstimate: capacity[0], espAvailable: capacity[1], streamBytes: null } },
-    evidence: { legacyClaim: v1Claim, v1: legacy, prepared, pair: journal, install }, checked: { selected: selected ?? v1, pending, restored, boot: 'unknown' }, update, advice, notes }
+    evidence: { prepared, pair: journal, install }, checked: { selected, pending, restored, boot: 'unknown' }, update, advice, notes }
 }

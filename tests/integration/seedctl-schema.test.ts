@@ -60,7 +60,7 @@ const EPOCH = {
 const TARGET = { root: { partuuid: EPOCH.root.partuuid }, boot: { partuuid: EPOCH.esp.partuuid }, swap: { partuuid: EPOCH.swap.partuuid } } as Parameters<typeof mountUnits>[0]
 const PARENT = {
   id: 256,
-  name: 'g1-ro',
+  name: '20261122-0900-ro',
   uuid: '7a4fcfc7-c513-4b46-bf74-788fdf438cce',
   parentUuid: null,
   receivedUuid: '3cfdaf28-50b2-8e45-8c2c-4bff1a912bdc',
@@ -70,7 +70,7 @@ const PARENT = {
 }
 const SLOT = {
   id: 257,
-  name: '20261122-qualification-g1',
+  name: '20261122-0900',
   uuid: '97bc0d3f-8772-6645-9e4e-bf23c0ba89a9',
   parentUuid: '7a4fcfc7-c513-4b46-bf74-788fdf438cce',
   receivedUuid: null,
@@ -80,7 +80,7 @@ const SLOT = {
 }
 const NEXT_PARENT = {
   id: 258,
-  name: 'g2-cold-v2-ro',
+  name: '20261122-0910-ro',
   uuid: 'a8d617f6-56ef-5b4d-9961-3a85b04bd222',
   parentUuid: '7a4fcfc7-c513-4b46-bf74-788fdf438cce',
   receivedUuid: 'a95c59e4-7b87-504e-9edf-f6cccf0a5274',
@@ -90,7 +90,7 @@ const NEXT_PARENT = {
 }
 const NEXT_SLOT = {
   id: 259,
-  name: '20261123-cold-v2',
+  name: '20261122-0910',
   uuid: 'd390e34c-eb3a-cf49-9d22-209e59434f50',
   parentUuid: 'a8d617f6-56ef-5b4d-9961-3a85b04bd222',
   receivedUuid: null,
@@ -98,20 +98,20 @@ const NEXT_SLOT = {
   creationTransid: '80',
   readOnly: false
 }
-const OLD = { slotPath: 'root/desktop/amd64/20261122-qualification-g1', parentPath: 'replication/g1-ro', slot: SLOT, parent: PARENT, boot: BOOT, pinStyle: 'first' }
-const NEXT = { slotPath: 'root/desktop/amd64/20261123-cold-v2', parentPath: 'replication/g2-cold-v2-ro', slot: NEXT_SLOT, parent: NEXT_PARENT, boot: BOOT2, pinStyle: 'update' }
+const OLD = { slotPath: 'image/desktop/amd64/20261122-0900', parentPath: 'image/desktop/amd64/20261122-0900-ro', slot: SLOT, parent: PARENT, boot: BOOT, pinStyle: 'first' }
+const NEXT = { slotPath: 'image/desktop/amd64/20261122-0910', parentPath: 'image/desktop/amd64/20261122-0910-ro', slot: NEXT_SLOT, parent: NEXT_PARENT, boot: BOOT2, pinStyle: 'update' }
 const BINDING = { policy: 'ovmf-rehearsed-v2', profile: 'same-machine-v1', target: EPOCH, arch: 'amd64', candidate: '82d07452-a783-43aa-bb3f-3eb652c6905d', old: OLD, next: NEXT, nextParentGeneration: '76' }
 const READY = { version: 2, kind: 'seed-update-ready', binding: BINDING, slotGeneration: '83' }
 const RECEIPT = {
   version: 2,
   kind: 'seed-bridge-rehearsal',
   binding: BINDING,
-  cold: { run: 'bridge-7f0b55e4-28ac-44e7-a6a9-0e108f50a95d', slotGeneration: '83', readySha256: 'bcec4f04d5d613589374fc2f5fa5a4ab7bf6eaa385ea583819789058a5568fa7' },
+  cold: { run: 'bridge-7f0b55e4-28ac-44e7-a6a9-0e108f50a95d', slotGeneration: '83', readySha256: '29b587c6881f0f2005bc18313c26d9591c4a7855ea3220b07bd2c7d725224a7f' },
   guest: {
     version: 2,
     kind: 'seed-bridge-guest',
     run: 'bridge-7f0b55e4-28ac-44e7-a6a9-0e108f50a95d',
-    readySha256: 'bcec4f04d5d613589374fc2f5fa5a4ab7bf6eaa385ea583819789058a5568fa7',
+    readySha256: '29b587c6881f0f2005bc18313c26d9591c4a7855ea3220b07bd2c7d725224a7f',
     checkedAt: '2026-11-23T04:58:54.043Z',
     observed: {
       kernel: '7.3.4+deb14-amd64',
@@ -135,8 +135,8 @@ const PAIR = {
   arch: 'amd64',
   origin: { kind: 'provision', id: 'install-v1-aee2d4067c060fbeafe229ab393021a42b62ec523dc75779d5bf082190d2b63d' },
   from: { rootId: 5, pin: null },
-  slotPath: 'root/desktop/amd64/20261122-qualification-g1',
-  parentPath: 'replication/g1-ro',
+  slotPath: OLD.slotPath,
+  parentPath: OLD.parentPath,
   slot: SLOT,
   parent: PARENT,
   boot: BOOT
@@ -171,7 +171,7 @@ const INSTALL = {
   source: {
     disk: SOURCE_DISK,
     fs: '08e23914-7840-4f0b-a008-efbde7dc276f',
-    name: 'g1-ro',
+    name: PARENT.name,
     id: 256,
     uuid: '1fb936eb-1319-234e-a08f-f0bd8222b5db',
     parentUuid: null,
@@ -183,22 +183,22 @@ const INSTALL = {
     sendTransid: '1312960',
     receiveTransid: '13'
   },
-  live: { retained: 'replication/g1-ro', slot: 'root/desktop/amd64/20261122-clean', slotId: 257, slotUuid: '4f9c55aa-6cd7-2f43-aaf0-3dc8ed563262', esp: 'c101c925-3fce-4cb8-9362-d768a98351b8' },
+  live: { retained: OLD.parentPath, slot: OLD.slotPath, slotId: 257, slotUuid: '4f9c55aa-6cd7-2f43-aaf0-3dc8ed563262', esp: 'c101c925-3fce-4cb8-9362-d768a98351b8' },
   boot: BOOT,
   generation: '20261122',
   flavor: 'desktop',
-  tag: 'qualification-g1',
-  slot: 'root/desktop/amd64/20261122-qualification-g1',
-  retained: 'replication/g1-ro',
+  tag: '0900',
+  slot: OLD.slotPath,
+  retained: OLD.parentPath,
   transport: { mode: 'full', protocol: 2, encoding: 'plain', compression: 'zstd:3' },
   config: {
     profile: 'seed-first-install',
     fstab: fstabFor(TARGET),
-    units: mountUnits(TARGET),
+    units: mountUnits(TARGET, { machine: 'machine/desktop/amd64/20261122-0900', home: 'home/desktop/amd64/20261122-0900', homed: 'homed/desktop/amd64/20261122-0900' }),
     identity: 'systemd first boot',
     mask: 'etc/systemd/system/xfs_healer@-.service'
   },
-  selectors: { from: { defaultRootId: 5, pin: null }, to: { slot: 'root/desktop/amd64/20261122-qualification-g1', pin: 'debian-7.3.4+deb14-amd64.conf' } }
+  selectors: { from: { defaultRootId: 5, pin: null }, to: { slot: OLD.slotPath, pin: 'debian-7.3.4+deb14-amd64.conf' } }
 }
 const LAYOUT = {
   version: 1,
@@ -229,7 +229,7 @@ const LOOP_DISK = { medium: { kind: 'loop', backingDevice: '0:30', inode: '35520
 const withoutInstance = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x) => k === 'instance' ? undefined : x))
 const PLAN_ID = 'install-v1-aee2d4067c060fbeafe229ab393021a42b62ec523dc75779d5bf082190d2b63d'
 const PLAN_ID_WITH_INSTANCE = 'install-v1-864a481a24397819e8a140054c8f4663dc551318fccd0837d7cdeac88361763f'
-const PLAN_ID_WITH_UNITS = 'install-v1-389f98c34ec13f5e0d3dddc6cfb2f4d3ca74667801933377032ac261a2722ea6'
+const PLAN_ID_WITH_UNITS = 'install-v1-ca95635f2ad5df0b9957f773c9e44d328eb3955f19ef4c6f96e142b860999744'
 const LAYOUT_ID_WITH_INSTANCE = 'layout-v1-389ac012aef07dc3e282609f2e5d144eec3a0f18efe707b7a9aeb1f03c8065fe'
 const STOP = (phase: 'received' | 'ready', pair: unknown): unknown => ({
   version: 1, phase, planId: PLAN_ID, attempt: 'c511689b-4ce5-4318-ae48-e3fd2368525b', received: PARENT, transport: { protocol: 2, bytes: 7136162879 }, pair,
@@ -468,7 +468,10 @@ test('the canonical form is pinned, and a plan older than the LUN instance or th
   assert.equal(planId(decodeInstall(INSTALL)), PLAN_ID_WITH_UNITS)
   assert.notEqual(JSON.stringify(reversed(READY)), JSON.stringify(updateReady(reversed(READY) as ReturnType<typeof updateReady>)))
   // Cross-checks beyond structure keep their own message, and their schema is the structural part alone.
-  assert.throws(() => decodeInstall({ ...INSTALL, slot: 'root/desktop/amd64/other' }), /^Error: inconsistent first-install plan intent$/)
+  assert.throws(() => decodeInstall({ ...INSTALL, slot: 'image/desktop/amd64/20261122-0920' }), /^Error: inconsistent first-install plan intent$/)
+  assert.throws(() => pairIntent({ ...PAIR, slotPath: 'root/desktop/amd64/20261122' }), /schema/)
+  assert.throws(() => pairIntent({ ...PAIR, parentPath: 'replication/g1-ro' }), /schema/)
+  assert.throws(() => pairIntent({ ...PAIR, slotPath: 'image/desktop/amd64/20261122-2430' }), /schema/)
   assert.throws(() => decodeLayout({ ...LAYOUT, bytesAtRisk: 1 }), /^Error: inconsistent layout plan$/)
 })
 
@@ -575,7 +578,7 @@ test('JSON Schema: a name is one definition, referenced wherever the node is use
   const intent = ofKind(pairIntent.node, 'record')
   const json = node.jsonSchema(intent) as Object_ & { properties: Record<string, Object_>; $defs: Record<string, Object_> }
   assert.deepEqual(Object.keys(json), ['$schema', 'type', 'properties', 'required', 'additionalProperties', '$defs'])
-  assert.equal(Object.keys(json.$defs).join(), 'bootFile,bootManifest,relativePath,segment,sha256,u64,uuid')
+  assert.equal(Object.keys(json.$defs).join(), 'bootFile,bootManifest,generationPath,relativePath,segment,sha256,slotPath,u64,uuid')
   assert.deepEqual(json.properties.attempt, { $ref: '#/$defs/uuid' })
   assert.deepEqual(json.properties.boot, { $ref: '#/$defs/bootManifest' })
   assert.deepEqual(json.$defs.uuid, { description: 'a lowercase UUID, as the tool prints it', type: 'string', maxLength: 512,
@@ -636,7 +639,7 @@ test('a skeleton for every node kind', () => {
   // Illustrative: the shape of a document, with stand-ins, and no promise that it decodes.
   const standIns = node.skeleton(ofKind(pairIntent.node, 'record'))
   assert.deepEqual(standIns, { version: 1, kind: 'seed-first-pair', attempt: ZERO, stageAttempt: ZERO, target: SKELETON_EPOCH, arch: 'amd64',
-    origin: { kind: 'provision', id: `install-v1-${'0'.repeat(64)}` }, from: { rootId: 5, pin: null }, slotPath: 'path/to/entry', parentPath: 'path/to/entry',
+    origin: { kind: 'provision', id: `install-v1-${'0'.repeat(64)}` }, from: { rootId: 5, pin: null }, slotPath: 'image/desktop/amd64/20261122', parentPath: 'image/desktop/amd64/20261122-ro',
     slot: SKELETON_VOLUME, parent: SKELETON_VOLUME, boot: SKELETON_BOOT })
   // These stand-ins happen to decode; that is luck of the samples, not a promise a skeleton makes.
   assert.deepEqual(pairIntent(standIns), standIns)

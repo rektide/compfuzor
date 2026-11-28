@@ -70,7 +70,7 @@ async function directories(top: string, names: string[], allowMissingFinal = fal
   for (let i = 0; i < names.length; i++) {
     path = join(path, names[i])
     const st = await leafStat(path)
-    if (!st && i === names.length - 1 && allowMissingFinal) break
+    if (!st && allowMissingFinal) break
     if (!st?.isDirectory() || st.ino === 256n || st.ino === 2n || st.dev !== topStat.dev ||
         !trusted(st)) {
       throw new Error(`expected a safe ordinary target directory (not a symlink, mount or subvolume): ${path}`)

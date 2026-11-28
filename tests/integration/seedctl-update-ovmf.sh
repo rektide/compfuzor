@@ -108,12 +108,12 @@ case "$action" in
     (cd "$main"; find . -print0 | LC_ALL=C sort -z | cpio -o --null -H newc --quiet | zstd -q -3) > "$w/bundle/debian/$k2/initrd"
     cp -- "$g2/boot/vmlinuz-$k2" "$w/bundle/debian/$k2/linux"
     printf 'title Debian seed generation 2\nversion %s\nsort-key debian\nlinux /debian/%s/linux\ninitrd /debian/%s/initrd\n' "$k2" "$k2" "$k2" > "$w/bundle/loader/entries/generation-two.conf"
-    btrfs subvolume snapshot -r "$g2" "$s/g2-ro"
+    btrfs subvolume snapshot -r "$g2" "$s/20261129-0900-ro"
     ;;
   prepare)
     target target; sender
-    seed update receive "${handles[@]}" --source "$s/g2-ro" --parent "$parent" > "$w/received-g2.json"
-    seed update prepare "${handles[@]}" --boot "$w/bundle" --entry generation-two.conf --slot 20261120-milestone-f > "$w/ready-g2.json"
+    seed update receive "${handles[@]}" --source "$s/20261129-0900-ro" --parent "$parent" > "$w/received-g2.json"
+    seed update prepare "${handles[@]}" --boot "$w/bundle" --entry generation-two.conf --slot 20261129-0900 > "$w/ready-g2.json"
     seed status "${common[@]}" --json > "$w/ready-status.json"
     # Detach original before cloning; device UUIDs are deliberately identical.
     ;;
@@ -133,11 +133,11 @@ case "$action" in
     ;;
   delta)
     target target; sender
-    btrfs subvolume snapshot "$s/g2-ro" "$s/g3-build"
+    btrfs subvolume snapshot "$s/20261129-0900-ro" "$s/g3-build"
     printf 'tiny G3 delta\n' > "$s/g3-build/etc/seed-four-next"
-    btrfs subvolume snapshot -r "$s/g3-build" "$s/g3-delta-ro"
-    seed update receive "${handles[@]}" --source "$s/g3-delta-ro" --parent "$s/g2-ro" > "$w/received-g3.json"
-    jq -e --slurpfile g2 "$w/received-g2.json" '.tip.used.path == $g2[0].tip.path and .tip.used.streamUuid == $g2[0].tip.sender.streamUuid' "$w/received-g3.json" >/dev/null
+    btrfs subvolume snapshot -r "$s/g3-build" "$s/20261129-0901-ro"
+    seed update receive "${handles[@]}" --source "$s/20261129-0901-ro" --parent "$s/20261129-0900-ro" > "$w/received-g3.json"
+    jq -e --slurpfile g2 "$w/received-g2.json" '.receipt.plan.receivedParent.uuid == $g2[0].received.parent.uuid and .receipt.transport.streamIdentity.parent.uuid == $g2[0].receipt.transport.streamIdentity.uuid' "$w/received-g3.json" >/dev/null
     seed status "${common[@]}" --json > "$w/final-status.json"
     ;;
   faults)

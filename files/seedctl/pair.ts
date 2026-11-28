@@ -7,11 +7,11 @@ import type { LocalVolume } from './btrfs.ts'
 import { observeTarget, type Arch, type Mount, type Target } from './devices.ts'
 import { noAutomount, observeDisk, seedParts, type Disk } from './disk.ts'
 import { checkTopLock, dirFlags, directoryIdentity, heldCommand, withTopLock } from './offline.ts'
-import { array, bootManifest, integer, literal, nullable, record, relativePath, sha256, text, u64, uuid, type Schema } from './plan-schema.ts'
+import { array, bootManifest, generationPath, integer, literal, nullable, record, slotPath, sha256, text, u64, uuid, type Schema } from './plan-schema.ts'
 import { rootRequired, sameData } from './plan-store.ts'
-import { legacyState, pinPath, policyFor, verifyConfig } from './seed-profile.ts'
+import { existingPolicy, pinPath, verifyConfig } from './seed-profile.ts'
 import { sameMachine, verifySameMachine } from './same-machine.ts'
-import { canonical, defaultRoot, equal, flush, ordinaryParents, readRecord, schemePath, seedVolume, writeRecord } from './slots.ts'
+import { canonical, defaultRoot, equal, flush, imagePath, ordinaryParents, readRecord, seedVolume, writeRecord } from './slots.ts'
 import { switchBudget } from './update-esp.ts'
 
 export const pairDir: string[] = ['.seedctl', 'pair']
@@ -43,7 +43,7 @@ export type PairIntent = { version: 1; kind: 'seed-first-pair'; attempt: string;
   origin: Origin; from: { rootId: 5; pin: null }; slotPath: string; parentPath: string; slot: PairVolume; parent: PairVolume; boot: Manifest }
 export const pairIntent: Schema<PairIntent> = record({ version: literal(1), kind: literal('seed-first-pair'), attempt: uuid, stageAttempt: uuid,
   target: media, arch: literal('amd64', 'arm64'), origin,
-  from: record({ rootId: literal(5), pin: literal(null) }), slotPath: relativePath, parentPath: relativePath,
+  from: record({ rootId: literal(5), pin: literal(null) }), slotPath, parentPath: generationPath,
   slot: pairVolume, parent: pairVolume, boot: bootManifest })
 type Outcome = { version: 1; disposition: 'selected' | 'restored'; intent: PairIntent; at: string; bootTest: 'not run' }
 const dateText = text(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/)
@@ -54,7 +54,7 @@ export const pairView = (p: Pick<PairIntent, 'slotPath' | 'slot' | 'boot'>): Pai
   entry: p.boot.entry.path, kernel: p.boot.kernel })
 
 export type Endpoint = Pick<PairIntent, 'slotPath' | 'parentPath' | 'slot' | 'parent' | 'boot'> & { pinStyle: 'first' | 'update' }
-const endpoint: Schema<Endpoint> = record({ slotPath: relativePath, parentPath: relativePath, slot: pairVolume, parent: pairVolume,
+const endpoint: Schema<Endpoint> = record({ slotPath, parentPath: generationPath, slot: pairVolume, parent: pairVolume,
   boot: bootManifest, pinStyle: literal('first', 'update') })
 export const firstEndpoint = (p: PairIntent): Endpoint => ({ slotPath: p.slotPath, parentPath: p.parentPath, slot: p.slot, parent: p.parent, boot: p.boot, pinStyle: 'first' })
 export const bridgePolicy = 'ovmf-rehearsed-v2' as const
@@ -132,7 +132,6 @@ export async function pairJournal(top: Mount): Promise<PairJournal> {
       (pending && [current, restored].some(r => r && !sameData(r.intent, pending))) || (active && (pending || restored)) ||
       (switching && (restored || !committed || !sameData(committed, switching.after) && outcomeDigest(committed) !== switching.before)) ||
       (switchRestored && (switchRestored.attempt !== switching?.after.attempt || sameData(committed, switching?.after)))) throw new Error('conflicting pair journal records')
-  if (claimed && await exists(join(top.path, legacyState))) throw new Error('competing legacy and current pair owners')
   return { claimed, pending, current, restored, switching, active, switchRestored }
 }
 
@@ -159,8 +158,7 @@ async function readSwitchTemp(esp: string, p: SwitchIntent): Promise<Endpoint | 
   throw new Error('third/unrecognized staged pin bytes; no writes permitted')
 }
 export async function inspectEndpoint(top: string, esp: string, p: Endpoint, arch: Arch, inert?: string): Promise<EndpointReadback> {
-  const [base, flavor, slotArch, name] = p.slotPath.split('/')
-  if (base !== 'root' || slotArch !== arch || p.slotPath !== schemePath('root', flavor, arch, name) ||
+  if (imagePath(p.slotPath).arch !== arch || p.parentPath !== `${p.slotPath}-ro` ||
       p.boot.entry.path !== `loader/entries/${entryId(p.boot.id)}`) throw new Error('endpoint path or architecture differs')
   const [slot, parent] = await Promise.all([seedVolume(top, join(top, p.slotPath)), seedVolume(top, join(top, p.parentPath))])
   if (!parent.readOnly || slot.readOnly || slot.parentUuid !== parent.uuid ||
@@ -267,11 +265,10 @@ export type PairReadback = EndpointReadback & { rootDefault: number; position: 0
 export async function inspectPair(top: string, esp: string, p: PairIntent, epoch: PairIntent['target'], committed = false): Promise<PairReadback> {
   if (!sameData(p.target, epoch) || p.boot.entry.path !== `loader/entries/${entryId(p.boot.id)}` ||
       p.origin.kind === 'prepared' && !p.origin.id?.startsWith('ready-v1-') ||
-      p.origin.kind === 'provision' && (p.origin.id && !p.origin.id.startsWith('install-v1-') || !/^replication\/[^/]+$/.test(p.parentPath))) {
+      p.origin.kind === 'provision' && p.origin.id && !p.origin.id.startsWith('install-v1-')) {
     throw new Error('pair target epoch, origin or entry binding differs')
   }
-  const [base, flavor, arch, name] = p.slotPath.split('/')
-  if (base !== 'root' || arch !== p.arch || p.slotPath !== schemePath('root', flavor, arch, name)) throw new Error('pair slot path or architecture differs')
+  if (imagePath(p.slotPath).arch !== p.arch || p.parentPath !== `${p.slotPath}-ro`) throw new Error('pair slot path or architecture differs')
   const [slot, parent] = await Promise.all([seedVolume(top, join(top, p.slotPath)), seedVolume(top, join(top, p.parentPath))])
   if (!parent.readOnly || slot.readOnly || slot.parentUuid !== parent.uuid ||
       !sameData(stableVolume(slot), p.slot) || !sameData(stableVolume(parent), p.parent)) throw new Error('pair root or immutable local parent binding differs')
@@ -319,7 +316,6 @@ export async function writePair(s: Session, request: { activate: PairIntent } | 
   const { target: t, rebind, lock } = s, top = t.rootMount.path, esp = t.espMount.path
   await rebind()
   const epoch = targetEpoch(t), journal = await pairJournal(t.rootMount)
-  if (await exists(join(top, legacyState))) throw new Error('legacy state is read-only; refusing competing pair ownership')
   if ('forward' in request || 'rollback' in request || 'recover' in request && journal.switching) return switchPair(s, journal, request, fault)
   const newAttempt = 'activate' in request, restore = 'recover' in request && request.recover === 'restore'
   if (newAttempt && journal.claimed) throw new Error('pair state already exists; inspect it, do not retry activation')
@@ -333,7 +329,7 @@ export async function writePair(s: Session, request: { activate: PairIntent } | 
   if ((newAttempt && position !== 0) || (journal.current && position !== 3) || (journal.restored && position !== 0)) throw new Error('selectors differ from the required boundary')
   // An interrupted first install may have been booted. Never re-arm identity. Finish
   // (pre-commit) refuses it; restore only puts the reviewed unselected selectors back.
-  if (!restore && !journal.current) await verifyConfig(join(top, p.slotPath), policyFor(t))
+  if (!restore && !journal.current) await verifyConfig(join(top, p.slotPath), await existingPolicy(t, p.slotPath))
   const dir = await statePath(top, pairDir, newAttempt), fd = await open(dir, dirFlags)
   try {
     const check = async () => {
@@ -377,7 +373,7 @@ export async function writePair(s: Session, request: { activate: PairIntent } | 
     }
     await check()
     if ((await inspect()).position !== (restore ? 0 : 3)) throw new Error('final pair readback differs')
-    if (!restore && !journal.current) await verifyConfig(join(top, p.slotPath), policyFor(t))
+    if (!restore && !journal.current) await verifyConfig(join(top, p.slotPath), await existingPolicy(t, p.slotPath))
     const result: Outcome = (restore ? journal.restored : journal.current) ?? { version: 1, intent: p,
       disposition: restore ? 'restored' : 'selected', at: new Date().toISOString(), bootTest: 'not run' }
     const leaf = restore ? 'restored' : 'current'
@@ -439,7 +435,8 @@ async function switchPair(s: Session, journal: PairJournal, request: SwitchReque
   }
   const position = () => actual.position
   const verifyContinuity = async () => {
-    await Promise.all([verifyConfig(join(top, old.slotPath), policyFor(t), 'same-machine'), verifyConfig(join(top, next.slotPath), policyFor(t), 'same-machine'),
+    const policy = await existingPolicy(t, old.slotPath)
+    await Promise.all([verifyConfig(join(top, old.slotPath), policy, 'same-machine'), verifyConfig(join(top, next.slotPath), policy, 'same-machine'),
       verifySameMachine(join(top, old.slotPath), join(top, next.slotPath))])
   }
   if (p.direction === 'forward' && !committed && !restoring) {

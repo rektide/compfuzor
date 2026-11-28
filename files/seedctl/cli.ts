@@ -42,8 +42,9 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
   --entry        Exact basename including .conf; unrelated boot files are ignored.
   --generation   Date for the canonical writable root slot.
   --arch         Architecture, defaults to the host (amd64 or arm64).
-  --flavor       Image family in root/FLAVOR/ARCH/DATE[-TAG] (default: superbfowle).
-  --tag          Optional destination slot suffix, e.g. workshop. Does not set hostname.
+  --flavor       Image family in image/FLAVOR/ARCH/DATE[-EXTRA] (default: superbfowle).
+  --tag          Optional version suffix (same-day builds use 24-hour HHMM).
+                 Source basename must be the complete version with -ro appended.
   --json         Output the checked plan or the selected-pair receipt as JSON.
 ${cmd === 'provision' ? '  --confirm      Exact GPT disk UUID printed by plan (root required).\n' : ''}
 Keep source, bundle and target mounts quiescent. Requires btrfs, flock and sync
@@ -58,7 +59,7 @@ const pathArg = { type: 'string' } as const
 const selectorArg = { type: 'string', multiple: true } as const
 const hostArch = (): Arch => (process.arch === 'x64' ? 'amd64' : process.arch) as Arch
 const updateHelp = `Usage (outputs JSON):
-  seedctl update receive  HANDLES --source RO-SNAPSHOT --parent SENDER-RO-PARENT
+  seedctl update receive  HANDLES --source RO-SNAPSHOT [--parent SENDER-RO-PARENT]
   seedctl update prepare  HANDLES --boot BUNDLE --entry FILE.conf --slot YYYYMMDD[-TAG]
   seedctl update rehearse (--image COLD.raw | --disk OFFLINE-RO-DEVICE) --confirm GPT-DISK-UUID --candidate ID
                           --work-dir PRIVATE [--scratch-format qcow2|raw] [--timeout SECONDS]
@@ -67,8 +68,8 @@ const updateHelp = `Usage (outputs JSON):
   seedctl update rollback HANDLES
 
 HANDLES: --disk DEVICE --top RW-ID5 --esp RW-ESP --confirm GPT-DISK-UUID
-Use offline mounts (noatime recommended), retain both endpoints and the independent
-RO tip. No formatting, mounting, first-boot reset, reclamation or firmware writes.
+Use offline mounts (noatime recommended). Receive is full without --parent, otherwise
+incremental from the newest named generation. No formatting or firmware writes.
 Rehearse uses a disposable qcow2 overlay by default. Raw scratch is --image only.
 bridge-probe is the rehearsal's guest-only verdict, not a selectable proof. See doc/mkosi/seedctl-update.md.
 After an interrupted switch use status and explicit recover finish|restore.`
@@ -78,12 +79,13 @@ async function updateCommand(args: string[]): Promise<void> {
   if (!verb || verb === '--help' || verb === '-h') return console.log(updateHelp)
   const probe = verb === 'bridge-probe'
   const rehearse = verb === 'rehearse'
-  const extras: Record<string, string[]> = { receive: ['source', 'parent'], prepare: ['boot', 'entry', 'slot'],
+  const extras: Record<string, string[]> = { receive: ['source'], prepare: ['boot', 'entry', 'slot'],
     rehearse: ['confirm', 'candidate', 'work-dir'], 'bridge-probe': ['candidate', 'run'], select: ['candidate', 'proof', 'policy'], rollback: [] }
   if (!Object.hasOwn(extras, verb)) throw new Error(updateHelp)
   const keys = rehearse ? extras[verb] : ['top', 'esp', ...(probe ? [] : ['disk', 'confirm']), ...extras[verb]]
   const { values, tokens } = parseArgs({ args: rest, tokens: true, options: {
-    ...Object.fromEntries(keys.map(k => [k, pathArg])), ...(rehearse ? { timeout: pathArg, image: pathArg, disk: pathArg, 'scratch-format': pathArg } : {}), json: jsonArg, help: helpArg,
+    ...Object.fromEntries(keys.map(k => [k, pathArg])), ...(rehearse ? { timeout: pathArg, image: pathArg, disk: pathArg, 'scratch-format': pathArg } : {}),
+    ...(verb === 'receive' ? { parent: pathArg } : {}), json: jsonArg, help: helpArg,
   } })
   if (values.help) return console.log(updateHelp)
   uniqueOptions(tokens)
@@ -100,7 +102,7 @@ async function updateCommand(args: string[]): Promise<void> {
   const views = { top: get('top'), esp: get('esp') }
   if (probe) return console.log(JSON.stringify(await probeBridge({ ...views, candidate: get('candidate'), run: get('run') }), null, 2))
   const handles = { ...views, disk: get('disk'), confirm: get('confirm') }
-  const output = verb === 'receive' ? await receiveUpdate({ ...handles, source: get('source'), parent: get('parent') }) :
+  const output = verb === 'receive' ? await receiveUpdate({ ...handles, source: get('source'), parent: v.parent === undefined ? undefined : get('parent') }) :
     verb === 'prepare' ? await prepareUpdate({ ...handles, boot: get('boot'), entry: get('entry'), name: get('slot') }) :
     verb === 'select' ? await selectUpdate({ ...handles, candidate: get('candidate'), proof: get('proof'), policy: get('policy') }) : await rollbackUpdate(handles)
   console.log(JSON.stringify(output, null, 2))
@@ -299,15 +301,15 @@ async function main(args: string[]): Promise<void> {
     ].join('\n'))
   }
   if (cmd === 'inspect') {
-    const help = 'Usage: seedctl inspect --disk DEVICE --from live [--tag TAG] [--generation YYYYMMDD] [--save-plan [--store ROOT]] [--json]'
-    const { values, tokens } = parseArgs({ args: rest, tokens: true, options: { disk: pathArg, from: pathArg, tag: pathArg,
-      generation: pathArg, 'save-plan': jsonArg, store: pathArg, json: jsonArg, help: helpArg } })
+    const help = 'Usage: seedctl inspect --disk DEVICE --from live [--save-plan [--store ROOT]] [--json]'
+    const { values, tokens } = parseArgs({ args: rest, tokens: true, options: { disk: pathArg, from: pathArg,
+      'save-plan': jsonArg, store: pathArg, json: jsonArg, help: helpArg } })
     if (values.help) return console.log(help)
     uniqueOptions(tokens)
     if (!values.disk || values.from !== 'live' || (values.store !== undefined && !values['save-plan'])) throw new Error(help)
     const { defaultStore } = await import('./plan-store.ts')
-    return (await import('./access.ts')).runManaged({ action: 'inspect', disk: values.disk, tag: values.tag, json: values.json,
-      store: values['save-plan'] ? values.store ?? defaultStore : undefined, generation: values.generation })
+    return (await import('./access.ts')).runManaged({ action: 'inspect', disk: values.disk, json: values.json,
+      store: values['save-plan'] ? values.store ?? defaultStore : undefined })
   }
   if (cmd === 'layout') {
     const help = `Usage: seedctl layout plan --disk DEVICE --profile seed [--arch amd64|arm64] [--save [--store ROOT]] [--json]
@@ -352,7 +354,7 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
         `Disk: ${result.disk?.device ?? 'unknown'}  GPT: ${result.disk?.identity?.gpt ?? 'unknown'}`,
         `Btrfs default: ${result.truth.defaultRoot?.id ?? 'unknown'} (${result.truth.defaultRoot?.path ?? 'unknown'})`,
         `ESP pin: ${result.truth.espState?.pin ?? result.truth.espState?.pinKind ?? 'unknown'}; entries: ${result.truth.espState?.entries.join(', ') ?? 'unknown'}`,
-        ...(result.update ? [`Previous closure: ${result.update.previous?.pair.pin ?? 'not verified'}; independent RO tip: ${result.update.tip?.path ?? 'not verified'}`] : []),
+        ...(result.update ? [`Previous closure: ${result.update.previous?.pair.pin ?? 'not verified'}; newest generation: ${result.update.newest?.path ?? 'not verified'}`] : []),
         result.advice, ...result.notes, 'Use --json for detailed observations and records.',
       ].join('\n'))
     }

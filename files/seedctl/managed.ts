@@ -37,7 +37,7 @@ export async function previewManaged(ns: string, req: Preview, observe: SourceOb
     const view = await sourceViews(a, await observe(), target, observe)
     const s = view.checked, t = await acquireTarget(a, target, s.arch, false)
     const opts: InstallOptions = { disk: target.whole.name, top: t.top.path, esp: t.esp.path, source: s.source, boot: view.esp, entry: s.entry,
-      generation: req.generation ?? new Date().toISOString().slice(0, 10).replaceAll('-', ''), flavor: s.flavor, arch: s.arch, tag: req.tag }
+      generation: s.binding.slot.split('/')[3].slice(0, 8), flavor: s.flavor, arch: s.arch, tag: s.binding.slot.split('/')[3].slice(9) || undefined }
     const checked = await inspectInstall(opts)
     const bound = await installIntent(opts, checked, (await view.resolve()).binding)
     a.check()

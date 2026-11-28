@@ -17,7 +17,7 @@
  *   btrfs-install  install a portable tree into a deliberate root slot
  *   btrfs-default  select the filesystem's default root subvolume
  *
- * Subvolume scheme: /root/<flavor>/<arch>/<DATE> and /home/<flavor>/<DATE>,
+ * Subvolume scheme: /image/<flavor>/<arch>/<DATE> and /home/<flavor>/<arch>/<DATE>,
  * defaults flavor=superbfowle, arch=mapped host, DATE=today. Controlled by
  * --base (root|home), --flavor, --arch and their REPART_* variables.
  *
@@ -99,7 +99,7 @@ Options (flag wins over its REPART_* variable):
   -h, --help          Show this help
 
 Built-in tokens: DATE, ARCH, SWAP, ROOT_PREFIX, HOME_PREFIX. The prefix
-tokens have no flag: they are built from the subvolume scheme — /root/<flavor>
+tokens have no flag: they are built from the subvolume scheme — /image/<flavor>
 and /home/<flavor>, flavor from REPART_FLAVOR (default superbfowle).
 
 Example:
@@ -205,8 +205,8 @@ const SUBVOL_PATH_HELP = `Usage: repart subvol-path [YYYYMMDD[-TAG]] [options]
 Print where a dated subvolume lives in the canonical scheme — a pure string
 computation, nothing is touched. Defaults to today's root-base subvolume.
 
-  /root/<flavor>/<arch>/<YYYYMMDD>   (--base root, the default)
-  /home/<flavor>/<YYYYMMDD>          (--base home)
+  /image/<flavor>/<arch>/<YYYYMMDD>   (--base root, the default)
+  /home/<flavor>/<arch>/<YYYYMMDD>    (--base home)
 
 Options (flag wins over its REPART_* variable):
   --base BASE         root or home (default: root) [REPART_BASE]
@@ -222,7 +222,7 @@ const BTRFS_SUBVOLS_HELP = `Usage: repart btrfs-subvols MOUNT [options]
 
 List the dated subvolumes on the btrfs mounted at MOUNT, as stable TSV on
 stdout: kind, date, path, is-default. Only subvolumes matching the scheme
-(root/<flavor>/<arch>/YYYYMMDD[-TAG] or home/<flavor>/YYYYMMDD[-TAG]) are shown;
+(image/<flavor>/<arch>/YYYYMMDD[-TAG] or home/<flavor>/<arch>/YYYYMMDD[-TAG]) are shown;
 everything else on the filesystem is invisible to this toolkit by design.
 Which subvolume is the filesystem default is marked true. Explicit boot or
 mount root selectors can override it.
@@ -256,7 +256,7 @@ mapped host architecture).`
 
 const BTRFS_PREPARE_HELP = `Usage: repart btrfs-prepare MOUNT YYYYMMDD[-TAG] [options]
 
-Create an empty root/<flavor>/<arch>/YYYYMMDD btrfs subvolume on an already
+Create an empty image/<flavor>/<arch>/YYYYMMDD btrfs subvolume on an already
 mounted filesystem. Existing EMPTY subvolumes are reusable; ordinary
 directories, occupied slots, symlinks, and installation records are refused.
 Prints the absolute slot path(s), one per line. No formatting, default
@@ -561,7 +561,7 @@ async function renderCommand(args, { internal = false } = {}) {
     ["DATE", validDate(setting(values, "date") || today())],
     ["ARCH", schemeSegment(mappedArch(setting(values, "arch") || hostArch()), "architecture")],
     ["SWAP", setting(values, "swap") || "16G"],
-    ["ROOT_PREFIX", `/root/${flavor}`],
+    ["ROOT_PREFIX", `/image/${flavor}`],
     ["HOME_PREFIX", `/home/${flavor}`],
   ])
   for (const pair of setting(values, "set", { list: true })) {
@@ -976,11 +976,11 @@ async function loopUnmountCommand(args) {
 /**
  * Where a dated subvolume lives in the canonical scheme. Pure string
  * computation against the base/flavor/arch/date rules — no filesystem access.
- * root base carries the arch segment; home base does not.
+ * Both stores carry the arch segment.
  */
 function subvolPath(base, date, flavor, arch = archSegment()) {
   const f = schemeSegment(flavor || flavorSegment(), "flavor")
-  return base === "home" ? `/home/${f}/${date}` : `/root/${f}/${schemeSegment(arch, "architecture")}/${date}`
+  return `/${base === "home" ? "home" : "image"}/${f}/${schemeSegment(arch, "architecture")}/${date}`
 }
 
 /** Parse `btrfs subvolume list` output into {id, path} pairs. */
@@ -995,13 +995,13 @@ async function listSubvolumes(mountpoint) {
 
 /**
  * Dated subvolumes on a mounted filesystem, in scheme form.
- * Everything not matching root/<flavor>/<arch>/YYYYMMDD or
- * home/<flavor>/YYYYMMDD is invisible to this toolkit by design.
+ * Everything outside the image and home families is invisible to this command.
  */
 async function knownSubvols(mountpoint, base, flavor, arch = archSegment()) {
   const f = schemeSegment(flavor || flavorSegment(), "flavor")
-  const rootBase = `root/${f}/${schemeSegment(arch, "architecture")}/`
-  const homeBase = `home/${f}/`
+  const a = schemeSegment(arch, "architecture")
+  const rootBase = `image/${f}/${a}/`
+  const homeBase = `home/${f}/${a}/`
   const volumes = await listSubvolumes(mountpoint)
   return volumes.flatMap(({ id, path }) => {
     const kind = base === "all"
@@ -1010,7 +1010,7 @@ async function knownSubvols(mountpoint, base, flavor, arch = archSegment()) {
     const schemeBase = kind === "root" ? rootBase : homeBase
     const date = path.slice(schemeBase.length)
     const match = slotPattern.exec(date)
-    return kind && match ? [{ id, kind, date: match[1], path: `/${path}` }] : []
+    return kind && match && !date.toLowerCase().endsWith('-ro') ? [{ id, kind, date: match[1], path: `/${path}` }] : []
   })
 }
 
