@@ -109,9 +109,16 @@ case "$step" in
     # inside the sandbox is created with it. The recipe's 077 made
     # /usr/lib/os-release and the module indexes root-only on 2026-11-22.
     umask 022
-    mode=${3:-online}
-    cache=never
+    mode=${3:-clean}
+    previous=
     case "$mode" in
+        clean) cache_mode=${4:-online}; [[ $# -le 4 ]] ;;
+        from-previous) previous=$(realpath -e -- "${4:?previous versioned RO generation required}"); cache_mode=${5:-online}; [[ $# -le 5 ]] ;;
+        *) echo 'usage: seed-clean-build.sh build RUN clean [online|locked-cache] | from-previous GENERATION [online|locked-cache]' >&2; exit 2 ;;
+    esac
+    test ! -f "$w/evidence/senders.json" || { echo 'seed-clean: run already has immutable senders; start a new run' >&2; exit 2; }
+    cache=never
+    case "$cache_mode" in
         online) ;;
         locked-cache)
             archives=$w/src/mkosi-git/var/package-cache/cache/apt/archives
@@ -126,6 +133,29 @@ case "$step" in
     . "$w/inputs/resolved.txt"
     export PATH="$w/host-node/bin:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$w/tmp" LC_ALL=C
     export REPART_DIR="$w/host-repart" MKOSI_DATE=$date
+    dropin=$cfg/mkosi.images/desktop-tree/mkosi.conf.d/90-seed-base.conf
+    parent_uuid=
+    if [[ -n $previous ]]; then
+        yesterday=$(date -u -d "${date:0:4}-${date:4:2}-${date:6:2} yesterday" +%Y%m%d)
+        if [[ $previous != "${w%/*}"/run.*/sender/"$yesterday"*-ro || $previous == "$w/"* || $previous =~ [[:space:]] ]]; then
+            echo 'seed-clean: expected a generation from yesterday in a different run of this build store' >&2; exit 2
+        fi
+        "$w/host-node/bin/node" --input-type=module - "$here/../seedctl" "$previous" <<'JS'
+import { basename } from 'node:path'
+import { pathToFileURL } from 'node:url'
+const [dir, parent] = process.argv.slice(2)
+const { sourceSnapshot } = await import(pathToFileURL(`${dir}/btrfs.ts`))
+const { inspectGeneration } = await import(pathToFileURL(`${dir}/boot.ts`))
+await sourceSnapshot(parent)
+await inspectGeneration(parent, basename(parent).slice(0, -3), 'amd64')
+JS
+        parent_uuid=$(btrfs subvolume show "$previous" | awk '$1=="UUID:"{print $2}')
+        [[ $parent_uuid =~ ^[0-9a-f-]{36}$ ]]
+        mkdir -p -- "${dropin%/*}"
+        printf '[Content]\nBaseTrees=%s\n' "$previous" > "$dropin"
+    else
+        rm -f -- "$dropin"
+    fi
     # A cacher caches only plain-http client URLs, and this host runs one: the
     # mirror follows the proxy, read here from the rendered configuration. The
     # run's inputs were resolved for that same mirror, or they are not this
@@ -138,9 +168,17 @@ case "$step" in
         echo "seed-clean: inputs were resolved for $mirror; the rendered configuration builds from $expected" >&2; exit 2; }
     options=(--mirror="$mirror")
     [[ -z $snapshot ]] || options+=(--snapshot="$snapshot")
-    exec unshare --mount --propagation private "$w/src/mkosi-git/bin/image.sh" desktop-tree \
+    printf 'seed-clean: build mode %s%s\n' "$mode" "${previous:+ from $previous ($parent_uuid)}"
+    unshare --mount --propagation private "$w/src/mkosi-git/bin/image.sh" desktop-tree \
         "${options[@]}" --workspace-directory="$w/build-workspace" \
         --incremental=no --cache-only="$cache" --manifest-format=json --debug-workspace
+    if [[ -n $previous ]]; then
+        actual=$(btrfs subvolume show "$w/src/mkosi-git/var/output/mkosi-desktop-tree" | awk '$1=="Parent" && $2=="UUID:" {print $3}')
+        if [[ $actual != "$parent_uuid" ]]; then
+            echo 'seed-clean: mkosi did not snapshot the previous generation; refusing a tree with copied inode identities' >&2
+            exit 1
+        fi
+    fi
     ;;
 *) exit 2 ;;
 esac

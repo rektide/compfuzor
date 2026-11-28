@@ -235,7 +235,9 @@ def main(work):
                             "dependencyLock": str(lock_path), "dependencyLockSha256": sha256(lock_path),
                             "packageManifest": str(inventory)}
 
-    assert package_sets[1] - package_sets[0] == {g2_input} and package_sets[0] <= package_sets[1]
+    # A previous tree may already carry this exact second kernel, or an older
+    # revision of its package. No other installed package may change here.
+    assert g2_input in package_sets[1] and {p for p in package_sets[0] if p[:2] != g2_input[:2]} == package_sets[1] - {g2_input}
     # Nothing ships with a file less accessible than its archive. G2 is G1 plus one package, so
     # every archive is compared against g1-ro and the second kernel's against g2-ro.
     file_metadata = {

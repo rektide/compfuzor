@@ -138,14 +138,23 @@ case "$step" in
     g2deb=$w/inputs/${g2path##*/}
     entry2=debian-$v2.conf
     printf '%s  %s\n' "$g2sha" "$g2deb" | sha256sum --check
-    # G1's kernel is whatever this tree built: read it from its own Type-1 entry.
-    mapfile -t input_entries < <(printf '%s\n' "$root"/boot/loader/entries/*+deb14-amd64.conf)
-    test "${#input_entries[@]}" -eq 1
-    in=${input_entries[0]}
+    # Previous builds may retain multiple kernels. Select the newest Forky
+    # native entry by Debian version and leave earlier kernels themselves in /boot.
+    in= k1=
+    shopt -s nullglob
+    input_entries=("$root"/boot/loader/entries/*.conf)
+    shopt -u nullglob
+    for conf in "${input_entries[@]}"; do
+        test -f "$conf" && test ! -L "$conf"
+        kernel=$(awk '$1=="version"{print $2}' "$conf")
+        [[ $kernel =~ ^[0-9][0-9A-Za-z.+-]*\+deb1[34]-amd64$ ]] || { echo "unexpected native entry: $conf" >&2; exit 2; }
+        [[ $kernel == *+deb14-amd64 ]] || continue
+        if [[ -z $in ]] || dpkg --compare-versions "$kernel" gt "$k1"; then in=$conf k1=$kernel; fi
+    done
+    test -n "$in"
+    for conf in "${input_entries[@]}"; do [[ $conf == "$in" ]] || rm -- "$conf"; done
     mapfile -t initrds < <(awk '$1=="initrd"{print $2}' "$in")
     [[ ${#initrds[@]} -ge 2 && ${initrds[-1]} == */kernel-modules.initrd ]]
-    k1=$(awk '$1=="version"{print $2}' "$in")
-    [[ $k1 =~ ^[0-9][0-9A-Za-z.+-]*\+deb14-amd64$ ]]
     entry1=debian-$v1.conf
     test -f "$root/usr/lib/modules/$k1/modules.dep"
     test -d "$root/var/lib/dpkg"
