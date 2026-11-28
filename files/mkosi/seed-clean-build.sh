@@ -4,8 +4,34 @@
 # and recipe never use /tmp.
 set -euo pipefail
 umask 077
-step=${1:?prepare|build}
-w=$(realpath -- "${2:?run directory}")
+
+usage() {
+    cat >&2 <<'EOF'
+usage: seed-clean-build.sh prepare RUN PROFILE
+       seed-clean-build.sh build RUN [clean | from-previous GENERATION]
+EOF
+    exit 2
+}
+
+step=${1-}
+[[ -n ${2-} ]] || usage
+case "$step" in
+    prepare) [[ $# == 3 && -n $3 ]] || usage ;;
+    build)
+        if [[ $# == 2 ]]; then
+            mode=clean
+        else
+            mode=$3
+            case "$mode" in
+                clean) [[ $# == 3 ]] || usage ;;
+                from-previous) [[ $# == 4 && -n $4 ]] || usage ;;
+                *) usage ;;
+            esac
+        fi
+        ;;
+    *) usage ;;
+esac
+w=$(realpath -- "$2")
 case "$w" in */mkosi-git/var/builds/run.*) ;; *) exit 2 ;; esac
 [[ $w =~ /run\.[[:alnum:]]+$ && $(findmnt -n -o FSTYPE -T "$w") == btrfs ]]
 cfg=$w/etc/mkosi-git
@@ -15,7 +41,6 @@ here=$clean/files/mkosi
 case "$step" in
     prepare)
     [[ $EUID != 0 ]]
-    [[ $# == 3 ]] || { echo 'usage: seed-clean-build.sh prepare RUN PROFILE' >&2; exit 2; }
     profile=$(realpath -e -- "$3")
     [[ $profile == "$HOME"/.ansible/private/*.yml ]]
     [[ -f $profile && $(stat -Lc %a -- "$profile") == 600 ]]
@@ -115,27 +140,11 @@ case "$step" in
     # inside the sandbox is created with it. The recipe's 077 made
     # /usr/lib/os-release and the module indexes root-only on 2026-11-22.
     umask 022
-    mode=${3:-clean}
     previous=
-    case "$mode" in
-        clean) cache_mode=${4:-online}; [[ $# -le 4 ]] ;;
-        from-previous) previous=$(realpath -e -- "${4:?previous versioned RO generation required}"); cache_mode=${5:-online}; [[ $# -le 5 ]] ;;
-        *) echo 'usage: seed-clean-build.sh build RUN clean [online|locked-cache] | from-previous GENERATION [online|locked-cache]' >&2; exit 2 ;;
-    esac
+    if [[ $mode == from-previous ]]; then
+        previous=$(realpath -e -- "$4")
+    fi
     test ! -f "$w/evidence/senders.json" || { echo 'seed-clean: run already has immutable senders; start a new run' >&2; exit 2; }
-    cache=never
-    case "$cache_mode" in
-        online) ;;
-        locked-cache)
-            archives=$w/src/mkosi-git/var/package-cache/cache/apt/archives
-            test -s "$w/inputs/g1-prefetch.tsv"
-            test -d "$archives"
-            (cd -- "$w/prefetched"; awk -F '\t' '{print $2 "  " $1}' "$w/inputs/g1-prefetch.tsv" | sha256sum --check --status)
-            cp --reflink=auto --no-clobber -- "$w/prefetched/"*.deb "$archives/"
-            cache=always
-            ;;
-        *) exit 2 ;;
-    esac
     . "$w/inputs/resolved.txt"
     export PATH="$w/host-node/bin:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$w/tmp" LC_ALL=C
     export REPART_DIR="$w/host-repart" MKOSI_DATE=$date
@@ -177,7 +186,7 @@ JS
     printf 'seed-clean: build mode %s%s\n' "$mode" "${previous:+ from $previous ($parent_uuid)}"
     unshare --mount --propagation private "$w/src/mkosi-git/bin/image.sh" desktop-tree \
         "${options[@]}" --workspace-directory="$w/build-workspace" \
-        --incremental=no --cache-only="$cache" --manifest-format=json --debug-workspace
+        --incremental=no --cache-only=never --manifest-format=json --debug-workspace
     if [[ -n $previous ]]; then
         actual=$(btrfs subvolume show "$w/src/mkosi-git/var/output/mkosi-desktop-tree" | awk '$1=="Parent" && $2=="UUID:" {print $3}')
         if [[ $actual != "$parent_uuid" ]]; then

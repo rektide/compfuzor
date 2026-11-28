@@ -2,7 +2,9 @@
 """Offline APT-source and builder publication checks (no real Btrfs)."""
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,6 +16,37 @@ spec.loader.exec_module(evidence)
 
 
 class EvidenceTest(unittest.TestCase):
+    def test_build_rejects_invalid_syntax_before_accessing_run(self):
+        scratch = ROOT / ".test-agent/seed-clean-tests"
+        scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
+            root = Path(temp)
+            run = root / "mkosi-git/var/builds/run.missing"
+            parent = root / "mkosi-git/var/builds/run.other/sender/20261127-1400-ro"
+            marker = root / "called"
+            for name in ("realpath", "findmnt", "mkosi"):
+                stub = root / name
+                stub.write_text('#!/bin/sh\nprintf "%s\\n" "$0" >> "$COMMAND_MARKER"\nexit 99\n')
+                stub.chmod(0o755)
+            env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "COMMAND_MARKER": str(marker)}
+            cases = [
+                ("build", run, *mode, removed)
+                for mode in [("clean",), ("from-previous", parent)]
+                for removed in ("online", "locked-cache")
+            ] + [
+                ("build", run, "from-previous"), ("build", run, ""), ("build", run, "unknown"),
+                ("prepare", run), ("prepare", run, root / "profile.yml", "extra"),
+            ]
+            for args in cases:
+                with self.subTest(args=args):
+                    result = subprocess.run([ROOT / "files/mkosi/seed-clean-build.sh", *args],
+                                            env=env, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("usage: seed-clean-build.sh", result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertFalse(marker.exists())
+                    self.assertFalse(run.parents[2].exists())
+
     def test_publish_handoff(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(evidence.subprocess, "check_output", return_value="ro=true\n") as btrfs:
             store = Path(temp) / "mkosi-git/var/builds"

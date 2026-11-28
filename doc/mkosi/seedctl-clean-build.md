@@ -5,8 +5,9 @@ description: Prepare verified Debian and machine-toolkit inputs, build a clean o
 resource: /doc/mkosi/seedctl-clean-build.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
-modified: {by: 'model:openai/gpt-6.2-sol#xhigh', at: 2026-11-28}
+modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-28}
 sources:
+  - {resource: 'opencode://ses_ddeb2e429ffe9bW9f2CgmrbyEi', title: 'Remove the external APT cache replay lane and check command refusal before path access'}
   - {resource: 'opencode://ses_ddf08c533ffeBT6OrxMSo2mLVD', title: 'Remove the builder dispatcher and bind rendering and installation to one archived source'}
   - {resource: 'opencode://ses_ddef33227ffe5F6h2jxsaQLQm3', title: 'Builder-only seedbuild CLI and offline fixtures for the resolver port'}
   - {resource: 'opencode://ses_ddf46bd13ffelZbxCXd2am5kU0', title: 'Typed generation landing and installed-machine OVMF qualification'}
@@ -106,12 +107,11 @@ For a delta-friendly build, replace `clean` with `from-previous "$parent"`,
 where `$parent` is yesterday's versioned immutable generation in another run
 of the same Btrfs store. A relative pointer may be resolved once to its real
 subvolume. Mkosi starts from this base; the recipe refuses if the output is not
-a snapshot of that exact parent. Both modes accept trailing `online` (default)
-or `locked-cache`. The latter consumes existing run-local APT prefetch archives
-and `inputs/g1-prefetch.tsv`, not an inherited package cache. No stage
-captures the APT URI list or invokes the prefetch helper; the recipe
-above uses `online`. From-previous does not automatically remove inherited
-packages outside the recipe's declared changes.
+a snapshot of that exact parent. Both modes build online with run-local APT
+metadata and archives; omit `clean` to use it as the default. From-previous
+does not automatically remove inherited packages outside the recipe's declared
+changes. Start a fresh run when changing builder revisions; use an older run's
+archived scripts to appraise its own evidence.
 
 ## Steps
 

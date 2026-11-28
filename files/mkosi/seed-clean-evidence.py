@@ -215,11 +215,8 @@ def appraise(work):
     base = bases["debian"]
     deb2 = work / "inputs" / Path(g2_path).name
     g2_input = (k2_package, "amd64", k2_version)
-    prefetch = work / "inputs/g1-prefetch.tsv"
     source = "pinned snapshot" if "snapshot.debian.org" in base else "rolling mirror"
-    cache_policy = ("new run-local APT metadata and archives; initial online solve, same-run checked archive "
-                    "prefetch and cache-only build; no incremental/image cache" if prefetch.exists() else
-                    f"new run-local APT metadata and archives, online {source}; no incremental/image cache")
+    cache_policy = f"new run-local APT metadata and archives, online {source}; no incremental/image cache"
 
     # The transaction log captures the generic initrd apt installation before
     # mkosi drops its package metadata. Don't conflate it with the desktop set.
@@ -286,8 +283,7 @@ def appraise(work):
                                                    if gen == "g2" else []),
                          "archiveBases": bases, "initrdInheritedFromG1": gen == "g2", "hostTools": versions,
                          "cachePolicy": cache_policy,
-                         "generationLayer": "one verified Trixie .deb via dpkg in an offline chroot" if gen == "g2" else "mkosi desktop-tree",
-                         "transportReceipt": {"path": str(prefetch), "sha256": sha256(prefetch)} if prefetch.exists() else None})
+                         "generationLayer": "one verified Trixie .deb via dpkg in an offline chroot" if gen == "g2" else "mkosi desktop-tree"})
         boot_manifest = evidence / f"{gen}.boot-manifest.json"
         generations[gen] = {"senderSnapshot": str(snapshots[gen]),
                             "subvolume": read_snapshot(evidence / f"{gen}-ro.txt"), "readOnly": True,
