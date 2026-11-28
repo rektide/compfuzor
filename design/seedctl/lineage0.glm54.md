@@ -1,13 +1,13 @@
 ---
 type: Design
 title: Seedctl lineage — a rotating image sequence, the machine's own seed, and the sub-volume map
-description: Replaces the replication directory with a typed, forward-rotating sequence of read-only image generations and an explicit retire step; states what the machine sub-volume is seeded from, how it drifts, and which bring-forward moves exist; gives the complete sub-volume maps for a single-user machine and for the builder; lists the seedctl renames in commit order. A design with a migration plan; nothing here is implemented.
+description: Replaces the replication directory with typed directories and a version-named sequence of read-only image generations that retire explicitly at depth three; makes the machine's seed an install of the compfuzor toolkit into machine/opt; derives the boot payload from the generation instead of a separate bundle; maps every sub-volume of a single-user machine and of the builder; and lists the clean-break renames in commit order. A design with a migration plan; nothing here is implemented.
 resource: /design/seedctl/lineage0.glm54.md
 status: draft
 generated: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-28}
 sources:
   - resource: 'opencode://ses_ddfa1b011ffezhdngxGvH4zn9u'
-    title: This wave — read the update, pair and replication lanes and their evidence, verified the stream and parent rules against the kernel and btrfs-progs sources, and wrote the sequence, machine-seed, map and migration designs
+    title: This wave, two passes — read the update, pair and replication lanes and their evidence, verified the stream and parent rules against the kernel and btrfs-progs sources, and wrote the sequence, machine-seed, map and migration designs; revised to typed directories, versions, a clean break, an installed seed and no builder state
   - resource: /files/seedctl/update.ts
     title: Receive, prepare, select, rollback and the non-destructive keep set
   - resource: /files/seedctl/pair.ts
@@ -20,63 +20,87 @@ sources:
     title: 'First install: the blank-target rule, the receive, the deliberate stops'
   - resource: /files/seedctl/install-plan.ts
     title: The saved first-install intent and its retained-path check
-  - resource: /files/seedctl/plan-schema.ts
-    title: Segment and relative-path schemas that bound every recorded name
-  - resource: /files/seedctl/btrfs.ts
-    title: Floating-name resolution and the native transfer with its stream identity
   - resource: /files/seedctl/boot.ts
-    title: Boot closure compared between a slot and its read-only parent
+    title: What a boot payload is checked against — the generation's kernel, modules and loader
+  - resource: /files/seedctl/btrfs.ts
+    title: The native transfer and the stream identity it reads back
   - resource: /files/seedctl/same-machine.ts
-    title: The allowlist carried from an old slot to a new one
-  - resource: /files/seedctl/seed-profile.ts
-    title: The generated fstab and its exact verification
+    title: The short list of files carried from an old slot into a new one
   - resource: /files/seedctl/discover.ts
     title: A running seed resolving its own read-only generation to install another disk
   - resource: /files/seedctl/target-status.ts
-    title: Read-only v1 receipt verification and the volume listing
+    title: Read-only v1 receipt verification
   - resource: /files/seedctl/cli.ts
     title: Command surface, help text and the seed-again hint
-  - resource: /files/seedctl/access.ts
-    title: The managed lane's private mounts
   - resource: /files/seedctl/identity.ts
     title: First-boot arming on one offline slot
+  - resource: /files/seedctl/bridge-rehearse.ts
+    title: The rehearsal's cold comparison and the objects it names
   - resource: /files/mkosi/seed-clean-install.sh
-    title: How a run makes its two read-only snapshots, bundles, receiver image and golden image
+    title: How a run makes its two read-only snapshots, the boot bundles, the receiver image and the golden image
+  - resource: /files/mkosi/toolkit.postinst.sh
+    title: The postinst that installs mise and Node inside a build
+  - resource: /mkosi.src.pb
+    title: The toolkit extra tree, its wrappers and the postinst the playbook renders
+  - resource: /files/compress/fstab-options.ts
+    title: One of the fstab-option tools, shipped today as opt/compress-tools
+  - resource: /AGENTS.md
+    title: How a compfuzor playbook chooses the directory it renders into
   - resource: /files/repart/repart.ts
     title: The sibling CLI's use of the shared slot path
   - resource: /design/seedctl/findings0.glm54.md
-    title: The shape under var/builds, the settled image and machine types, what a retained parent is, the stick's state
+    title: The shape under var/builds, the settled image and machine types, what is under /opt in the clean image
   - resource: /design/seedctl/validation-log.md
     title: What the install left on the stick, the rename that failed, the stream sizes, the floating names
   - resource: /design/seedctl/skel1.gpt62ast.md
-    title: Homes on Btrfs with homed; persistent home and record-store sub-volumes; the fstab sketch
+    title: Homes on Btrfs with homed; persistent home and record-store sub-volumes
   - resource: /design/seedctl/shape0.glm54.md
-    title: What the tool makes impossible on purpose, among them deleting a retained generation
+    title: What the tool makes impossible on purpose, how the toolkit runs, that it has no version
   - resource: /doc/mkosi/seedctl-clean-build.md
-    title: Sibling generations of one tree, the handoff boundaries, the relay consequence of 2026-11-22
+    title: Sibling snapshots of one tree, the bundles, the handoff boundaries, the relay consequence of 2026-11-22
   - resource: /doc/mkosi/seedctl-update.md
     title: The update runbook, retention policy and the rule that the candidate's own toolkit runs the probe
-  - resource: /doc/mkosi/toolkit.md
-    title: The floating source name and the portable parent path on every machine
   - resource: /tests/integration/seedctl-clean-qualification.gpt62sol.md
     title: The refused direct delta and the relay that worked, with both transaction ids
   - resource: /design/mkosi-incremental/draft0.gpt61sol.md
-    title: Only the immediate parent is required for the next delta; the whole chain was an operational policy
+    title: Only the immediate parent is required for the next delta; unrelated trees give a near-full stream
   - resource: 'https://0pointer.net/blog/revisiting-how-we-put-together-linux-systems.html'
     title: Typed sub-volume names, read-only vendor trees, the sub-volume list as legible state
   - resource: 'file:///home/rektide/archive/torvalds/linux/fs/btrfs/send.c'
-    title: At v7.4-rc3-921-g4843f6873f7c — the stream header takes its name, uuid and transaction from the root item
+    title: 'At v7.4-rc3-921-g4843f6873f7c — the stream header takes its name, uuid and transaction from the root item'
   - resource: 'file:///home/rektide/archive/kdave/btrfs-progs/cmds/receive.c'
-    title: At v7.1-42-g6797ce76 — the receiver records the stream identity and looks a parent up by uuid and transaction
+    title: 'At v7.1-42-g6797ce76 — the receiver records the stream identity and looks a parent up by uuid and transaction'
   - resource: 'file:///home/rektide/archive/torvalds/linux/fs/btrfs/super.c'
     title: mount_subvol refuses a path that is not a sub-volume root
 ---
 
 # Seedctl lineage: a rotating sequence, the machine's seed, and the map
 
-A design, not a change. Every "is" below is read from the tree at `3bab5fc3`; every "would" is a
-proposal. The mount-unit work in flight this week owns `files/seedctl/*`; I did not read it and
-the migration below starts after it lands.
+A design, not a change. What is described as fact was read in this tree at `3bab5fc3`. The
+mount-unit work in flight owns `files/seedctl/*`, `files/compress/*` and `mkosi.src.pb`; I did not
+read it, and the migration at the end starts after it lands.
+
+This is the second pass. The first used colon-typed names, numbered its generations `g1`, `g2`,
+kept the old names readable, and proposed several small records on the builder. The operator
+rejected each of those, and this version follows their direction: typed directories, versions
+instead of numbers, no old names anywhere, three generations kept, the toolkit installed into the
+machine, and no state on the builder beyond what the names already say.
+
+## The words
+
+- **Build.** One run of the image recipe. It produces an operating-system tree.
+- **Generation.** The read-only copy of a build as it left the builder. It is sent to machines and
+  is never written to.
+- **Slot.** A machine's writable copy of one generation. A slot is what boots as `/`.
+- **ESP.** The small FAT partition a UEFI firmware reads. It holds the boot loader, one boot entry
+  per slot, and each entry's kernel and initrds.
+- **Boot entry.** One small text file on the ESP that names a kernel and its initrds.
+- **Full receive** and **delta.** Two ways to move a generation to a machine. A full receive
+  copies everything. A delta copies only what differs from a generation the machine already has.
+- **Retire.** Deleting a generation together with its slot and its boot entry.
+- **Machine.** The parts of this computer that belong to it and outlive every slot: what it has
+  under `/opt`, `/srv`, `/var/local` and `/etc/opt`, its users' homes, and homed's records.
+- **Seed install.** Installing into the machine's `/opt` from a compfuzor checkout.
 
 ## The problem as the operator stated it
 
@@ -84,458 +108,496 @@ the migration below starts after it lands.
 > at some point we delete replication, we go from g1-ro and then have g2-ro as the new snapshot
 > to move forward then g3-ro so we can delete g1-ro too then. replication is too special a
 > concept that doesn't feel like it really actually exist. i think we need to provision onto
-> machine, as a seed, but then expect it to drift, but ideally we could also move those forward
-> independently too.
+> machine, as a seed, but then expect it to drift, but then ideally we could also move those
+> forward independently too.
 
-Three things are being said.
+`replication/` names a way of moving bytes. It is not a thing a disk holds. What a disk holds are
+generations and slots, and they should be named for what they are and listed together.
 
-1. `replication/` names a mechanism, not a thing. What a disk holds are images: read-only as
-   shipped, writable once instantiated. The directory should not exist as a separate concept.
-2. The read-only images are one forward-moving sequence. The newest is the base for the next
-   delta; an older one stops mattering once the machine has moved two steps past it and should go.
-3. The machine's own material is written once, as a seed, and then changes on its own. That change
-   is normal. Advancing that material separately from the operating system is the wish.
+## What is true today
 
-## The ground as verified
+### The replication directory
 
-### What `replication/` is today
+Both lanes that deliver an image receive it into `replication/`: the first install
+([provision.ts](/files/seedctl/provision.ts), lines 31, 35–46 and 85) and the update
+([update.ts](/files/seedctl/update.ts), lines 51–61). Three schemas insist on that path: the pair
+intent ([pair.ts](/files/seedctl/pair.ts), line 270), the saved install intent
+([install-plan.ts](/files/seedctl/install-plan.ts), line 38) and the v1 receipt
+([target-status.ts](/files/seedctl/target-status.ts), lines 68–70).
 
-It is the receive directory of both lanes that deliver an image, and nothing else.
+### Four things use a generation, and one decides how it may be deleted
 
-- First install: the full receive goes `into: 'replication'`
-  ([provision.ts](/files/seedctl/provision.ts), line 31); the blank-target rule tolerates that one
-  directory (lines 35–46); the retained path is `replication/<source name>` (line 85); the
-  deliberate stops expect the top level to list exactly `.seedctl` and `replication` (lines
-  153–155).
-- Update: `into: 'replication'` and `relative = 'replication/' + basename(received)`
-  ([update.ts](/files/seedctl/update.ts), lines 51–61).
-- Schemas: a provision-origin pair intent must have a parent path matching
-  `/^replication\/[^/]+$/` ([pair.ts](/files/seedctl/pair.ts), line 270); a saved install intent
-  must have `retained === replication/${source.name}`
-  ([install-plan.ts](/files/seedctl/install-plan.ts), line 38); a v1 receipt is read the same way
-  ([target-status.ts](/files/seedctl/target-status.ts), lines 68–70).
-- On the builder the same word appears for the run's own receiver image and in the golden image's
-  evidence ([seed-clean-install.sh](/files/mkosi/seed-clean-install.sh), lines 103 and 260–264).
-
-The stick holds `replication/g1-ro` as sub-volume 256 beside the slot
-`root/desktop/amd64/20261126` as 257 ([validation-log](/design/seedctl/validation-log.md), step 5).
-
-### What consumes a read-only generation on a target
-
-Four things, and a design that deletes one must satisfy all four.
-
-| Consumer | Where | What it needs |
+| Who | Where | What it needs from the generation |
 | --- | --- | --- |
-| The next delta | `update.ts` line 50: `parent = prior?.path ?? selected.parentPath` | The generation exists, is read-only, and is byte-identical to the sender's parent |
-| The slot's origin | [slots.ts](/files/seedctl/slots.ts) line 294: `child.parentUuid !== parent.uuid` | The slot is a snapshot *of that sub-volume* |
-| The boot closure's reference | [boot.ts](/files/seedctl/boot.ts) lines 169–174; `pair.ts` lines 161–172 | The slot's kernel, initrds and loader bytes equal the read-only parent's manifest |
-| A relay | [discover.ts](/files/seedctl/discover.ts) lines 52–84 | A running seed installs a blank disk from its own generation |
+| The next delta | `update.ts` line 50 | It is still there and unchanged |
+| The slot | [slots.ts](/files/seedctl/slots.ts) line 294 | The slot is a snapshot of it |
+| The boot check | [boot.ts](/files/seedctl/boot.ts) lines 169–174; `pair.ts` 161–172 | The slot's boot files still equal the generation's |
+| A running seed installing another disk | [discover.ts](/files/seedctl/discover.ts) lines 52–84 | It is on this disk |
 
-The third row decides the shape of deletion: **a journaled slot cannot outlive its read-only
-parent**, because every endpoint inspection opens both. A generation is therefore never removed
-alone; it goes with its slot and its boot entry, or not at all.
+The third row matters most. Every check of a slot opens its generation too. So **a slot cannot
+outlive its generation**: they are deleted together, with the slot's boot entry, or not at all.
 
-### What identifies an incremental parent
+### How btrfs knows which generation a delta is against
 
-A pair: the received UUID and the send transaction.
+By two things together: the generation's UUID and a transaction number.
 
-- The sender writes the stream's name from the root back-reference — the real directory entry —
-  and its UUID and transaction from the root item, and the parent's likewise
-  ([send.c](file:///home/rektide/archive/torvalds/linux/fs/btrfs/send.c), lines 2474–2508).
-- The receiver records the stream's UUID and transaction on the sub-volume it created, and finds an
-  incremental parent by received UUID and transaction
-  ([receive.c](file:///home/rektide/archive/kdave/btrfs-progs/cmds/receive.c), lines 92–121,
-  228–241 and 305–315).
-- seedctl checks the same two coordinates itself
+- The sender writes both into the stream, for the generation and for the generation it is compared
+  with ([send.c](file:///home/rektide/archive/torvalds/linux/fs/btrfs/send.c), lines 2474–2508).
+- The receiver records them on what it created, and will only accept a delta whose parent matches
+  both ([receive.c](file:///home/rektide/archive/kdave/btrfs-progs/cmds/receive.c), lines 92–121,
+  228–241 and 305–315). seedctl checks the same two itself
   ([replicate.ts](/files/seedctl/replicate.ts), lines 83–101 and 116–125).
 
-So the transaction a receiver holds for a generation is the one *its own sender* held. That is the
-2026-11-22 guidance, observed: the builder's G1 carried transaction `1312960`; B's copy, relayed
-through A, carried A's `15`; the builder's direct G1→G2 delta was refused before a byte moved
-([the qualification](/tests/integration/seedctl-clean-qualification.gpt62sol.md), lines 78–97;
-[the guide](/doc/mkosi/seedctl-clean-build.md), line 502).
-
-### What exists on the builder
-
-- Each run is one immutable directory. Its `senders` step snapshots the built tree twice:
-  `g1-ro` read-only from the tree, `g2-ro` writable, one kernel installed, then made read-only
-  (lines 188–207). Both have the same parent UUID (lines 217–218): **siblings of one tree**, not a
-  parent and a child.
-- The full G1 stream was 7,172,950,374 bytes and the sibling delta 120,208,346
-  ([validation-log](/design/seedctl/validation-log.md), 2026-11-26 step 4). On the stick the full
-  receive took 1 minute 43 seconds, about 70 MB per second (step 5).
-- Two runs of one day exist, `run.kGy7hk` and `run.McTV6g`, and the recipe gives every run the
-  same two snapshot names (lines 161–162).
-- One directory per flavor holds the floating names as relative symlinks
-  ([findings0](/design/seedctl/findings0.glm54.md), lines 92–100).
-- A read-only sub-volume cannot be renamed — `mv` returned `Read-only file system` — but its
-  parent directory and anything pointing at it can move
-  ([validation-log](/design/seedctl/validation-log.md), 2026-11-26 step 4 and 2026-11-27).
-
-### What nothing does today
-
-No command deletes a sub-volume. The only removals in the tool are of its own pending and
-temporary records. The keep set is "non-destructive; unlisted objects are never classified as
-deletable" (`update.ts`, line 175); fallbacks accumulate to six and the seventh update is refused
-(line 81). Earlier work already put the boundary in the right place: "All historical ancestors are
-not technically required for the next `-p` receive. Current tooling deliberately retains the whole
-chain as a stronger operational policy"
-([the incremental draft](/design/mkosi-incremental/draft0.gpt61sol.md), lines 484–491).
-
-## The sequence
-
-### Naming
-
-**Recommendation: the generations take the `image:` type, with the `-ro` marker.**
-
-| Object | Name | State |
-| --- | --- | --- |
-| A generation, as the builder shipped it | `image:<flavor>:<arch>:<generation>-ro` — `image:desktop:amd64:g2-ro` | read-only, received |
-| A slot, the machine's instance of one | `image:<flavor>:<arch>:<YYYYMMDD>[-<tag>]` — `image:desktop:amd64:20261126` | writable |
-
-Why this and not the others:
-
-- Against `parent:`. It names a relation that is true of one neighbour and from one point of view.
-  The same sub-volume is parent to the next delta and origin to its own slot. It is "replication"
-  again — a mechanism in the name.
-- Against plain `g<N>-ro`. In a typed top level it would be the only object without a type.
-- For one type in two states. The settled decision makes `image:` the slot
-  ([findings0](/design/seedctl/findings0.glm54.md), line 102). The 0pointer scheme types the
-  vendor tree and the instance apart because its instance has no `/usr` of its own; our slot is a
-  whole copy of the generation, bound to it as a snapshot. One type, marked by state, says that.
-- For `-ro`. It is already the builder's convention, and it is checked against the sub-volume's
-  real property, never trusted.
-
-The stream carries the real name, so the type travels with the image: a received generation is
-typed wherever it lands. That is the legible state the 0pointer post wanted —
-`btrfs subvolume list` becomes the machine's inventory.
-
-Two costs. `btrfsSegment` admits no colon today
-([btrfs.ts](/files/seedctl/btrfs.ts), line 11), and every recorded name is built from it
-([plan-schema.ts](/files/seedctl/plan-schema.ts), lines 20–27). And a real name is fixed when the
-snapshot is taken, so only new runs can produce typed names; the retained runs and the stick keep
-theirs. The alternative spelling, typed directories — `image/desktop/amd64/g2-ro` — changes no
-character and no builder name, at the price of putting the type in the path instead of in the
-sub-volume. That choice is the operator's (question 3); the rest of this document is written in
-the colon form and reads the same in either.
-
-### How many, and when deletion happens
-
-**At rest a target holds two generations: the one selected and the one selected before it. While
-an update is in flight it holds three. Deletion is an explicit, journaled `retire`; the receive
-never deletes, and neither does the select.**
-
-The life of one generation, from first install:
-
-| Stage | Generations | Slots | What references the oldest |
-| --- | --- | --- | --- |
-| Installed | g1 | g1 | slot's origin, send base, boot reference |
-| g2 received | g1, g2 | g1 | slot's origin, boot reference |
-| g2 selected | g1, g2 | g1, g2 | the rollback slot's origin |
-| g3 selected | g1, g2, g3 | g1, g2, g3 | nothing that is still needed |
-| retired | g2, g3 | g2, g3 | — |
-
-- **Not at receive.** A receive is transport. Between its completion and the select, g1 is still
-  the only proven rollback; deleting it there would spend the fallback to save space before the
-  new image has been rehearsed.
-- **Not at select either.** The selector writer is the one part of the tool whose refusal rules are
-  backed by SIGKILL and OVMF evidence
-  ([shape0](/design/seedctl/shape0.glm54.md), lines 153–159), and select's present guarantee is
-  that it never removes a boot path. Deletion is irreversible and spans three kinds of object. A
-  generation that has just been selected has been rehearsed on a cold copy, not booted on the
-  machine.
-- **`retire`, once the new generation has booted.** Depth is a declared number, default two, in
-  the order of selection: selected, previous, then fallbacks. `--keep 3` keeps one more, for a
-  generation that was rolled back from and is still wanted for looking at.
-- **Quota is never a trigger.** Space is reported and does not decide. Nor is it much of a reward:
-  a slot shares its extents with its generation, and two sibling generations share most of theirs,
-  so retiring g1 frees little while g2 lives. The reasons to rotate are a bounded fallback set and
-  a list a person can read.
-
-What `retire` would do. It takes the same handles as the update lane and refuses while a switch
-is pending, while another retire is open, while a ready candidate names the endpoint, or for the
-tip. It removes two classes: an endpoint beyond the depth, and a generation that is neither the
-tip nor any endpoint's parent — a receive that was never selected.
-
-The order matters, because no order is clean. `inventory` refuses any entry the journal does not
-name (`pair.ts`, lines 185–189), and `inspectEndpoint` refuses a journaled endpoint whose entry is
-gone. So the retire is journaled, like a switch:
-
-1. write a retiring intent under `.seedctl/pair/`, naming the endpoints and the position;
-2. remove the ESP entry and every boot file no other endpoint's closure needs;
-3. rewrite `current.json` without the endpoint;
-4. delete the slot;
-5. delete the generation;
-6. clear the intent.
-
-While the intent is open, a listed endpoint may be present or absent on either side, is not a
-permitted fallback, and only `status` and a continued `retire` may run. The selected pair, its
-selectors and its pin are never touched, so the disk boots throughout. A re-run continues from the
-position; nothing else is retried.
-
-One benefit worth stating: the ESP then holds at most three closures — selected, previous and the
-candidate — where today it may hold eight endpoints besides the candidate (`pair.ts`, line 94).
-
-### The first install, with exactly one generation
-
-One generation is at once the slot's origin and the send base. There is no tip record; the first
-`update receive` falls back to the selected endpoint's parent (`update.ts`, line 50), and the keep
-set names it "the initial transport parent before first independent tip" (line 190). Nothing is
-retire-able. Under the new names the top level after `--until received` lists `.seedctl`, the one
-generation and the persistent sub-volumes, not `.seedctl` and `replication`.
+The transaction number a machine holds for a generation is the one *its own sender* held. This is
+the 2026-11-22 guidance, observed: the builder's generation carried transaction `1312960`; a copy
+of it relayed through a running seed carried that seed's `15`; the builder's own delta was refused
+([the qualification](/tests/integration/seedctl-clean-qualification.gpt62sol.md), lines 78–97).
 
 ### The builder
 
-The builder keeps every run whole, and the flavor directory holds only names.
+- Each run is one directory that is never changed afterwards. Its `senders` step takes two
+  snapshots of the tree it built: `g1-ro`, read-only, and a writable one that gets a second kernel
+  installed and is then made read-only as `g2-ro`
+  ([seed-clean-install.sh](/files/mkosi/seed-clean-install.sh), lines 188–207). Both are snapshots
+  of the same tree.
+- The full send of the first was 7,172,950,374 bytes. The delta from it to the second was
+  120,208,346 ([validation-log](/design/seedctl/validation-log.md), 2026-11-26, step 4). On the
+  USB stick the full receive took 1 minute 43 seconds (step 5).
+- Two runs were made on 2026-11-26, and the recipe gives every run the same two snapshot names
+  (lines 161–162).
+- A read-only sub-volume cannot be renamed: `mv` answered `Read-only file system`
+  ([validation-log](/design/seedctl/validation-log.md), 2026-11-26, step 4). A writable one can.
+- One directory per flavor holds relative symlinks to the current run
+  ([findings0](/design/seedctl/findings0.glm54.md), lines 92–100).
+
+### Nothing deletes
+
+No command deletes a sub-volume. Slots pile up as "fallbacks" to six, and the seventh update is
+refused (`update.ts`, lines 81 and 175).
+
+### The toolkit
+
+- A compfuzor render writes the toolkit into the build's extra tree
+  ([mkosi.src.pb](/mkosi.src.pb), lines 132–141 and 242–308): `/opt/compfuzor-toolkit` (the
+  `seedctl/` sources), `/opt/repart-main` (`repart.ts`, its copies of five seedctl modules and its
+  partition definitions), `/opt/compress-tools/bin` (the fstab-option tools), and thin wrappers in
+  `/usr/local/bin` that call them. The `seedctl` wrapper is one line: run
+  `/opt/compfuzor-toolkit/bin/node` on `/opt/compfuzor-toolkit/seedctl/cli.ts` (line 250).
+- A postinst then installs mise and a verified Node into `/opt/compfuzor-toolkit/` *inside the
+  build* ([toolkit.postinst.sh](/files/mkosi/toolkit.postinst.sh), lines 12–28).
+- The toolkit has no version. Qualification reports name it by commit
+  ([shape0](/design/seedctl/shape0.glm54.md), lines 243–246).
+
+### The boot payload
+
+Beside each snapshot the run makes a directory, the bundle, holding what the ESP needs: the boot
+entry, the kernel, and the initrds in order
+([seed-clean-install.sh](/files/mkosi/seed-clean-install.sh), lines 160–206). seedctl takes the
+kernel and the loader from the generation, not from the bundle, and checks that the bundle's kernel
+equals the generation's. It takes the initrds from the bundle and checks them against nothing
+([boot.ts](/files/seedctl/boot.ts), lines 118–168).
+
+For a build that mkosi made, those initrds are copies of files already in the generation's own
+`/boot`. For the second-kernel snapshot they are not: one of them, the kernel's module overlay, is
+built by the recipe after the kernel is installed, because the kernel was installed with initrd
+generation switched off (lines 190–206).
+
+## The design
+
+### Names
+
+Everything a disk holds sits at the top of its Btrfs filesystem, in a directory named by its type.
+
+| Path | What it is | Writable | Mounted at |
+| --- | --- | --- | --- |
+| `image/<flavor>/<arch>/<version>-ro` | a generation | no | nowhere |
+| `image/<flavor>/<arch>/<version>` | the slot for that generation | yes | `/` |
+| `machine` | this computer's own additions | yes | `/opt`, `/srv`, `/var/local`, `/etc/opt` |
+| `home` | the volume that holds the users' homes | yes | `/home` |
+| `homed` | homed's records | yes | `/var/lib/systemd/home` |
+| `home/<login>.homedir` | one user's home, made by homed | yes | `/home/<login>` while logged in |
+| `.seedctl/` | the journal: an ordinary directory, not a sub-volume | — | nowhere |
+
+This is the 0pointer scheme's shape, `usr:<vendor>:<arch>:<version>`, with `/` where it writes
+`:`, and with two types of our own, as the operator settled
+([findings0](/design/seedctl/findings0.glm54.md), line 102): `image` and `machine`.
+
+**A generation is named by its version.** A version is a short name made of letters, digits, dots,
+dashes and underscores. By default it is the build date, because the recipe already resolves one
+for every run: `date=20261127` in the run's `inputs/resolved.txt`
+([the guide](/doc/mkosi/seedctl-clean-build.md), lines 76–80). A flavor with real releases can use
+a release number instead. There are no `g1`, `g2`: a number that only counts would say nothing,
+and something would have to keep count.
+
+**A generation and its slot sit side by side.** `image/desktop/amd64/20261126-ro` is the
+generation; `image/desktop/amd64/20261126` is this machine's writable copy of it. Listing that one
+directory shows the whole sequence in order:
 
 ```text
-var/builds/desktop/                 floating names and one record; no sub-volume lives here
-  lineage.json                      the sequence, oldest first
-  tip             -> g2-ro
-  g1-ro           -> ../run.McTV6g/sender/g1-ro
-  g2-ro           -> ../run.McTV6g/sender/g2-ro
-  bundle-g1       -> ../run.McTV6g/bundle-g1
-  bundle-g2       -> ../run.McTV6g/bundle-g2
-  golden.raw      -> ../run.McTV6g/A.raw          optional
-  handoff.json    -> ../run.McTV6g/handoff.json
-var/builds/run.McTV6g/              immutable
-  sender/g1-ro, sender/g2-ro        the generations themselves, today's real names
-  bundle-g1/, bundle-g2/
-  A.raw, handoff.json, evidence/
-  receive.raw                       the run's own receiver image
+image/desktop/amd64/
+  20261124        20261124-ro
+  20261125        20261125-ro
+  20261126        20261126-ro
 ```
 
-- **How the names track the sequence.** `g<K>-ro` is one generation each; ordinals only grow and
-  are never reused; `tip` points at the highest and is the send base; `handoff.json` and
-  `golden.raw` follow the tip's run. Today's two fixed names are the first two entries of the
-  general rule.
-- **The record.** `lineage.json` lists, per ordinal, the run, the snapshot path, the stream UUID,
-  the send transaction, and the parent ordinal or null.
-- **Ordinals must be unique across runs.** Two runs already share the names `g1-ro` and `g2-ro`,
-  and a target that starts a new chain while it still holds an older `g1-ro` would collide. A run
-  claims its ordinals at `senders` time from the record, records them in its evidence, and uses
-  them as the real snapshot names. A run that is never published leaves a gap; gaps are harmless.
-- **A lineage is made of segments.** Two generations of one run share a tree and delta in 120 MB.
-  Two runs build unrelated trees; send compares by inode and extent, so a delta between them has
-  nothing to reuse and is close to a full stream — unmeasured here, but it follows from
-  construction. A lineage entry that begins a run has `parent: null`: a **chain start**. A target
-  crosses it with a full receive, never a delta.
-- **Retention is the builder's to declare.** Nothing prunes a run automatically. A run is
-  removable when none of its generations is the tip, a rollback's parent, or the base a
-  downstream still needs.
+**Two builds on one date.** The date is a name, not a counter. Two builds on one date therefore
+have the same version, and nothing pretends otherwise. A disk can hold only one of them: a second
+receive of `20261126-ro` is refused because the name is taken
+([replicate.ts](/files/seedctl/replicate.ts), line 110). If two images from one day must be
+different images, they need different versions, and that is chosen when they are built.
 
-### What breaks when the sequence is pruned under a downstream
+### Deltas and full receives, in plain words
 
-Nothing is damaged; what breaks is the next delta.
+A generation moves to a machine as a stream of files. The stream can carry the whole generation, or
+only what is different from a generation the machine already has.
 
-1. **A downstream still at the pruned generation.** It holds g_k as its tip; the sender no longer
-   has g_k and can only compute against a later one. The stream names a parent the receiver does
-   not have, and seedctl refuses before sending. The downstream needs a full receive of a
-   generation the sender still holds. The update lane cannot do that today: `receive` is
-   incremental-only (`update.ts`, line 51, and `stream.parent!` at line 65), although the tip
-   record can already express a receive with no parent (`used: null`, line 26). Until it can, such
-   a machine is stuck on its generation.
-2. **A relayed downstream.** Its g_k carries the relay's transaction, so only the relay, or a byte
-   copy of it, can serve it g_k+1. The builder cannot stand in. If the relay rotates past g_k while
-   the downstream is still there, the downstream is stranded as in the first case *and* the
-   builder's copy is useless to it. A relay therefore keeps one generation beyond its own depth
-   for each downstream it serves. The tool cannot see downstream machines; the operating rule is
-   **update the downstream before the relay rotates**.
-3. **The tip.** Prune it on a target and the next receive can only be full. `retire` never takes
-   the tip.
-4. **A generation alone.** Prune it while its slot is journaled and every endpoint inspection
-   fails, so every update command refuses. This is why the unit of retirement is the endpoint.
+Whether "only what is different" is small depends on one thing: whether the two generations share
+their files on the builder's disk.
+
+- **Two snapshots of one build share their files.** Both were made from the same tree. Every file
+  the second did not touch is the very same bytes on disk for both. `btrfs send` can see that and
+  leaves those files out. That is why the recipe's two snapshots are 120 MB apart when the whole
+  generation is 7.17 GB.
+- **Two builds do not share files, however alike they are.** Each build wrote its own copy of
+  everything. To `btrfs send`, a file in one build and an identical file in the other are two
+  files. There is nothing to leave out, so the "delta" is nearly a full copy. This follows from how
+  send matches files, by their inode numbers and disk extents; nobody has measured a delta between
+  two builds here, and the first-party reading agrees
+  ([the incremental draft](/design/mkosi-incremental/draft0.gpt61sol.md), lines 484–487).
+
+A machine can take a delta only from the sender that gave it the generation the delta is against
+(see the transaction number above). And a delta names one parent. Nothing older is needed: the
+generation before is enough.
+
+### A week on one machine
+
+- **Monday.** The machine is laid out and installed from Monday's build. It holds one generation
+  and one slot.
+- **Tuesday.** A new build. Today's recipe builds each day's tree from nothing, so Tuesday's
+  generation arrives as a full receive: about 7 GB, 1 minute 43 seconds on the USB stick, less on
+  an internal disk. A new slot is made from it and configured. The machine is rebooted once under
+  a simulator with the old kernel and the new slot, to prove the new slot boots. Then it is
+  selected. Two generations, two slots.
+- **Wednesday.** The same again. Three of each. This is the resting depth; nothing is deleted.
+- **Thursday.** A fourth generation arrives. Until the operator retires Monday's, the machine holds
+  four of each.
+- **Friday.** After Thursday's slot has booted on the real machine, the operator retires. Monday's
+  slot, Monday's generation and Monday's boot entry are deleted. Three of each again.
+
+Two facts about that week:
+
+- The full receive every day is the recipe's choice, not btrfs'. If a day's tree were built by
+  copying the day before's generation and changing it, each day's update would be a delta. That is
+  a builder change and is not designed here (question 6).
+- An update is refused unless the new generation still carries the previous kernel's image and
+  modules, because the new slot must boot once on the old kernel (`update.ts`, line 88). If Debian
+  ships a new kernel mid-week, Thursday's build must include Wednesday's kernel too.
+
+### How many are kept, and retire
+
+**Three generations at rest; four while an update is on its way.**
+
+Retirement is an explicit command. Nothing is deleted when a generation is received, and nothing
+when it is selected. The operator runs `retire` after the new slot has booted on the real machine:
+the rehearsal is done on a copy, and a rollback that was deleted to save space is not a rollback.
+
+`retire` takes the same handles as the update commands. It refuses while a switch is pending,
+while another retire is open, while a prepared candidate still names the slot, and for the newest
+generation. It removes two kinds of thing: a slot that is fourth or older in order of selection,
+and a generation that was received but never selected. It keeps the newest three in order of
+selection: the one selected, the one before it, and the one before that. `rollback` moves back one
+step; the third keeps its boot entry on the ESP.
+
+Because a slot and its generation must go together, retire deletes three things for a slot, in an
+order it journals first:
+
+1. it writes down what it is about to remove, under `.seedctl/pair/`;
+2. it removes the slot's boot entry from the ESP, and any boot file no other slot needs;
+3. it rewrites the pair record without the slot;
+4. it deletes the slot;
+5. it deletes the generation;
+6. it removes what it wrote in step 1.
+
+The journal is needed because the ESP and the Btrfs volume cannot be changed together. While a
+retire is open, a slot being removed may be present or absent on either side and is not a fallback.
+The selected slot, its entry and its pin are never touched, so the machine boots throughout. A
+`retire` that is interrupted is continued by running it again.
+
+Space is reported and never decides. Retiring an old generation frees little: its slot shares the
+generation's files, and a delta generation shares most of its parent's.
+
+The operator has mentioned a "seedctl toolkit" as a someday, very low priority idea. It is not
+designed here.
+
+### The first install
+
+One generation is at once the slot's origin and the base for the next delta. There is no tip
+record yet; the first `update receive` uses the selected slot's generation as the base
+(`update.ts`, line 50). Nothing can be retired.
+
+### The builder
+
+Nothing is tracked. The names are the state.
+
+```text
+var/builds/desktop/
+  20261126-ro     -> ../run.McTV6g/sender/20261126-ro
+  handoff.json    -> ../run.McTV6g/handoff.json
+var/builds/run.McTV6g/            never changed after the run
+  sender/20261126-ro              the generation itself
+  handoff.json, evidence/, logs/
+  A.raw                           the golden image, when that step ran
+```
+
+- A run still writes its snapshots where they are made, because a read-only sub-volume cannot be
+  moved. Their real names are now `<version>-ro`.
+- The flavor directory holds two names for the current run: its generation and its handoff. The
+  newest generation is the highest version in the listing. There is no `tip` and no record of the
+  sequence: `ls` is the record.
+- The golden image stays inside its run. The handoff says where it is.
+
+### The boot payload: derive it, and cut the bundle
+
+**The bundle can be derived from the generation when a machine is provisioned, so it is cut.**
+
+Reasoning:
+
+- The kernel is already taken from the generation and checked against it.
+- The boot loader is already taken from the generation.
+- The boot entry is a few lines that seedctl can write itself: a title, the version, the
+  architecture, and the paths of the kernel and initrds.
+- The initrds are the only files taken from the bundle alone. For a build that mkosi made, they are
+  copies of files in the generation's own `/boot`. For the recipe's second-kernel snapshot, one of
+  them does not exist in the generation, because the recipe builds it after taking the snapshot.
+
+So the one thing the design asks of a build is: **a generation is complete before it is made
+read-only.** Its own `/boot` holds the kernel, the initrds in order, and an entry that lists them,
+for the kernel it boots. mkosi's builds already do. The recipe's second-kernel step must write its
+module overlay into the snapshot and add the entry before it sets the snapshot read-only.
+
+Then provisioning needs no bundle. seedctl reads the generation's entry, copies the files it names
+from the generation onto the ESP, and writes its own entry without a kernel command line. The
+floating names on the builder shrink to the generation and the handoff.
+
+Two things follow that have to be built:
+
+- **Boot entries are named by version, not by kernel.** Today an entry is `debian-<kernel>.conf`.
+  Two day-to-day builds usually carry the same kernel, and two slots may not have the same entry
+  name (`pair.ts`, line 422). So an entry becomes `debian-<version>.conf`.
+- **The entry's files are staged straight from the generation.** `inspectBundle` reads them from a
+  staging directory today; it would read them from the generation's `/boot`.
+
+### What breaks when a generation is pruned under a downstream
+
+Nothing is damaged. What breaks is the next update.
+
+1. **A machine still on the deleted generation.** It holds that generation as its base. The sender
+   no longer has it and can only make a delta against a later one. seedctl refuses before sending
+   a byte. The machine needs a full receive of a generation the sender still holds. The update
+   lane cannot do that today: `receive` is delta-only (`update.ts`, lines 51 and 65), although its
+   record can already describe a receive with no parent (line 26). A full receive onto a laid
+   machine is one of the things to build.
+2. **A machine that was installed or updated by another machine.** Its base carries that
+   machine's transaction number, so only that machine can send it a delta; the builder cannot
+   stand in. If the relaying machine retires the base while the other still needs it, the other is
+   stuck as in the first case. So: **update the downstream machine before the machine that feeds
+   it retires.**
+3. **The newest generation.** Delete it and the next receive can only be full. `retire` never
+   takes it.
+4. **A generation on its own.** Delete it while its slot is still recorded and every check of that
+   slot fails. This is why retire deletes the slot too.
 
 ## The machine's own seed
 
-### What the seed is
+### What `machine` is
 
-`machine` is one writable sub-volume at the top level, named by its type alone, holding four
-directories named as they are mounted: `opt/`, `srv/`, `var/local/`, `etc/opt/`. It belongs to no
-image generation and survives every update, rollback and retire.
+One writable sub-volume holding four directories, named as they are mounted: `opt/`, `srv/`,
+`var/local/` and `etc/opt/`. It is mounted into every slot. It belongs to no generation and outlives
+every update, rollback and retire.
 
-It is seeded **from the image generation being installed**: its own four directories, reflink-copied
-out of the received read-only generation at install.
+`machine` cannot be mounted with `subvol=` at four places at once: Btrfs only accepts a
+sub-volume's own root for that ([super.c](file:///home/rektide/archive/torvalds/linux/fs/btrfs/super.c),
+`mount_subvol`). It is mounted once, and its four directories are bound into place. `home` and
+`homed` are each mounted whole, as [skel1](/design/seedctl/skel1.gpt62ast.md) describes. The mount
+units belong to the work in flight.
 
-- Not an empty sub-volume. The approved seam runs the provisioning chain on the writable tree
-  before the snapshot ([findings0](/design/seedctl/findings0.glm54.md), line 112), so the
-  additions are in the image at `/opt`; an empty `machine` mounted over `/opt` would hide them.
-- Not a seed generation of its own. The bytes are already on the target, inside the generation; a
-  second lineage would be a second stream for content the first one carries. The image generation
-  *is* the machine's seed generation.
-- The journal records where the seed came from — the generation's path and stream UUID — as
-  provenance only. Nothing compares `machine` to it afterwards.
+### Seeding is an install
 
-### Drift is expected
+The image stops putting the toolkit under `/opt`. Nothing is copied from the generation into
+`machine`. Instead, the toolkit is **installed** into `machine/opt` when the machine is laid out,
+from a compfuzor checkout, and the same install can be run again later.
 
-After install `machine` changes: tools are added under `/opt`, `/srv` fills, `/etc/opt` gains
-configuration. That is the machine's own state, and the tool leaves it alone.
+What the install does, for each package — `compfuzor-toolkit`, `repart-main`, and the fstab-option
+tools:
 
-- No stamping. No record of "what the seed should be" is kept beyond provenance.
-- No re-sync. `update`, `rollback` and `retire` never write to `machine`. It is outside the
-  same-machine allowlist, which carries a short list of files from the old slot into the new one
-  ([same-machine.ts](/files/seedctl/same-machine.ts), line 13) and nothing else.
-- A rehearsal copies the whole disk, so a candidate is rehearsed against the machine's real,
-  drifted `/opt`. That is the right test, and the rehearsal's cold comparison should say so.
+1. makes a new, empty sub-volume under `machine/opt/`;
+2. renders the package into it with its compfuzor playbook;
+3. gives the sub-volume the package's name. The one that had the name is deleted.
 
-An honest limit: **the clean image has almost nothing to seed `machine` with today.** `/opt` holds
-only the toolkit, and `/etc/opt` is empty ([findings0](/design/seedctl/findings0.glm54.md), lines
-83–85). The seed becomes real when the provisioning chain is wired in, and only for what lies under
-the four trees.
+Renaming works because these sub-volumes are writable. A fresh sub-volume each time means no file
+from an older render is left behind, and a failed render leaves the working package untouched.
 
-### The toolkit, under a mounted `/opt`
+For `compfuzor-toolkit`, rendering includes Node: the playbook downloads the release, checks it
+against the signed checksum list, and unpacks it into the package, as the postinst does inside a
+build today. The machine's toolkit therefore has no parent among the generations and needs none.
 
-This follows from the settled shape and nobody has named it. `/usr/local/bin/seedctl` runs
-`/opt/compfuzor-toolkit/seedctl/cli.ts` on a private Node
-([shape0](/design/seedctl/shape0.glm54.md), line 233). If `/opt` is mounted from `machine`, the
-slot's own copy is hidden at boot and the machine's copy runs — a copy that no image update ever
-refreshes. The rule that the *candidate's own* toolkit runs the bridge probe
-([the update guide](/doc/mkosi/seedctl-update.md), lines 155–161) could not hold.
+What exists, and what does not:
 
-The toolkit is operating-system software: the disk's own maintenance depends on it. It should be
-image-owned and never shadowed. The clean way is to move its payload under `/usr` in the image,
-with the `/usr/local/bin` wrappers pointing there, and leave `/opt` entirely to `machine`. The
-other ways — a second bind stacked over the machine's mount, or one mount per entry under `/opt` —
-depend on mount order or on a generated list of mounts. This is the operator's call (question 4).
+| Piece | Today |
+| --- | --- |
+| The playbook content: `seedctl/`, `repart.ts` and its module copies and definitions, the fstab-option tools, the wrappers | Exists, inside `mkosi.src.pb`, where it renders into the build's extra tree |
+| Choosing where a playbook renders | Exists: a playbook writes under a base directory set by the profile ([AGENTS.md](/AGENTS.md)) |
+| The mise and Node install | Exists as a script that runs inside a build |
+| Playbooks that render these packages straight into an `/opt` | Would be built: the toolkit's part of `mkosi.src.pb`, split out |
+| The Node install run against a directory, not inside a build | Would be built |
+| The seed install itself: make the sub-volumes, run the playbooks, swap the names | Would be built, as a step of `provision` and as a command to run again |
+| A way to tell which compfuzor revision a package came from | Would be built: one line in the README a playbook already writes |
 
-### Moving the machine forward independently
+At first install the order is: receive the generation, create `machine`, `home` and `homed`, run
+the seed install, make the slot, stage the ESP, rehearse, select. The seed install comes before the
+rehearsal because the rehearsal boots a copy of the disk and that copy runs the toolkit it finds.
 
-| Move | Standing | Mechanism, or the missing piece |
-| --- | --- | --- |
-| Add-only bring-forward | Real; a small new step | The seed is already on the disk. For each entry under the four trees of a read-only generation — `opt/<name>`, `srv/<name>`, … — copy it in by reflink if `machine` lacks it; if `machine` has it, leave it and report it. No selector, slot, ESP or pair record changes. Missing: the `machine` record in the journal, the operation, and a receipt listing what was added and skipped |
-| A machine revision without touching the slot | Partly real | As the bring-forward, from any generation on the disk, including a tip that was received but not selected. It cannot deliver anything outside the four trees: units, users, `/usr/local` and the rest of `/etc` are image-only and arrive with a slot change |
-| A machine delta sent like an image delta | Transport real, apply aspirational | `seedctl replicate` already delivers any read-only snapshot into any safe directory, so a machine-seed lineage could be received. `btrfs receive` only ever builds a new read-only sub-volume; nothing applies a stream onto a sub-volume that has diverged. Applying to a drifted `machine` would mean replacing it, losing the drift, or a merge tool that does not exist |
-| The additions advancing on their own, apart from the image | Aspiration | Needs the additions buildable and shippable apart from the image and relocatable into a live machine — the hard part [skel1](/design/seedctl/skel1.gpt62ast.md) names at lines 145–149 |
+**The record.** None outside the packages. Each package directory holds what a compfuzor playbook
+already writes there, plus the revision it was rendered from. `machine/opt/compfuzor-toolkit/README.md`
+says which compfuzor made it. That is the whole record.
+
+### Fall behind, then bring forward
+
+The machine's toolkit is whatever the last seed install rendered. The image moves on; the toolkit
+does not. That is allowed, because the toolkit can be regenerated from compfuzor at any time.
+
+In practice:
+
+- **To bring it forward,** run the seed install again from a current compfuzor checkout, with the
+  machine's disk mounted on the maintenance host. Each package becomes a new sub-volume from
+  today's checkout.
+- **Before an update is prepared,** the toolkit should be at least as new as the one the incoming
+  generation was tested with. The rehearsal runs *the machine's* toolkit, through the image's
+  wrapper, so that is the toolkit being trusted with the update.
+
+That last point changes a rule. Today the *candidate's own* toolkit runs the bridge probe, and a
+host-only upgrade is not enough ([the update guide](/doc/mkosi/seedctl-update.md), lines 155–161).
+With the toolkit in `machine`, it is the machine's toolkit in every slot. seedctl has no version
+today, so the check cannot be written until it has one.
+
+### The wrappers
+
+The image keeps one thing: the thin wrappers in `/usr/local/bin`. `/usr/local` is the image's, and
+`/opt` is the machine's. A wrapper is one line that calls a fixed path, such as
+`/opt/compfuzor-toolkit/bin/node`, so the image and the machine agree on paths and nothing else. If
+`machine` is not mounted, a wrapper fails plainly.
+
+### Drift
+
+After the seed install, `machine` changes on its own: tools are added under `/opt`, `/srv` fills,
+`/etc/opt` gains configuration. The tool leaves it alone. No record says what `machine` should
+contain. `update`, `rollback` and `retire` never write to it. It is outside the short list of files
+carried from an old slot into a new one ([same-machine.ts](/files/seedctl/same-machine.ts), line 13).
+
+The toolkit is the exception: it is not drifted content but a rendered package, and bringing it
+forward replaces it.
+
+### Everything else under /opt
+
+The in-machine additions — the mise toolchains, zim, atuin and the rest — are baked into the image
+under `/opt` today, where the `machine` mount hides them. The seed install is the same mechanism
+that would install them into `machine/opt` instead. Whether they move is the operator's decision
+(question 3).
+
+### The source directory `files/compress`
+
+It holds the fstab-option tools, shipped as `opt/compress-tools`. `compress` names one of the
+mount options those tools manage. Proposed: `files/fstab-options`, named for the two commands it
+ships, `fstab-options` and `status-fstab-options`, as `files/seedctl` and `files/repart` are named
+for theirs; and the package becomes `machine/opt/fstab-options`.
 
 ## The complete maps
 
 ### A single-user machine
 
-One user, `ada`. Flavor `desktop`, architecture `amd64`. Paths are from the Btrfs top level.
+One user, `ada`. Flavor `desktop`, architecture `amd64`. Paths are from the top of the Btrfs
+filesystem.
 
-| Name | What it is | Read-only | Mounted at | Lives |
-| --- | --- | --- | --- | --- |
-| `image:desktop:amd64:g<N>-ro` | a generation as the builder shipped it | yes | nowhere | until retired |
-| `image:desktop:amd64:<date>[-<tag>]` | a slot, the machine's instance of one | no | `/`, as the Btrfs default sub-volume | until retired |
-| `machine` | `opt/`, `srv/`, `var/local/`, `etc/opt/` | no | `/opt`, `/srv`, `/var/local`, `/etc/opt` | always |
-| `home` | the backing volume for homes | no | `/home` | always |
-| `homed` | homed's record store | no | `/var/lib/systemd/home` | always |
-| `home/ada.homedir` | one user's home, made and activated by homed | no | `/home/ada`, while logged in | always |
-| `.seedctl/` | the journal — an ordinary directory, not a sub-volume | — | nowhere | always |
+| Stage | `image/desktop/amd64/` holds | Boots | `machine/`, `home/`, `homed/` |
+| --- | --- | --- | --- |
+| **After install** | `20261124`, `20261124-ro` | that slot | `machine` seeded with the toolkit; `home` and `homed` empty |
+| **After first boot** | the same; the slot has changed (machine ID, host keys) | the same | `homed` has its signing keys and, if the installer enrolled the user, her record; `home/ada.homedir` exists |
+| **After one update** | `20261124`, `20261124-ro`, `20261125`, `20261125-ro` | `20261125` | untouched |
+| **After one rollback** | the same | `20261124` | untouched |
+| **Two more days on** | three generations and three slots at rest; four while the next one arrives | the newest | untouched |
 
-How the persistent ones are mounted. `home` and `homed` are each mounted whole, as
-[skel1](/design/seedctl/skel1.gpt62ast.md) sketches at lines 88–91. `machine` cannot be: its four
-directories are not sub-volume roots, and Btrfs refuses `subvol=` for anything else
-([super.c](file:///home/rektide/archive/torvalds/linux/fs/btrfs/super.c), `mount_subvol`). It is
-mounted once where the mount profile stages it, and its four directories are bound into place. The
-mount units themselves belong to the work in flight.
+`home/ada.homedir` appears when the account is created: at install, if the installer enrolls it,
+otherwise at `homectl create`.
 
-| Stage | Generations | Slots | Selected | ESP | Journal |
-| --- | --- | --- | --- | --- | --- |
-| **After install** | `g1-ro` | `20261126` | it | one entry, pinned | first pair; no tip |
-| **After first boot** | `g1-ro` | `20261126`, now drifted | it | unchanged | unchanged |
-| **After one update** | `g1-ro`, `g2-ro` | `20261126`, `20261128-update` | the new slot | two entries, both published, pinned to the new | selected and previous; tip at `g2-ro` |
-| **After one rollback** | unchanged | unchanged | `20261126` | unchanged; pin back to the old entry | selected is the old slot; both endpoints kept; tip still `g2-ro` |
-| **After the next update and one retire** | `g2-ro`, `g3-ro` | `20261128-update`, `20261130` | `20261130` | two entries | selected and previous |
-
-At every stage: `machine`, `home`, `homed` and the user's home are present and untouched. The
-per-user home appears when the account does — at install, if the installer enrolls it, otherwise at
-`homectl create`.
-
-What each stage adds that is not a sub-volume:
-
-- **ESP.** Per slot: its entry, its kernel and initrds. The new slot must also carry the old
-  kernel's bytes on its root, which is the bridge.
-- **First boot.** The slot gains a machine ID and host keys
-  ([identity.ts](/files/seedctl/identity.ts)); `homed` gains its signing pair and the user's
-  record; these are files.
-- **The update.** `.seedctl/transport/tip.json` and `.seedctl/update/<id>/`.
+On the ESP, per slot: its boot entry, its kernel and its initrds. The newest generation also
+carries the previous kernel's files in its slot, so it can boot once on the old kernel.
 
 What persists and what does not:
 
 - **Always:** `machine`, `home`, `homed`, the homes, the journal.
-- **Across one update, by copying:** the allowlisted identity files, from the selected slot into
-  the new one (`update.ts`, line 98). A rollback requires both slots still to agree on them.
-- **Never:** everything else in a slot's `/etc` and `/var`. A package installed into a slot, a
-  journal, a container's data — the next update does not carry them and the retire deletes them.
-  This is the existing contract ("OS slots, not a backup or migration of `/home` or `/var`"),
-  and rotation makes it bite sooner.
+- **Across an update, by copying:** the machine ID, host keys, hostname, locale and network files,
+  from the selected slot into the new one (`update.ts`, line 98). A rollback requires both slots
+  still to agree on them.
+- **Never:** everything else in a slot's `/etc` and `/var`. A package installed into a slot, its
+  journals, a container's data: the next update does not carry them, and retire deletes them.
 
 ### The builder
 
-Under `/usr/local/src/mkosi-git/var/builds/`, as in [the builder](#the-builder) above:
+Under `/usr/local/src/mkosi-git/var/builds/`:
 
-- `desktop/` — symlinks and `lineage.json`. `tip`, one `g<K>-ro` and one `bundle-g<K>` per
-  generation, `handoff.json`, and `golden.raw` when the image step ran.
-- `run.<id>/` — immutable. The read-only generations under `sender/` (today `g1-ro`, `g2-ro`; new
-  runs the typed name), the bundles, `A.raw`, the evidence, and `receive.raw`, a sparse file that
-  holds a filesystem with the run's own copy of both generations.
+- `desktop/` — two symlinks, `<version>-ro` and `handoff.json`, both to the current run.
+- `run.<id>/` — never changed after the run. The read-only generation under `sender/`, the
+  evidence, the logs, and `A.raw` when the golden image was made.
 
-A golden image is a first install like any other, so after the change it holds the typed names.
+A golden image is a first install like any other, so it holds the same names as a machine.
 
-### Things the lanes require that had no name
+### Things the lanes need that had no name
 
-- **A home for the install record.** It is a hidden file beside the slot
-  ([slots.ts](/files/seedctl/slots.ts), line 38). With flat names there is no "beside"; it moves
-  under `.seedctl/`. `repart` writes the same record through its copies of the slot library.
-- **The chain-start receive.** A full receive onto a disk that is not blank.
-- **The retiring intent.** A new closed record in `.seedctl/pair/`.
-- **The `machine` record.** Identity and seed provenance, read at every stop and every switch.
+- **A full receive onto a laid machine**, for a machine whose base was retired.
+- **The retire journal** under `.seedctl/pair/`.
 - **Three more expected sub-volumes.** The first-install stop checks the exact list of sub-volume
-  ids ([provision.ts](/files/seedctl/provision.ts), lines 158–161), the blank-target rule lists the
-  top level, and the rehearsal's cold comparison names its objects
-  ([bridge-rehearse.ts](/files/seedctl/bridge-rehearse.ts), lines 106–126). All three must learn
-  `machine`, `home` and `homed`.
-- **One mount profile on both sides of a rollback.** `prepare` verifies the *old* slot's fstab
-  against the *current* policy text (`update.ts`, line 90). If the mount profile ever changes
-  between generations, an older slot stops verifying and no update can be prepared. The profile
-  must be identical across the generations a disk may roll back between, or be carried to the old
-  slot the way the allowlisted files are.
+  IDs ([provision.ts](/files/seedctl/provision.ts), lines 158–161), and the rehearsal's comparison
+  names its objects ([bridge-rehearse.ts](/files/seedctl/bridge-rehearse.ts), lines 106–126). Both
+  must learn `machine`, `home` and `homed`.
+- **One mount setup on both sides of a rollback.** `prepare` checks the *old* slot's fstab against
+  the *current* text (`update.ts`, line 90). If the mounts ever change between generations, the old
+  slot stops matching and no update can be prepared.
 - **Not sub-volumes, but on the disk:** a LUKS home image for a user who chose encryption, a file
   inside `home`; and quota groups, if homes are to be bounded.
 
 ## The migration
 
-Nothing here touches the tool this week. The order is chosen so that each commit leaves every
-existing disk readable, and so the names are written only after they are read.
+This is a clean break. No disk exists that has to keep working, so no code reads an old name, and
+nothing is renamed on a disk. The stick and the golden images are laid again from a new build.
 
-**Step 0.** The mount-unit work lands — mount units, homed configuration, and the var-in-place
-documents. Everything below re-reads the mount profile it leaves.
+The order lets each commit leave the tool working on freshly laid disks.
 
 | # | Commit | What changes |
 | --- | --- | --- |
-| 1 | Read both, write old | A typed-name module. Every reader accepts `image:…` and the legacy `replication/<x>` and `root/<f>/<a>/<n>`: the pair intent and endpoint schemas (`pair.ts` lines 46, 57, 162–164, 270–276), the install intent (`install-plan.ts` lines 37–40), the v1 receipt (`target-status.ts` 68–70), the live binding (`discover.ts` 77–79), `schemePath` and the record path (`slots.ts` 34–38). No written name changes; the existing schema tests pass unchanged |
-| 2 | `retire` | The intent record, the writer with its six positions, `status` reporting what is retire-able and why, the depth flag replacing the six-fallback ceiling. Its fault cases join the pair-fault harness, since an interrupted deletion is the case that must not lose the fallback |
-| 3 | Generations | `provision` and `update receive` write typed generation names at the top level; `replicate` gains a receive into the top level (its `into` rule, lines 41–49, forbids that today); the blank-target rule and both stops list the new top level; `receive --full` writes a chain start. The record kinds `replication-plan` and `replication-receipt` keep their names: they are in saved evidence, and a kind is not a path |
-| 4 | Slots | `schemePath` emits the typed slot name; the install record moves under `.seedctl/`; endpoint parsing stops splitting on `/`. With it, `repart` (`repart.ts` line 1086) and the copies under `etc/slot-lib` |
-| 5 | The machine | The `machine` record; the seed copy at install, in the same step that creates `home` and `homed`; `machine update`. It needs question 5 answered |
-| 6 | The builder | Typed real names at `senders`, ordinals claimed from `lineage.json`, `tip`, and the publication of the floating names after the gate — the bead `compfuzor-mkosi-seedctl-adopt-parents`. The `--into replication` calls at lines 261–263 change with step 3 |
-| 7 | Guides and harness prose | By their owners: the toolkit guide (lines 238, 245–248), the clean-build guide (254, 365, 377–382), the update guide's retention section, and `skel1`'s example view |
+| 1 | Generations and slots move | `provision` and `update receive` into `image/<flavor>/<arch>/<version>-ro`; the slot beside it (`schemePath`, [slots.ts](/files/seedctl/slots.ts) lines 34–36); the blank-target rule and both stops list the new top level; the three schema checks that name `replication`; `repart` ([repart.ts](/files/repart/repart.ts), line 1086) and its module copies |
+| 2 | `retire` | The journal, the six steps, depth three, and its interrupted cases in the pair-fault harness |
+| 3 | Full receive | `receive` onto a laid machine, for a machine with no usable base |
+| 4 | The boot payload is derived | `boot.ts` stages from the generation's `/boot`; entries are named by version; the recipe stops making bundles and completes its second-kernel snapshot before freezing it |
+| 5 | The toolkit leaves the image | The packages become playbooks that render into `machine/opt`; the seed install in `provision` and as a command; the wrappers alone stay in `mkosi.src.pb`; `files/compress` becomes `files/fstab-options` |
+| 6 | The builder | Snapshots are named `<version>-ro`; the flavor directory keeps two names |
+| 7 | The old readers go | The v1 receipt check, the `.seedctl-first-install` state, the help text; then the guides and harnesses |
 
-Harnesses and tests that name the old paths by hand: `seedctl-update-ovmf.sh` (111–139),
-`seedctl-native.sh` (231–232, 561–565, 614), `seedctl-bridge-rehearse.test.ts` (16–17),
+Harnesses and tests that name the old paths: `seedctl-update-ovmf.sh` (111–139),
+`seedctl-native.sh` (561–565, 614), `seedctl-bridge-rehearse.test.ts` (16–17),
 `seedctl-provision.test.ts` (34) and `seedctl-schema.test.ts` (60, 98–99, 136, 171, 183, 189).
-The `replication/fixture` of `seedctl-native.sh` line 695 is the old `target-sync` line and stays.
-
-What is never done: removing the legacy readers. The stick, the golden images and every journal
-already written name `replication/g1-ro` and `root/desktop/amd64/20261126`, and a read-only
-sub-volume cannot be renamed. An existing disk converges by rotating: its first receive under the
-new names lands beside the old object, and its first retire removes the old one.
 
 ## Open questions only the operator can answer
 
-1. **Rotate when?** An explicit `retire` once the new generation has booted, as recommended, or
-   automatic rotation inside `select`?
-2. **How deep, and what about a rejected generation?** Two, as recommended? When a generation has
-   been rolled back from, does the next select retire it, or is it kept for looking at?
-3. **The on-disk spelling.** Colon-typed flat names, or typed directories?
-4. **Where does the toolkit live** once `/opt` is `machine`'s? Under `/usr` in the image, as
-   recommended — or a stacked bind, or one mount per entry?
-5. **Whose territory is `/opt`?** If the additions are copied into the seed at install they drift
-   with the machine and an image update no longer refreshes them. If they are the image's, they are
-   replaced at every generation and `machine` seeds from next to nothing. Which is wanted?
-6. **What does a builder or a relay owe a downstream?** Is "update the downstream before the relay
-   rotates" the rule, and how many generations must the builder still serve a delta from?
-7. **Existing disks.** They keep their legacy names until they rotate. Is a one-time adoption
-   acceptable that makes a read-only generation writable to rename it? I recommend no: it changes
-   the object the chain is built on.
+1. **Versions.** Is the build date the version, with the rule that two images from one day get
+   different versions when they must be different?
+2. **How far back a rollback goes.** Three are kept. Should `rollback` move one step or two?
+3. **Everything else under `/opt`.** Do the in-machine additions stay in the image, where the
+   mount hides them, or does the seed install render them into `machine/opt`?
+4. **The wrappers.** The image keeps the thin wrappers as its only tie to the machine's toolkit.
+   Is that acceptable?
+5. **How new the toolkit must be.** Before an update is prepared: any version, or at least the
+   revision the incoming generation was tested with?
+6. **Day-to-day deltas.** Does each day's tree keep being built from nothing, so every update is a
+   full receive? Or should a day's tree start from the day before's generation, so that updates
+   are deltas?
+7. **The name.** `files/fstab-options` and `machine/opt/fstab-options`, or something else?
