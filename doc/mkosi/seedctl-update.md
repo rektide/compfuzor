@@ -6,6 +6,7 @@ resource: /doc/mkosi/seedctl-update.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-20}
 sources:
+  - {resource: 'opencode://ses_ddf08c533ffeBT6OrxMSo2mLVD', title: 'Use authenticated package indices after retiring builder dependency locks'}
   - {resource: 'opencode://ses_ddf46bd13ffelZbxCXd2am5kU0', title: 'Named generation retention, generated boot payload and retirement'}
   - resource: 'opencode://ses_df91d0651ffeU73r0ALcwkT9HG'
     title: Pinned qcow2 scratch and offline whole-disk rehearsal qualification
@@ -176,7 +177,8 @@ package modes (`0755`, `0644`, `0755`) and SHA-256 values pinned in
 [`same-machine.ts`](/files/seedctl/same-machine.ts). The approved payload
 is from [Debian snapshot `20261121T000000Z`, `wpasupplicant` `2:2.11-7` amd64](https://snapshot.debian.org/archive/debian/20261121T000000Z/pool/main/w/wpa/wpasupplicant_2.11-7_amd64.deb),
 locked `.deb` SHA-256 `9047c31efebe502440b7f3ed7099efc7a34061aca03ef3f500ad958261d5c5c4`.
-Verify the whole `.deb` against the trusted dependency lock before deriving
+For a new review, verify the whole `.deb` against an authenticated Debian
+Packages index (or use the trusted dependency lock from the historical run) before deriving
 per-file hashes with `dpkg-deb --fsys-tarfile` and `tar -xOf`; do not derive
 accepted checksums from a machine's installed files or conffile database.
 The updater neither executes nor copies these helpers. Changed bytes, extra

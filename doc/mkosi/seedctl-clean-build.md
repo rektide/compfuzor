@@ -9,7 +9,7 @@ modified: {by: 'model:openai/gpt-6.2-sol#xhigh', at: 2026-11-28}
 sources:
   - {resource: 'opencode://ses_ddea3ac5cffeN381JlPS7Zb1qE', title: 'Run the rendered seedbuild entry under the clean run’s existing private namespace and Node PATH'}
   - {resource: 'opencode://ses_ddeb2e429ffe9bW9f2CgmrbyEi', title: 'Remove the external APT cache replay lane and check command refusal before path access'}
-  - {resource: 'opencode://ses_ddf08c533ffeBT6OrxMSo2mLVD', title: 'Bind each run to one archived source and move the sibling-kernel test out of the build'}
+  - {resource: 'opencode://ses_ddf08c533ffeBT6OrxMSo2mLVD', title: 'Bind runs to one source, split out the sibling-kernel test, and audit inherited packages against their verified parent'}
   - {resource: 'opencode://ses_ddef33227ffe5F6h2jxsaQLQm3', title: 'Builder-only seedbuild CLI and offline fixtures for the resolver port'}
   - {resource: 'opencode://ses_ddf46bd13ffelZbxCXd2am5kU0', title: 'Typed generation landing and installed-machine OVMF qualification'}
   - {resource: 'opencode://ses_ddfa27412ffekXEt1J15sZdAkX', title: 'Mount-unit scratch run and homed configuration'}
@@ -118,6 +118,15 @@ metadata and archives; omit `clean` to use it as the default. From-previous
 does not automatically remove inherited packages outside the recipe's declared
 changes. Start a fresh run when changing builder revisions; use an older run's
 archived scripts to appraise its own evidence.
+
+Appraisal checks new or changed packages against exact archives and the
+authenticated indexes retained by the current mkosi run. It can check an
+unchanged package's file modes against yesterday's read-only parent without
+yesterday's `.deb`, but only if that exact parent has a passing file-mode audit
+with archive coverage for the package. If the comparison cannot establish
+coverage, the exact authenticated archive is required; missing coverage refuses
+appraisal. Use a fresh build for the first baseline under this audit if you no
+longer have the necessary archives. This checks file modes, not file contents.
 
 ## Steps
 

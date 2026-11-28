@@ -16,6 +16,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "files/mkosi"))
 spec = importlib.util.spec_from_file_location("seed_clean_resolve", ROOT / "files/mkosi/seed-clean-resolve.py")
 resolve = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(resolve)

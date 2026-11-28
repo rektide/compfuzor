@@ -70,8 +70,9 @@ if __name__ == "__main__":
             return {tuple(row.split("\t")) for row in path.read_text().splitlines()}
 
         check_packages(inventory(g1_inventory), inventory(scratch / "g2.packages.tsv"), package)
-        audit = runpy.run_path(str(repo / "files/mkosi/seed-clean-evidence.py"))["metadata_gaps"]
-        result = audit(g2, [scratch / "kernel.deb"])
+        audit = runpy.run_path(str(repo / "files/mkosi/seed_audit.py"))
+        result = audit["counts"]()
+        audit["audit_archive"](g2, scratch / "kernel.deb", result)
         if not result["compared"] or result["ownerOnly"] or result["lostPrivilege"]:
             raise ValueError(f"synthetic sibling kernel archive metadata check failed: {result}")
     elif mode == "receive":

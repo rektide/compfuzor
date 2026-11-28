@@ -34,6 +34,14 @@ In P8 make enrichment an explicit step on the writable products before seal;
 neither `build` nor `seal` silently configures the workstation. This supersedes
 the fused `generation` and `generation --with-compositor` examples below.
 
+Keep the small verbs as the owners of their actions. After `seal`, `raw`,
+and `qualify` replace their shell implementations, a convenience flow can
+call those same routines in a named sequence. Start with `build` → `seal`,
+report each completed boundary and its output, and stop on failure. Keep raw
+image creation, boot proof and publication opt-in; deployment still belongs
+to seedctl. Do not implement composition as a shell-script dispatcher or
+require the convenience flow to use a primitive.
+
 **Start in `files/mkosi/seed-clean-build.sh:118–139`, not in a new CLI.** `git grep -n 'g1-apt-uris.txt'` in production yields a reader (`seed-clean-prefetch.py:35`) and no writer. An operator can hand-supply that list and call the helper; it is *not* part of any standard prepare/build. Delete that capability deliberately. This patch removes an entire fetcher and a fake indication of cache-only qualification without changing how a normal sender or boot proof is made. It can be reviewed and landed on its own, before choosing a new runtime. Line numbers throughout refer to production at `52bec22e`; `df1896d5` added only the preceding design.
 
 - [ ] In `seed-clean-build.sh`, allow precisely `prepare RUN PROFILE`, `build RUN`, `build RUN clean`, `build RUN from-previous GENERATION`. Check count/mode before `realpath`, `findmnt`, `$EUID` or anything under `RUN` (so bad syntax is testable unprivileged). Preserve default `clean`; reject trailing `online` **and** `locked-cache`, don't ignore them. Delete `cache_mode`, `cache=…`, the `awk|sha256sum` prefetch check and copy into apt archives. Always pass the existing online value `--cache-only=never`; keep `--incremental=no`, indices/archive cache paths, mirror/proxy, parent checks, debug-workspace and manifest. Nothing new on stdout or on disk.
