@@ -2,16 +2,25 @@
 import { constants } from 'node:fs'
 import { mkdir, open, readlink, rename, symlink, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
+import { localVolume } from './btrfs.ts'
+import { command, type Target } from './devices.ts'
 import { confined, exists, writeNew } from './boot.ts'
-import type { Target } from './devices.ts'
 import { identity, verifyIdentity } from './identity.ts'
 import { dirFlags, directoryIdentity, fdPath, leafStat, sameLeaf, withOfflineRoot } from './offline.ts'
-import { flush, trusted } from './slots.ts'
+import { flush, heldCommand, trusted } from './slots.ts'
 
 export const profile = 'seed-first-install' as const
 export const legacyState = '.seedctl-first-install'
 export const pinPath = 'loader/loader.conf'
 export const healer = 'etc/systemd/system/xfs_healer@-.service'
+
+/** Persistent state sub-volumes laid out beside the slots, typed like the 0pointer scheme. */
+export const stateSubvolumes = ['machine', 'home', 'homed'] as const
+/** The machine store's trees, named as they are mounted in the boot. */
+export const machineTrees = ['opt', 'srv', 'var/local', 'etc/opt'] as const
+
+/** The mount units a slot gets, with the enablement directory each needs. */
+export type PolicyUnit = { name: string; content: string; enable: string | null }
 
 export async function validateImage(root: string): Promise<void> {
   await confined(root, 'etc/passwd', 'file')
@@ -21,17 +30,173 @@ export async function validateImage(root: string): Promise<void> {
   for (const dir of ['efi', 'etc/systemd', 'etc/systemd/system']) if (await exists(join(root, dir))) await confined(root, dir, 'directory')
   const mask = await exists(join(root, healer))
   if (mask && (!mask.isSymbolicLink() || await readlink(join(root, healer)) !== '/dev/null')) throw new Error(`conflicting source Btrfs policy mask: /${healer}`)
+  for (const unit of mountUnitNames) {
+    if (await exists(join(root, 'etc/systemd/system', unit))) throw new Error(`source already carries the seed mount unit /etc/systemd/system/${unit}`)
+  }
 }
 
+/**
+ * Root and swap are the entries that cannot leave fstab. The initrd mounts the
+ * selected Btrfs default sub-volume before the main manager runs, so a mount
+ * unit never establishes /; `systemd-remount-fs.service`(8) applies this
+ * line's options to the already-mounted root afterwards. Swap is a one-line
+ * activation that `systemd-fstab-generator`(8) maps onto swap.target exactly;
+ * a `.swap` unit would embed the device identity in its file name and gain
+ * nothing while the fstab must exist for the root line anyway.
+ */
 export function fstabFor(t: Target): string {
   return `# seedctl first install: use the disk's selected Btrfs default\nPARTUUID=${t.root.partuuid} / btrfs compress=zstd:3,ssd,noatime,lazytime 0 1\n` +
-    `PARTUUID=${t.boot.partuuid} /efi vfat umask=0077,x-systemd.automount 0 2\nPARTUUID=${t.swap.partuuid} none swap defaults 0 0\n`
+    `PARTUUID=${t.swap.partuuid} none swap defaults 0 0\n`
+}
+
+const requires = 'local-fs.target.requires'
+const subvolumeOptions = 'compress=zstd:3,ssd,noatime'
+
+/**
+ * The mount units that replace the fstab entries seedctl used to write. What=
+ * spells the same GPT partition UUID the fstab spells `PARTUUID=` as udev's
+ * stable link, so the device unit exists and the mounts wait for the partition
+ * instead of racing udev. The machine store is one sub-volume: it is staged
+ * once at /run/machine and its four trees are bind-mounted at the paths they
+ * are named for, each bind inheriting the staging mount's Btrfs options. Every
+ * persistent mount is required by local-fs.target: a missing or broken store
+ * must fail the boot loudly rather than shadow it with an empty directory.
+ * /efi alone is lazy — the ESP is touched only by boot-loader updates — and
+ * keeps the automount semantics the fstab line had.
+ */
+export function mountUnits(t: Target): PolicyUnit[] {
+  const root = `/dev/disk/by-partuuid/${t.root.partuuid}`, esp = `/dev/disk/by-partuuid/${t.boot.partuuid}`
+  const subvolume = (name: string, where: string, description: string, options: string, comment: string): PolicyUnit => ({
+    name, enable: requires,
+    content: `# seedctl first install: ${comment}\n[Unit]\nDescription=${description}\n\n[Mount]\nWhat=${root}\nWhere=${where}\nType=btrfs\nOptions=${options}\n\n[Install]\nRequiredBy=local-fs.target\n`,
+  })
+  const bind = (name: string, where: string, description: string): PolicyUnit => ({
+    name, enable: requires,
+    content: `# seedctl first install: ${where} from the persistent machine store\n[Unit]\nDescription=${description}\nRequires=run-machine.mount\nAfter=run-machine.mount\n\n[Mount]\nWhat=/run/machine${where === '/' ? '' : where}\nWhere=${where}\nType=none\nOptions=bind\n\n[Install]\nRequiredBy=local-fs.target\n`,
+  })
+  return [
+    {
+      name: 'run-machine.mount', enable: null,
+      content: `# seedctl first install: the machine store, staged for its bind mounts\n[Unit]\nDescription=Machine subvolume (persistent local additions)\n\n[Mount]\nWhat=${root}\nWhere=/run/machine\nType=btrfs\nOptions=subvol=machine,${subvolumeOptions}\n`,
+    },
+    bind('opt.mount', '/opt', '/opt from the machine subvolume'),
+    bind('srv.mount', '/srv', '/srv from the machine subvolume'),
+    bind('var-local.mount', '/var/local', '/var/local from the machine subvolume'),
+    bind('etc-opt.mount', '/etc/opt', '/etc/opt from the machine subvolume'),
+    subvolume('home.mount', '/home', 'Persistent home subvolume (/home)', `subvol=home,${subvolumeOptions},nodev,nosuid`, '/home from the persistent home subvolume'),
+    subvolume('var-lib-systemd-home.mount', '/var/lib/systemd/home', 'Homed state subvolume (/var/lib/systemd/home)', `subvol=homed,${subvolumeOptions},nodev,nosuid,noexec`, "homed's records and signing keys, persistent across slot changes"),
+    {
+      name: 'efi.mount', enable: null,
+      content: `# seedctl first install: the ESP, mounted through efi.automount\n[Unit]\nDescription=EFI System Partition\n\n[Mount]\nWhat=${esp}\nWhere=/efi\nType=vfat\nOptions=umask=0077\n`,
+    },
+    {
+      name: 'efi.automount', enable: requires,
+      content: `# seedctl first install: mount the ESP only when something reads /efi\n[Unit]\nDescription=Automount the EFI System Partition\n\n[Automount]\nWhere=/efi\n\n[Install]\nRequiredBy=local-fs.target\n`,
+    },
+  ]
+}
+
+/** Every unit file name the policy writes, for source-image conflict checks. */
+export const mountUnitNames = ['opt.mount', 'srv.mount', 'var-local.mount', 'etc-opt.mount', 'home.mount', 'var-lib-systemd-home.mount',
+  'run-machine.mount', 'efi.mount', 'efi.automount'] as const
+
+/** The whole slot policy: the shrunken fstab plus its mount units. */
+export type SlotPolicy = { fstab: string; units: PolicyUnit[] }
+export function policyFor(t: Target): SlotPolicy {
+  return { fstab: fstabFor(t), units: mountUnits(t) }
+}
+
+/** The identity of one state sub-volume, without its mutable generation. */
+export type StateVolume = { name: string; id: number; uuid: string }
+
+async function stateVolume(top: string, name: string): Promise<StateVolume | null> {
+  const path = join(top, name), st = await leafStat(path)
+  if (!st) return null
+  if (!st.isDirectory()) throw new Error(`state sub-volume path is not a directory: ${path}`)
+  if (await command('btrfs', ['property', 'get', '-ts', path, 'ro']) !== 'ro=false') throw new Error(`state sub-volume must be writable: ${path}`)
+  const volume = await localVolume(path)
+  return { name, id: volume.id, uuid: volume.uuid }
+}
+
+/** Observe the state sub-volumes; absent ones are null, foreign ones are refused. */
+export async function stateVolumeFacts(top: string): Promise<Record<(typeof stateSubvolumes)[number], StateVolume | null>> {
+  const observed = await Promise.all(stateSubvolumes.map(name => stateVolume(top, name)))
+  return Object.fromEntries(stateSubvolumes.map((name, i) => [name, observed[i]])) as Record<(typeof stateSubvolumes)[number], StateVolume | null>
+}
+
+/**
+ * Lay out the persistent state sub-volumes beside the slots and seed the
+ * machine store from the slot's shadowed trees, so the boot's /opt keeps what
+ * the image shipped. Volumes that already exist are verified, never reseeded:
+ * after the first layout the store is the machine's, and a later slot's trees
+ * do not overwrite it. Returns the identity of each volume.
+ */
+export async function ensureStateVolumes(top: string, slot: string, lock: FileHandle | null, check: () => Promise<void>): Promise<Record<(typeof stateSubvolumes)[number], StateVolume>> {
+  const run = (tool: string, args: string[]) => lock ? heldCommand(lock, tool, args) : command(tool, args)
+  await check()
+  const before = await stateVolumeFacts(top), fresh: string[] = []
+  for (const name of stateSubvolumes) {
+    if (before[name]) continue
+    await run('btrfs', ['subvolume', 'create', '--', join(top, name)])
+    fresh.push(name)
+  }
+  await check()
+  for (const tree of machineTrees) await mkdir(join(top, 'machine', tree), { recursive: true })
+  await check()
+  if (fresh.includes('machine')) {
+    for (const tree of machineTrees) {
+      if (await exists(join(slot, tree))) await run('cp', ['--archive', '--preserve=xattr', '--reflink=auto', '--', `${join(slot, tree)}/.`, join(top, 'machine', tree)])
+    }
+  }
+  if (fresh.includes('home') && await exists(join(slot, 'home'))) {
+    await run('cp', ['--archive', '--preserve=xattr', '--reflink=auto', '--', `${join(slot, 'home')}/.`, join(top, 'home')])
+  }
+  if (fresh.includes('homed') && await exists(join(slot, 'var/lib/systemd/home'))) {
+    await run('cp', ['--archive', '--preserve=xattr', '--reflink=auto', '--', `${join(slot, 'var/lib/systemd/home')}/.`, join(top, 'homed')])
+  }
+  await flush(top)
+  await check()
+  const after = await stateVolumeFacts(top)
+  for (const name of stateSubvolumes) {
+    const volume = after[name]
+    if (!volume || (before[name] && (before[name]!.id !== volume.id || before[name]!.uuid !== volume.uuid))) {
+      throw new Error(`state sub-volume ${name} is missing or changed across its layout`)
+    }
+  }
+  return after as Record<(typeof stateSubvolumes)[number], StateVolume>
+}
+
+/** The state sub-volumes must still be the ones the policy laid out. */
+export async function verifyStateVolumes(top: string, expected: Record<(typeof stateSubvolumes)[number], StateVolume>): Promise<void> {
+  const now = await stateVolumeFacts(top)
+  for (const name of stateSubvolumes) {
+    if (!now[name] || now[name]!.id !== expected[name].id || now[name]!.uuid !== expected[name].uuid) {
+      throw new Error(`state sub-volume ${name} differs from the reviewed layout`)
+    }
+  }
+}
+
+/** Parse recorded state-volume facts; a record is evidence, not live truth. */
+export function decodeStateVolumes(value: unknown): Record<(typeof stateSubvolumes)[number], StateVolume> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid state sub-volume record')
+  const source = value as Record<string, unknown>, out = {} as Record<(typeof stateSubvolumes)[number], StateVolume>
+  for (const name of stateSubvolumes) {
+    const entry = source[name]
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error(`invalid state sub-volume record: ${name}`)
+    const v = entry as Record<string, unknown>
+    if (v.name !== name || !Number.isSafeInteger(v.id) || (v.id as number) < 256 || typeof v.uuid !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v.uuid)) {
+      throw new Error(`invalid state sub-volume record: ${name}`)
+    }
+    out[name] = { name, id: v.id as number, uuid: v.uuid }
+  }
+  return out
 }
 
 type Check = () => Promise<void>
 
 async function configTree<T>(slot: string, use: (tree: {
-  root: string; etc: FileHandle; system: FileHandle | null; units: FileHandle | null;
+  root: string; etc: FileHandle; system: FileHandle | null; units: FileHandle | null; dev: bigint;
   fstab: Awaited<ReturnType<typeof leafStat>>; check: Check;
   directory: (parent: FileHandle, name: string, path: string) => Promise<FileHandle | null>;
 }) => Promise<T>, write = true): Promise<T> {
@@ -68,7 +233,7 @@ async function configTree<T>(slot: string, use: (tree: {
       }
       const fstab = await leafStat(`${etc}/fstab`)
       if (fstab && (!fstab.isFile() || fstab.dev !== tree.dev || fstab.nlink !== 1n || !trusted(fstab))) throw new Error('unsafe config file: /etc/fstab')
-      return await use({ root, etc: tree.etc, system, units, fstab, check, directory })
+      return await use({ root, etc: tree.etc, system, units, dev: tree.dev, fstab, check, directory })
     } finally { await Promise.all(pinned.slice(2).reverse().map(([fd]) => fd.close())) }
   })
 }
@@ -81,7 +246,7 @@ export async function preflightConfig(slot: string, write = true): Promise<void>
   }, write)
 }
 
-export async function configureSlot(slot: string, fstab: string, attempt: string, rebind: Check, mode: 'first-install' | 'same-machine' = 'first-install'): Promise<void> {
+export async function configureSlot(slot: string, policy: SlotPolicy, attempt: string, rebind: Check, mode: 'first-install' | 'same-machine' = 'first-install'): Promise<void> {
   if (mode === 'first-install') await preflightConfig(slot)
   await configTree(slot, async tree => {
     const check = async () => { await rebind(); await tree.check() }
@@ -98,16 +263,46 @@ export async function configureSlot(slot: string, fstab: string, attempt: string
     const units = tree.units ?? await tree.directory(system, 'system', `${slot}/etc/systemd/system`)
     if (!units) throw new Error('/etc/systemd/system disappeared after creation')
     await check()
-    const mask = `${fdPath(units)}/${healer.split('/').at(-1)}`
+    const unitPath = fdPath(units)
+    const mask = `${unitPath}/${healer.split('/').at(-1)}`
     if (!(await leafStat(mask))) await symlink('/dev/null', mask)
     await check()
-    const temporary = `${etc}/.seedctl-fstab-${attempt}`, dest = `${etc}/fstab`
-    await writeNew(temporary, fstab)
-    await check()
-    const now = await leafStat(dest)
-    if (tree.fstab ? !now || !sameLeaf(tree.fstab, now) : now) throw new Error('/etc/fstab changed after preflight')
-    await rename(temporary, dest)
-    await check()
+    // Every policy file is published through an exclusive temporary and a rename,
+    // its preflight leaf pinned across the write so nothing else can replace it.
+    const pinned = new Map<string, Awaited<ReturnType<typeof leafStat>>>()
+    const replaceFile = async (dest: string, content: string) => {
+      const before = pinned.get(dest) ?? await leafStat(dest)
+      pinned.set(dest, before)
+      const temporary = `${etc}/.seedctl-policy-${attempt}-${dest.split('/').at(-1)}`
+      await writeNew(temporary, content)
+      await check()
+      const now = await leafStat(dest)
+      if (before ? !now || !sameLeaf(before, now) : now) throw new Error(`policy path changed after preflight: ${dest}`)
+      await rename(temporary, dest)
+      await check()
+    }
+    const enableLink = async (unit: PolicyUnit) => {
+      if (!unit.enable) return
+      const directory = `${unitPath}/${unit.enable}`, link = `${directory}/${unit.name}`
+      let st = await leafStat(directory)
+      if (!st) {
+        await mkdir(directory)
+        st = await leafStat(directory)
+      }
+      if (!st?.isDirectory() || !trusted(st) || st.dev !== tree.dev || st.uid !== 0n || st.ino === 256n || st.ino === 2n) {
+        throw new Error(`unsafe enablement directory: ${directory}`)
+      }
+      const before = pinned.get(link) ?? await leafStat(link)
+      pinned.set(link, before)
+      if (before && (!before.isSymbolicLink() || before.nlink !== 1n || await readlink(link) !== `../${unit.name}`)) {
+        throw new Error(`conflicting enablement link: ${link}`)
+      }
+      if (!before) await symlink(`../${unit.name}`, link)
+      await check()
+    }
+    await replaceFile(`${etc}/fstab`, policy.fstab)
+    for (const unit of policy.units) await replaceFile(`${unitPath}/${unit.name}`, unit.content)
+    for (const unit of policy.units) await enableLink(unit)
     if (mode === 'first-install') {
       const armed = await identity('arm', slot)
       if (armed.error) throw new Error(`identity ${armed.status} at ${JSON.stringify(armed.error.path)}: ${armed.error.message}; removed ${JSON.stringify(armed.removed)}`)
@@ -115,20 +310,35 @@ export async function configureSlot(slot: string, fstab: string, attempt: string
   })
   await rebind()
   await flush(slot)
-  await verifyConfig(slot, fstab, mode)
+  await verifyConfig(slot, policy, mode)
   await rebind()
 }
 
-export async function verifyConfig(slot: string, fstab: string, mode: 'first-install' | 'same-machine' = 'first-install'): Promise<void> {
+export async function verifyConfig(slot: string, policy: SlotPolicy, mode: 'first-install' | 'same-machine' = 'first-install'): Promise<void> {
   await configTree(slot, async tree => {
-    if (!tree.units || !tree.fstab || tree.fstab.size !== BigInt(Buffer.byteLength(fstab)) || !(await leafStat(`${tree.root}/efi`))) {
-      throw new Error('prepared slot configuration is missing /efi, fstab or policy mask')
+    if (!tree.units || !tree.fstab || tree.fstab.size !== BigInt(Buffer.byteLength(policy.fstab)) || !(await leafStat(`${tree.root}/efi`))) {
+      throw new Error('prepared slot configuration is missing /efi, fstab or policy mount units')
     }
-    const fd = await open(`${fdPath(tree.etc)}/fstab`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    try {
-      if (!sameLeaf(tree.fstab, await fd.stat({ bigint: true })) || await fd.readFile('utf8') !== fstab ||
-          await readlink(`${fdPath(tree.units)}/${healer.split('/').at(-1)}`) !== '/dev/null') throw new Error('prepared slot configuration does not match the first-install policy')
-    } finally { await fd.close() }
+    const read = async (path: string) => {
+      const fd = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      try { return await fd.readFile('utf8') } finally { await fd.close() }
+    }
+    if (await read(`${fdPath(tree.etc)}/fstab`) !== policy.fstab ||
+        await readlink(`${fdPath(tree.units)}/${healer.split('/').at(-1)}`) !== '/dev/null') {
+      throw new Error('prepared slot configuration does not match the first-install policy')
+    }
+    for (const unit of policy.units) {
+      const path = `${fdPath(tree.units)}/${unit.name}`, st = await leafStat(path)
+      if (!st?.isFile() || st.nlink !== 1n || st.dev !== tree.dev || !trusted(st) || await read(path) !== unit.content) {
+        throw new Error(`prepared slot configuration is missing or unsafe unit: /etc/systemd/system/${unit.name}`)
+      }
+      if (unit.enable) {
+        const link = `${fdPath(tree.units)}/${unit.enable}/${unit.name}`, ls = await leafStat(link)
+        if (!ls?.isSymbolicLink() || ls.nlink !== 1n || ls.uid !== 0n || await readlink(link) !== `../${unit.name}`) {
+          throw new Error(`prepared slot configuration is missing enablement for /etc/systemd/system/${unit.name}`)
+        }
+      }
+    }
     if (mode === 'first-install') await verifyIdentity(slot)
     await tree.check()
   }, false)

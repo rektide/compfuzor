@@ -388,8 +388,25 @@ test -f "$ro/var/log/journal/old/.hidden" && test -z "$(ls -A "$slot/var/log/jou
 test "$(readlink "$slot/etc/systemd/system/xfs_healer@-.service")" = /dev/null
 test -d "$slot/efi" && test ! -e "$ro/efi"
 grep -F "PARTUUID=$(lsblk -dnro PARTUUID "${disk}p4") / btrfs" "$slot/etc/fstab"
-grep -F "PARTUUID=$(lsblk -dnro PARTUUID "${disk}p2") /efi vfat" "$slot/etc/fstab"
 grep -F "PARTUUID=$(lsblk -dnro PARTUUID "${disk}p3") none swap" "$slot/etc/fstab"
+# The persistent mounts are unit files with enablement symlinks, not fstab entries.
+! grep -q " /efi " "$slot/etc/fstab"
+for unit in run-machine.mount opt.mount srv.mount var-local.mount etc-opt.mount home.mount var-lib-systemd-home.mount efi.mount efi.automount; do
+  test -f "$slot/etc/systemd/system/$unit"
+done
+grep -q "What=/dev/disk/by-partuuid/$(lsblk -dnro PARTUUID "${disk}p4")" "$slot/etc/systemd/system/run-machine.mount"
+grep -q "Options=subvol=home," "$slot/etc/systemd/system/home.mount"
+grep -q "Options=subvol=homed," "$slot/etc/systemd/system/var-lib-systemd-home.mount"
+grep -q "What=/dev/disk/by-partuuid/$(lsblk -dnro PARTUUID "${disk}p2")" "$slot/etc/systemd/system/efi.mount"
+grep -q "What=/run/machine/opt" "$slot/etc/systemd/system/opt.mount"
+for unit in opt.mount srv.mount var-local.mount etc-opt.mount home.mount var-lib-systemd-home.mount efi.automount; do
+  test "$(readlink "$slot/etc/systemd/system/local-fs.target.requires/$unit")" = "../$unit"
+done
+# The state sub-volumes the units mount were laid out beside the slot.
+for volume in machine home homed; do
+  btrfs subvolume show "$top/$volume" >/dev/null
+done
+test -d "$top/machine/opt" && test -d "$top/machine/var/local" && test -d "$top/machine/etc/opt"
 refuse configure-twice 'phase already claimed' "${cfg[@]}"
 touch "$esp/dirty"
 refuse dirty-esp 'ESP is not blank' "${stage[@]}"

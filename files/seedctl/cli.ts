@@ -48,7 +48,8 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
 ${cmd === 'provision' ? '  --confirm      Exact GPT disk UUID printed by plan (root required).\n' : ''}
 Keep source, bundle and target mounts quiescent. Requires btrfs, flock and sync
 in PATH. No format, mount, firmware variables, BIOS bootloader, or retry. Existing
-target data is refused; the new writable clone gets a replacement /etc/fstab.
+target data is refused; the new writable clone gets a replacement /etc/fstab and
+the mount units for the persistent machine, home and homed sub-volumes.
 ${cmd === 'plan' ? 'Use --save [--store ROOT] to save reviewed intent, or plan show ID [--store ROOT].\nPlan does not send a stream, mount or prove boot.' : 'To use a saved plan: provision --plan ID --confirm GPT-DISK-UUID [--store ROOT]\n  [--until received|ready|selected] (default selected). A saved mounted plan also needs the five handles\n  handles, --disk, --top, --esp, --source and --boot. Inspect interruption evidence under\n  TOP/.seedctl/ and both selectors before booting. Success does not prove boot.'}`
 
 const helpArg = { type: 'boolean', short: 'h' } as const
@@ -114,8 +115,10 @@ const configureHelp = `Usage: seedctl slot configure --disk DEVICE --top DIR --e
        --slot DIR --profile seed-first-install [--json]
 
 Configure a fresh, unselected slot from seedctl slot install. Use caller-mounted
-ID-5 and vfat ESP on the same seed GPT disk. Replaces fstab, masks the healer,
-and arms first boot (discards clone identity state). Does not write to the ESP.`
+ID-5 and vfat ESP on the same seed GPT disk. Lays out the machine, home and
+homed state sub-volumes when absent, replaces fstab, writes the mount units,
+masks the healer, and arms first boot (discards clone identity state). Does
+not write to the ESP.`
 const stageHelp = `Usage: seedctl boot stage --disk DEVICE --top DIR --esp DIR \\
        --slot DIR --boot BUNDLE --entry EXACT.conf [--json]
 

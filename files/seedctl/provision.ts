@@ -10,7 +10,7 @@ import { noAutomount } from './disk.ts'
 import { checkReceive, executeReplication, inspectReplication, type ReplicateOptions, type ReplicationPlan } from './replicate.ts'
 import { defaultRoot, equal, flush, installMountedSlot, readRecord, seedVolume, writeRecord } from './slots.ts'
 import { seedSlotName } from './prepared.ts'
-import { configureSlot, fstabFor, healer, legacyState, preflightConfig, validateImage, verifyConfig } from './seed-profile.ts'
+import { configureSlot, ensureStateVolumes, healer, legacyState, policyFor, preflightConfig, profile, stateSubvolumes, stateVolumeFacts, validateImage, verifyConfig, verifyStateVolumes, type SlotPolicy, type StateVolume } from './seed-profile.ts'
 import { inspectPair, installDir, pairIntent, pairJournal, pairView, pairVolume, stableVolume, statePath, targetEpoch, withPairTarget, writePair, type PairIntent, type PairVolume } from './pair.ts'
 import { integer, literal, nullable, record, text, uuid, type Schema } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
@@ -29,6 +29,8 @@ export function validateOptions(opts: InstallOptions): void {
 }
 
 const replicateOptions = (top: string, source: string): ReplicateOptions => ({ mode: 'full', top, source, into: 'replication', compress: 'zstd:3' })
+/** The plan's config view: the whole slot policy plus the arm-first-boot framing. */
+const policy = (t: Target) => { const p = policyFor(t); return { fstab: p.fstab, units: p.units, identity: 'systemd first boot' as const, mask: `/${healer}` } }
 const volumeFacts = ({ name, id, uuid, parentUuid, receivedUuid, sendUuid, readOnly }: Snapshot): Subvolume =>
   ({ name, id, uuid, parentUuid, receivedUuid, sendUuid, readOnly })
 
@@ -59,7 +61,7 @@ export type Plan = {
   slot: string; retained: string; statePath: string;
   space: { espAvailable: number; espMinimum: number; btrfsAvailableEstimate: number; streamBytes: null };
   selectors: { before: { defaultRootId: 5; pin: null }; desired: { slot: string; pin: string } };
-  config: { fstab: string; identity: 'systemd first boot'; mask: string };
+  config: { fstab: string; units: SlotPolicy['units']; identity: 'systemd first boot'; mask: string };
   notVerified: string[];
 }
 
@@ -93,7 +95,7 @@ export async function inspectInstall(opts: InstallOptions, access: 'write' | 'ob
     stagedBoot: { path: boot, ...publicBundle }, slot, retained, statePath: join(top, ...installDir),
     space: { espAvailable, espMinimum, btrfsAvailableEstimate: rootSpace.bavail * rootSpace.bsize, streamBytes: null },
     selectors: { before: { defaultRootId: 5, pin: null }, desired: { slot, pin: bundle.id } },
-    config: { fstab: fstabFor(target), identity: 'systemd first boot', mask: `/${healer}` },
+    config: policy(target),
     notVerified: ['source initrd is generic and matches the kernel', 'Btrfs receive fits', 'firmware/Secure Boot, actual boot and live assessment'],
   }
   return { plan, bundle, replication }
@@ -110,7 +112,7 @@ export function formatPlan(p: Plan): string {
     `Source: ${p.source.path} (RO; stream UUID ${p.source.sendUuid})`,
     `Full proto-2 receive to ${p.retained}; mount options ${t.rootMount.superOptions.join(',')}`,
     `Btrfs available estimate: ${p.space.btrfsAvailableEstimate} bytes; receive size unknown`,
-    `Writable slot: ${p.slot}; arm first boot and replace fstab in that slot only`,
+    `Writable slot: ${p.slot}; lay out the state sub-volumes, write the fstab and mount units, arm first boot in that slot only`,
     `Boot: ${b.path}/${b.entry.path} (${b.kernel}); ${b.artifacts.length} payload/loader files`,
     `Selectors: root ID 5 / no pin -> ${p.slot} / ${b.id}`,
     `Not verified: ${p.notVerified.join('; ')}`,
@@ -151,20 +153,23 @@ export async function verifyStop(checked: CheckedInstall, stop: Stop): Promise<v
   checkReceive(replication.source, claimed)
   if (!sameData(stableVolume(received), stop.received) || claimed.mount.id !== rootMount.id || claimed.fs.uuid !== p.target.root.uuid ||
       (await readdir(join(top, 'replication'))).join() !== p.source.name) throw new Error('retained receive differs from the deliberate stop')
-  const expectedTop = stop.phase === 'received' ? ['.seedctl', 'replication'] : ['.seedctl', 'replication', 'root']
+  const expectedTop = stop.phase === 'received' ? ['.seedctl', 'replication'] : [...stateSubvolumes, '.seedctl', 'replication', 'root'].sort()
   if (!sameData((await readdir(top)).sort(), expectedTop) || !sameData((await readdir(join(top, '.seedctl'))).sort(), ['install'])) {
     throw new Error('unrelated target state appeared after the deliberate stop')
   }
   // Check all actual subvolumes, including otherwise-unrelated roots with the same stream UUID.
   const ids = (await command('btrfs', ['subvolume', 'list', top])).split('\n').map(line => Number(/^ID (\d+) /.exec(line)?.[1])).sort((a, b) => a - b)
-  const expected = [received.id, ...(stop.pair ? [stop.pair.slot.id] : [])].sort((a, b) => a - b)
+  const state = await stateVolumeFacts(top)
+  if (stop.phase !== 'received' && stateSubvolumes.some(name => !state[name])) throw new Error('persistent state sub-volumes are missing after the deliberate stop')
+  const expected = [received.id, ...(stop.phase === 'received' ? [] : stateSubvolumes.map(name => state[name]!.id)),
+    ...(stop.pair ? [stop.pair.slot.id] : [])].sort((a, b) => a - b)
   if (!sameData(ids, expected)) throw new Error('unexpected subvolume(s) after the deliberate stop')
   if (stop.pair) {
     const pair = stop.pair
     if (pair.origin.kind !== 'provision' || pair.origin.id !== stop.planId || pair.attempt !== stop.attempt || pair.stageAttempt !== stop.attempt ||
         pair.parentPath !== p.retained || pair.slotPath !== p.slot || !sameData(pair.parent, stop.received) || !sameData(pair.boot, manifest(bundle)) ||
         (await inspectPair(top, esp, pair, targetEpoch(p.target))).position !== 0) throw new Error('ready stop differs from saved plan or has selector drift')
-    await verifyConfig(join(top, p.slot), p.config.fstab)
+    await verifyConfig(join(top, p.slot), p.config)
   } else {
     if (await defaultRoot(top) !== 5 || (await readdir(esp)).length) throw new Error('received stop is no longer unselected with a blank ESP')
     await espCapacity(esp, bundle)
@@ -250,6 +255,7 @@ async function provisionLocked(opts: InstallOptions, { plan, bundle, replication
     if (until === 'received') return await deliberate('received', null)
 
     let pair = stop?.pair
+    let state: Record<(typeof stateSubvolumes)[number], StateVolume> | null = null
     if (!pair) {
       step = 'install the writable slot'
       const installed = await installMountedSlot({ top, from: receivedPath, name: basename(plan.slot), flavor: opts.flavor, arch: opts.arch,
@@ -262,9 +268,14 @@ async function provisionLocked(opts: InstallOptions, { plan, bundle, replication
         if (await defaultRoot(top) !== 5) throw new Error('initial Btrfs default must remain ID 5')
         const [parent, child] = await Promise.all([seedVolume(top, receivedPath), seedVolume(top, slotPath)])
         if (!sameData(stableVolume(parent), received) || !sameData(stableVolume(child), slot)) throw new Error('reviewed received subvolume or installed slot changed')
+        if (state) await verifyStateVolumes(top, state)
       }
-      step = 'prepare target-specific fstab, mask and identity'
-      await configureSlot(slotPath, plan.config.fstab, attempt, rebindCandidate)
+      step = 'lay out the persistent state sub-volumes'
+      state = await ensureStateVolumes(top, slotPath, lock, rebindCandidate)
+      await rebindCandidate()
+
+      step = 'prepare target-specific fstab, mount units, mask and identity'
+      await configureSlot(slotPath, plan.config, attempt, rebindCandidate)
 
       step = 'stage and verify ESP payloads'
       const inspectCandidateBoot = () => inspectPreparedBoot(receivedPath, slotPath, plan.stagedBoot.path, opts.entry, opts.arch)
@@ -272,7 +283,7 @@ async function provisionLocked(opts: InstallOptions, { plan, bundle, replication
       if (!equal(manifest(checked), manifest(bundle))) throw new Error('boot closure changed since plan')
       const staged = await stageEsp(esp, checked, attempt, rebindCandidate)
       if (!equal(manifest(await inspectCandidateBoot()), manifest(bundle))) throw new Error('boot closure changed during staging')
-      await verifyConfig(slotPath, plan.config.fstab)
+      await verifyConfig(slotPath, plan.config)
       await verifyStaged(esp, checked, staged)
       await rebindCandidate()
       pair = pairIntent({ version: 1, kind: 'seed-first-pair', attempt, stageAttempt: attempt, target: targetEpoch(target), arch: opts.arch,

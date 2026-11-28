@@ -423,10 +423,50 @@ sudo seedctl slot configure --disk "$DEST_DEVICE" --top "$DEST_TOP" \
   --esp "$DEST_ESP" --slot "$SLOT" --profile seed-first-install --json
 ```
 
-This creates `/efi`, masks the Btrfs healer, replaces `/etc/fstab` with the
-disk's PARTUUID-based root/ESP/swap policy, and arms first boot **in the child
-only**. Review the [identity losses](#arm-first-boot-on-a-clone) before running
+This creates `/efi`, lays out the persistent `machine`, `home` and `homed`
+state sub-volumes beside the slots when absent (seeding the machine store
+from the slot's shadowed `/opt`, `/srv`, `/var/local`, `/etc/opt` and
+`/home` trees, so what the image shipped stays visible), masks the Btrfs
+healer, replaces `/etc/fstab` with the root and swap lines, writes the mount
+units for the persistent stores into the slot's `/etc/systemd/system/` with
+their enablement symlinks, and arms first boot **in the child only**. Review
+the [identity losses](#arm-first-boot-on-a-clone) before running
 it. This is not an update policy or a way to re-identify an existing machine.
+
+### The mount policy: what is a unit and what stays fstab
+
+seedctl expresses the slot's mounts as systemd unit files, which
+`systemd.mount`(5) itself prefers for tooling: direct units remove the
+`systemd-fstab-generator`(8) translation layer without changing the
+mechanism underneath. What `What=` names is the same durable identity the
+fstab spells `PARTUUID=`, written as udev's `/dev/disk/by-partuuid/` link so
+systemd's device unit exists and the mount waits for the partition instead
+of racing udev.
+
+Two entries cannot leave fstab. The root line, because the initrd mounts the
+selected Btrfs default sub-volume before the main manager runs — a mount
+unit never establishes `/` — and `systemd-remount-fs.service`(8) applies
+this line's options to the already-mounted root afterwards. Swap, because
+`systemd-fstab-generator` maps the one line onto swap.target activation
+exactly, while a `.swap` unit's file name would embed the device identity in
+the name itself, and the fstab file must exist for the root line anyway.
+
+Everything else is a unit, each enabled under
+`/etc/systemd/system/local-fs.target.requires/` so a missing or broken store
+fails the boot loudly rather than shadowing it with an empty directory:
+
+| Unit | What it mounts | Hard or lazy, and why |
+| --- | --- | --- |
+| `run-machine.mount` | the `machine` sub-volume at `/run/machine`, with `compress=zstd:3,ssd,noatime` | Hard; the staging mount the four binds require |
+| `opt.mount`, `srv.mount`, `var-local.mount`, `etc-opt.mount` | bind mounts of `/run/machine/{opt,srv,var/local,etc/opt}` at `/opt`, `/srv`, `/var/local`, `/etc/opt` | Hard: the machine's own toolchain, data and configuration, always wanted on the same disk. Lazy would let a failed automount present an empty `/etc/opt` and start every service unconfigured — a silent misconfiguration — or land service writes in the slot's shadowed directories, which a slot change replaces |
+| `home.mount` | the `home` sub-volume at `/home`, `nodev,nosuid` | Hard: `systemd-homed`'s own units are `After=home.mount`, homed is activated at unpredictable times and PAM needs the store present; a failed mount must block login, not look like missing homes |
+| `var-lib-systemd-home.mount` | the `homed` sub-volume at `/var/lib/systemd/home`, `nodev,nosuid,noexec` | Hard: homed's records and signing keys must exist before the daemon, or first boot synthesizes them in the slot's `/var/lib` and the next slot change loses them |
+| `efi.mount` + `efi.automount` | the ESP at `/efi`, `umask=0077` | Lazy: the ESP is touched only by boot-loader updates; this keeps the automount semantics the previous fstab line's `x-systemd.automount` had, and vfat I/O stays out of the boot path |
+
+The bind mounts inherit the staging mount's Btrfs options, so writes through
+`/opt` compress exactly as the root filesystem does. The per-user homes homed
+creates are nested inside `/home` and activated by homed itself; only the
+backing mounts are seedctl's.
 
 **3. Stage the exact boot closure onto an empty ESP.** Supply a trusted
 external Type-1 bundle and exact `.conf` filename. The entry must have no

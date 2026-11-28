@@ -9,7 +9,7 @@ import { noAutomount, observeDisk, seedParts, type Disk } from './disk.ts'
 import { checkTopLock, dirFlags, directoryIdentity, heldCommand, withTopLock } from './offline.ts'
 import { array, bootManifest, integer, literal, nullable, record, relativePath, sha256, text, u64, uuid, type Schema } from './plan-schema.ts'
 import { rootRequired, sameData } from './plan-store.ts'
-import { fstabFor, legacyState, pinPath, verifyConfig } from './seed-profile.ts'
+import { legacyState, pinPath, policyFor, verifyConfig } from './seed-profile.ts'
 import { sameMachine, verifySameMachine } from './same-machine.ts'
 import { canonical, defaultRoot, equal, flush, ordinaryParents, readRecord, schemePath, seedVolume, writeRecord } from './slots.ts'
 import { switchBudget } from './update-esp.ts'
@@ -333,7 +333,7 @@ export async function writePair(s: Session, request: { activate: PairIntent } | 
   if ((newAttempt && position !== 0) || (journal.current && position !== 3) || (journal.restored && position !== 0)) throw new Error('selectors differ from the required boundary')
   // An interrupted first install may have been booted. Never re-arm identity. Finish
   // (pre-commit) refuses it; restore only puts the reviewed unselected selectors back.
-  if (!restore && !journal.current) await verifyConfig(join(top, p.slotPath), fstabFor(t))
+  if (!restore && !journal.current) await verifyConfig(join(top, p.slotPath), policyFor(t))
   const dir = await statePath(top, pairDir, newAttempt), fd = await open(dir, dirFlags)
   try {
     const check = async () => {
@@ -377,7 +377,7 @@ export async function writePair(s: Session, request: { activate: PairIntent } | 
     }
     await check()
     if ((await inspect()).position !== (restore ? 0 : 3)) throw new Error('final pair readback differs')
-    if (!restore && !journal.current) await verifyConfig(join(top, p.slotPath), fstabFor(t))
+    if (!restore && !journal.current) await verifyConfig(join(top, p.slotPath), policyFor(t))
     const result: Outcome = (restore ? journal.restored : journal.current) ?? { version: 1, intent: p,
       disposition: restore ? 'restored' : 'selected', at: new Date().toISOString(), bootTest: 'not run' }
     const leaf = restore ? 'restored' : 'current'
@@ -439,7 +439,7 @@ async function switchPair(s: Session, journal: PairJournal, request: SwitchReque
   }
   const position = () => actual.position
   const verifyContinuity = async () => {
-    await Promise.all([verifyConfig(join(top, old.slotPath), fstabFor(t), 'same-machine'), verifyConfig(join(top, next.slotPath), fstabFor(t), 'same-machine'),
+    await Promise.all([verifyConfig(join(top, old.slotPath), policyFor(t), 'same-machine'), verifyConfig(join(top, next.slotPath), policyFor(t), 'same-machine'),
       verifySameMachine(join(top, old.slotPath), join(top, next.slotPath))])
   }
   if (p.direction === 'forward' && !committed && !restoring) {

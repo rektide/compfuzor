@@ -1,12 +1,12 @@
 /** Standalone stops: snapshot, personalize, stage. This module cannot select a pair. */
 import { createHash, randomUUID } from 'node:crypto'
-import { link, mkdir, open, readdir, rename, unlink } from 'node:fs/promises'
+import { link, mkdir, open, readdir, rename, unlink, type FileHandle } from 'node:fs/promises'
 import { isAbsolute, join, relative } from 'node:path'
 import type { LocalVolume } from './btrfs.ts'
 import { entryId, espCapacity, inspectPreparedBoot, manifest, stageEsp, stagedFiles, stagingNames, verifyStaged } from './boot.ts'
 import { arches, below, guid, observeTarget, type Arch, type Target } from './devices.ts'
 import { checkTopLock, dirFlags, directoryIdentity, fdPath, leafStat, withTopLock } from './offline.ts'
-import { configureSlot, fstabFor, healer, legacyState, preflightConfig, profile, verifyConfig } from './seed-profile.ts'
+import { configureSlot, ensureStateVolumes, healer, legacyState, policyFor, preflightConfig, profile, stateSubvolumes, decodeStateVolumes, verifyConfig, verifyStateVolumes, type SlotPolicy, type StateVolume } from './seed-profile.ts'
 import { inspectPair, installDir, pairDir, pairIntent, stableVolume, targetEpoch, withPairTarget, writePair, type PairFault, type PairIntent, type PairResult } from './pair.ts'
 import { observeDisk, seedParts } from './disk.ts'
 import { bootManifest, relativePath, uuid } from './plan-schema.ts'
@@ -60,6 +60,12 @@ async function unselected(top: string, esp: string) {
 
 function stable({ generation: _generation, ...ids }: LocalVolume) { return ids }
 
+/** Summary of the slot policy a configure phase applies, for records that are compared later. */
+const policyRecord = (t: Target) => {
+  const policy = policyFor(t)
+  return { profile, revision: 2 as const, fstabSha256: sha(policy.fstab), unitsSha256: sha(JSON.stringify(policy.units)), mask: `/${healer}`, identity: 'armed' as const }
+}
+
 /** Adjacent path is constructed from the requested slot, never from recorded absolute paths. */
 async function observeInstalled(o: Mounted, t: Target, untouched: boolean) {
   const path = recordPath(o.slot), slotPath = relative(o.top, o.slot), mountId = t.rootMount.id
@@ -86,7 +92,7 @@ async function observeInstalled(o: Mounted, t: Target, untouched: boolean) {
 }
 
 async function withCandidate<T>(o: Mounted, use: (ctx: {
-  target: Target; arch: Arch; rebind: Check;
+  target: Target; arch: Arch; rebind: Check; lock: FileHandle;
 }) => Promise<T>): Promise<T> {
   requireAbsolute(o.disk)
   for (const p of [o.top, o.esp, o.slot]) requireAbsolute(p)
@@ -105,7 +111,7 @@ async function withCandidate<T>(o: Mounted, use: (ctx: {
       if (!equal(target, await observeTarget(o.disk, o.top, o.esp, arch as Arch))) throw new Error('reviewed disk/mount identity or options changed')
       await unselected(o.top, o.esp)
     }
-    try { await rebind(); return await use({ target, arch: arch as Arch, rebind }) }
+    try { await rebind(); return await use({ target, arch: arch as Arch, rebind, lock }) }
     finally { await espFd.close() }
   })
 }
@@ -186,13 +192,13 @@ export async function configurePrepared(o: Mounted & { profile: string }): Promi
   version: 1; kind: 'seed-slot-configured'; attempt: string; slotPath: string; slotUuid: string; recordPath: string;
 }> {
   if (o.profile !== profile) throw new Error(`--profile must be ${profile}`)
-  return withCandidate(o, async ({ target, rebind }) => {
+  return withCandidate(o, async ({ target, rebind, lock }) => {
     const initial = await observeInstalled(o, target, false), parts = stateParts(initial.volume, 'configure')
     await refuseClaim(o.top, parts)
     await observeInstalled(o, target, true)
-    const fstab = fstabFor(target), attempt = randomUUID()
+    const slotPolicy = policyFor(target), attempt = randomUUID()
     await preflightConfig(o.slot)
-    const policy = { profile, revision: 1, fstabSha256: sha(fstab), mask: `/${healer}`, identity: 'armed' }
+    const policy = policyRecord(target)
     const evidence = { target: epoch(target), binding: initial.binding, installDigest: initial.installDigest, policy, selectors }
     const check = async (untouched = false) => {
       await rebind()
@@ -205,11 +211,15 @@ export async function configurePrepared(o: Mounted & { profile: string }): Promi
     await check()
     return phase(o, target, parts, attempt, evidence, rebind, async () => {
       await check()
-      await configureSlot(o.slot, fstab, attempt, async () => { await check() })
+      // The mount units reference the state sub-volumes; lay them out before
+      // the slot claims a policy a boot would depend on.
+      const state = await ensureStateVolumes(o.top, o.slot, lock, async () => { await check() })
+      await configureSlot(o.slot, slotPolicy, attempt, async () => { await check() })
       await flush(o.top)
       const volume = await check()
-      return { version: 1, kind: 'seed-slot-configured', attempt, ...evidence, configuredGeneration: volume.generation,
-        slotPath: initial.binding.slotPath, slotUuid: volume.uuid } as const
+      await verifyStateVolumes(o.top, state)
+      return { version: 1, kind: 'seed-slot-configured', attempt, ...evidence, state,
+        configuredGeneration: volume.generation, slotPath: initial.binding.slotPath, slotUuid: volume.uuid } as const
     })
   })
 }
@@ -225,7 +235,7 @@ export async function stagePrepared(o: Stage): Promise<{
     const installed = await observeInstalled(o, target, false), parts = stateParts(installed.volume, 'stage')
     await refuseClaim(o.top, parts)
     if ((await readdir(o.esp)).length) throw new Error('ESP is not blank')
-    const configParts = stateParts(installed.volume, 'configure'), fstab = fstabFor(target)
+    const configParts = stateParts(installed.volume, 'configure'), slotPolicy = policyFor(target)
     const configDirectory = await stateDirectory(o.top, configParts)
     const configured = async () => {
       await rebind()
@@ -234,16 +244,17 @@ export async function stagePrepared(o: Stage): Promise<{
       if (await leafStat(join(configDirectory, 'failure.json'))) throw new Error(`configuration attempt failed: ${configDirectory}`)
       const read = (name: string) => readRecord(join(configDirectory, name), target.rootMount.id).then(object)
       const [c, intent] = await Promise.all([read('complete.json'), read('intent.json')])
-      const policy = { profile, revision: 1, fstabSha256: sha(fstab), mask: `/${healer}`, identity: 'armed' }
+      const policy = policyRecord(target)
       const evidence = { target: epoch(target), binding: now.binding, installDigest: now.installDigest, policy, selectors }
       if (c.version !== 1 || c.kind !== 'seed-slot-configured' || intent.version !== 1 || typeof c.attempt !== 'string' || c.attempt !== intent.attempt ||
           c.slotPath !== installed.binding.slotPath || c.slotUuid !== installed.volume.uuid ||
           typeof c.configuredGeneration !== 'string' || !/^[1-9]\d*$/.test(c.configuredGeneration) ||
           Object.entries(evidence).some(([k, v]) => !equal(v, c[k]) || !equal(v, intent[k]))) throw new Error(`configured evidence does not match the actual candidate or target: ${configDirectory}`)
-      await verifyConfig(o.slot, fstab)
+      await verifyStateVolumes(o.top, decodeStateVolumes(c.state))
+      await verifyConfig(o.slot, slotPolicy)
       // Readback may itself advance the writable tree's generation via atime.
       // Config state and the actual boot closure, not that counter, gate stage.
-      return { ...evidence, configDigest: sha(JSON.stringify(c)), configuredGeneration: c.configuredGeneration }
+      return { ...evidence, state: c.state, configDigest: sha(JSON.stringify(c)), configuredGeneration: c.configuredGeneration }
     }
     const config = await configured()
     const inspect = async () => {
@@ -291,19 +302,20 @@ async function checkedPrepared(o: Omit<Mounted, 'slot'>, t: Target, arch: Arch, 
   const configDir = await stateDirectory(o.top, ['.seedctl', 'prepared', name, 'configure'])
   for (const path of [configDir, dir]) if (await leafStat(join(path, 'failure.json'))) throw new Error(`failed prepared phase: ${path}`)
   const [c, cIntent, sIntent] = await Promise.all([read(configDir, 'complete.json'), read(configDir, 'intent.json'), read(dir, 'intent.json')])
-  const fstab = fstabFor(t), policy = { profile, revision: 1, fstabSha256: sha(fstab), mask: `/${healer}`, identity: 'armed' }
+  const policy = policyRecord(t)
   const evidence = { target: epoch(t), binding: installed.binding, installDigest: installed.installDigest, policy, selectors }
   if (c.version !== 1 || c.kind !== 'seed-slot-configured' || cIntent.version !== 1 || c.attempt !== uuid(cIntent.attempt) ||
       c.slotPath !== slotPath || c.slotUuid !== name || typeof c.configuredGeneration !== 'string' || !/^[1-9]\d*$/.test(c.configuredGeneration) ||
       Object.entries(evidence).some(([k, v]) => !sameData(v, c[k]) || !sameData(v, cIntent[k]))) throw new Error('configured record/intent differs from actual candidate')
+  await verifyStateVolumes(o.top, decodeStateVolumes(c.state))
   const boot = bootManifest(staged.boot), stageAttempt = uuid(staged.attempt), staging = stagingNames(boot.id, stageAttempt)
   const bundle = await inspectPreparedBoot(installed.parentPath, slot, o.esp, boot.id, arch, staging.entry)
-  const ready = { ...evidence, configDigest: sha(JSON.stringify(c)), configuredGeneration: c.configuredGeneration,
+  const ready = { ...evidence, state: c.state, configDigest: sha(JSON.stringify(c)), configuredGeneration: c.configuredGeneration,
     boot: manifest(bundle), staged: { temporaryEntry: staging.entry, temporaryPin: staging.pin, files: stagedFiles(bundle, staging) } }
   if (staged.version !== 1 || staged.kind !== 'seed-candidate-ready' || sIntent.version !== 1 || staged.slotUuid !== name || installed.volume.uuid !== name ||
       sIntent.attempt !== stageAttempt || sIntent.id !== id || `ready-v1-${sha(JSON.stringify(ready))}` !== id ||
       Object.entries(ready).some(([k, v]) => !sameData(v, staged[k]) || !sameData(v, sIntent[k]))) throw new Error('ready record/intent differs from actual candidate')
-  await verifyConfig(slot, fstab)
+  await verifyConfig(slot, policyFor(t))
   const p = pairIntent({ version: 1, kind: 'seed-first-pair', attempt: randomUUID(), stageAttempt, target: targetEpoch(t), arch,
     origin: { kind: 'prepared', id }, from: { rootId: 5, pin: null }, slotPath, parentPath: installed.binding.sourcePath,
     slot: stableVolume(installed.volume), parent: stableVolume(installed.binding.source), boot })

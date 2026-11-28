@@ -6,6 +6,7 @@ import { array, bootFile, bootManifest, diskIdentity, integer, literal, nullable
 import { bridgeBinding, bridgeReceipt, bridgeVerdict, media, pairIntent, pairVolume, readyDigest, storedUpdateReady, updateReady } from '../../files/seedctl/pair.ts'
 import { planId } from '../../files/seedctl/plan-store.ts'
 import { decodeStop } from '../../files/seedctl/provision.ts'
+import { fstabFor, mountUnits } from '../../files/seedctl/seed-profile.ts'
 import * as node from '../../files/seedctl/schema.ts'
 
 // Records the tool wrote before this change, under `.test-agent/`: `.test-agent/seedctl-guest-proof/clean.NJWsWp.g0nmK0/clean-build-install-1l_fbmim/` (a-install-*), `.test-agent/seedctl-update/cold-v2.wg2ywm/` (bridge.json, ready-g2.json)
@@ -55,6 +56,8 @@ const EPOCH = {
   swap: part('de8b3d97-2f5d-4037-a571-106447a297c8', '9fe0e775-d63a-42d5-b456-2b6f01edb83a', 6442450944),
   root: part('925b4113-d0dc-4820-8f86-7b9b3788389a', 'b10b9320-36f1-42cf-82cf-3263eee0a689', 27244081152)
 }
+// The three partition identities the mount policy derives from, as a minimal Target.
+const TARGET = { root: { partuuid: EPOCH.root.partuuid }, boot: { partuuid: EPOCH.esp.partuuid }, swap: { partuuid: EPOCH.swap.partuuid } } as Parameters<typeof mountUnits>[0]
 const PARENT = {
   id: 256,
   name: 'g1-ro',
@@ -161,7 +164,7 @@ const SOURCE_DISK = {
 const INSTALL = {
   version: 1,
   kind: 'first-install',
-  policyRevision: 1,
+  policyRevision: 2,
   method: 'live',
   target: DISK,
   arch: 'amd64',
@@ -190,7 +193,8 @@ const INSTALL = {
   transport: { mode: 'full', protocol: 2, encoding: 'plain', compression: 'zstd:3' },
   config: {
     profile: 'seed-first-install',
-    fstab: "# seedctl first install: use the disk's selected Btrfs default\nPARTUUID=925b4113-d0dc-4820-8f86-7b9b3788389a / btrfs compress=zstd:3,ssd,noatime,lazytime 0 1\nPARTUUID=2fead7dd-e87b-488c-9734-f43b56206ad9 /efi vfat umask=0077,x-systemd.automount 0 2\nPARTUUID=de8b3d97-2f5d-4037-a571-106447a297c8 none swap defaults 0 0\n",
+    fstab: fstabFor(TARGET),
+    units: mountUnits(TARGET),
     identity: 'systemd first boot',
     mask: 'etc/systemd/system/xfs_healer@-.service'
   },
@@ -219,9 +223,13 @@ const LOOP_DISK = { medium: { kind: 'loop', backingDevice: '0:30', inode: '35520
 // The install plan and the layout plan the tool recorded on 2026-11-22 hashed to PLAN_ID and LAYOUT_ID with no LUN
 // instance in a medium. That field (2026-11-26) changes the canonical form: the same documents now carry `instance: null`
 // and hash to the *_WITH_INSTANCE ids, and a plan saved without the field is refused rather than decoded to its old digest.
+// The mount-unit policy revision (2026-11-28) changes the install plan again: the fstab shrank to root and swap, the
+// persistent machine/home/homed mounts moved into /etc/systemd/system units, and the plan's id moved to
+// PLAN_ID_WITH_UNITS. The records above stay on the ids the tool wrote at the time.
 const withoutInstance = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x) => k === 'instance' ? undefined : x))
 const PLAN_ID = 'install-v1-aee2d4067c060fbeafe229ab393021a42b62ec523dc75779d5bf082190d2b63d'
 const PLAN_ID_WITH_INSTANCE = 'install-v1-864a481a24397819e8a140054c8f4663dc551318fccd0837d7cdeac88361763f'
+const PLAN_ID_WITH_UNITS = 'install-v1-389f98c34ec13f5e0d3dddc6cfb2f4d3ca74667801933377032ac261a2722ea6'
 const LAYOUT_ID_WITH_INSTANCE = 'layout-v1-389ac012aef07dc3e282609f2e5d144eec3a0f18efe707b7a9aeb1f03c8065fe'
 const STOP = (phase: 'received' | 'ready', pair: unknown): unknown => ({
   version: 1, phase, planId: PLAN_ID, attempt: 'c511689b-4ce5-4318-ae48-e3fd2368525b', received: PARENT, transport: { protocol: 2, bytes: 7136162879 }, pair,
@@ -439,22 +447,25 @@ test('every reachable record schema decodes a recorded example, round-trips its 
   assert.ok(compared > 3000, `${compared} changed documents compared`)
 })
 
-test('the canonical form is pinned, and a plan older than the LUN instance is refused', () => {
+test('the canonical form is pinned, and a plan older than the LUN instance or the mount units is refused', () => {
   assert.equal(readyDigest(updateReady(READY)), RECEIPT.cold.readySha256)
   assert.equal(readyDigest(updateReady(reversed(READY) as ReturnType<typeof updateReady>)), RECEIPT.cold.readySha256)
   assert.equal(RECEIPT.guest.readySha256, RECEIPT.cold.readySha256)
-  assert.equal(planId(decodeInstall(INSTALL)), PLAN_ID_WITH_INSTANCE)
+  assert.equal(planId(decodeInstall(INSTALL)), PLAN_ID_WITH_UNITS)
   assert.equal(PAIR.origin.id, PLAN_ID)
-  assert.equal(planId(decodeInstall(reversed(INSTALL) as typeof INSTALL)), PLAN_ID_WITH_INSTANCE)
+  assert.equal(planId(decodeInstall(reversed(INSTALL) as typeof INSTALL)), PLAN_ID_WITH_UNITS)
   // The journals on disk still name the plan the tool recorded; the plan itself no longer decodes.
   assert.throws(() => decodeInstall(withoutInstance(INSTALL) as typeof INSTALL), /saved plan schema at \w+\.target\.medium$/)
+  assert.throws(() => { const { units: _units, ...rest } = INSTALL.config; decodeInstall({ ...INSTALL, config: rest }) },
+    /saved plan schema at \w+\.config$/)
   assert.equal(planId(decodeLayout(LAYOUT)), LAYOUT_ID_WITH_INSTANCE)
   // The same documents no longer hash to what the tool recorded before the field existed.
   assert.notEqual(LAYOUT_ID, LAYOUT_ID_WITH_INSTANCE)
   assert.notEqual(PLAN_ID, PLAN_ID_WITH_INSTANCE)
+  assert.notEqual(PLAN_ID_WITH_INSTANCE, PLAN_ID_WITH_UNITS)
   assert.equal(planId(decodeLayout(reversed(LAYOUT) as typeof LAYOUT)), LAYOUT_ID_WITH_INSTANCE)
   assert.throws(() => decodeLayout(withoutInstance(LAYOUT) as typeof LAYOUT), /saved plan schema at \w+\.target\.medium$/)
-  assert.equal(planId(decodeInstall(INSTALL)), PLAN_ID_WITH_INSTANCE)
+  assert.equal(planId(decodeInstall(INSTALL)), PLAN_ID_WITH_UNITS)
   assert.notEqual(JSON.stringify(reversed(READY)), JSON.stringify(updateReady(reversed(READY) as ReturnType<typeof updateReady>)))
   // Cross-checks beyond structure keep their own message, and their schema is the structural part alone.
   assert.throws(() => decodeInstall({ ...INSTALL, slot: 'root/desktop/amd64/other' }), /^Error: inconsistent first-install plan intent$/)

@@ -14,7 +14,7 @@ import { bridgeBinding, bridgePolicy, bridgeReceipt, bridgeVerdict, currentEndpo
 import { integer, literal, nullable, record, relativePath, text, u64, uuid, type Schema } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
 import { checkUniqueParent, executeReplication, inspectReplication } from './replicate.ts'
-import { configureSlot, fstabFor, verifyConfig } from './seed-profile.ts'
+import { configureSlot, policyFor, verifyConfig } from './seed-profile.ts'
 import { preflightMachine, preserveMachine, sameMachine, verifySameMachine } from './same-machine.ts'
 import { canonical, defaultRoot, flush, installMountedSlot, readRecord, seedVolume, slotName, writeRecord } from './slots.ts'
 import { planUpdateEsp, stageUpdateEsp, switchBudget, type EspBudget } from './update-esp.ts'
@@ -87,7 +87,7 @@ export async function prepareUpdate(o: Mutation & { boot: string; entry: string;
     const bundle = await inspectBundle(source, boot, o.entry, s.arch)
     if (!sameData(manifest(await inspectBundle(source, esp, selected.boot.id, s.arch)), selected.boot)) throw new Error('incoming image drops or changes required old kernel/loader bytes')
     const initial = await planUpdateEsp(esp, bundle, inert)
-    await verifyConfig(oldRoot, fstabFor(t), 'same-machine')
+    await verifyConfig(oldRoot, policyFor(t), 'same-machine')
     await preflightMachine(oldRoot, source)
     const dir = await statePath(top.path, [...updates, id], true)
     const [, flavor] = selected.slotPath.split('/')
@@ -96,7 +96,7 @@ export async function prepareUpdate(o: Mutation & { boot: string; entry: string;
     await flush(top.path)
     const installed = await installMountedSlot({ top: top.path, from: source, flavor, arch: s.arch, name, method: 'snapshot', lane: 'composite' }, s.lock)
     await preserveMachine(oldRoot, installed.path, s.rebind)
-    await configureSlot(installed.path, fstabFor(t), id, s.rebind, 'same-machine')
+    await configureSlot(installed.path, policyFor(t), id, s.rebind, 'same-machine')
     const budget = await stageUpdateEsp(esp, bundle, inert, id, s.rebind)
     if (!sameData(manifest(await inspectPreparedBoot(source, installed.path, esp, o.entry, s.arch, inert)), manifest(bundle))) throw new Error('staged update closure differs')
     await flush(top.path)
