@@ -5,7 +5,9 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
+import tarfile
 import tempfile
 
 import pytest
@@ -29,26 +31,36 @@ def executable(path, body):
     path.chmod(0o755)
 
 
+def ansible_render(root, playbook, variables):
+    root.mkdir(parents=True, exist_ok=True)
+    env = os.environ | {
+        "ANSIBLE_HOME": str(root / "ansible"), "TMPDIR": str(root),
+        "ANSIBLE_LOCAL_TEMP": str(root / "ansible/local"), "ANSIBLE_REMOTE_TEMP": str(root / "ansible/remote"),
+    }
+    return run("ansible-playbook", "-i", "localhost,", "-c", "local", playbook,
+               "-e", json.dumps(variables), env=env)
+
+
+def render_mkosi(root, **overrides):
+    # Redirect every hierarchy and disable structural links as well as regular
+    # LINKS; neither package actions nor generated bins run in this fixture.
+    paths = {f"{family}S_DIR": str(root / family.lower()) for family in
+             ("SRC", "ETC", "OPT", "SRV", "VAR", "LOG", "SPOOL", "CACHE", "PID", "SHARE")}
+    variables = BYPASS | paths | {
+        "DIR_LINK_BYPASS": True, "FS_SRCS_BYPASS": True, "ENV_BYPASS": True,
+        "MKOSI_PKGSETS": [], "CONSOLE_PKGSETS": [], "DESKTOP_PKGSETS": [],
+        "password": "scratch-only-not-a-deployment",
+    } | overrides
+    result = ansible_render(root, "mkosi.src.pb", variables)
+    assert result.returncode == 0, result.stdout[-16000:] + result.stderr
+    return root, root / "src/mkosi-git", root / "etc/mkosi-git"
+
+
 @pytest.fixture(scope="module")
 def rendered():
     SCRATCH.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
-        root = Path(tmp)
-        # No package install, repo fetch, service action, or generated bin runs.
-        variables = {
-            "SRCS_DIR": str(root / "src"), "ETCS_DIR": str(root / "etc"),
-            "USERMODE": True, "PKGS_BYPASS": True, "APT_BYPASS": True,
-            "REPO_BYPASS": True, "GIT_BYPASS": True, "MODULES_BYPASS": True,
-            "SYSTEMD_INSTALL_BYPASS": True, "SYSTEMD_THUNK_BYPASS": True,
-            "LINKS_BYPASS": True, "GLOBAL_BINS_BYPASS": True,
-            "BINS_RUN_BYPASS": True, "MKOSI_PKGSETS": [],
-            "CONSOLE_PKGSETS": [], "DESKTOP_PKGSETS": [],
-            "password": "scratch-only-not-a-deployment",
-        }
-        result = run("ansible-playbook", "-i", "localhost,", "-c", "local",
-                     "mkosi.src.pb", "-e", json.dumps(variables))
-        assert result.returncode == 0, result.stdout + result.stderr
-        yield root, root / "src/mkosi-git", root / "etc/mkosi-git"
+        yield render_mkosi(Path(tmp))
 
 
 def test_shared_include_and_canonical_payloads(rendered):
@@ -161,8 +173,7 @@ def test_rendered_guest_wrappers_dispatch_in_private_namespace(rendered, tmp_pat
     assert repart.returncode != 0 and "findmnt --json" in repart.stderr
 
 
-def test_native_mkosi_resolves_shared_extra_tree_and_postinst(rendered):
-    _, _, etc = rendered
+def native_configs(etc, *images):
     # Use the installed mkosi parser directly. Its CLI resource copier trips
     # over this host's root-only resources/__pycache__, unrelated to config.
     script = """
@@ -175,14 +186,19 @@ print(json.dumps([dict(Image=c.image, Packages=c.packages,
     PostInstallationScripts=[str(p) for p in c.postinst_scripts],
     ExtraTrees=[str(t.source) for t in c.extra_trees]) for c in images]))
 """
-    result = run("python3", "-c", script, "-C", str(etc),
-                 "--dependency", "desktop", "--dependency", "desktop-tree", "--dependency", "disk", "summary")
+    dependencies = [arg for image in images for arg in ("--dependency", image)]
+    result = run("python3", "-c", script, "-C", str(etc), *dependencies, "summary")
     assert result.returncode == 0, result.stderr
+    return {config["Image"]: config for config in json.loads(result.stdout)}
+
+
+def test_native_mkosi_resolves_shared_extra_tree_and_postinst(rendered):
+    _, _, etc = rendered
     # mkosi's real parser must discover the include's conventional extra tree
     # and postinst, not merely accept the Include= spelling.
-    configs = json.loads(result.stdout)
+    configs = native_configs(etc, "desktop", "desktop-tree", "disk")
     for image in ("desktop", "desktop-tree", "disk"):
-        config = next(c for c in configs if c["Image"] == image)
+        config = configs[image]
         assert str(etc / "mkosi.toolkit/mkosi.postinst") in config["PostInstallationScripts"]
         assert any(str(etc / "mkosi.toolkit/mkosi.extra") in str(tree) for tree in config["ExtraTrees"])
         assert "systemd-repart" in config["Packages"]
@@ -369,21 +385,34 @@ def test_mount_options_payload_edits_explicit_offline_target_without_fleet_polic
     assert report.stdout.strip() == "/\tOK"
 
 
-def test_mount_options_machine_seed_payload(tmp_path):
-    """Use synthetic runtime archives; verify the playbook payload, not the asset supply chain."""
-    root = tmp_path / "seed"
-    assets = tmp_path / "assets"
+def machine_seed_args(root):
+    """Synthetic runtime archives only: test packaging, not asset acquisition."""
+    assets = root / "assets"
     executable(assets / "node-fixture/bin/node", 'exec node "$@"')
     executable(assets / "mise/bin/mise", 'exit 0')
     (assets / "mise/man/man1").mkdir(parents=True)
     (assets / "mise/man/man1/mise.1").touch()
-    node_tar, mise_tar = tmp_path / "node.tar.xz", tmp_path / "mise.tar.gz"
+    node_tar, mise_tar = root / "node.tar.xz", root / "mise.tar.gz"
     assert run("tar", "-cJf", str(node_tar), "node-fixture", cwd=assets).returncode == 0
     assert run("tar", "-czf", str(mise_tar), "mise", cwd=assets).returncode == 0
-    values = {"seed_root": str(root), "seed_revision": "0123456", "seed_arch": "amd64",
-              "seed_node": str(node_tar), "seed_mise": str(mise_tar)}
-    rendered = run("ansible-playbook", "-i", "localhost,", "-c", "local", "seed-machine.opt.pb", "-e", json.dumps(values))
-    assert rendered.returncode == 0, rendered.stdout + rendered.stderr
+    return {"seed_revision": "0123456", "seed_arch": "amd64",
+            "seed_node": str(node_tar), "seed_mise": str(mise_tar)}
+
+
+@pytest.fixture(scope="module")
+def machine_seed():
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
+        tmp = Path(tmp)
+        root = tmp / "seed"
+        root.mkdir()
+        result = ansible_render(tmp, "seed-machine.opt.pb", machine_seed_args(tmp) | {"seed_root": str(root)})
+        assert result.returncode == 0, result.stdout + result.stderr
+        yield root
+
+
+def test_mount_options_machine_seed_payload(machine_seed):
+    root = machine_seed
     assert (root / "opt/mount-options/README.md").read_text() == "Compfuzor revision 0123456\n"
     wrapper = root / "usr/local/bin/mount-options"
     assert os.access(wrapper, os.X_OK)
@@ -391,10 +420,138 @@ def test_mount_options_machine_seed_payload(tmp_path):
     assert expected in wrapper.read_text()
     # Relocate the two absolute paths for a nonprivileged fixture, then use the
     # rendered wrapper and imports to plan against a native unit.
-    wrapper.write_text(wrapper.read_text().replace(" /opt/", f" {root}/opt/"))
-    unit = tmp_path / "data.mount"
-    unit.write_text("[Mount]\nWhat=tmpfs\nWhere=/data\nType=tmpfs\nOptions=nodev,size=64M\n")
-    plan = run(str(wrapper), "plan", "--unit", str(unit), "--unit-path", str(tmp_path), "--assert", "size=32M")
-    assert plan.returncode == 0, plan.stderr
-    assert plan.stdout.strip() == "data.mount\tnodev,size=64M -> nodev,size=32M"
-    assert not (tmp_path / "data.mount.d").exists()
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
+        tmp = Path(tmp)
+        entry = tmp / "mount-options"
+        entry.write_text(wrapper.read_text().replace(" /opt/", f" {root}/opt/"))
+        entry.chmod(0o755)
+        unit = tmp / "data.mount"
+        unit.write_text("[Mount]\nWhat=tmpfs\nWhere=/data\nType=tmpfs\nOptions=nodev,size=64M\n")
+        plan = run(str(entry), "plan", "--unit", str(unit), "--unit-path", str(tmp), "--assert", "size=32M")
+        assert plan.returncode == 0, plan.stderr
+        assert plan.stdout.strip() == "data.mount\tnodev,size=64M -> nodev,size=32M"
+        assert not (tmp / "data.mount.d").exists()
+
+
+def test_common_payload_in_both_staging_roots(rendered, machine_seed):
+    _, deployment, etc = rendered
+    generic = etc / "mkosi.toolkit/mkosi.extra"
+    defs = "opt/repart-main/etc/defs"
+    generic_defs = {
+        "universal.d/00-grub.conf", "universal.d/10-esp.conf", "universal.d/20-swap.conf", "universal.d/50-root.conf",
+        "format.d/50-root.conf", "seed.d/10-esp.conf", "seed.d/50-root.conf", "bdr.d/50-root.conf",
+    }
+    extra_defs = {f"btrfs-{group}.d/{file}" for group in ("bdr", "simple") for file in ("00-grub.conf", "90-swap.conf")}
+
+    def regular(path, mode):
+        perms = path.lstat().st_mode
+        assert stat.S_ISREG(perms), path
+        assert stat.S_IMODE(perms) == mode, path
+        return path.read_bytes()
+
+    for root, seed in ((generic, False), (machine_seed, True)):
+        file_mode = 0o644 if seed else 0o660
+        sources = ROOT / "files"
+        seedctl = root / "opt/compfuzor-toolkit/seedctl"
+        for source in (sources / "seedctl").rglob("*"):
+            if source.is_file():
+                mode = 0o755 if not seed and source.stat().st_mode & 0o111 else 0o644
+                assert regular(seedctl / source.relative_to(sources / "seedctl"), mode) == source.read_bytes()
+        assert stat.S_IMODE(seedctl.stat().st_mode) == (0o755 if seed else 0o770)
+        repart = root / "opt/repart-main"
+        assert regular(repart / "bin/repart.ts", 0o644 if seed else 0o755) == (sources / "repart/repart.ts").read_bytes()
+        for name in ("slots", "btrfs", "devices", "offline", "repart-args"):
+            assert regular(repart / f"etc/slot-lib/{name}.ts", file_mode) == (sources / f"seedctl/{name}.ts").read_bytes()
+        for name in ("mount-options", "main", "options"):
+            assert regular(root / f"opt/mount-options/bin/{name}.ts", file_mode) == (sources / f"mount-options/{name}.ts").read_bytes()
+        for path, scope in ((repart, "commonjs"), (repart / "etc/slot-lib", "module")):
+            assert regular(path / "package.json", file_mode) == f'{{"type":"{scope}"}}'.encode()
+
+        definition_set = {str(p.relative_to(root / defs)) for p in (root / defs).rglob("*") if p.is_file()}
+        assert definition_set == (generic_defs | extra_defs if seed else generic_defs)
+        for name in definition_set:
+            assert regular(root / defs / name, file_mode) == (sources / "repart/defs" / name).read_bytes()
+
+        wrappers = {
+            "usr/local/bin/seedctl": "compfuzor-toolkit/seedctl/cli.ts",
+            "usr/local/bin/mount-options": "mount-options/bin/mount-options.ts",
+            "opt/repart-main/bin/repart": "repart-main/bin/repart.ts",
+        }
+        if seed:
+            wrappers["usr/local/bin/repart"] = "repart-main/bin/repart.ts"
+        for name, script in wrappers.items():
+            assert regular(root / name, 0o755) == f'#!/bin/sh\nexec /opt/compfuzor-toolkit/bin/node /opt/{script} "$@"\n'.encode()
+
+    public_repart = generic / "usr/local/bin/repart"
+    assert not public_repart.exists() and not public_repart.is_symlink()
+    assert (machine_seed / "opt/compfuzor-toolkit/bin/node").readlink() == Path("../runtime/bin/node")
+    assert not (generic / "opt/compfuzor-toolkit/bin/node").exists()
+    assert {p.name for p in (machine_seed / "usr/local/bin").iterdir()} == {"seedctl", "repart", "mount-options", "mise"}
+    assert (generic / "usr/local/bin/identity.sh").is_file()
+    assert len(list((generic / "usr/local/bin").glob("bdr-*"))) == 4
+    readme = (deployment / "README.md").read_text()
+    assert "seed-machine.opt.pb" in readme and "mkosi.toolkit/" in readme
+
+    # Check the same tar roots that prepare packs and the installer selects.
+    archive = machine_seed.parent / "machine-seed.tar"
+    result = run("tar", "--numeric-owner", "--owner=0", "--group=0", "-cf", str(archive),
+                 "-C", str(machine_seed), "opt", "usr/local")
+    assert result.returncode == 0, result.stderr
+    with tarfile.open(archive) as tar:
+        packages = {"compfuzor-toolkit", "repart-main", "mount-options"}
+        assert {p.name.split("/")[1] for p in tar if p.name.startswith("opt/")} == packages
+        for package in packages:
+            assert tar.extractfile(f"opt/{package}/README.md").read() == b"Compfuzor revision 0123456\n"
+        assert tar.getmember("opt/compfuzor-toolkit/bin/node").linkname == "../runtime/bin/node"
+        assert tar.getmember("usr/local/share/man/man1/mise.1").isfile()
+        assert all(tar.getmember(f"usr/local/bin/{name}").isfile() for name in ("seedctl", "repart", "mount-options", "mise"))
+
+
+def test_seed_tree_does_not_include_generic_payload(tmp_path):
+    _, deployment, etc = render_mkosi(tmp_path, MKOSI_SEED_TREE=True, ETC_PROP={"mode": "0700"})
+    assert not (deployment / "etc").exists()
+    tree = etc / "mkosi.images/desktop-tree"
+    assert "mkosi.toolkit" not in (tree / "mkosi.conf").read_text()
+    assert "Include=../../mkosi.toolkit" in (etc / "mkosi.images/desktop/mkosi.conf").read_text()
+    assert not (tree / "mkosi.extra").exists()
+    assert not (tree / "mkosi.postinst").exists()
+    configs = native_configs(etc, "desktop", "desktop-tree")
+    assert {"systemd-boot-efi", "systemd-repart", "btrfs-progs", "util-linux"} <= set(configs["desktop-tree"]["Packages"])
+    assert not any("mkosi.toolkit" in item for key in ("PostInstallationScripts", "ExtraTrees") for item in configs["desktop-tree"][key])
+    assert any("mkosi.toolkit" in item for item in configs["desktop"]["ExtraTrees"])
+    # Seed prepare still copies a host repart from the separate ETC render.
+    repart = etc / "mkosi.toolkit/mkosi.extra/opt/repart-main"
+    assert (repart / "bin/repart.ts").is_file()
+    assert stat.S_IMODE((repart / "etc/slot-lib/slots.ts").stat().st_mode) == 0o700
+    assert stat.S_IMODE((repart / "etc/slot-lib").stat().st_mode) == 0o700
+
+
+@pytest.mark.parametrize("overrides", [
+    {"ETC_BYPASS": True}, {"FS_BYPASS": True}, {"DIR_BYPASS": True},
+    {"DIRSET": ["opt", "srv", "var", "log", "spool", "cache", "src", "pid", "share"]},
+])
+def test_static_toolkit_respects_etc_bypass(tmp_path, overrides):
+    # Skipping the ETC hierarchy also skips computing the ETC fact. The
+    # framework eagerly evaluates unrelated bins even with BINS_BYPASS, so
+    # declare the scratch path without enabling the ETC file writer.
+    _, _, etc = render_mkosi(tmp_path, ETC=str(tmp_path / "etc/mkosi-git"), BINS_BYPASS=True, **overrides)
+    assert not (etc / "mkosi.toolkit").exists()
+
+
+@pytest.mark.parametrize("case", ["missing", "empty", "root", "absent", "file", "symlink"])
+def test_machine_seed_rejects_invalid_staging_root(tmp_path, case):
+    target = tmp_path / "target"
+    target.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(target, target_is_directory=True)
+    file = tmp_path / "file"
+    file.touch()
+    candidates = {"empty": "", "root": "/", "absent": str(tmp_path / "absent"),
+                  "file": str(file), "symlink": str(link) + "/"}
+    variables = {"seed_revision": "0123456", "seed_arch": "amd64"}
+    if case in candidates:
+        variables["seed_root"] = candidates[case]
+    result = ansible_render(tmp_path, "seed-machine.opt.pb", variables)
+    assert result.returncode != 0, result.stdout
+    assert "toolkit_root" in result.stdout + result.stderr
+    assert not list(target.iterdir()) and not (tmp_path / "absent").exists()

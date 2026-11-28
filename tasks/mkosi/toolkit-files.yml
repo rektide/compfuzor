@@ -1,0 +1,209 @@
+---
+# Static package files only. Callers supply an existing staging directory;
+# the generic caller runs under the compiled ETC family's write policy.
+- name: Validate toolkit staging arguments
+  ansible.builtin.assert:
+    that:
+      - toolkit_seed is defined and toolkit_seed is boolean
+      - toolkit_root is defined and toolkit_root is string
+      - toolkit_root is match('^/[^/]') and toolkit_root is not search('(^|/)\.{1,2}(/|$)')
+    fail_msg: Supply an absolute toolkit_root other than / and a boolean toolkit_seed.
+
+- name: Render static toolkit packages into the staging tree
+  vars:
+    _toolkit_root: "{{ toolkit_root | regex_replace('/+$', '') }}"
+    _toolkit_prop: "{{ ETC_PROP | default({}) }}"
+    _toolkit_dir_prop: "{{ {} if toolkit_seed else _toolkit_prop | prop_for(_toolkit_dest) }}"
+    _toolkit_dir_mode: "{{ '0755' if toolkit_seed else _toolkit_dir_prop.mode | def(DIRMODE, falsy=True) }}"
+    _toolkit_file_mode: "{{ '0644' if toolkit_seed else _toolkit_prop.mode | def(FILEMODE, falsy=True) }}"
+    _toolkit_access: >-
+      {{ {'become': false, 'owner': omit, 'group': omit} if toolkit_seed else
+         _toolkit_dest | become_calc(owner=_toolkit_path_prop.owner | def(OWNER, falsy=True),
+                                     group=_toolkit_path_prop.group | def(GROUP, falsy=True)) }}
+    _toolkit_path_prop: "{{ _toolkit_prop }}"
+    _toolkit_backup: "{{ false if toolkit_seed else FS_BACKUP | default(false) }}"
+    _toolkit_generic_defs:
+      - universal.d/00-grub.conf
+      - universal.d/10-esp.conf
+      - universal.d/20-swap.conf
+      - universal.d/50-root.conf
+      - format.d/50-root.conf
+      - seed.d/10-esp.conf
+      - seed.d/50-root.conf
+      - bdr.d/50-root.conf
+  become: "{{ _toolkit_access.become }}"
+  block:
+    - name: Inspect the toolkit staging root without following a link
+      ansible.builtin.stat:
+        path: "{{ _toolkit_dest }}"
+        follow: false
+        get_checksum: false
+        get_mime: false
+      vars:
+        _toolkit_dest: "{{ _toolkit_root }}"
+      register: _toolkit_stage
+
+    - name: Require an existing real staging directory
+      ansible.builtin.assert:
+        that:
+          - _toolkit_stage.stat.isdir | default(false)
+          - not _toolkit_stage.stat.islnk | default(false)
+        fail_msg: toolkit_root must be an existing directory, not a symlink.
+      become: false
+
+    - name: Create toolkit package directories
+      ansible.builtin.file:
+        path: "{{ _toolkit_dest }}"
+        state: directory
+        mode: "{{ _toolkit_dir_mode }}"
+        owner: "{{ _toolkit_access.owner }}"
+        group: "{{ _toolkit_access.group }}"
+      loop: "{{ _common_dirs + (_seed_dirs if toolkit_seed else _generic_dirs) }}"
+      vars:
+        _toolkit_dest: "{{ _toolkit_root }}/{{ item }}"
+        _toolkit_path_prop: "{{ _toolkit_dir_prop }}"
+        _common_dirs: [opt/compfuzor-toolkit/bin, opt/repart-main/bin, opt/repart-main/var, opt/mount-options/bin]
+        _seed_dirs: [opt/compfuzor-toolkit/seedctl, opt/repart-main/etc/slot-lib, usr/local/bin]
+        _generic_dirs: >-
+          {{ ['opt/compfuzor-toolkit/seedctl'] +
+             (_toolkit_generic_defs | map('dirname') | unique | map('regex_replace', '^', 'opt/repart-main/etc/defs/') | list) }}
+
+    # ETC_FILES used to create this implicit parent only if absent.
+    - name: Inspect the generic slot library directory
+      ansible.builtin.stat:
+        path: "{{ _toolkit_dest }}"
+        get_checksum: false
+        get_mime: false
+      register: _toolkit_slot_lib
+      vars:
+        _toolkit_dest: "{{ _toolkit_root }}/opt/repart-main/etc/slot-lib"
+      when: not toolkit_seed
+
+    - name: Create the generic slot library directory if missing
+      ansible.builtin.file:
+        path: "{{ _toolkit_dest }}"
+        state: directory
+        mode: "{{ _toolkit_dir_mode }}"
+        owner: "{{ _toolkit_access.owner }}"
+        group: "{{ _toolkit_access.group }}"
+      vars:
+        _toolkit_dest: "{{ _toolkit_root }}/opt/repart-main/etc/slot-lib"
+        _toolkit_path_prop: "{{ _toolkit_dir_prop }}"
+      when: not toolkit_seed and not _toolkit_slot_lib.stat.exists
+
+    - name: Inspect seedctl source modes on the controller
+      ansible.builtin.find:
+        paths: '{{ playbook_dir }}/files/seedctl'
+        recurse: true
+        hidden: true
+        file_type: any
+      delegate_to: localhost
+      become: false
+      register: _toolkit_seedctl_sources
+
+    - name: Create seedctl source subdirectories
+      ansible.builtin.file:
+        path: "{{ _toolkit_dest }}"
+        state: directory
+        mode: '0755'
+        owner: "{{ _toolkit_access.owner }}"
+        group: "{{ _toolkit_access.group }}"
+      vars:
+        _toolkit_dest: "{{ _toolkit_root }}/opt/compfuzor-toolkit/seedctl/{{ item.path | relpath(playbook_dir ~ '/files/seedctl') }}"
+      loop: "{{ _toolkit_seedctl_sources.files | selectattr('isdir') | sort(attribute='path') }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Copy seedctl verbatim with normalized source modes
+      ansible.builtin.copy:
+        src: "{{ item.path }}"
+        dest: "{{ _toolkit_dest }}"
+        # Symbolic X on an Ansible copy is based on the destination, not the
+        # source. Use the source execute bits to select 0644 or 0755 instead.
+        mode: "{{ '0755' if not toolkit_seed and item.mode is search('[1357][0-7]{0,2}$') else '0644' }}"
+        owner: "{{ _toolkit_access.owner }}"
+        group: "{{ _toolkit_access.group }}"
+        backup: "{{ _toolkit_backup }}"
+      vars:
+        _toolkit_dest: "{{ _toolkit_root }}/opt/compfuzor-toolkit/seedctl/{{ item.path | relpath(playbook_dir ~ '/files/seedctl') }}"
+      loop: "{{ _toolkit_seedctl_sources.files | rejectattr('isdir') | sort(attribute='path') }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Copy repart and the mount-options and slot libraries
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/files/{{ item.src }}"
+        dest: "{{ _toolkit_dest }}"
+        mode: "{{ '0755' if not toolkit_seed and item.src == 'repart/repart.ts' else _toolkit_file_mode }}"
+        owner: "{{ _toolkit_access.owner }}"
+        group: "{{ _toolkit_access.group }}"
+        backup: "{{ _toolkit_backup }}"
+      vars:
+        _toolkit_dest: "{{ _toolkit_root }}/opt/{{ item.dest }}"
+      loop:
+        - {src: repart/repart.ts, dest: repart-main/bin/repart.ts}
+        - {src: seedctl/slots.ts, dest: repart-main/etc/slot-lib/slots.ts}
+        - {src: seedctl/devices.ts, dest: repart-main/etc/slot-lib/devices.ts}
+        - {src: seedctl/btrfs.ts, dest: repart-main/etc/slot-lib/btrfs.ts}
+        - {src: seedctl/offline.ts, dest: repart-main/etc/slot-lib/offline.ts}
+        - {src: seedctl/repart-args.ts, dest: repart-main/etc/slot-lib/repart-args.ts}
+        - {src: mount-options/mount-options.ts, dest: mount-options/bin/mount-options.ts}
+        - {src: mount-options/main.ts, dest: mount-options/bin/main.ts}
+        - {src: mount-options/options.ts, dest: mount-options/bin/options.ts}
+
+    - name: Keep repart and the slot library in separate import scopes
+      ansible.builtin.copy:
+        content: '{"type":"{{ item.type }}"}'
+        dest: "{{ _toolkit_dest }}"
+        mode: "{{ _toolkit_file_mode }}"
+        owner: "{{ _toolkit_access.owner }}"
+        group: "{{ _toolkit_access.group }}"
+        backup: "{{ _toolkit_backup }}"
+      vars:
+        _toolkit_dest: "{{ _toolkit_root }}/opt/repart-main/{{ item.path }}"
+      loop:
+        - {path: package.json, type: commonjs}
+        - {path: etc/slot-lib/package.json, type: module}
+
+    - name: Write the toolkit entry points
+      ansible.builtin.copy:
+        content: |
+          #!/bin/sh
+          exec /opt/compfuzor-toolkit/bin/node /opt/{{ item.script }} "$@"
+        dest: "{{ _toolkit_dest }}"
+        mode: '0755'
+        owner: "{{ _toolkit_access.owner }}"
+        group: "{{ _toolkit_access.group }}"
+        backup: "{{ _toolkit_backup }}"
+      vars:
+        _toolkit_dest: "{{ _toolkit_root }}/{{ item.path }}"
+      loop:
+        - {path: usr/local/bin/seedctl, script: compfuzor-toolkit/seedctl/cli.ts}
+        - {path: usr/local/bin/mount-options, script: mount-options/bin/mount-options.ts}
+        - {path: opt/repart-main/bin/repart, script: repart-main/bin/repart.ts}
+        # The generic postinst supplies a symlink here instead.
+        - {path: usr/local/bin/repart, script: repart-main/bin/repart.ts, seed_only: true}
+      when: toolkit_seed or not item.seed_only | default(false)
+
+    - name: Copy the selected generic repart definitions
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/files/repart/defs/{{ item }}"
+        dest: "{{ _toolkit_dest }}"
+        mode: "{{ _toolkit_file_mode }}"
+        owner: "{{ _toolkit_access.owner }}"
+        group: "{{ _toolkit_access.group }}"
+        backup: "{{ _toolkit_backup }}"
+      vars:
+        _toolkit_dest: "{{ _toolkit_root }}/opt/repart-main/etc/defs/{{ item }}"
+      loop: "{{ _toolkit_generic_defs }}"
+      when: not toolkit_seed
+
+    - name: Copy the complete machine seed repart definitions
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/files/repart/defs/"
+        dest: "{{ _toolkit_dest }}"
+        mode: '0644'
+        directory_mode: '0755'
+      vars:
+        _toolkit_dest: "{{ _toolkit_root }}/opt/repart-main/etc/defs/"
+      when: toolkit_seed

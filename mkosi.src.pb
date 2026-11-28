@@ -130,15 +130,6 @@
       - mkosi.images/disk/mkosi.extra/usr/local/bin
       - mkosi.profiles/btrfs
       - mkosi.toolkit/mkosi.extra/usr/local/bin
-      - mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/bin
-      - mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/seedctl
-      - mkosi.toolkit/mkosi.extra/opt/repart-main/bin
-      - mkosi.toolkit/mkosi.extra/opt/repart-main/var
-      - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/universal.d
-      - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/format.d
-      - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/seed.d
-      - mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/bdr.d
-      - mkosi.toolkit/mkosi.extra/opt/mount-options/bin
     ETC_FILES:
       - name: pkgs.txt
         content: "{{ lookup('template', '../../files/_pkgs') }}"
@@ -239,70 +230,12 @@
         content: |
           [Content]
           Packages=bash,btrfs-progs,ca-certificates,coreutils,curl,dosfstools,fdisk,mount,systemd-boot-tools,systemd-repart,udev,util-linux
-      - name: mkosi.toolkit/mkosi.extra/opt/compfuzor-toolkit/seedctl/
-        src: "{{playbook_dir}}/files/seedctl/"
-        copyDir: true
-        mode: "u=rwX,go=rX"
-      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/seedctl
-        mode: "0755"
-        content: |
-          #!/bin/sh
-          exec /opt/compfuzor-toolkit/bin/node /opt/compfuzor-toolkit/seedctl/cli.ts "$@"
       - name: mkosi.toolkit/mkosi.postinst
         mode: "0755"
         content: "{{ lookup('file', '../../files/mkosi/toolkit.postinst.sh') | replace('COMPFUZOR_TOOLKIT_NODE_VERSION', MKOSI_TOOLKIT_NODE) }}"
       - name: mkosi.toolkit/mkosi.extra/usr/local/bin/identity.sh
         content: "{{ lookup('file', '../../files/mkosi/identity.sh') }}"
         mode: "0755"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/bin/repart.ts
-        content: "{{ lookup('file', '../../files/repart/repart.ts') }}"
-        mode: "0755"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/package.json
-        content: '{"type":"commonjs"}'
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/slot-lib/package.json
-        content: '{"type":"module"}'
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/slot-lib/slots.ts
-        content: "{{ lookup('file', '../../files/seedctl/slots.ts') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/slot-lib/devices.ts
-        content: "{{ lookup('file', '../../files/seedctl/devices.ts') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/slot-lib/btrfs.ts
-        content: "{{ lookup('file', '../../files/seedctl/btrfs.ts') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/slot-lib/offline.ts
-        content: "{{ lookup('file', '../../files/seedctl/offline.ts') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/slot-lib/repart-args.ts
-        content: "{{ lookup('file', '../../files/seedctl/repart-args.ts') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/bin/repart
-        mode: "0755"
-        content: |
-          #!/bin/sh
-          exec /opt/compfuzor-toolkit/bin/node /opt/repart-main/bin/repart.ts "$@"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/universal.d/00-grub.conf
-        content: "{{ lookup('file', '../../files/repart/defs/universal.d/00-grub.conf') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/universal.d/10-esp.conf
-        content: "{{ lookup('file', '../../files/repart/defs/universal.d/10-esp.conf') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/universal.d/20-swap.conf
-        content: "{{ lookup('file', '../../files/repart/defs/universal.d/20-swap.conf') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/universal.d/50-root.conf
-        content: "{{ lookup('file', '../../files/repart/defs/universal.d/50-root.conf') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/format.d/50-root.conf
-        content: "{{ lookup('file', '../../files/repart/defs/format.d/50-root.conf') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/seed.d/10-esp.conf
-        content: "{{ lookup('file', '../../files/repart/defs/seed.d/10-esp.conf') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/seed.d/50-root.conf
-        content: "{{ lookup('file', '../../files/repart/defs/seed.d/50-root.conf') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/repart-main/etc/defs/bdr.d/50-root.conf
-        content: "{{ lookup('file', '../../files/repart/defs/bdr.d/50-root.conf') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/mount-options/bin/mount-options.ts
-        content: "{{ lookup('file', '../../files/mount-options/mount-options.ts') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/mount-options/bin/main.ts
-        content: "{{ lookup('file', '../../files/mount-options/main.ts') }}"
-      - name: mkosi.toolkit/mkosi.extra/opt/mount-options/bin/options.ts
-        content: "{{ lookup('file', '../../files/mount-options/options.ts') }}"
-      - name: mkosi.toolkit/mkosi.extra/usr/local/bin/mount-options
-        mode: "0755"
-        content: |
-          #!/bin/sh
-          exec /opt/compfuzor-toolkit/bin/node /opt/mount-options/bin/mount-options.ts "$@"
       # Live-transfer helpers: the same bdr-* wrappers pivot-bdr.srv.pb
       # installs, shipped at /usr/local/bin so a running desktop (whose root
       # is single-device btrfs) can migrate itself onto the internal disk:
@@ -988,8 +921,13 @@
 
       ## shared image toolkit
 
-      `desktop`, `desktop-tree`, and `disk` include `mkosi.toolkit/`: one extra
-      tree and postinst, not per-variant copies of source or definitions.
+      `desktop`, `desktop-tree`, and `disk` normally include `mkosi.toolkit/`:
+      one extra tree and postinst, not per-variant copies of source or
+      definitions. The clean recipe sets `MKOSI_SEED_TREE` so `desktop-tree`
+      gets native prerequisites instead of this extra tree or its postinst.
+      `seed-machine.opt.pb` renders the same static packages into a separate
+      staging root for the offline machine seed, with verified Node and mise,
+      the full repart definitions, and a regular public `repart` wrapper.
       Public guest commands include `repart`, `mount-options`, and `seedctl`
       under `/usr/local/bin`.
       The kit's `bin/seedctl` runs the same live report on the builder. Repart's compatible private
@@ -1055,15 +993,15 @@
       systemd-nspawn (no boot), then runs each deployment's `bin/install.sh`
       and a zim import sweep. The clean-build recipe never calls it:
       `seed-clean-build.sh` runs `image.sh desktop-tree`, and
-      `seed-clean-install.sh` snapshots that output read-only as `g1-ro`. So
-      the clean-built seed is the OS pkgsets plus the shared toolkit, and
-      nothing from this list.
+      `seed-clean-install.sh` snapshots that output read-only as `g1-ro`. The
+      clean tree carries the OS pkgsets but not the toolkit payload; the machine
+      seed installs it separately. Neither stage runs this provision list.
 
       The list, grouped where playbooks share a purpose:
 
       | addition | playbook | what it is, and what lands |
       |---|---|---|
-      | mise | `mise.opt.pb` | the mise deployment: settings, bash activation, the zim channel that loads mise in zsh. Of everything below only the mise *binary* is in the clean tree, put there by the toolkit postinst |
+      | mise | `mise.opt.pb` | the mise deployment: settings, bash activation, the zim channel that loads mise in zsh. The mise binary comes from the generic toolkit postinst or the offline machine seed |
       | mise-languages | `mise-languages.etc.pb` | declares node and rust in mise's global config and installs them: node by major (`26`), rust as a moving tag (`nightly`). The image bakes no language runtimes |
       | mise-pnpm | `mise-pnpm.etc.pb` | pnpm through mise, `PNPM_HOME` and `PATH` carried into shells, a `/usr/local/bin/pnpm` wrapper for non-login execs |
       | atuin | `atuin.opt.pb` | shell-history search: an unpinned mise-registry binary (no Rust toolchain) plus a zim module |
@@ -1365,3 +1303,13 @@
       - apt
   tasks:
     - import_tasks: tasks/compfuzor.includes
+    # Use the active ETC family, which may be materialized away from DIR/etc.
+    # The generic-only helpers already require ETC_DIRS' mkosi.extra/usr/local/bin.
+    - name: Render the static image toolkit in ETC
+      ansible.builtin.include_tasks: tasks/mkosi/toolkit-files.yml
+      vars:
+        toolkit_root: "{{ _ARTIFACTS.families.ETC_FILES.materialized_root }}/mkosi.toolkit/mkosi.extra"
+        toolkit_seed: false
+      when:
+        - _ARTIFACTS.families.ETC_FILES is defined
+        - not _ARTIFACTS.families.ETC_FILES.bypassed

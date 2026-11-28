@@ -4,8 +4,9 @@ title: Shared mkosi image toolkit
 description: Repart and generic compression tools on desktop, desktop-tree, and disk without adopting builder host policy or changing boot layout.
 resource: /doc/mkosi/toolkit.md
 status: draft
-modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-26}
+modified: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-28}
 sources:
+  - {resource: 'opencode://ses_ddeb2e429ffe9bW9f2CgmrbyEi', title: 'Share the static toolkit render and verify both staging layouts and ETC bypasses'}
   - {resource: 'opencode://ses_ddf46bd13ffelZbxCXd2am5kU0', title: 'Typed volumes, installed machine packages and generated ESP entries'}
   - resource: 'opencode://ses_ddfa27412ffekXEt1J15sZdAkX'
     title: Mount units for the persistent stores, replacing fstab; the /efi automount; the homed storage default; verified by a green boot
@@ -47,10 +48,21 @@ sources:
 
 # Shared mkosi image toolkit
 
-`desktop`, `desktop-tree`, and `disk` include the same `mkosi.toolkit/`
-directory. Mkosi's directory include discovers its `mkosi.extra/` and
-`mkosi.postinst`; this was checked against the installed mkosi parser, not
-assumed from the configuration spelling.
+`desktop`, `desktop-tree`, and `disk` normally include the same
+`mkosi.toolkit/` directory. Mkosi's directory include discovers its
+`mkosi.extra/` and `mkosi.postinst`; this was checked against the installed
+mkosi parser, not assumed from the configuration spelling. The clean recipe's
+`MKOSI_SEED_TREE` variant gives `desktop-tree` the native prerequisites but
+omits that extra tree and postinst. It installs the toolkit separately from
+the [machine seed archive](/doc/mkosi/seedctl-clean-build.md#steps).
+
+The [static toolkit tasks](/tasks/mkosi/toolkit-files.yml) own the `seedctl`,
+`repart`, and `mount-options` package files for both layouts. The generic
+image uses eight repart definitions and its postinst installs the runtime
+and public `repart` symlink. The [machine play](/seed-machine.opt.pb) uses the
+full definitions and a regular public `repart` wrapper, with the staged Node
+and mise archives supplied by the caller. Identity and live-transfer helpers
+remain specific to the generic image.
 
 ## Interfaces
 
