@@ -76,6 +76,12 @@ case "$step" in
     cacher=$cfg/mkosi.images/desktop-tree/mkosi.extra/etc/apt/apt.conf.d/20apt-cacher-rs
     mkdir -p -- "${cacher%/*}"
     install -m 0644 -- "$here/seed-clean.apt-cacher-rs" "$cacher"
+    # The same seam carries the homed policy: sub-volume homes by default, not
+    # the LUKS an unencrypted /home would otherwise select. Inert until the
+    # homed package joins the image; see the file's own comment.
+    homed=$cfg/mkosi.images/desktop-tree/mkosi.extra/etc/systemd/homed.conf
+    mkdir -p -- "${homed%/*}"
+    install -m 0644 -- "$here/seed-clean.homed.conf" "$homed"
     # apt's default is three retries; one archive reset four times inside
     # seven seconds and cost a whole transaction. mkosi's sandbox reads only
     # the apt.conf it writes plus an empty apt.conf.d, so the setting rides a

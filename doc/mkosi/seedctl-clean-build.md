@@ -252,7 +252,7 @@ its own partial products and makes them again. A step writes its receipt in
 | Step | Every run | What it makes |
 | --- | --- | --- |
 | `senders` | yes | `sender/g1-ro` and `sender/g2-ro`, `bundle-g1` and `bundle-g2`, the full and incremental receive receipts on `receive.raw`, and the package, module and boot evidence. It needs no image |
-| `image` | no | the golden `A.raw`: systemd-repart and seedctl provision from `g1-ro` and `bundle-g1`, with this run's seed |
+| `image` | no | the golden `A.raw`: systemd-repart and seedctl provision from `g1-ro` and `bundle-g1`, with this run's seed; provision also lays out the `machine`, `home` and `homed` state sub-volumes and writes the slot's mount units |
 | `verify` | no | the VM boot gate: a cold copy booted under OVMF by the guest-proof harness and compared with the pair recorded at provision |
 | `seed-clean-evidence.py` | yes | `handoff.json`, after whichever optional steps ran; it may run again after each |
 
@@ -302,6 +302,18 @@ documents no other way to be addressed, and a sources list naming it would
 repeat the canonical one and drift from it. The file sorts before `30proxy`,
 the name the fleet's client lane installs, so a pushed snippet wins if the
 two are ever both on.
+
+The same seam carries `/etc/systemd/homed.conf`, a copy of
+`files/mkosi/seed-clean.homed.conf`: `[Home] DefaultStorage=subvolume`, so
+homed homes are sub-volumes of the persistent `home` store rather than the
+LUKS an unencrypted `/home` would otherwise default to (homed.conf(5); LUKS
+stays a per-user choice through `homectl create --storage=luks`). The
+setting is inert in this image because the `systemd-homed` package is not
+installed: the tree's package manifest has `systemd` and `libpam-systemd`
+but no homed. When the provisioning chain adds the package, Debian's preset
+enables `systemd-homed.service` and `systemd-homed-activate.service` by
+default, so no enable action is needed beside installing it, and the file
+then governs new homes immediately.
 
 The evidence step checks the built tree before it writes `handoff.json` and
 refuses otherwise: every source URI is Debian's own, no active line under
