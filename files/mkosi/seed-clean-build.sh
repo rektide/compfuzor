@@ -51,10 +51,18 @@ case "$step" in
     # The resolved Node and the locked root password reach the render as extra
     # variables, so the private profile carries no version.
     (cd -- "$clean"; ANSIBLE_HOME=$w/ansible-home TMPDIR=$w/tmp ansible-playbook -i localhost, -c local mkosi.src.pb \
-        -e "@$profile" -e MKOSI_TOOLKIT_NODE="$node" -e password='hashed:!') > "$w/logs/render.log" 2>&1
+        -e "@$profile" -e MKOSI_SEED_TREE=True -e password='hashed:!') > "$w/logs/render.log" 2>&1
     test "$(grep '^Release=' "$cfg/mkosi.conf")" = Release=forky
     test "$(grep '^RootPassword=' "$cfg/mkosi.images/desktop-tree/mkosi.conf")" = 'RootPassword=hashed:!'
-    grep -qF -- "node_version=\"$node\"" "$cfg/mkosi.toolkit/mkosi.postinst"
+    # Render package payloads outside the OS tree and supply them as one
+    # appraised offline installer input, never as a slot's shadowed files.
+    stage=$(mktemp -d "$w/tmp/machine.XXXXXX")
+    (umask 022; cd -- "$clean"; ANSIBLE_HOME=$w/ansible-home TMPDIR=$w/tmp ansible-playbook -i localhost, -c local seed-machine.opt.pb \
+        -e seed_root="$stage" -e seed_arch=amd64 -e seed_revision="$render_commit" \
+        -e seed_node="$w/inputs/node-v$node-linux-x64.tar.xz" -e seed_mise="$w/inputs/mise-v$mise-linux-x64.tar.gz") > "$w/logs/render-machine.log" 2>&1
+    tar --numeric-owner --owner=0 --group=0 -cf "$w/inputs/machine-seed.tar.new" -C "$stage" opt usr/local
+    mv -T -- "$w/inputs/machine-seed.tar.new" "$w/inputs/machine-seed.tar"
+    rm -rf -- "$stage"
     # The render writes a proxy line exactly when the resolver saw one in the
     # profile; the inputs came from the mirror that proxy selects.
     rendered=$(sed -n 's/^ProxyUrl=//p' "$cfg/mkosi.conf")
@@ -65,9 +73,8 @@ case "$step" in
     # prepare re-renders the file without the block and appends it once more;
     # it appends nothing when the block is already the end of the file.
     conf=$cfg/mkosi.images/desktop-tree/mkosi.conf
-    block=$(printf 'UnifiedKernelImages=no\nKernelModulesInitrdIncludeHost=no\n[Build]\nEnvironment=MKOSI_TOOLKIT_MISE_VERSION=%s\nEnvironment=MKOSI_TOOLKIT_MISE_SHA256=%s\nEnvironment=MKOSI_TOOLKIT_NODE_SHA256=%s' \
-        "$mise" "$mise_sha256" "$node_sha256")
-    [[ $(tail -n 7 -- "$conf") == "$block" ]] || printf '%s\n' "$block" >> "$conf"
+    block=$'UnifiedKernelImages=no\nKernelModulesInitrdIncludeHost=no'
+    [[ $(tail -n 2 -- "$conf") == "$block" ]] || printf '%s\n' "$block" >> "$conf"
     # The image's package sources are mkosi's to write: Debian's own
     # http://deb.debian.org, whatever mirror, snapshot or proxy the build used.
     # The evidence step refuses a tree whose /etc/apt says otherwise. One file

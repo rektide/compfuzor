@@ -5,8 +5,10 @@ import { findDisk, observeDisk, sameAttachment, seedParts, type Disk } from './d
 import { rebindRunning, resolveRetained, runningSeed, type RunningSeed } from './discover.ts'
 import { acknowledgeStop, assertInstall, decodeInstall, executeInstall, installIntent, installOptions, requireStopAcknowledgment, type InstallIntent } from './install-plan.ts'
 import { currentRelative } from './pair.ts'
+import { machineSeedLeaf } from './machine-seed.ts'
 import { readPlan, sameData, savePlan, type SavedPlan } from './plan-store.ts'
 import { checkContinuation, inspectInstall, verifyStop, type InstallOptions, type Plan, type Until } from './provision.ts'
+import { statePaths } from './seed-profile.ts'
 
 type SourceObserver = () => Promise<RunningSeed>
 
@@ -24,7 +26,8 @@ async function sourceViews(a: Access, live: RunningSeed, target: Disk, observe: 
     await rebindRunning(live, observe)
     return resolveRetained(live, top.mount, esp.mount)
   }
-  return { esp: esp.path, resolve, checked: await resolve() }
+  const checked = await resolve()
+  return { esp: esp.path, top: top.path, machine: (await statePaths(top.path, checked.binding.slot)).machine, resolve, checked }
 }
 
 type Preview = Extract<ManagedRequest, { action: 'inspect' }>
@@ -37,7 +40,8 @@ export async function previewManaged(ns: string, req: Preview, observe: SourceOb
     const view = await sourceViews(a, await observe(), target, observe)
     const s = view.checked, t = await acquireTarget(a, target, s.arch, false)
     const opts: InstallOptions = { disk: target.whole.name, top: t.top.path, esp: t.esp.path, source: s.source, boot: view.esp, entry: s.entry,
-      generation: s.binding.slot.split('/')[3].slice(0, 8), flavor: s.flavor, arch: s.arch, tag: s.binding.slot.split('/')[3].slice(9) || undefined }
+      generation: s.binding.slot.split('/')[3].slice(0, 8), flavor: s.flavor, arch: s.arch, tag: s.binding.slot.split('/')[3].slice(9) || undefined,
+      machineSeed: `${view.top}/${view.machine}/${machineSeedLeaf}` }
     const checked = await inspectInstall(opts)
     const bound = await installIntent(opts, checked, (await view.resolve()).binding)
     a.check()
@@ -62,7 +66,7 @@ export async function provisionManaged(ns: string, req: { id: string; confirm: s
     if (!sameData(live.disk.identity, intent.source.disk)) throw new Error('running seed disk is not the reviewed source')
     const view = await sourceViews(a, live, target, observe), s = view.checked
     const ro = await acquireTarget(a, target, intent.arch, false)
-    const handles = { disk: target.whole.name, top: ro.top.path, esp: ro.esp.path, source: s.source, boot: view.esp }
+    const handles = { disk: target.whole.name, top: ro.top.path, esp: ro.esp.path, source: s.source, boot: view.esp, machineSeed: `${view.top}/${view.machine}/${machineSeedLeaf}` }
     let opts = installOptions(intent, handles)
     const mounted = await observeTarget(opts.disk, opts.top, opts.esp, opts.arch, true)
     const stop = await checkContinuation(opts, mounted, req.id, req.until ?? 'selected', s => requireStopAcknowledgment(req.store, s))

@@ -216,6 +216,16 @@ test -e "$B/archive/changed" && test -z "$(grep -l '/archive/changed' "$B"/.seed
 # Real identity gates and a provision selection using fake, nonbootable payloads.
 btrfs subvolume create "$A/os"
 os="$A/os" bundle="$work/bundle"
+seed_payload="$work/seed-payload" machine_seed="$work/seed.tar"
+mkdir -p "$seed_payload/usr/local/bin"
+printf '#!/bin/sh\nexit 0\n' > "$seed_payload/usr/local/bin/seedctl"
+chmod 0755 "$seed_payload/usr/local/bin/seedctl"
+for package in compfuzor-toolkit repart-main compress-tools; do
+  mkdir -p "$seed_payload/opt/$package"
+  printf 'Compfuzor revision 0123456\n' > "$seed_payload/opt/$package/README.md"
+done
+tar -cf "$machine_seed" -C "$seed_payload" opt usr/local
+seed_arg=(--machine-seed "$machine_seed")
 mkdir -p "$os/etc/ssh" "$os/var/lib/dbus" "$os/var/lib/systemd" "$os/var/log/journal/old" "$os/boot" \
   "$os/usr/lib/modules/7.1.0-fixture" "$os/usr/lib/systemd/boot/efi" "$bundle/loader/entries" "$bundle/test"
 touch "$os/etc/passwd" "$os/etc/ssh/ssh_host_test_key" "$os/var/log/journal/old/.hidden" "$os/var/lib/systemd/random-seed"
@@ -285,7 +295,7 @@ make_slot() {
   rec=$(jq -r .recordPath "$work/$tag-slot.json")
   uuid=$(jq -r .slot.uuid "$work/$tag-slot.json")
   phase="$top/.seedctl/prepared/$uuid"
-  cfg=(seed slot configure --disk "$disk" --top "$top" --esp "$esp" --slot "$slot" --profile seed-first-install --json)
+  cfg=(seed slot configure --disk "$disk" --top "$top" --esp "$esp" --slot "$slot" --profile seed-first-install "${seed_arg[@]}" --json)
   stage=(seed boot stage --disk "$disk" --top "$top" --esp "$esp" --slot "$slot" --boot "$bundle" --entry fixture.conf --json)
   same_selectors
 }
@@ -393,7 +403,7 @@ grep -F "PARTUUID=$(lsblk -dnro PARTUUID "${disk}p4") / btrfs" "$slot/etc/fstab"
 grep -F "PARTUUID=$(lsblk -dnro PARTUUID "${disk}p3") none swap" "$slot/etc/fstab"
 # The persistent mounts are unit files with enablement symlinks, not fstab entries.
 ! grep -q " /efi " "$slot/etc/fstab"
-for unit in run-machine.mount opt.mount srv.mount var-local.mount etc-opt.mount home.mount var-lib-systemd-home.mount efi.mount efi.automount; do
+for unit in run-machine.mount opt.mount srv.mount var-local.mount etc-opt.mount usr-local.mount home.mount var-lib-systemd-home.mount efi.mount efi.automount; do
   test -f "$slot/etc/systemd/system/$unit"
 done
 grep -q "What=/dev/disk/by-partuuid/$(lsblk -dnro PARTUUID "${disk}p4")" "$slot/etc/systemd/system/run-machine.mount"
@@ -479,7 +489,7 @@ cp "$phase/stage/"{intent,failure}.json "$work/"
 chmod 0644 "$work/"{intent,failure}.json
 
 seed_disk P
-opts=(--disk "$disk" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch")
+opts=(--disk "$disk" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch" "${seed_arg[@]}")
 seed plan "${opts[@]}" --json >"$work/install-plan.json"
 store=$(mktemp -d "$work/store.XXXXXX")
 printf '%s\n' "$store" > "$work/store-path"
@@ -509,10 +519,10 @@ mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
 mount_owned umask=0077 "${disk}p2" "$esp"
 printf '%s %s -> %s %s\n' "$attachblock" "$old_mount_ids" "$disk" "$(findmnt -n -M "$top" -o ID),$(findmnt -n -M "$esp" -o ID)" >"$work/reattachment.txt"
 alias=/dev/block/$(lsblk -dnro MAJ:MIN "$disk")
-opts=(--disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch")
+opts=(--disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch" "${seed_arg[@]}")
 seed plan "${opts[@]}" --save --store "$store" --json >"$work/install-resaved.json"
 test "$(jq -r .saved.id "$work/install-resaved.json")" = "$id"
-apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle")
+apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" "${seed_arg[@]}")
 printf ' ' >>"$record"
 refuse edited-plan 'digest mismatch' "${apply[@]}"
 cat "$work/install-canonical.json" >"$record"
@@ -545,7 +555,7 @@ cp --reflink=auto "$image" "$work/copy.img"
 attach "$work/copy.img"; copydisk=$device; udevadm settle
 mount_owned subvolid=5,compress=zstd:3 "${copydisk}p4" "$top"
 mount_owned umask=0077 "${copydisk}p2" "$esp"
-refuse whole-disk-replacement 'target binding changed' seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$copydisk" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle"
+refuse whole-disk-replacement 'target binding changed' seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$copydisk" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" "${seed_arg[@]}"
 test -z "$(ls -A "$top")" && test -z "$(ls -A "$esp")"
 umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
 attach "$image"; disk=$device; udevadm settle
@@ -557,7 +567,7 @@ idx=$((${#devices[@]}-2)); devices[$idx]=$disk; images[$idx]=$image; unset 'devi
 mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
 mount_owned umask=0077 "${disk}p2" "$esp"
 alias=/dev/block/$(lsblk -dnro MAJ:MIN "$disk")
-opts=(--disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch")
+opts=(--disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" --entry fixture.conf --generation 20261119 --tag native --arch "$arch" "${seed_arg[@]}")
 relocate() {
   local phase=$1
   umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
@@ -565,9 +575,9 @@ relocate() {
   mkdir "$top" "$esp"
   mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
   mount_owned umask=0077 "${disk}p2" "$esp"
-  apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle")
+  apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" "${seed_arg[@]}")
 }
-apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle")
+apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --boot "$bundle" "${seed_arg[@]}")
 "${apply[@]}" --until received --json >"$work/received.json"
 same_selectors
 test ! -e "$top/$family/$native_version" && test -z "$(ls -A "$esp")"

@@ -10,6 +10,7 @@ import { noAutomount } from './disk.ts'
 import { checkReceive, executeReplication, inspectReplication, type ReplicateOptions, type ReplicationPlan } from './replicate.ts'
 import { defaultRoot, equal, flush, installMountedSlot, ordinaryParents, readRecord, schemePath, seedVolume, writeRecord } from './slots.ts'
 import { seedSlotName } from './prepared.ts'
+import { machinePackageIds, machineSeedLeaf, observeMachineSeed, type SeedArtifact } from './machine-seed.ts'
 import { configureSlot, ensureStateVolumes, healer, initialState, policyFor, preflightConfig, statePaths, stateSubvolumes, stateVolumeFacts, validateImage, verifyConfig, verifyStateVolumes, type SlotPolicy, type StateVolume } from './seed-profile.ts'
 import { inspectPair, installDir, pairIntent, pairJournal, pairView, pairVolume, stableVolume, statePath, targetEpoch, withPairTarget, writePair, type PairIntent, type PairVolume } from './pair.ts'
 import { integer, literal, nullable, record, text, uuid, type Schema } from './plan-schema.ts'
@@ -17,12 +18,12 @@ import { sameData } from './plan-store.ts'
 
 export type InstallOptions = {
   disk: string; top: string; esp: string; source: string; boot: string; entry: string;
-  generation: string; flavor: string; tag?: string; arch: Arch;
+  generation: string; flavor: string; tag?: string; arch: Arch; machineSeed: string;
 }
 /** Validate arguments before doing any host inspection. */
 export function validateOptions(opts: InstallOptions): void {
   seedSlotName(opts)
-  for (const key of ['disk', 'source', 'top', 'esp', 'boot'] as const) {
+  for (const key of ['disk', 'source', 'top', 'esp', 'boot', 'machineSeed'] as const) {
     if (!isAbsolute(opts[key])) throw new Error(`${key} must be an absolute path`)
   }
   entryId(opts.entry)
@@ -53,6 +54,7 @@ export type Plan = {
   mode: 'first-install'; generation: string; tag?: string; arch: Arch; target: Target; source: Subvolume & { path: string };
   stagedBoot: { path: string; id: string; kernel: string; entry: BootFile; artifacts: BootArtifact[] };
   slot: string; retained: string; statePath: string;
+  machineSeed: SeedArtifact;
   space: { espAvailable: number; espMinimum: number; btrfsAvailableEstimate: number; streamBytes: null };
   selectors: { before: { defaultRootId: 5; pin: null }; desired: { slot: string; pin: string } };
   config: { fstab: string; units: SlotPolicy['units']; identity: 'systemd first boot'; mask: string };
@@ -62,11 +64,15 @@ export type Plan = {
 /** Observational preflight shared by `plan` and `provision`. No mounts or generated stream. */
 export async function inspectInstall(opts: InstallOptions, access: 'write' | 'observe' = 'observe', continuation = false): Promise<{ plan: Plan; bundle: Bundle; replication: ReplicationPlan }> {
   validateOptions(opts)
-  await noAutomount([opts.top, opts.esp, opts.source, opts.boot])
+  // The installed machine seed may live on the running machine's already
+  // mounted /var/local. It must not be sourced from the destination or OS tree.
+  await noAutomount([opts.top, opts.esp, opts.source, opts.boot, opts.machineSeed])
   const [top, esp, source, boot] = await Promise.all([opts.top, opts.esp, opts.source, opts.boot].map(path => realpath(path)))
   if (source === '/' || [source, boot].some(p => [top, esp].some(t => p === t || below(p, t) || below(t, p)))) {
     throw new Error('source and bundle must not overlap the target mounts or use the live root as source')
   }
+  if ([top, esp, source].some(p => p === opts.machineSeed || below(opts.machineSeed, p))) throw new Error('machine seed cannot come from the target or image generation')
+  const machineSeed = await observeMachineSeed(opts.machineSeed)
   const target = await observeTarget(opts.disk, top, esp, opts.arch, access === 'observe')
   if (!continuation) await blankTarget(top, esp)
   const slot = schemePath('image', opts.flavor, opts.arch, seedSlotName(opts)), retained = `${slot}-ro`
@@ -78,7 +84,7 @@ export async function inspectInstall(opts: InstallOptions, access: 'write' | 'ob
   await validateImage(source)
   await preflightConfig(source, false)
   const bundle = await inspectBundle(source, boot, opts.entry, opts.arch)
-  await Promise.all(['btrfs', 'flock', 'mv', 'sync'].map(ensureTool))
+  await Promise.all(['btrfs', 'flock', 'mv', 'sync', 'tar'].map(ensureTool))
   const publicBundle = {
     id: bundle.id, kernel: bundle.kernel, entry: bundle.entry,
     artifacts: [...bundle.payloads, ...bundle.loaders],
@@ -86,7 +92,7 @@ export async function inspectInstall(opts: InstallOptions, access: 'write' | 'ob
   const [{ espAvailable, espMinimum }, rootSpace] = await Promise.all([espCapacity(esp, bundle, !continuation), statfs(top)])
   if (!continuation && rootSpace.bavail <= 0) throw new Error('no available Btrfs space; stream size is unknown')
   const plan: Plan = { mode: 'first-install', generation: opts.generation, tag: opts.tag, arch: opts.arch, target, source: { path: source, ...sourceInfo },
-    stagedBoot: { path: boot, ...publicBundle }, slot, retained, statePath: join(top, ...installDir),
+    stagedBoot: { path: boot, ...publicBundle }, slot, retained, statePath: join(top, ...installDir), machineSeed,
     space: { espAvailable, espMinimum, btrfsAvailableEstimate: rootSpace.bavail * rootSpace.bsize, streamBytes: null },
     selectors: { before: { defaultRootId: 5, pin: null }, desired: { slot, pin: bundle.id } },
     config: policy(target, slot),
@@ -166,7 +172,9 @@ export async function verifyStop(checked: CheckedInstall, stop: Stop): Promise<v
   const ids = (await command('btrfs', ['subvolume', 'list', top])).split('\n').map(line => Number(/^ID (\d+) /.exec(line)?.[1])).sort((a, b) => a - b)
   const state = stop.pair ? await stateVolumeFacts(top, paths) : null
   if (state && stateSubvolumes.some(name => !state[name])) throw new Error('persistent state sub-volumes are missing after the deliberate stop')
-  const expected = [received.id, ...(state ? stateSubvolumes.map(name => state[name]!.id) : []),
+  const pkgIds = state ? await machinePackageIds(join(top, paths.machine)) : []
+  if (state && !sameData(await observeMachineSeed(join(top, paths.machine, machineSeedLeaf)), p.machineSeed)) throw new Error('installed seed archive differs from the reviewed input')
+  const expected = [received.id, ...pkgIds, ...(state ? stateSubvolumes.map(name => state[name]!.id) : []),
     ...(stop.pair ? [stop.pair.slot.id] : [])].sort((a, b) => a - b)
   if (!sameData(ids, expected)) throw new Error('unexpected subvolume(s) after the deliberate stop')
   if (stop.pair) {
@@ -276,7 +284,7 @@ async function provisionLocked(opts: InstallOptions, { plan, bundle, replication
         if (state) await verifyStateVolumes(top, state)
       }
       step = 'lay out the persistent state sub-volumes'
-      state = await ensureStateVolumes(top, slotPath, lock, rebindCandidate)
+      state = await ensureStateVolumes(top, slotPath, lock, rebindCandidate, { path: opts.machineSeed, artifact: plan.machineSeed })
       await rebindCandidate()
 
       step = 'prepare target-specific fstab, mount units, mask and identity'

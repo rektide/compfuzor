@@ -6,6 +6,7 @@ import type { LocalVolume } from './btrfs.ts'
 import { entryId, espCapacity, inspectPreparedBoot, manifest, stageEsp, stagedFiles, stagingNames, verifyStaged } from './boot.ts'
 import { arches, below, guid, observeTarget, type Arch, type Target } from './devices.ts'
 import { checkTopLock, dirFlags, directoryIdentity, fdPath, leafStat, withTopLock } from './offline.ts'
+import { observeMachineSeed } from './machine-seed.ts'
 import { configureSlot, ensureStateVolumes, healer, statePaths, policyFor, preflightConfig, profile, decodeStateVolumes, verifyConfig, verifyStateVolumes, type SlotPolicy } from './seed-profile.ts'
 import { inspectPair, installDir, pairDir, pairIntent, stableVolume, targetEpoch, withPairTarget, writePair, type PairFault, type PairIntent, type PairResult } from './pair.ts'
 import { observeDisk, seedParts } from './disk.ts'
@@ -61,7 +62,7 @@ function stable({ generation: _generation, ...ids }: LocalVolume) { return ids }
 
 /** Summary of the slot policy a configure phase applies, for records that are compared later. */
 const policyRecord = (policy: SlotPolicy) => {
-  return { profile, revision: 2 as const, fstabSha256: sha(policy.fstab), unitsSha256: sha(JSON.stringify(policy.units)), mask: `/${healer}`, identity: 'armed' as const }
+  return { profile, revision: 3 as const, fstabSha256: sha(policy.fstab), unitsSha256: sha(JSON.stringify(policy.units)), mask: `/${healer}`, identity: 'armed' as const }
 }
 
 /** Adjacent path is constructed from the requested slot, never from recorded absolute paths. */
@@ -183,12 +184,14 @@ async function checkTopIdentity(o: Mounted, t: Target) {
   if (!equal(now, t)) throw new Error('reviewed disk/mount identity changed')
 }
 
-export async function configurePrepared(o: Mounted & { profile: string }): Promise<{
+export async function configurePrepared(o: Mounted & { profile: string; machineSeed: string }): Promise<{
   version: 1; kind: 'seed-slot-configured'; attempt: string; slotPath: string; slotUuid: string; recordPath: string;
 }> {
   if (o.profile !== profile) throw new Error(`--profile must be ${profile}`)
   return withCandidate(o, async ({ target, rebind, lock }) => {
     const initial = await observeInstalled(o, target, false), parts = stateParts(initial.volume, 'configure')
+    if ([o.top, o.esp].some(p => o.machineSeed === p || below(o.machineSeed, p))) throw new Error('machine seed cannot come from the target')
+    const seed = { path: o.machineSeed, artifact: await observeMachineSeed(o.machineSeed) }
     await refuseClaim(o.top, parts)
     await observeInstalled(o, target, true)
     const slotPolicy = policyFor(target, await statePaths(o.top, initial.binding.slotPath, true)), attempt = randomUUID()
@@ -208,7 +211,7 @@ export async function configurePrepared(o: Mounted & { profile: string }): Promi
       await check()
       // The mount units reference the state sub-volumes; lay them out before
       // the slot claims a policy a boot would depend on.
-      const state = await ensureStateVolumes(o.top, o.slot, lock, async () => { await check() })
+      const state = await ensureStateVolumes(o.top, o.slot, lock, async () => { await check() }, seed)
       await configureSlot(o.slot, slotPolicy, attempt, async () => { await check() })
       await flush(o.top)
       const volume = await check()

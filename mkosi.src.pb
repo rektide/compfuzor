@@ -652,8 +652,10 @@
       # with the raw variant above -- same DESKTOP_PKGSETS loop.
       - name: mkosi.images/desktop-tree/mkosi.conf
         content: |
+          {% if not (MKOSI_SEED_TREE | default(false) | bool) %}
           [Include]
           Include=../../mkosi.toolkit
+          {% endif %}
           [Output]
           Format=directory
           Output=mkosi-desktop-tree
@@ -663,6 +665,9 @@
           # Bootable=yes wants the split-out systemd-boot EFI binary
           # (parity with the raw variant; UKIs land in the tree's /boot).
           Packages=systemd-boot-efi
+          {% if MKOSI_SEED_TREE | default(false) | bool %}
+          Packages=bash,btrfs-progs,ca-certificates,coreutils,curl,dosfstools,fdisk,mount,systemd-boot-tools,systemd-repart,udev,util-linux
+          {% endif %}
           {% for setname in DESKTOP_PKGSETS %}# {{ setname }} ({{ lookup('pkgs', setname) | length }})
           Packages={{ (lookup('pkgs', setname) | unique) | join(',') }}
           {% endfor %}

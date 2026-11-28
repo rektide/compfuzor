@@ -164,7 +164,7 @@ const SOURCE_DISK = {
 const INSTALL = {
   version: 1,
   kind: 'first-install',
-  policyRevision: 2,
+  policyRevision: 3,
   method: 'live',
   target: DISK,
   arch: 'amd64',
@@ -190,6 +190,7 @@ const INSTALL = {
   tag: '0900',
   slot: OLD.slotPath,
   retained: OLD.parentPath,
+  machineSeed: { bytes: 65536, sha256: 'a'.repeat(64) },
   transport: { mode: 'full', protocol: 2, encoding: 'plain', compression: 'zstd:3' },
   config: {
     profile: 'seed-first-install',
@@ -229,7 +230,7 @@ const LOOP_DISK = { medium: { kind: 'loop', backingDevice: '0:30', inode: '35520
 const withoutInstance = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x) => k === 'instance' ? undefined : x))
 const PLAN_ID = 'install-v1-aee2d4067c060fbeafe229ab393021a42b62ec523dc75779d5bf082190d2b63d'
 const PLAN_ID_WITH_INSTANCE = 'install-v1-864a481a24397819e8a140054c8f4663dc551318fccd0837d7cdeac88361763f'
-const PLAN_ID_WITH_UNITS = 'install-v1-ca95635f2ad5df0b9957f773c9e44d328eb3955f19ef4c6f96e142b860999744'
+const PLAN_ID_WITH_UNITS = 'install-v1-c5212cfbf67b5e405f7b83d150cd2a54cab9db62a5ce0655c49c3b0c0c580a48'
 const LAYOUT_ID_WITH_INSTANCE = 'layout-v1-389ac012aef07dc3e282609f2e5d144eec3a0f18efe707b7a9aeb1f03c8065fe'
 const STOP = (phase: 'received' | 'ready', pair: unknown): unknown => ({
   version: 1, phase, planId: PLAN_ID, attempt: 'c511689b-4ce5-4318-ae48-e3fd2368525b', received: PARENT, transport: { protocol: 2, bytes: 7136162879 }, pair,

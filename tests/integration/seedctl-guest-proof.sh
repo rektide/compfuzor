@@ -171,7 +171,7 @@ JS
   # Read out the seedctl mount policy: the persistent machine, home and homed
   # units (older kits predate them; their LoadState reports not-found, which
   # is the honest observation, not a failure of this stage).
-  for unit in run-machine.mount opt.mount srv.mount var-local.mount etc-opt.mount home.mount var-lib-systemd-home.mount efi.mount efi.automount; do
+  for unit in run-machine.mount opt.mount srv.mount var-local.mount etc-opt.mount usr-local.mount home.mount var-lib-systemd-home.mount efi.mount efi.automount; do
     printf 'qualification-mount %s\n' "$unit"
     systemctl show "$unit" --property=LoadState,ActiveState,SubState,Result,ActiveEnterTimestampMonotonic
   done

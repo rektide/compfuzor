@@ -4,29 +4,32 @@ import { entryId, manifest, type Manifest } from './boot.ts'
 import type { Snapshot } from './btrfs.ts'
 import { mountAt, mounts, rejectDescendants, type Arch, type Mount } from './devices.ts'
 import { diskForDevice, idleDisk, observeDisk, sameAttachment, type Disk, type DiskIdentity } from './disk.ts'
-import { bootManifest, diskIdentity, generationPath, integer, literal, nullable, array, record, slotPath, segment, text, u64, uuid, type Schema } from './plan-schema.ts'
+import { bootManifest, diskIdentity, generationPath, integer, literal, nullable, array, record, sha256, slotPath, segment, text, u64, uuid, type Schema } from './plan-schema.ts'
 import { canonicalData, exclusiveRecord, hash, sameData, planId, readPlan, savePlan, trustedBytes, trustedDirectory, type Intent, type SavedPlan } from './plan-store.ts'
 import { seedSlotName } from './prepared.ts'
 import { formatPlan, inspectInstall, provision, type CheckedInstall, type InstallOptions, type Plan, type Stop, type Until } from './provision.ts'
 import { healer, profile, type PolicyUnit } from './seed-profile.ts'
 import { schemePath } from './slots.ts'
+import type { SeedArtifact } from './machine-seed.ts'
 
 export type LiveBinding = { retained: string; slot: string; slotId: number; slotUuid: string; esp: string }
 export type InstallIntent = Intent & { kind: 'first-install'; method: 'mounted' | 'live'; target: DiskIdentity; arch: Arch;
   source: Pick<Snapshot, 'name' | 'id' | 'uuid' | 'parentUuid' | 'receivedUuid' | 'sendUuid' | 'sendTransid' | 'receiveTransid'> &
     { disk: DiskIdentity; fs: string; generation: string; creationTransid: string; readOnly: true };
   live: LiveBinding | null; boot: Manifest; generation: string; flavor: string; tag: string | null; slot: string; retained: string;
+  machineSeed: SeedArtifact;
   transport: { mode: 'full'; protocol: 2; encoding: 'plain'; compression: 'zstd:3' };
   config: { profile: typeof profile; fstab: string; units: PolicyUnit[]; identity: 'systemd first boot'; mask: string };
   selectors: { from: { defaultRootId: 5; pin: null }; to: { slot: string; pin: string } };
 }
-const decode: Schema<InstallIntent> = record({ version: literal(1), kind: literal('first-install'), policyRevision: literal(2),
+const decode: Schema<InstallIntent> = record({ version: literal(1), kind: literal('first-install'), policyRevision: literal(3),
   method: literal('mounted', 'live'), target: diskIdentity, arch: literal('amd64', 'arm64'),
   source: record({ disk: diskIdentity, fs: uuid, name: segment, id: integer(256), uuid, parentUuid: nullable(uuid),
     receivedUuid: nullable(uuid), sendUuid: uuid, readOnly: literal(true), generation: u64, creationTransid: u64,
     sendTransid: nullable(u64), receiveTransid: nullable(u64) }),
   live: nullable(record({ retained: generationPath, slot: slotPath, slotId: integer(256), slotUuid: uuid, esp: uuid })),
   boot: bootManifest,
+  machineSeed: record({ bytes: integer(1, 1024 ** 3), sha256 }),
   generation: text(/^\d{8}$/), flavor: segment, tag: nullable(segment), slot: slotPath, retained: generationPath,
   transport: record({ mode: literal('full'), protocol: literal(2), encoding: literal('plain'), compression: literal('zstd:3') }),
   config: record({ profile: literal(profile), fstab: text(/^[\x20-\x7e\n]+$/, 4096),
@@ -59,12 +62,12 @@ export async function installIntent(opts: InstallOptions, checked: CheckedInstal
   if (bootMount.fs === 'autofs') throw new Error('boot bundle is not mounted')
   rejectDescendants(table, p.stagedBoot.path)
   await idleDisk(target, [p.target.rootMount, p.target.espMount], true)
-  const intent = decodeInstall({ version: 1, kind: 'first-install', policyRevision: 2,
+  const intent = decodeInstall({ version: 1, kind: 'first-install', policyRevision: 3,
     method: live ? 'live' : 'mounted', target: target.identity, arch: p.arch,
     source: { disk: sourceDisk.identity, fs: s.fs.uuid, name: s.name, id: s.id, uuid: s.uuid, parentUuid: s.parentUuid,
       receivedUuid: s.receivedUuid, sendUuid: s.sendUuid, readOnly: s.readOnly, generation: s.generation, creationTransid: s.creationTransid,
       sendTransid: s.sendTransid, receiveTransid: s.receiveTransid }, live, boot: manifest(bundle), generation: p.generation,
-    flavor: opts.flavor, tag: p.tag ?? null, slot: p.slot, retained: p.retained,
+    flavor: opts.flavor, tag: p.tag ?? null, slot: p.slot, retained: p.retained, machineSeed: p.machineSeed,
     transport: { mode: 'full', protocol: 2, encoding: 'plain', compression: 'zstd:3' },
     config: { profile, fstab: p.config.fstab, units: p.config.units, identity: p.config.identity, mask: p.config.mask.slice(1) },
     selectors: { from: p.selectors.before, to: p.selectors.desired } })
@@ -80,7 +83,7 @@ export async function previewInstall(opts: InstallOptions, store?: string, live:
   return { plan: checked.plan, saved }
 }
 
-type MountInputs = Pick<InstallOptions, 'disk' | 'top' | 'esp' | 'source' | 'boot'>
+type MountInputs = Pick<InstallOptions, 'disk' | 'top' | 'esp' | 'source' | 'boot' | 'machineSeed'>
 export const installOptions = (p: InstallIntent, mounts: MountInputs): InstallOptions => ({ ...mounts,
   entry: p.boot.id, arch: p.arch, generation: p.generation, flavor: p.flavor, tag: p.tag ?? undefined })
 

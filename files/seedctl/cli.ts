@@ -35,6 +35,7 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
   --top          Already-mounted Btrfs subvolid=5; default ID 5. Apply requires RW,zstd:3.
   --esp          Already-mounted blank vfat ESP on that same disk; RW for apply.
   --source       Trusted immutable Btrfs RO snapshot or retained RO receive (not /).
+  --machine-seed Trusted local compfuzor package archive for the machine store.
   --boot         Trusted staged boot root: loader/entries/FILE.conf and its referenced
                  linux/initrd paths. The entry needs title, version, and no cmdline.
                  Supply a matching generic initrd. Kernel bytes, modules, and the
@@ -114,7 +115,7 @@ Make a writable same-filesystem snapshot of an explicit RO subvolume below an
 exact writable Btrfs ID-5 mount. No ESP, OS tree, format or selector change.
 The slot must be absent. Returns the slot and adjacent completion record.`
 const configureHelp = `Usage: seedctl slot configure --disk DEVICE --top DIR --esp DIR \\
-       --slot DIR --profile seed-first-install [--json]
+       --slot DIR --profile seed-first-install --machine-seed ARCHIVE [--json]
 
 Configure a fresh, unselected slot from seedctl slot install. Use caller-mounted
 ID-5 and vfat ESP on the same seed GPT disk. Lays out the machine, home and
@@ -227,7 +228,7 @@ async function preparedCommand(cmd: 'slot' | 'boot', args: string[]): Promise<vo
   const { values, tokens } = parseArgs({ args: rest, tokens: true, options: {
     json: jsonArg, help: helpArg, top: pathArg,
     ...(install ? { from: pathArg, generation: pathArg, flavor: pathArg, arch: pathArg, tag: pathArg } :
-      { disk: pathArg, esp: pathArg, slot: pathArg, ...(config ? { profile: pathArg } : { boot: pathArg, entry: pathArg }) }),
+      { disk: pathArg, esp: pathArg, slot: pathArg, ...(config ? { profile: pathArg, 'machine-seed': pathArg } : { boot: pathArg, entry: pathArg }) }),
   } })
   if (values.help) return console.log(install ? installHelp : config ? configureHelp : stageHelp)
   uniqueOptions(tokens)
@@ -251,7 +252,7 @@ async function preparedCommand(cmd: 'slot' | 'boot', args: string[]): Promise<vo
   }
   const mounts = { top, disk: required('disk'), esp: required('esp'), slot: required('slot') }
   if (config) {
-    const done = await configurePrepared({ ...mounts, profile: required('profile') })
+    const done = await configurePrepared({ ...mounts, profile: required('profile'), machineSeed: required('machine-seed') })
     return console.log(values.json ? JSON.stringify(done, null, 2) : `Configured ${done.slotPath} (${done.slotUuid}); identity armed, selectors unchanged.\nRecord: ${done.recordPath}`)
   }
   const done = await stagePrepared({ ...mounts, boot: required('boot'), entry: required('entry') })
@@ -395,7 +396,7 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
     return console.log(JSON.stringify(checked, null, 2))
   }
   const { values: parsed, tokens } = parseArgs({ args: rest, tokens: true, options: {
-    disk: pathArg, top: pathArg, esp: pathArg, source: pathArg, boot: pathArg, entry: pathArg,
+    disk: pathArg, top: pathArg, esp: pathArg, source: pathArg, boot: pathArg, entry: pathArg, 'machine-seed': pathArg,
     generation: pathArg, arch: pathArg, flavor: pathArg, tag: pathArg, json: jsonArg, help: helpArg,
     store: pathArg, ...(cmd === 'provision' ? { confirm: pathArg, plan: pathArg, until: pathArg } : { save: jsonArg }),
   } })
@@ -406,7 +407,7 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
   if (until !== 'received' && until !== 'ready' && until !== 'selected') throw new Error('--until must be received, ready or selected')
   if (values.until !== undefined && !values.plan) throw new Error('--until requires --plan')
   if (values.store !== undefined && !(values.plan || values.save)) throw new Error('--store requires a saved plan operation')
-  function required(key: 'disk' | 'top' | 'esp' | 'source' | 'boot' | 'entry' | 'generation' | 'confirm') {
+  function required(key: 'disk' | 'top' | 'esp' | 'source' | 'boot' | 'entry' | 'generation' | 'confirm' | 'machine-seed') {
     const value = values[key]
     if (typeof value !== 'string' || !value) throw new Error(`missing --${key}; see seedctl ${cmd} --help`)
     return value
@@ -414,13 +415,13 @@ Apply destroys the old layout; no deployment can invoke it. A successful layout 
   const { defaultStore, readPlan } = await import('./plan-store.ts')
   const store = values.store ?? defaultStore
   const install = async () => {
-    const handles = () => ({ disk: required('disk'), top: required('top'), esp: required('esp'), source: required('source'), boot: required('boot') })
+    const handles = () => ({ disk: required('disk'), top: required('top'), esp: required('esp'), source: required('source'), boot: required('boot'), machineSeed: required('machine-seed') })
     if (values.plan !== undefined) {
       if ([values.entry, values.generation, values.flavor, values.tag, values.arch].some(v => v !== undefined)) throw new Error('saved intent cannot be overridden')
       const { decodeInstall, executeInstall, installOptions } = await import('./install-plan.ts')
       const saved = await readPlan(store, values.plan, 'first-install', decodeInstall)
       if (saved.intent.method === 'live') {
-        if ([values.disk, values.top, values.esp, values.source, values.boot].some(v => v !== undefined)) throw new Error('saved live plans reacquire their own verified mounts; omit explicit handles')
+        if ([values.disk, values.top, values.esp, values.source, values.boot, values['machine-seed']].some(v => v !== undefined)) throw new Error('saved live plans reacquire their own verified mounts; omit explicit handles')
         await (await import('./access.ts')).runManaged({ action: 'provision', id: saved.id, confirm: required('confirm'), store, json: values.json, until })
         return null
       }

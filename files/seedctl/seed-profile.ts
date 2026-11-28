@@ -1,11 +1,12 @@
 /** Shared first-install policy; custody of claims/selection stays with the caller. */
 import { constants } from 'node:fs'
-import { mkdir, open, readdir, readlink, rename, symlink, type FileHandle } from 'node:fs/promises'
+import { chmod, mkdir, open, readdir, readlink, rename, symlink, type FileHandle } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
 import { localVolume } from './btrfs.ts'
 import { command, type Target } from './devices.ts'
 import { confined, exists, writeNew } from './boot.ts'
 import { identity, verifyIdentity } from './identity.ts'
+import { installMachineSeed, machinePackageIds, type SeedArtifact } from './machine-seed.ts'
 import { dirFlags, directoryIdentity, fdPath, leafStat, sameLeaf, withOfflineRoot } from './offline.ts'
 import { familyPath, flush, heldCommand, imagePath, ordinaryParents, slotName, trusted } from './slots.ts'
 
@@ -44,7 +45,7 @@ export async function statePaths(top: string, slot: string, allowBlank = false):
   return Object.fromEntries(entries) as StatePaths
 }
 /** The machine store's trees, named as they are mounted in the boot. */
-export const machineTrees = ['opt', 'srv', 'var/local', 'etc/opt'] as const
+export const machineTrees = ['opt', 'srv', 'var/local', 'etc/opt', 'usr/local'] as const
 
 /** The mount units a slot gets, with the enablement directory each needs. */
 export type PolicyUnit = { name: string; content: string; enable: string | null }
@@ -59,6 +60,11 @@ export async function validateImage(root: string): Promise<void> {
   if (mask && (!mask.isSymbolicLink() || await readlink(join(root, healer)) !== '/dev/null')) throw new Error(`conflicting source Btrfs policy mask: /${healer}`)
   for (const unit of mountUnitNames) {
     if (await exists(join(root, 'etc/systemd/system', unit))) throw new Error(`source already carries the seed mount unit /etc/systemd/system/${unit}`)
+  }
+  for (const tree of [...machineTrees, 'home', 'var/lib/systemd/home']) {
+    if (await exists(join(root, tree)) && (await readdir(await confined(root, tree, 'directory'))).length) {
+      throw new Error(`source ships content under a persistent mount: /${tree}`)
+    }
   }
 }
 
@@ -84,7 +90,7 @@ const subvolumeOptions = 'compress=zstd:3,ssd,noatime'
  * spells the same GPT partition UUID the fstab spells `PARTUUID=` as udev's
  * stable link, so the device unit exists and the mounts wait for the partition
  * instead of racing udev. The machine store is one sub-volume: it is staged
- * once at /run/machine and its four trees are bind-mounted at the paths they
+ * once at /run/machine and its five trees are bind-mounted at the paths they
  * are named for, each bind inheriting the staging mount's Btrfs options. Every
  * persistent mount is required by local-fs.target: a missing or broken store
  * must fail the boot loudly rather than shadow it with an empty directory.
@@ -110,6 +116,7 @@ export function mountUnits(t: Target, state: StatePaths): PolicyUnit[] {
     bind('srv.mount', '/srv', '/srv from the machine subvolume'),
     bind('var-local.mount', '/var/local', '/var/local from the machine subvolume'),
     bind('etc-opt.mount', '/etc/opt', '/etc/opt from the machine subvolume'),
+    bind('usr-local.mount', '/usr/local', '/usr/local from the machine subvolume'),
     subvolume('home.mount', '/home', 'Persistent home subvolume (/home)', `subvol=${state.home},${subvolumeOptions},nodev,nosuid`, '/home from the persistent home subvolume'),
     subvolume('var-lib-systemd-home.mount', '/var/lib/systemd/home', 'Homed state subvolume (/var/lib/systemd/home)', `subvol=${state.homed},${subvolumeOptions},nodev,nosuid,noexec`, "homed's records and signing keys, persistent across slot changes"),
     {
@@ -124,7 +131,7 @@ export function mountUnits(t: Target, state: StatePaths): PolicyUnit[] {
 }
 
 /** Every unit file name the policy writes, for source-image conflict checks. */
-export const mountUnitNames = ['opt.mount', 'srv.mount', 'var-local.mount', 'etc-opt.mount', 'home.mount', 'var-lib-systemd-home.mount',
+export const mountUnitNames = ['opt.mount', 'srv.mount', 'var-local.mount', 'etc-opt.mount', 'usr-local.mount', 'home.mount', 'var-lib-systemd-home.mount',
   'run-machine.mount', 'efi.mount', 'efi.automount'] as const
 
 /** The whole slot policy: the shrunken fstab plus its mount units. */
@@ -161,14 +168,11 @@ export async function stateVolumeFacts(top: string, paths: StatePaths): Promise<
 }
 
 /**
- * Lay out the persistent state sub-volumes beside the slots and seed the
- * machine store from the slot's shadowed trees, so the boot's /opt keeps what
- * the image shipped. Volumes that already exist are verified, never reseeded:
- * after the first layout the store is the machine's, and a later slot's trees
- * do not overwrite it. Returns the identity of each volume.
+ * Lay out blank home/homed and install the independently rendered machine seed.
+ * An existing store is verified, never overwritten by preparing another slot.
  */
-export async function ensureStateVolumes(top: string, slot: string, lock: FileHandle | null, check: () => Promise<void>): Promise<Record<(typeof stateSubvolumes)[number], StateVolume>> {
-  const run = (tool: string, args: string[]) => lock ? heldCommand(lock, tool, args) : command(tool, args)
+export async function ensureStateVolumes(top: string, slot: string, lock: FileHandle, check: () => Promise<void>, seed: { path: string; artifact: SeedArtifact }): Promise<Record<(typeof stateSubvolumes)[number], StateVolume>> {
+  const run = (tool: string, args: string[]) => heldCommand(lock, tool, args)
   await check()
   const paths = await statePaths(top, relative(top, slot), true)
   const before = await stateVolumeFacts(top, paths), fresh: string[] = []
@@ -179,20 +183,19 @@ export async function ensureStateVolumes(top: string, slot: string, lock: FileHa
     fresh.push(name)
   }
   await check()
-  for (const tree of machineTrees) await mkdir(join(top, paths.machine, tree), { recursive: true })
-  await check()
   if (fresh.includes('machine')) {
-    for (const tree of machineTrees) {
-      if (await exists(join(slot, tree))) await run('cp', ['--archive', '--preserve=xattr', '--reflink=auto', '--', `${join(slot, tree)}/.`, join(top, paths.machine, tree)])
+    const machine = join(top, paths.machine)
+    for (const tree of ['etc', 'usr', 'var', ...machineTrees]) {
+      await mkdir(join(machine, tree), { mode: 0o755 })
+      await chmod(join(machine, tree), 0o755)
     }
+    await installMachineSeed(machine, seed.path, seed.artifact, lock, check)
     await symlink(basename(paths.machine), join(top, paths.machine.replace(/[^/]+$/, 'current')))
+  } else {
+    await machinePackageIds(join(top, paths.machine))
   }
-  if (fresh.includes('home') && await exists(join(slot, 'home'))) {
-    await run('cp', ['--archive', '--preserve=xattr', '--reflink=auto', '--', `${join(slot, 'home')}/.`, join(top, paths.home)])
-  }
-  if (fresh.includes('homed') && await exists(join(slot, 'var/lib/systemd/home'))) {
-    await run('cp', ['--archive', '--preserve=xattr', '--reflink=auto', '--', `${join(slot, 'var/lib/systemd/home')}/.`, join(top, paths.homed)])
-  }
+  if (fresh.includes('home')) await chmod(join(top, paths.home), 0o755)
+  if (fresh.includes('homed')) await chmod(join(top, paths.homed), 0o700)
   await flush(top)
   await check()
   const after = await stateVolumeFacts(top, await statePaths(top, relative(top, slot)))

@@ -97,7 +97,7 @@ export type Bundle = {
 const maxArtifact = 1024 ** 3 // bounded profile; VFAT cannot store arbitrarily large payloads
 const textDigest = (text: string | Buffer): Digest => ({ bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') })
 
-async function digest(file: string): Promise<Digest> {
+export async function fileDigest(file: string): Promise<Digest> {
   const hash = createHash('sha256')
   let bytes = 0
   const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
@@ -113,6 +113,7 @@ async function digest(file: string): Promise<Digest> {
   if (!bytes) throw new Error(`empty boot artifact: ${file}`)
   return { bytes, sha256: hash.digest('hex') }
 }
+const digest = fileDigest
 
 /** Bind the staged entry/kernel to the immutable image; trust its operator-supplied generic initrd. */
 export async function inspectBundle(source: string, staged: string, id: string, arch: Arch, inertEntry?: string): Promise<Bundle> {

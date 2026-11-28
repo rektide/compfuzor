@@ -25,7 +25,6 @@ export TMPDIR=$w/tmp LC_ALL=C
 # Every input was resolved at prepare time; the run's record says which were pinned.
 . "$w/inputs/resolved.txt"
 evidence=$w/evidence
-node_version=$node
 node=$w/host-node/bin/node
 family=image/desktop/amd64
 g1=$w/sender/$v1-ro
@@ -97,7 +96,7 @@ make_image() {
     local common=(--disk "$disk" --top "$top" --esp "$esp")
     # The mounted lane takes five handles, not three: the plan and the provision name the same
     # source and bundle.
-    local args=("${common[@]}" --source "$g1" --boot "$w/bundle-g1" --entry "$entry1" \
+    local args=("${common[@]}" --source "$g1" --boot "$w/bundle-g1" --entry "$entry1" --machine-seed "$w/inputs/machine-seed.tar" \
         --generation "${v1%-*}" --flavor desktop --tag "${v1#*-}")
     seed plan "${args[@]}" --json > "$out/A.plan.json"
     seed provision "${args[@]}" --confirm "$(lsblk -dn -o PTUUID "$disk")" --json > "$out/A.provision.json"
@@ -155,11 +154,17 @@ case "$step" in
     test -f "$root/usr/lib/modules/$k1/modules.dep"
     test -d "$root/var/lib/dpkg"
     test -z "$(btrfs subvolume list -o "$root")"
-    # Match root-owned install metadata under the toolkit before either snapshot.
-    runtime=$root/opt/compfuzor-toolkit/mise/installs/node/$node_version
-    test -f "$runtime/bin/node"
-    cmp -- "$runtime/bin/node" "$node"
-    chown -hR 0:0 -- "$runtime"
+    # Debian's skeleton includes empty FHS directories below /usr/local.
+    # Remove empty descendants only; refuse any actual shadowed content.
+    for tree in opt srv var/local etc/opt usr/local home var/lib/systemd/home; do
+        [[ ! -d $root/$tree || -L $root/$tree ]] || find "$root/$tree" -mindepth 1 -type d -empty -delete
+    done
+    "$node" --input-type=module - "$repo" "$root" <<'JS'
+import {pathToFileURL} from 'node:url';
+const [repo, root] = process.argv.slice(2);
+const {validateImage} = await import(pathToFileURL(`${repo}/files/seedctl/seed-profile.ts`));
+await validateImage(root);
+JS
     mkdir -- "$w/bundle-g1" "$w/bundle-g2"
 
     # Read the native mkosi Type-1 entry. Preserve initrd order. G2 incorporates
@@ -189,7 +194,7 @@ case "$step" in
     btrfs subvolume snapshot -r "$root" "$g1"
     btrfs subvolume snapshot "$root" "$g2"
     install -m 0644 -- "$g2deb" "$g2/var/tmp/g2.deb"
-    unshare --net env TMPDIR=/tmp DEBIAN_FRONTEND=noninteractive INITRD=No chroot "$g2" dpkg --install /var/tmp/g2.deb
+    unshare --net env TMPDIR=/var/lib/dpkg DEBIAN_FRONTEND=noninteractive INITRD=No chroot "$g2" dpkg --install /var/tmp/g2.deb
     rm -- "$g2/var/tmp/g2.deb"
     install -m 0644 -- "$g2/boot/vmlinuz-$k2" "$w/bundle-g2/debian/$k2/linux"
 
