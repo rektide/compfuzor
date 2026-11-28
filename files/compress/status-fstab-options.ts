@@ -19,6 +19,10 @@
 //
 // This is file drift only: whether the RUNNING mounts carry the options is
 // apply-fstab-options.sh territory (remount), not a status claim.
+// Scope: the DEPLOYED side is /etc/fstab alone. A seedctl-installed system
+// keeps only its root and swap lines there; the persistent machine, home and
+// homed mounts are unit files under /etc/systemd/system/, and a declared
+// mount that lives there reports <no-entry> rather than its unit's Options=.
 // Exit: 0 no drift, 1 drift, 2 error.
 
 import { readFileSync, existsSync } from "node:fs";

@@ -8,6 +8,13 @@
 // option with that key; --assert replaces same-key options, then appends in
 // CLI order. Removals run before asserts.
 //
+// Scope: this tool reads and writes /etc/fstab only. A seedctl-installed
+// system carries only the root and swap lines there; its persistent machine,
+// home and homed mounts are unit files under /etc/systemd/system/
+// (opt.mount, home.mount, ...), which this tool neither reads nor edits.
+// A mount that lives in a unit reports "no fstab entry" below -- go inspect
+// the unit's Options= instead.
+//
 // Two modes:
 //
 //   per-mount drop-in            fstab-options.ts --mount / --assert compress=zstd:7
@@ -384,7 +391,9 @@ const text = readFileSync(cli.fstab, "utf8");
 
 const { newLines, rows, missing } = applyPass(text.split("\n"), ops);
 if (missing.length > 0) {
-  for (const mount of missing) console.error(`fstab-options.ts: no fstab entry for ${mount}`);
+  for (const mount of missing) {
+    console.error(`fstab-options.ts: no fstab entry for ${mount} (a seedctl-installed system mounts /opt, /home and friends from /etc/systemd/system units, not fstab)`);
+  }
   process.exit(1);
 }
 
