@@ -330,7 +330,9 @@ def main(work, publish=False):
 
     handoff = work / "handoff.json"
     temporary = handoff.with_suffix(".json.new")
+    seed_archive = work / "inputs/machine-seed.tar"
     dump(temporary, {"schema": 1, "sourceCommit": render_commit, "generations": generations,
+                     "machineSeed": {"path": str(seed_archive), "bytes": seed_archive.stat().st_size, "sha256": sha256(seed_archive)},
                      "senderCommonParentUuid": generations["g1"]["subvolume"]["Parent UUID"],
                      "A": golden,
                      "qualificationReceive": {"rawPath": str(work / "receive.raw"), "full": full, "incremental": incremental},
