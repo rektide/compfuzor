@@ -168,6 +168,14 @@ JS
     printf 'qualification-unit %s\n' "$unit"
     systemctl show "$unit.service" --property=LoadState,ActiveState,SubState,Result,ExecMainStatus,ActiveEnterTimestampMonotonic
   done
+  # Read out the seedctl mount policy: the persistent machine, home and homed
+  # units (older kits predate them; their LoadState reports not-found, which
+  # is the honest observation, not a failure of this stage).
+  for unit in run-machine.mount opt.mount srv.mount var-local.mount etc-opt.mount home.mount var-lib-systemd-home.mount efi.mount efi.automount; do
+    printf 'qualification-mount %s\n' "$unit"
+    systemctl show "$unit" --property=LoadState,ActiveState,SubState,Result,ActiveEnterTimestampMonotonic
+  done
+  findmnt -t btrfs,vfat -o TARGET,SOURCE,FSTYPE,OPTIONS
   for p in /etc/apparmor.d/samba/smbd-shares /etc/tuned/active_profile /etc/tuned/profile_mode /etc/modprobe.d/tuned.conf; do
     if [[ -f $p ]]; then stat -c 'qualification-generated %n %s %Y' "$p"; fi
   done
