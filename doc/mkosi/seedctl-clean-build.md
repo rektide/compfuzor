@@ -9,7 +9,7 @@ modified: {by: 'model:openai/gpt-6.2-sol#xhigh', at: 2026-11-28}
 sources:
   - {resource: 'opencode://ses_ddea3ac5cffeN381JlPS7Zb1qE', title: 'Run the rendered seedbuild entry under the clean run’s existing private namespace and Node PATH'}
   - {resource: 'opencode://ses_ddeb2e429ffe9bW9f2CgmrbyEi', title: 'Remove the external APT cache replay lane and check command refusal before path access'}
-  - {resource: 'opencode://ses_ddf08c533ffeBT6OrxMSo2mLVD', title: 'Remove the builder dispatcher and bind rendering and installation to one archived source'}
+  - {resource: 'opencode://ses_ddf08c533ffeBT6OrxMSo2mLVD', title: 'Bind each run to one archived source and move the sibling-kernel test out of the build'}
   - {resource: 'opencode://ses_ddef33227ffe5F6h2jxsaQLQm3', title: 'Builder-only seedbuild CLI and offline fixtures for the resolver port'}
   - {resource: 'opencode://ses_ddf46bd13ffelZbxCXd2am5kU0', title: 'Typed generation landing and installed-machine OVMF qualification'}
   - {resource: 'opencode://ses_ddfa27412ffekXEt1J15sZdAkX', title: 'Mount-unit scratch run and homed configuration'}
@@ -28,9 +28,10 @@ sources:
 
 # Build versioned desktop seed generations
 
-The recipe builds a Debian Forky `desktop-tree` on Btrfs. It also builds a
-second, synthetic sibling with one verified Trixie kernel to exercise same-day
-incremental send and the old-kernel/new-root bridge. Neither is a deployed disk.
+The recipe builds a writable Debian Forky `desktop-tree` on Btrfs. Stop there
+to inspect it, or seal it separately as one read-only generation. Neither is a
+deployed disk. The [second-kernel transfer test](/tests/integration/seedctl-clean-sibling.md)
+is separate and isn't required to seal, appraise, or publish a build.
 First install makes the writable slot alongside its immutable receive, installs
 the machine seed separately, and writes a version-named ESP entry from the
 generation's own `/boot`. There is no separate boot bundle.
@@ -41,20 +42,19 @@ generation's own `/boot`. There is no separate boot bundle.
   Commit source changes first; uncommitted changes are not included. The run
   uses the same tree for renders and for the seedctl that installs the image.
   It chooses inputs from the rolling Debian mirror and uses the UTC day, the
-  newest Node LTS, the latest mise release and the newest qualifying Trixie kernel.
+  newest Node LTS and the latest mise release.
 - `prepare` records resolved inputs in `inputs/resolved.json`, exports the shell
-  view `inputs/resolved.txt`, and records the second kernel in `inputs/g2.txt`.
+  view `inputs/resolved.txt`.
   Repeating it checks the recorded archives and restores `resolved.txt` without
   deriving inputs again or moving to a newer checkout. Start a fresh run to
   use a different source revision or input set.
-  The recipe assigns the primary the UTC minute of resolution, and reserves the
-  following minute for its synthetic sibling, including midnight rollover.
+  The recipe assigns the generation the UTC minute of resolution.
 - A private profile can set `APT_PROXY: 'http://127.0.0.1:3142/'`. The build uses
   plain HTTP through the cacher, or HTTPS without it. The image has Debian's own
   APT sources, a commented-out proxy snippet and locked root. No builder account,
   private keys or workstation provisioning chain are included.
-- Prepare checks the Debian indices and archives, Node's signed checksums and
-  the mise digest. [`seed-machine.opt.pb`](/seed-machine.opt.pb) renders the
+- Mkosi's APT transaction authenticates Debian packages. Prepare checks Node's
+  signed checksums and the mise digest. [`seed-machine.opt.pb`](/seed-machine.opt.pb) renders the
   toolkit, repart and mount-options packages and public entry points separately.
   It produces `inputs/machine-seed.tar`, a trusted offline install input. The
   OS ships no toolkit files under any machine mount. The homed storage default
@@ -63,7 +63,7 @@ generation's own `/boot`. There is no separate boot bundle.
 ## Reproduce in a fresh Btrfs directory
 
 Run the scripts directly from the checkout. Prepare uses Python 3, `curl`,
-`gpg`, `gpgv` and the host Debian archive keyring. No host Node is required to
+`gpg` and `gpgv`. No host Node is required to
 start; `prepare` extracts verified Node into `RUN/host-node/` for toolkit calls.
 The `build` stage puts that Node first on its explicit `PATH` and calls the
 rendered `bin/seedbuild.ts build desktop-tree` in the private mount namespace.
@@ -71,9 +71,8 @@ Use a fresh run for the cutover; a previously generated `bin/image.sh` in an
 older kit is not an alias and is not removed by rerendering.
 
 Use mkosi 27.1 or a compatible build, native root for build/installation,
-ordinary user for rendering, and at least 80 GiB free. The golden disk and
-receive scratch are sparse files (32 and 24 GiB logical). No physical device
-is an input to these scripts.
+ordinary user for rendering, and at least 80 GiB free. The optional golden
+disk is a sparse file (32 GiB logical). No physical device is an input.
 
 ```sh
 umask 077
@@ -101,11 +100,13 @@ BINS_RUN_BYPASS: true
 
 ```sh
 files/mkosi/seed-clean-build.sh prepare "$w" "$HOME/.ansible/private/seed-clean.yml"
-sudo files/mkosi/seed-clean-build.sh build "$w" clean > "$w/logs/mkosi-desktop-tree.log" 2>&1
-sudo files/mkosi/seed-clean-install.sh senders "$w"
-sudo files/mkosi/seed-clean-install.sh image "$w"   # optional
-sudo files/mkosi/seed-clean-install.sh verify "$w"  # optional
-sudo python3 files/mkosi/seed-clean-evidence.py evidence "$w"
+a=$w/tree/files/mkosi
+sudo "$a/seed-clean-build.sh" build "$w" clean > "$w/logs/mkosi-desktop-tree.log" 2>&1
+# Stop here to inspect the writable tree before sealing it.
+sudo "$a/seed-clean-install.sh" senders "$w"
+sudo "$a/seed-clean-install.sh" image "$w"   # optional
+sudo "$a/seed-clean-install.sh" verify "$w"  # optional
+sudo python3 "$a/seed-clean-evidence.py" evidence "$w"
 ```
 
 For a delta-friendly build, replace `clean` with `from-previous "$parent"`,
@@ -127,15 +128,14 @@ Each command takes an explicit `RUN` and runs only the named stage. There is no
 |---|---|
 | `prepare` | Resolved inputs and archives, isolated mkosi configuration, machine seed archive |
 | `build` | Writable mkosi desktop tree; build log must go to `logs/mkosi-desktop-tree.log` |
-| `senders` | Two `sender/<version>-ro` subvolumes, boot closure and package manifests, independently checked full and incremental receives |
+| `senders` | Seals the existing writable tree as one `sender/<version>-ro`. Checks its boot closure, portable initrds and package inventory; does not run mkosi or create a scratch receiver. |
 | `image` | Optional cold golden `A.raw`, partitioned with its own random seed and provisioned by seedctl |
 | `verify` | Optional OVMF check on a cold copy of `A.raw`, or a disposable image when `image` was skipped |
 | `evidence` | `handoff.json` after the file metadata and APT source checks; optional image/boot fields are null when not run |
 | `publish` | Explicitly advance the builder pointers to an already appraised run |
 
-The second kernel's module overlay and native Type-1 entry are created and
-checked in its own `/boot` before making it read-only. G1's kernel and module
-files remain for the bridge. Do not boot or modify `A.raw` in place. A retained
+An interrupted seal leaves its snapshot for inspection; don't delete the receipt
+to force a rerun. Do not boot or modify `A.raw` in place. A retained
 generation is an incremental parent only for the same sender UUID and send
 transaction; a relay must supply its own delta, or the target needs a full
 receive. See the [toolkit](/doc/mkosi/toolkit.md) for deployment.
@@ -143,7 +143,7 @@ receive. See the [toolkit](/doc/mkosi/toolkit.md) for deployment.
 ## Publish on the builder
 
 ```sh
-sudo python3 files/mkosi/seed-clean-evidence.py publish "$w"
+sudo python3 "$a/seed-clean-evidence.py" publish "$w"
 ```
 
 Publish uses the existing `handoff.json` and checks it against the primary
@@ -152,7 +152,7 @@ appraisal. Rerun `evidence` first if the handoff should include later `image`
 or `verify` results. Only `publish` advances the pointers in
 `var/builds/desktop/amd64/`. It holds two relative symlinks: the primary's
 `<version>-ro` and `handoff.json`. The real subvolume stays under its run;
-neither a golden disk nor the synthetic sibling is published at that level.
+an optional golden disk stays under its run.
 Old runs are not deleted, a slower older run cannot move the pointer backward,
 and a different run cannot reuse the same minute. Keep the exact resolved
 subvolume for an incremental send. There is no lineage database or tip file.

@@ -1,13 +1,11 @@
 #!/bin/bash
-# Turn the mkosi desktop-tree into two seed generations,
+# Seal the existing mkosi desktop-tree as one seed generation,
 # and make and prove a golden image as separate, optional steps:
-#   senders  every run: two self-contained read-only generations, the
-#            receive receipts and the package, module and boot evidence
+#   senders  one read-only generation, with package, module and boot evidence
 #   image    the golden A.raw: systemd-repart and seedctl provision from g1-ro
 #   verify   the VM boot gate: a cold copy of A.raw under OVMF when there is
 #            one, else a throwaway image made the same way, booted and discarded
-# Each step runs again safely: complete, it does nothing; interrupted, it
-# removes its own partial products and makes them again whole.
+# An interrupted seal never silently deletes a generation.
 # Only the newly created, sparse run-local files are attached as devices.
 set -euo pipefail
 umask 077
@@ -18,22 +16,53 @@ repo=$w/tree
 [[ $w =~ /run\.[[:alnum:]]+$ && $(findmnt -n -o FSTYPE -T "$w") == btrfs ]]
 [[ $EUID == 0 ]]
 [[ -f $repo/files/seedctl/cli.ts ]] || { echo 'seed-clean: missing seedctl in the run source tree; run prepare first' >&2; exit 2; }
-if [[ $(readlink /proc/self/ns/mnt) == "$(readlink /proc/1/ns/mnt)" ]]; then
+if [[ $step != senders && $(readlink /proc/self/ns/mnt) == "$(readlink /proc/1/ns/mnt)" ]]; then
     exec unshare --mount --propagation private bash "$0" "$step" "$w"
 fi
 export TMPDIR=$w/tmp LC_ALL=C
 [[ -f $w/inputs/resolved.txt ]] || { echo "seed-clean: no inputs/resolved.txt in $w: run prepare first" >&2; exit 2; }
 # Every input was resolved and recorded at prepare time.
+# shellcheck disable=SC1091
 . "$w/inputs/resolved.txt"
 evidence=$w/evidence
 node=$w/host-node/bin/node
 family=image/desktop/amd64
+[[ ${v1:?missing primary version} =~ ^[0-9]{8}-([01][0-9]|2[0-3])[0-5][0-9]$ ]]
 g1=$w/sender/$v1-ro
-g2=$w/sender/$v2-ro
 seed() { "$node" "$repo/files/seedctl/cli.ts" "$@"; }
 complete() { [[ -f $evidence/$1.json ]]; }
 need() { complete "$1" || { echo "seed-clean: $step needs the $1 step first" >&2; exit 2; }; }
 at() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+inspect_boot() {
+    "$node" --input-type=module - "$repo" "$1" "$v1" <<'JS'
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const [repo, root, version] = process.argv.slice(2);
+const {inspectGeneration, manifest} = await import(pathToFileURL(join(repo, 'files/seedctl/boot.ts')));
+console.log(JSON.stringify(manifest(await inspectGeneration(root, version, 'amd64')), null, 2));
+JS
+}
+
+check_sender() {
+    need senders
+    [[ ! -L $g1 && ! -L $evidence/senders.json && $(btrfs property get -ts "$g1" ro) == ro=true ]]
+    local boot
+    boot=$(inspect_boot "$g1")
+    cmp -- "$evidence/g1.boot-manifest.json" - <<< "$boot"
+    python3 - "$evidence" "$v1" <<'PY'
+import json, sys
+from pathlib import Path
+root, version = Path(sys.argv[1]), sys.argv[2]
+receipt = json.loads((root / 'senders.json').read_text())
+boot = json.loads((root / 'g1.boot-manifest.json').read_text())
+if set(receipt) != {'schema', 'step', 'completedAt', 'g1', 'k1'} or (receipt['schema'], receipt['step'], receipt['g1'], receipt['k1']) != (1, 'senders', version, boot['kernel']):
+    sys.exit('seed-clean: expected a matching single-generation receipt')
+PY
+    local uuid
+    uuid=$(btrfs subvolume show "$g1" | awk '$1 == "UUID:" {print $2}')
+    [[ $uuid =~ ^[0-9a-f-]{36}$ && $uuid == "$(awk '$1 == "UUID:" {print $2}' "$evidence/g1-ro.txt")" ]]
+}
 
 declare -a loops=() images=() mounts=()
 # Release what this step attached. Each device is detached only while it is
@@ -107,41 +136,19 @@ make_image() {
     sync -f "$esp"
 }
 
-if complete senders; then
-    # What the senders made; each value was checked when it was recorded.
-    eval "$(python3 - "$evidence/senders.json" <<'PY'
-import json, sys
-for key, value in json.load(open(sys.argv[1])).items():
-    if key in ("k1", "k2", "entry1", "entry2"):
-        print(f"{key}={value}")
-PY
-)"
-fi
-
 case "$step" in
     senders)
     if complete senders; then
-        echo "seed-clean: the senders of $w are made; remove evidence/senders.json to make them again"; exit 0
+        check_sender
+        printf '%s\n' "$g1"
+        exit 0
     fi
-    # An interrupted attempt left partial products. They are this step's own,
-    # and are made again whole: nothing downstream reads them before the receipt.
-    [[ ! -d $g2 ]] || btrfs subvolume delete -- "$g2" >/dev/null
-    [[ ! -d $g1 ]] || btrfs subvolume delete -- "$g1" >/dev/null
-    release "$w/receive.raw"
-    rm -f -- "$w/receive.raw"
-    [[ ! -d $w/receive-top ]] || rmdir -- "$w/receive-top"
+    [[ ! -e $g1 && ! -L $g1 ]] || { echo "seed-clean: incomplete seal at $g1; inspect it, do not overwrite it" >&2; exit 2; }
     mkdir -p -- "$w/sender" "$w/evidence"
     root=$w/src/mkosi-git/var/output/mkosi-desktop-tree
-    # The second kernel's version, path and digest were read from the signed index at prepare time.
-    read -r k2 k2_version g2path g2sha < "$w/inputs/g2.txt"
-    [[ $k2 =~ ^linux-image-[0-9][0-9A-Za-z.+-]*\+deb13-amd64$ ]]
-    k2=${k2#linux-image-}
-    g2deb=$w/inputs/${g2path##*/}
-    entry2=debian-$v2.conf
-    printf '%s  %s\n' "$g2sha" "$g2deb" | sha256sum --check
     # Previous builds may retain multiple kernels. Select the newest Forky
     # native entry by Debian version and leave earlier kernels themselves in /boot.
-    in= k1=
+    in='' k1=''
     shopt -s nullglob
     input_entries=("$root"/boot/loader/entries/*.conf)
     shopt -u nullglob
@@ -156,7 +163,6 @@ case "$step" in
     for conf in "${input_entries[@]}"; do [[ $conf == "$in" ]] || rm -- "$conf"; done
     mapfile -t initrds < <(awk '$1=="initrd"{print $2}' "$in")
     [[ ${#initrds[@]} -ge 2 && ${initrds[-1]} == */kernel-modules.initrd ]]
-    entry1=debian-$v1.conf
     test -f "$root/usr/lib/modules/$k1/modules.dep"
     test -d "$root/var/lib/dpkg"
     test -z "$(btrfs subvolume list -o "$root")"
@@ -175,105 +181,35 @@ const [repo, root] = process.argv.slice(2);
 const {validateImage} = await import(pathToFileURL(`${repo}/files/seedctl/seed-profile.ts`));
 await validateImage(root);
 JS
-    inspect_boot() {
-        "$node" --input-type=module - "$repo" "$1" "$2" <<'JS'
-import {pathToFileURL} from 'node:url';
-const [repo, root, version] = process.argv.slice(2);
-const {inspectGeneration, manifest} = await import(pathToFileURL(`${repo}/files/seedctl/boot.ts`));
-console.log(JSON.stringify(manifest(await inspectGeneration(root, version, 'amd64')), null, 2));
-JS
-    }
-    inspect_boot "$root" "$v1" > "$evidence/g1.boot-manifest.json"
-
-    # Conventional root never uses the cross-disk image's mount UUIDs. Its
-    # immutable package tree is shared between sibling snapshots.
+    # Inspect before taking the snapshot; bind the recorded closure to the RO copy.
+    boot=$(inspect_boot "$root")
     btrfs subvolume snapshot -r "$root" "$g1"
-    btrfs subvolume snapshot "$root" "$g2"
-    install -m 0644 -- "$g2deb" "$g2/var/tmp/g2.deb"
-    unshare --net env TMPDIR=/var/lib/dpkg DEBIAN_FRONTEND=noninteractive INITRD=No chroot "$g2" dpkg --install /var/tmp/g2.deb
-    rm -- "$g2/var/tmp/g2.deb"
-    # The second kernel's generic initrd and microcode come from G1. Only its
-    # module overlay is rebuilt. Publish exactly one native entry inside G2.
-    g2overlay=/seedctl-kernel-modules-$k2.initrd
-
-    overlay=$(mktemp -d "$w/tmp/g2-modules.XXXXXX")
-    mkdir -p -- "$overlay/usr/lib/modules"
-    cp -a --reflink=auto "$g2/usr/lib/modules/$k2" "$overlay/usr/lib/modules/"
-    # Never include distribution /boot symlinks, header/source symlinks, or
-    # unrelated host data in the overlay. /lib is already a symlink in mkosi's cpio.
-    for path in build source vmlinuz System.map config; do
-        if [[ -e $overlay/usr/lib/modules/$k2/$path || -L $overlay/usr/lib/modules/$k2/$path ]]; then
-            rm -- "$overlay/usr/lib/modules/$k2/$path"
-        fi
-    done
-    (cd -- "$overlay"; find usr -print0 | sort -z | cpio --quiet --null -o -H newc | zstd -q -3) \
-        > "$g2/boot$g2overlay"
-    rm -- "$g2/boot/loader/entries/${in##*/}"
-    {
-        printf 'title Debian desktop seed\nversion %s\narchitecture x64\nlinux /vmlinuz-%s\n' "$k2" "$k2"
-        for initrd in "${initrds[@]:0:${#initrds[@]}-1}"; do printf 'initrd %s\n' "$initrd"; done
-        printf 'initrd %s\n' "$g2overlay"
-    } > "$g2/boot/loader/entries/debian-$k2.conf"
-    inspect_boot "$g2" "$v2" > "$evidence/g2.boot-manifest.json"
-    btrfs property set -ts "$g2" ro true
+    [[ $(btrfs property get -ts "$g1" ro) == ro=true ]]
+    inspect_boot "$g1" > "$evidence/g1.boot-manifest.json"
+    cmp -- "$evidence/g1.boot-manifest.json" - <<< "$boot"
     sync -f "$w/sender"
-
-    for dir in "$g1" "$g2"; do
-        case "$dir" in "$g1") name=g1-ro ;; "$g2") name=g2-ro ;; esac
-        test "$(btrfs property get -ts "$dir" ro)" = ro=true
-        btrfs subvolume show "$dir" > "$evidence/$name.txt"
-        dpkg-query --admindir="$dir/var/lib/dpkg" -W -f='${db:Status-Abbrev}\t${Package}\t${Architecture}\t${Version}\n' \
-            | awk -F '\t' '$1 ~ /^ii/ {print $2 "\t" $3 "\t" $4}' | sort > "$evidence/$name.packages.tsv"
+    btrfs subvolume show "$g1" > "$evidence/g1-ro.txt"
+    dpkg-query --admindir="$g1/var/lib/dpkg" -W -f='${db:Status-Abbrev}\t${Package}\t${Architecture}\t${Version}\n' \
+        | awk -F '\t' '$1 ~ /^ii/ {print $2 "\t" $3 "\t" $4}' | sort > "$evidence/g1-ro.packages.tsv"
+    for input in "${initrds[@]}"; do
+        lsinitramfs "$g1/boot$input" > "$evidence/g1.${input##*/}.contents.txt"
     done
-    parent=$(sed -nE 's/^[[:space:]]*Parent UUID:[[:space:]]*//p' "$evidence/g1-ro.txt")
-    test "$parent" = "$(sed -nE 's/^[[:space:]]*Parent UUID:[[:space:]]*//p' "$evidence/g2-ro.txt")"
-
-    for row in "g1 $k1" "g2 $k2"; do
-        read -r gen kernel <<< "$row"
-        dir=${!gen}
-        for input in "${initrds[@]}"; do
-            part=${input##*/}
-            if [[ $gen == g2 && $part == kernel-modules.initrd ]]; then input=$g2overlay; fi
-            lsinitramfs "$dir/boot$input" > "$evidence/$gen.$part.contents.txt"
-        done
-        awk -v k="/modules/$kernel/" 'index($0,k) && /\/btrfs\.ko([.].*)?$/{fs=1} index($0,k) && /\/nvme\.ko([.].*)?$/{disk=1} END{exit !(fs && disk)}' \
-            "$evidence/$gen.kernel-modules.initrd.contents.txt"
-        grep -q 'systemd-gpt-auto-generator$' "$evidence/$gen."*.contents.txt
-    done
-    # The old boot entry's immutable kernel, loader and module inventory
-    # still have to match on G2; bridge rehearsal tests them at runtime.
-    cmp -- "$g1/boot/vmlinuz-$k1" "$g2/boot/vmlinuz-$k1"
-    for kernel in "$k1" "$k2"; do
-        test -f "$g2/usr/lib/modules/$kernel/modules.dep"
-        (cd -- "$g2"; find "usr/lib/modules/$kernel" -type f -print0 | sort -z | xargs -0 sha256sum) \
-            > "$evidence/modules-$kernel.sha256"
-    done
-    (cd -- "$g1"; sha256sum --check "$evidence/modules-$k1.sha256") > "$evidence/g1-modules-check.log"
-    (cd -- "$g2"; sha256sum --check "$evidence/modules-$k2.sha256") > "$evidence/g2-modules-check.log"
-
-    set -o noclobber
-    : > "$w/receive.raw"
-    truncate -s 24G "$w/receive.raw"
-    mkfs.btrfs --nodiscard -q "$w/receive.raw"
-    attach "$w/receive.raw"
-    receive=$w/receive-top
-    mnt subvolid=5,compress=zstd:3,noatime "$loop" "$receive"
-    mkdir -p -- "$receive/$family"
-    seed replicate --source "$g1" --top "$receive" --into "$family" --full --json > "$evidence/full-receive.json"
-    seed replicate --source "$g2" --top "$receive" --into "$family" --parent "$g1" \
-        --received-parent "$receive/$family/$v1-ro" --json > "$evidence/incremental-receive.json"
-    btrfs subvolume show "$receive/$family/$v2-ro" > "$evidence/received-g2-ro.txt"
-    (cd -- "$receive/$family/$v2-ro"; sha256sum --check "$evidence/modules-$k1.sha256" "$evidence/modules-$k2.sha256") \
-        > "$evidence/received-g2-modules-check.log"
-    teardown
-    # The receipt is written last, with nothing attached: it is what the other steps require.
-    printf '{"schema":1,"step":"senders","completedAt":"%s","k1":"%s","k2":"%s","entry1":"%s","entry2":"%s","parentUuid":"%s","g1":"%s","g2":"%s"}\n' \
-        "$(at)" "$k1" "$k2" "$entry1" "$entry2" "$parent" "$v1" "$v2" > "$evidence/senders.json"
+    awk -v k="/modules/$k1/" 'index($0,k) && /\/btrfs\.ko([.].*)?$/{fs=1} index($0,k) && /\/nvme\.ko([.].*)?$/{disk=1} END{exit !(fs && disk)}' \
+        "$evidence/g1.kernel-modules.initrd.contents.txt"
+    grep -q 'systemd-gpt-auto-generator$' "$evidence/g1."*.contents.txt
+    (cd -- "$g1"; find "usr/lib/modules/$k1" -type f -print0 | sort -z | xargs -0 sha256sum) \
+        > "$evidence/modules-$k1.sha256"
+    printf '{"schema":1,"step":"senders","completedAt":"%s","k1":"%s","g1":"%s"}\n' \
+        "$(at)" "$k1" "$v1" > "$evidence/senders.json.new"
+    sync -f "$evidence"
+    mv -T -- "$evidence/senders.json.new" "$evidence/senders.json"
+    sync -f "$evidence"
     ;;
     image)
-    need senders
+    check_sender
     if complete image; then
-        echo "seed-clean: $w/A.raw is made; remove it and evidence/image.json to make it again"; exit 0
+        [[ -f $w/A.raw && ! -L $w/A.raw ]] || { echo 'seed-clean: image receipt has no matching A.raw' >&2; exit 2; }
+        echo "seed-clean: $w/A.raw is made"; exit 0
     fi
     # A fresh seed for each run. Without one, repart takes this host's machine ID
     # as the seed, so every golden image built here shares its GPT disk id, its
@@ -306,7 +242,7 @@ out.write_text(json.dumps({"schema": 1, "step": "image", "completedAt": datetime
 PY
     ;;
     verify)
-    need senders
+    check_sender
     # The harness refuses root and copies its input itself: it gets a cold
     # reflink copy it can read, in a directory of its own.
     user=${SUDO_USER:?verify runs through sudo -n, from the ordinary account that owns the run}
@@ -316,6 +252,7 @@ PY
     mkdir -- "$work"
     chown "$user" "$work"; chmod 0700 "$work"
     if complete image; then
+        [[ -f $w/A.raw && ! -L $w/A.raw ]] || { echo 'seed-clean: image receipt has no matching A.raw' >&2; exit 2; }
         [[ -z $(losetup -j "$w/A.raw" -n -O NAME) ]] || { echo "seed-clean: A.raw is attached to a loop; detach it first" >&2; exit 1; }
         cp --reflink=auto -- "$w/A.raw" "$work/cold.raw"
         subject=A.raw
@@ -346,6 +283,8 @@ out.write_text(json.dumps({"diskGpt": pair["target"]["diskUuid"], "rootId": pair
 PY
     chown "$user" "$work/expect-a.json"
     echo "seed-clean: booting a copy of $subject under OVMF; the proof directory is under $work" >&2
+    # Captured logs are owned by the enclosing stage, not opened by the guest runner.
+    # shellcheck disable=SC2024
     if ! sudo -n -u "$user" -- env PATH=/usr/sbin:/usr/bin:/sbin:/bin \
             HOME="$(getent passwd "$user" | cut -d: -f6)" \
             python3 "$repo/tests/integration/seedctl-guest-proof.py" probe --evidence clean-build --work-dir "$work" \

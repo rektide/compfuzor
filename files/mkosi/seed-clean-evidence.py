@@ -204,19 +204,19 @@ def appraise(work):
     lists, = list(apt.glob("cache/*.metadata.cache/lib/apt/lists"))
     archives = apt / "package-cache/cache/apt/archives"
     evidence = work / "evidence"
-    if not (evidence / "senders.json").is_file():
-        raise ValueError("The senders step has not completed: there is no evidence/senders.json")
+    sender = json.loads((evidence / "senders.json").read_text())
+    if set(sender) != {"schema", "step", "completedAt", "g1", "k1"} or (sender["schema"], sender["step"]) != (1, "senders"):
+        raise ValueError("expected a completed single-generation seal")
+    version = sender["g1"]
+    if not re.fullmatch(r"[0-9]{8}-(?:[01][0-9]|2[0-3])[0-5][0-9]", version):
+        raise ValueError("invalid sender version")
+    snapshot = work / "sender" / f"{version}-ro"
+    boot_manifest = evidence / "g1.boot-manifest.json"
+    kernel = json.loads(boot_manifest.read_text())["kernel"]
+    if kernel != sender["k1"] or not re.fullmatch(r"[0-9][0-9A-Za-z.+-]*\+deb14-amd64", kernel):
+        raise ValueError("sealed generation boot manifest disagrees with its receipt")
     log = work / "logs/mkosi-desktop-tree.log"
-    k2_package, k2_version, g2_path, g2_sha = (work / "inputs/g2.txt").read_text().split()
-    k2 = k2_package.removeprefix("linux-image-")
-    # G1's kernel is whatever the tree built: read it from its own Type-1 entry.
-    entry1, = (apt / "output/mkosi-desktop-tree/boot/loader/entries").glob("*+deb14-amd64.conf")
-    k1 = re.search(r"^version (.+)$", entry1.read_text(), re.M)[1]
-    base = bases["debian"]
-    deb2 = work / "inputs" / Path(g2_path).name
-    g2_input = (k2_package, "amd64", k2_version)
-    source = "pinned snapshot" if "snapshot.debian.org" in base else "rolling mirror"
-    cache_policy = f"new run-local APT metadata and archives, online {source}; no incremental/image cache"
+    cache_policy = "new run-local APT metadata and archives, online rolling mirror; no incremental/image cache"
 
     # The transaction log captures the generic initrd apt installation before
     # mkosi drops its package metadata. Don't conflate it with the desktop set.
@@ -227,14 +227,13 @@ def appraise(work):
         raise ValueError("No observed default-initrd package transaction")
 
     indices = dict(locate_package_indices(lists, bases))
-    indices[g2_input] = (f"{base}/{g2_path}", g2_sha)
     lock_rows = {}
 
     def package(key):
         if key not in lock_rows:
             name, arch, version = key
             url, digest = indices[key]
-            archive = deb2 if key == g2_input else archives / f"{name}_{version.replace(':', '%3a')}_{arch}.deb"
+            archive = archives / f"{name}_{version.replace(':', '%3a')}_{arch}.deb"
             lock_rows[key] = {**checked_archive(archive, digest), "url": url, "name": name, "arch": arch, "version": version}
         return lock_rows[key]
 
@@ -261,54 +260,25 @@ def appraise(work):
                        "apt": ["--version"], "dpkg": ["--version"], "ansible-playbook": ["--version"]}.items():
         versions[tool] = subprocess.check_output([tool, *args], text=True).splitlines()[0]
 
-    sender_versions = json.loads((evidence / "senders.json").read_text())
-    snapshots = {gen: work / "sender" / f"{sender_versions[gen]}-ro" for gen in ("g1", "g2")}
-    incremental = json.loads((evidence / "incremental-receive.json").read_text())
-    full = json.loads((evidence / "full-receive.json").read_text())
-    if (incremental["plan"]["mode"] != "incremental" or incremental["transport"]["protocol"] != 2 or
-            incremental["transport"]["streamIdentity"]["parent"]["uuid"] != full["received"]["receivedUuid"]):
-        raise ValueError("Incremental stream receipt does not name the full G1 receive as its parent")
-    generations = {}
-    package_sets = []
-    for gen, kernel in [("g1", k1), ("g2", k2)]:
-        inventory = evidence / f"{gen}-ro.packages.tsv"
-        packages = set(tuple(line.split("\t")) for line in inventory.read_text().splitlines())
-        package_sets.append(packages)
-        lock_path = evidence / f"{gen}.dependency-lock.json"
-        release_path = work / "inputs/trixie.InRelease"
-        dump(lock_path, {"schema": 1, "sourceCommit": render_commit, "kernel": kernel,
-                         "rootPackages": [package(key) for key in sorted(packages)], "initrdBuildPackages": initrd,
-                         "runtimeArchives": runtime_lock,
-                         "inRelease": inreleases + ([{"path": str(release_path), "sha256": sha256(release_path)}]
-                                                   if gen == "g2" else []),
-                         "archiveBases": bases, "initrdInheritedFromG1": gen == "g2", "hostTools": versions,
-                         "cachePolicy": cache_policy,
-                         "generationLayer": "one verified Trixie .deb via dpkg in an offline chroot" if gen == "g2" else "mkosi desktop-tree"})
-        boot_manifest = evidence / f"{gen}.boot-manifest.json"
-        generations[gen] = {"senderSnapshot": str(snapshots[gen]),
-                            "subvolume": read_snapshot(evidence / f"{gen}-ro.txt"), "readOnly": True,
-                            "entry": f"debian-{sender_versions[gen]}.conf",
-                            "bootManifest": str(boot_manifest), "bootManifestSha256": sha256(boot_manifest),
-                            "kernel": kernel, "moduleChecksums": {k: str(evidence / f"modules-{k}.sha256")
-                                                                 for k in ([k1] if gen == "g1" else [k1, k2])},
-                            "dependencyLock": str(lock_path), "dependencyLockSha256": sha256(lock_path),
-                            "packageManifest": str(inventory)}
-
-    # A previous tree may already carry this exact second kernel, or an older
-    # revision of its package. No other installed package may change here.
-    assert g2_input in package_sets[1] and {p for p in package_sets[0] if p[:2] != g2_input[:2]} == package_sets[1] - {g2_input}
-    # Nothing ships with a file less accessible than its archive. G2 is G1 plus one package, so
-    # every archive is compared against g1-ro and the second kernel's against g2-ro.
-    file_metadata = {
-        "g1": metadata_gaps(snapshots["g1"], [archive for archive in (
-            archives / f"{name}_{version.replace(':', '%3a')}_{arch}.deb" for name, arch, version in sorted(package_sets[0]))
-            if archive.is_file()]),
-        "g2": metadata_gaps(snapshots["g2"], [deb2]),
-    }
-    if any(m[key] for m in file_metadata.values() for key in ("ownerOnly", "lostPrivilege")):
+    inventory = evidence / "g1-ro.packages.tsv"
+    packages = sorted(set(tuple(line.split("\t")) for line in inventory.read_text().splitlines()))
+    root_packages = [package(key) for key in packages]
+    file_metadata = {"g1": metadata_gaps(snapshot, [Path(row["path"]) for row in root_packages])}
+    if any(file_metadata["g1"][key] for key in ("ownerOnly", "lostPrivilege")):
         raise ValueError(f"files less accessible than their archives: {json.dumps(file_metadata)}")
+    lock_path = evidence / "g1.dependency-lock.json"
+    dump(lock_path, {"schema": 1, "sourceCommit": render_commit, "kernel": kernel,
+                     "rootPackages": root_packages, "initrdBuildPackages": initrd, "runtimeArchives": runtime_lock,
+                     "inRelease": inreleases, "archiveBases": bases, "initrdInheritedFromG1": False,
+                     "hostTools": versions, "cachePolicy": cache_policy, "generationLayer": "mkosi desktop-tree"})
+    generation = {"senderSnapshot": str(snapshot), "subvolume": read_snapshot(evidence / "g1-ro.txt"),
+                  "readOnly": True, "entry": f"debian-{version}.conf", "kernel": kernel,
+                  "bootManifest": str(boot_manifest), "bootManifestSha256": sha256(boot_manifest),
+                  "moduleChecksums": {kernel: str(evidence / f"modules-{kernel}.sha256")},
+                  "dependencyLock": str(lock_path), "dependencyLockSha256": sha256(lock_path),
+                  "packageManifest": str(inventory)}
     # The installed system carries Debian's own sources and a switched-off cacher, or nothing ships.
-    sources = apt_sources(snapshots["g1"])
+    sources = apt_sources(snapshot)
 
     # The golden image is optional. With its receipt the section carries the image; without it
     # the section is null and everything else stands.
@@ -326,12 +296,12 @@ def appraise(work):
             uuid.UUID(value)
         golden = {"raw": {"path": str(image), "bytes": image.stat().st_size, "sha256": sha256(image)},
                   "mountedStatus": str(evidence / "A.status.json"),
-                  "retainedParent": f"image/desktop/amd64/{snapshots['g1'].name}",
+                  "retainedParent": f"image/desktop/amd64/{snapshot.name}",
                   "pair": json.loads((evidence / "A.pair.json").read_text()),
                   "repartSeed": repart_seed, "diskUuid": disk_uuid}
 
     # The boot gate is a step of its own and says what it booted: the golden image, bound to the
-    # exact file, or a throwaway made from the same sender and bundle.
+    # exact file, or a throwaway made from the same sender and machine archive.
     boot_path = evidence / "verify.json"
     boot = json.loads(boot_path.read_text()) if boot_path.is_file() else None
     if boot and boot["subject"] == "A.raw":
@@ -343,11 +313,9 @@ def appraise(work):
     handoff = work / "handoff.json"
     temporary = handoff.with_suffix(".json.new")
     seed_archive = work / "inputs/machine-seed.tar"
-    dump(temporary, {"schema": 1, "sourceCommit": render_commit, "generations": generations,
+    dump(temporary, {"schema": 1, "sourceCommit": render_commit, "generations": {"g1": generation},
                      "machineSeed": {"path": str(seed_archive), "bytes": seed_archive.stat().st_size, "sha256": sha256(seed_archive)},
-                     "senderCommonParentUuid": generations["g1"]["subvolume"]["Parent UUID"],
                      "A": golden,
-                     "qualificationReceive": {"rawPath": str(work / "receive.raw"), "full": full, "incremental": incremental},
                      "fileMetadata": file_metadata,
                      "inputs": inputs, "archives": bases, "aptSources": sources,
                      "guestBootsQualified": qualified, "guestBoot": boot, "bitReproducibilityTested": False})

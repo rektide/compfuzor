@@ -6,10 +6,10 @@ resource: /design/seedctl/seedbuild-implementation0.gpt62ast.md
 status: draft
 generated: {by: 'model:openai/gpt-6.2-astra#high', at: '2026-11-28'}
 sources:
+  - {resource: 'opencode://ses_ddf08c533ffeBT6OrxMSo2mLVD', title: 'Operator decision: build and seal stay separate'}
   - {resource: 'opencode://ses_dded9afb0ffeRwdkaDF1uMS46e', title: 'Operator-requested implementation handoff; checked callers, generated artifact differences and patch boundaries'}
   - {resource: /design/seedctl/seedbuild0.gpt62ast.md, title: 'Prior design and producer/consumer inventory at df1896d5'}
   - {resource: /files/mkosi/seed-clean-build.sh, title: 'Build grammar, resume, render and private namespace call'}
-  - {resource: /files/mkosi/seed-clean-prefetch.py, title: 'Only consumer of external URI list and only writer of prefetch receipt'}
   - {resource: /files/mkosi/seed-clean-install.sh, title: 'Exact G1/G2, disk and VM cut points'}
   - {resource: /files/mkosi/seed-clean-evidence.py, title: 'All-package archive join, publication and optional reports'}
   - {resource: /files/mkosi/seed-clean-resolve.py, title: 'Input selection and shell reader/writer retirement'}
@@ -22,6 +22,17 @@ sources:
 ---
 
 # THE NEXT COMMIT — P0: Remove the external locked-cache build lane
+
+**Build/seal decision (after P2).** The final workflow must keep a deliberate
+stop after mkosi. In P6 replace the proposed `generation` verb with two verbs:
+`build RUN [--base PATH]` runs mkosi and verifies the returned writable tree
+and its requested parent; `seal RUN` takes that completed run-local tree,
+checks and freezes it, and writes the handoff. `seal` must not call the build
+function even when the output is missing. Bind the handoff to the actual
+completed tree and its observed parent, not an arbitrary directory argument.
+In P8 make enrichment an explicit step on the writable products before seal;
+neither `build` nor `seal` silently configures the workstation. This supersedes
+the fused `generation` and `generation --with-compositor` examples below.
 
 **Start in `files/mkosi/seed-clean-build.sh:118–139`, not in a new CLI.** `git grep -n 'g1-apt-uris.txt'` in production yields a reader (`seed-clean-prefetch.py:35`) and no writer. An operator can hand-supply that list and call the helper; it is *not* part of any standard prepare/build. Delete that capability deliberately. This patch removes an entire fetcher and a fake indication of cache-only qualification without changing how a normal sender or boot proof is made. It can be reviewed and landed on its own, before choosing a new runtime. Line numbers throughout refer to production at `52bec22e`; `df1896d5` added only the preceding design.
 

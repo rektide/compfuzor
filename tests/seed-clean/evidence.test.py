@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Offline APT-source and builder publication checks (no real Btrfs)."""
 import importlib.util
+import lzma
 import json
 import os
 from pathlib import Path
 import subprocess
+import runpy
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -16,6 +18,98 @@ spec.loader.exec_module(evidence)
 
 
 class EvidenceTest(unittest.TestCase):
+    def test_single_sender_appraisal_without_golden_or_transfer(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run = Path(temp) / "mkosi-git/var/builds/run.fixture"
+            v1, k1 = "20261128-1400", "7.1.0+deb14-amd64"
+            sender = run / "sender" / f"{v1}-ro"
+            native = run / "src/mkosi-git/var"
+            lists = native / "cache/fixture.metadata.cache/lib/apt/lists"
+            archives = native / "package-cache/cache/apt/archives"
+            for path in (sender, lists, archives, run / "logs", run / "inputs", run / "evidence"):
+                path.mkdir(parents=True, exist_ok=True)
+            archive = archives / "systemd_1_amd64.deb"
+            archive.write_bytes(b"fixture Debian archive")
+            (lists / "deb.debian.org_debian_dists_forky_main_binary-amd64_Packages").write_text(
+                f"Package: systemd\nVersion: 1\nArchitecture: amd64\nFilename: pool/systemd.deb\nSHA256: {evidence.sha256(archive)}\n\n")
+            (run / "logs/mkosi-desktop-tree.log").write_text("Building default-initrd image\nSetting up systemd:amd64 (1)\nBuilding desktop-tree image\n")
+            inputs = {"renderCommit": {"value": "1" * 40}}
+            for name, version, suffix in (("node", "26.0.0", "tar.xz"), ("mise", "2026.1.0", "tar.gz")):
+                runtime = run / "inputs" / f"{name}-v{version}-linux-x64.{suffix}"
+                runtime.write_text(name)
+                inputs[name] = {"value": version, "archive": {"sha256": evidence.sha256(runtime)}, "origin": "derived",
+                                "how": "fixture", "sha256From": "fixture"}
+            evidence.dump(run / "inputs/resolved.json", {"inputs": inputs, "archives": {"debian": "https://deb.debian.org/debian"}})
+            (run / "inputs/machine-seed.tar").write_bytes(b"fixture machine archive")
+            e = run / "evidence"
+            evidence.dump(e / "senders.json", {"schema": 1, "step": "senders", "completedAt": "now", "g1": v1, "k1": k1})
+            evidence.dump(e / "g1.boot-manifest.json", {"kernel": k1})
+            (e / "g1-ro.txt").write_text("UUID: fixture\n")
+            (e / "g1-ro.packages.tsv").write_text("systemd\tamd64\t1\n")
+            with (patch.object(evidence.subprocess, "check_output", side_effect=lambda args, **kw: "ro=true\n" if args[1] == "property" else "fixture version\n"),
+                  patch.object(evidence, "metadata_gaps", return_value={"ownerOnly": [], "lostPrivilege": [], "compared": 1}) as audit,
+                  patch.object(evidence, "apt_sources", return_value={"uris": ["http://deb.debian.org/debian"]})):
+                evidence.appraise(run)
+                evidence.publish_handoff(run)
+                audit.assert_called_once_with(sender, [archive])
+                handoff = json.loads((run / "handoff.json").read_text())
+                self.assertEqual(set(handoff["generations"]), {"g1"})
+                self.assertEqual(handoff["generations"]["g1"]["kernel"], k1)
+                self.assertIsNone(handoff["A"])
+                self.assertIsNone(handoff["guestBoot"])
+                self.assertFalse(handoff["guestBootsQualified"])
+                self.assertNotIn("qualificationReceive", handoff)
+                dest = run.parent / "desktop/amd64"
+                self.assertEqual({p.name for p in dest.iterdir()}, {sender.name, "handoff.json"})
+                self.assertEqual((dest / sender.name).resolve(), sender)
+                evidence.dump(e / "image.json", {})
+                with self.assertRaisesRegex(ValueError, "golden image that is not there"):
+                    evidence.appraise(run)
+                (run / "A.raw").write_bytes(b"mock raw")
+                disk_uuid = "41f5f218-3ace-4209-973c-c6b3e20e83cc"
+                (run / "inputs/repart-seed").write_text(disk_uuid + "\n")
+                evidence.dump(e / "A.partitions.json", {"blockdevices": [{"ptuuid": disk_uuid}]})
+                evidence.dump(e / "A.pair.json", {})
+                evidence.dump(e / "verify.json", {"subject": "A.raw", "result": "PASS", "image": {
+                    "bytes": (run / "A.raw").stat().st_size, "mtimeNs": (run / "A.raw").stat().st_mtime_ns}})
+                evidence.appraise(run)
+                handoff = json.loads((run / "handoff.json").read_text())
+                self.assertEqual(handoff["A"]["retainedParent"], f"image/desktop/amd64/{v1}-ro")
+                self.assertTrue(handoff["guestBootsQualified"])
+
+    def test_opt_in_sibling_checks(self):
+        checks = runpy.run_path(str(ROOT / "tests/integration/seedctl-clean-sibling.py"))
+        kernel = ("linux-image-6.12.1+deb13-amd64", "amd64", "1")
+        sha = checks["digest"]
+        verify = checks["signed_kernel"]
+        with tempfile.TemporaryDirectory() as temp:
+            index, deb = Path(temp) / "Packages.xz", Path(temp) / "kernel.deb"
+            deb.write_bytes(b"archive")
+            header = f"Package: {kernel[0]}\nArchitecture: amd64\nVersion: 1\n"
+            index.write_bytes(lzma.compress((header + f"SHA256: {sha(deb)}\n\n").encode()))
+            release = f"Codename: trixie\nSHA256:\n {sha(index)} {index.stat().st_size} main/binary-amd64/Packages.xz\n"
+            with patch.object(subprocess, "check_output", return_value=header):
+                self.assertEqual(verify(release, index, deb), kernel)
+                with self.assertRaisesRegex(ValueError, "signed Debian Trixie"):
+                    verify(release.replace("trixie", "forky"), index, deb)
+                deb.write_bytes(b"modified archive")
+                with self.assertRaisesRegex(ValueError, "unique signed Trixie Packages entry"):
+                    verify(release, index, deb)
+                index.write_bytes(b"modified index")
+                with self.assertRaisesRegex(ValueError, "does not match signed Trixie Release"):
+                    verify(release, index, deb)
+        full = {"plan": {"mode": "full"}, "transport": {"protocol": 2}, "received": {"receivedUuid": "x"}}
+        parent = {"uuid": "x"}
+        delta = {"plan": {"mode": "incremental"}, "transport": {"protocol": 2, "streamIdentity": {"parent": parent}}}
+        checks["check_receipts"](full, delta)
+        parent["uuid"] = "other"
+        with self.assertRaisesRegex(ValueError, "protocol-2 full receive"):
+            checks["check_receipts"](full, delta)
+        installed = {("systemd", "amd64", "1")}
+        checks["check_packages"](installed, installed | {kernel}, kernel)
+        with self.assertRaisesRegex(ValueError, "installed-package difference"):
+            checks["check_packages"](installed, {kernel}, kernel)
+
     def test_build_rejects_invalid_syntax_before_accessing_run(self):
         scratch = ROOT / ".test-agent/seed-clean-tests"
         scratch.mkdir(parents=True, exist_ok=True)

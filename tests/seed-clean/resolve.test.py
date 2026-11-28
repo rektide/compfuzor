@@ -23,53 +23,11 @@ spec.loader.exec_module(resolve)
 
 INDEX = [{"version": "v27.0.0-alpha.0.2.0", "lts": False}, {"version": "v26.13.1", "lts": "Lithium"},
          {"version": "v26.13.0", "lts": "Lithium"}, {"version": "v24.22.3", "lts": "Krypton"}]
-PACKAGES = """Package: linux-image-6.12.9+deb13-amd64
-Version: 6.12.9-1
-Filename: pool/main/l/linux/linux-image-6.12.9+deb13-amd64_6.12.9-1_amd64.deb
-SHA256: 1111111111111111111111111111111111111111111111111111111111111111
-
-Package: linux-image-6.12.117+deb13-rt-amd64
-Version: 6.12.117-1
-Filename: pool/main/l/linux/linux-image-6.12.117+deb13-rt-amd64_6.12.117-1_amd64.deb
-SHA256: 2222222222222222222222222222222222222222222222222222222222222222
-
-Package: linux-image-6.12.117+deb13-amd64
-Version: 6.12.117-1
-Filename: pool/main/l/linux/linux-image-6.12.117+deb13-amd64_6.12.117-1_amd64.deb
-SHA256: 3333333333333333333333333333333333333333333333333333333333333333
-
-Package: linux-image-amd64
-Version: 6.12.117-1
-Filename: pool/main/l/linux/linux-image-amd64_6.12.117-1_amd64.deb
-SHA256: 4444444444444444444444444444444444444444444444444444444444444444
-
-Package: linux-image-6.12.118+deb13-amd64
-Version: 6.12.118-1
-Filename: pool/main/l/linux/linux-image-6.12.118+deb13-amd64_6.12.118-1_amd64.deb
-SHA256: 5555555555555555555555555555555555555555555555555555555555555555
-
-Package: linux-image-6.12.118+deb13-cloud-amd64
-Version: 6.12.118-1
-Filename: pool/main/l/linux/linux-image-6.12.118+deb13-cloud-amd64_6.12.118-1_amd64.deb
-SHA256: 6666666666666666666666666666666666666666666666666666666666666666
-"""
-PACKAGES_XZ = "37b4d6b5d9a2a3c8f8a0a04b4d0c3a4d3ef2b30ae6b73f5d5d8a0f9f0fd3f0a9"
-INRELEASE = f"""-----BEGIN PGP SIGNED MESSAGE-----
-Suite: trixie
-SHA256:
-
- {PACKAGES_XZ}  1050000 main/binary-amd64/Packages.xz
- {'0' * 64}  12345 main/binary-i386/Packages.xz
-SHA512:
-
- {'0' * 128}  1050000 main/binary-amd64/Packages.xz
-"""
 COMMIT = "afc7805341ece0acae4449df004cdc5b5c8dc513"
 RECORD = {"inputs": {
-    "snapshot": {"value": None}, "mirror": {"value": "http://deb.debian.org"}, "aptProxy": {"value": "http://127.0.0.1:3142/"},
+    "mirror": {"value": "http://deb.debian.org"}, "aptProxy": {"value": "http://127.0.0.1:3142/"},
     "date": {"value": "20261127"}, "renderCommit": {"value": COMMIT},
-    "node": {"value": "26.13.1", "archive": {"sha256": "a" * 64}}, "mise": {"value": "2026.11.14", "archive": {"sha256": "b" * 64}},
-    "k2": {"value": "linux-image-6.12.117+deb13-amd64"}}}
+    "node": {"value": "26.13.1"}, "mise": {"value": "2026.11.14"}}}
 
 
 def refuses(callable_, *args):
@@ -108,52 +66,16 @@ def test_lts():
     refuses(resolve.pick_lts, [{"version": "v27.0.0-rc.1", "lts": "Soon"}])
 
 
-def test_kernel():
-    """Only the default Debian kernel image counts, and the newest wins by Debian version order."""
-    rows = resolve.kernel_images(PACKAGES)
-    assert [row[0] for row in rows] == ["linux-image-6.12.118+deb13-amd64", "linux-image-6.12.117+deb13-amd64",
-                                        "linux-image-6.12.9+deb13-amd64"], rows
-    assert rows[0][1:] == ("6.12.118-1", "pool/main/l/linux/linux-image-6.12.118+deb13-amd64_6.12.118-1_amd64.deb", "5" * 64)
-    refuses(resolve.kernel_images, "Package: linux-image-6.12.117+deb13-cloud-amd64\n\n")
-    assert resolve.kernel_images(PACKAGES.rstrip("\n")) == rows  # no blank line after the last stanza
-
-
-def test_versions():
-    """Debian version order; dpkg is the referee where it is installed."""
-    assert resolve.compare_versions("1:6.12.9-1", "1:6.12.117-1") < 0 < resolve.compare_versions("1:6.12.117-1", "1:6.12.9-1")
-    assert resolve.compare_versions("6.12.117-1", "6.12.117-1") == 0
-    assert resolve.compare_versions("6.12.117~rc1-1", "6.12.117-1") < 0 < resolve.compare_versions("6.12.117a-1", "6.12.117-1")
-    assert resolve.compare_versions("6.12.117-1", "1:6.12.9-1") < 0 > resolve.compare_versions("6.12.117-1", "6.12.117+deb13-1")
-    assert resolve.compare_versions("2.0-0", "2.0") == 0
-    if shutil.which("dpkg"):
-        pairs = [("1:6.12.9-1", "1:6.12.117-1"), ("6.12.117~rc1-1", "6.12.117-1"), ("6.12.117-1", "6.12.117a-1"),
-                 ("6.12.117-1", "1:6.12.9-1"), ("6.12.117-1", "6.12.117+deb13-1"), ("2.0-0", "2.0"),
-                 ("1.0~dfsg-3", "1.0-1"), ("3.14.0-1", "3.9.0-1"), ("26.13.1-1", "26.13.10-1")]
-        for a, b in pairs:
-            for operator, sign in (("lt", -1), ("eq", 0), ("gt", 1)):
-                decided = subprocess.run(["dpkg", "--compare-versions", a, operator, b]).returncode == 0
-                assert decided == (resolve.compare_versions(a, b) == sign), (a, operator, b)
-
-
-def test_inrelease():
-    """The SHA256 an InRelease records for one file below dists, and refusal for one it does not name."""
-    assert resolve.inrelease_hash(INRELEASE, "main/binary-amd64/Packages.xz") == PACKAGES_XZ
-    assert resolve.inrelease_hash(INRELEASE, "main/binary-i386/Packages.xz") == "0" * 64
-    refuses(resolve.inrelease_hash, INRELEASE, "main/binary-arm64/Packages.xz")
-    refuses(resolve.inrelease_hash, "Suite: trixie\n", "main/binary-amd64/Packages.xz")
-
-
 def test_lines():
     """What the shell steps source: every value, and nothing the shell would read another way."""
     record = {**RECORD, "resolvedAt": "2026-11-27T23:59:20+00:00"}
     lines = resolve.lines(record)
-    assert lines == ["v1=20261127-2359", "v2=20261128-0000", "snapshot=", "mirror=http://deb.debian.org", "apt_proxy=http://127.0.0.1:3142/", "date=20261127",
-                     f"render_commit={COMMIT}", "node=26.13.1", f"node_sha256={'a' * 64}", "mise=2026.11.14",
-                     f"mise_sha256={'b' * 64}", "k2=linux-image-6.12.117+deb13-amd64"]
-    sourced = subprocess.run(["bash", "-eu", "-c", "\n".join(lines) + '\necho "$node $k2 ${apt_proxy:-none} [$snapshot]"'],
+    assert lines == ["v1=20261127-2359", "mirror=http://deb.debian.org", "apt_proxy=http://127.0.0.1:3142/", "date=20261127",
+                     f"render_commit={COMMIT}", "node=26.13.1", "mise=2026.11.14"]
+    sourced = subprocess.run(["bash", "-eu", "-c", "\n".join(lines) + '\necho "$node $mise ${apt_proxy:-none}"'],
                              capture_output=True, text=True)
     assert sourced.returncode == 0, sourced.stderr
-    assert sourced.stdout == "26.13.1 linux-image-6.12.117+deb13-amd64 http://127.0.0.1:3142/ []\n", sourced.stdout
+    assert sourced.stdout == "26.13.1 2026.11.14 http://127.0.0.1:3142/\n", sourced.stdout
     bad = json.loads(json.dumps(record))
     bad["inputs"]["node"]["value"] = "26.13.1; touch x"
     refuses(resolve.lines, bad)
@@ -167,27 +89,27 @@ def test_second_resolve():
         (work / "inputs").mkdir()
         profile = work / "profile.yml"
         profile.write_text("APT_PROXY: 'http://127.0.0.1:3142/'\n")
-        node, kernel = work / "inputs/node.tar.xz", work / "inputs/kernel.deb"
+        node, mise = work / "inputs/node.tar.xz", work / "inputs/mise.tar.gz"
         node.write_bytes(b"node")
-        kernel.write_bytes(b"kernel")
+        mise.write_bytes(b"changed")
         record = work / "inputs/resolved.json"
         record.write_text(json.dumps({"resolvedAt": "then", "inputs": {
             "renderCommit": {"value": COMMIT},
             "aptProxy": {"value": "http://127.0.0.1:3142/"},
             "node": {"value": "26.13.1", "archive": {"url": "https://nodejs.org/node.tar.xz", "file": node.name,
                                                        "sha256": resolve.sha256(node)}},
-            "k2": {"value": "linux-image-6.12.117+deb13-amd64",
-                   "archive": {"url": "http://deb.debian.org/debian/kernel.deb", "file": kernel.name, "sha256": "0" * 64}}}}))
+            "mise": {"value": "2026.11.14",
+                     "archive": {"url": "https://github.com/mise.tar.gz", "file": mise.name, "sha256": "0" * 64}}}}))
         with patch.object(resolve, "curl") as curl:
             refuses(resolve.main, work, "0" * 40, profile)
             curl.assert_not_called()
             try:
                 resolve.main(work, COMMIT, profile)
-                raise AssertionError("a kernel archive that is still not the recorded bytes did not refuse")
+                raise AssertionError("a runtime archive that is still not the recorded bytes did not refuse")
             except ValueError as error:
                 assert "Checksum mismatch" in str(error), error
-            # The unchanged Node archive is not fetched; the kernel goes through the proxy.
-            curl.assert_called_once_with("http://deb.debian.org/debian/kernel.deb", kernel, "http://127.0.0.1:3142/")
+            # The unchanged Node archive is not fetched. The Debian cacher is not for GitHub.
+            curl.assert_called_once_with("https://github.com/mise.tar.gz", mise, None)
         assert json.loads(record.read_text())["resolvedAt"] == "then"  # the record is not derived again
 
 

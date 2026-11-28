@@ -924,7 +924,8 @@
       systemd-nspawn (no boot), then runs each deployment's `bin/install.sh`
       and a zim import sweep. The clean-build recipe never calls it:
       `seed-clean-build.sh` runs `seedbuild.ts build desktop-tree`, and
-      `seed-clean-install.sh` snapshots that output read-only as `g1-ro`. The
+      `seed-clean-install.sh senders` separately seals that existing output as
+      one read-only generation; it does not run mkosi or make a test sibling. The
       clean tree carries the OS pkgsets but not the toolkit payload; the machine
       seed installs it separately. Neither stage runs this provision list.
 

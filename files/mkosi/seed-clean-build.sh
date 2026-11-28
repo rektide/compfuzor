@@ -144,8 +144,11 @@ case "$step" in
     if [[ $mode == from-previous ]]; then
         previous=$(realpath -e -- "$4")
     fi
-    test ! -f "$w/evidence/senders.json" || { echo 'seed-clean: run already has immutable senders; start a new run' >&2; exit 2; }
     . "$w/inputs/resolved.txt"
+    [[ $v1 =~ ^[0-9]{8}-([01][0-9]|2[0-3])[0-5][0-9]$ ]]
+    if [[ -e $w/evidence/senders.json || -e $w/sender/$v1-ro || -L $w/sender/$v1-ro ]]; then
+        echo 'seed-clean: run already has a sealed or interrupted generation; start a new run' >&2; exit 2
+    fi
     export PATH="$w/host-node/bin:/usr/sbin:/usr/bin:/sbin:/bin" TMPDIR="$w/tmp" LC_ALL=C
     export REPART_DIR="$w/host-repart" MKOSI_DATE=$date
     dropin=$cfg/mkosi.images/desktop-tree/mkosi.conf.d/90-seed-base.conf
@@ -172,20 +175,16 @@ JS
         rm -f -- "$dropin"
     fi
     # A cacher caches only plain-http client URLs, and this host runs one: the
-    # mirror follows the proxy, read here from the rendered configuration. The
-    # run's inputs were resolved for that same mirror, or they are not this
-    # build's. mkosi 27.1 takes a suite and its -updates from the mirror, and
+    # mirror follows the proxy, read here from the rendered configuration.
+    # mkosi 27.1 takes a suite and its -updates from the mirror, and
     # always takes -debug and -security from http://deb.debian.org itself.
     expected=https://deb.debian.org
-    [[ -z $snapshot ]] || expected=https://snapshot.debian.org
     grep -q '^ProxyUrl=' "$cfg/mkosi.conf" && expected=${expected/https:/http:}
     test "$expected" = "$mirror" || {
         echo "seed-clean: inputs were resolved for $mirror; the rendered configuration builds from $expected" >&2; exit 2; }
-    options=(--mirror="$mirror")
-    [[ -z $snapshot ]] || options+=(--snapshot="$snapshot")
     printf 'seed-clean: build mode %s%s\n' "$mode" "${previous:+ from $previous ($parent_uuid)}"
     unshare --mount --propagation private "$w/src/mkosi-git/bin/seedbuild.ts" build desktop-tree -- \
-        "${options[@]}" --workspace-directory="$w/build-workspace" \
+        --mirror="$mirror" --workspace-directory="$w/build-workspace" \
         --incremental=no --cache-only=never --manifest-format=json --debug-workspace
     if [[ -n $previous ]]; then
         actual=$(btrfs subvolume show "$w/src/mkosi-git/var/output/mkosi-desktop-tree" | awk '$1=="Parent" && $2=="UUID:" {print $3}')
