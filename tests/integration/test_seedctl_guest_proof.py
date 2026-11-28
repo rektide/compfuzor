@@ -36,7 +36,7 @@ def test_verdict_saves_exact_named_records(tmp_path):
 
 def test_boot_compares_firmware_entry_id_not_the_esp_path():
     entry = 'debian-test.conf'
-    pair = dict(rootId=257, slotUuid='slot-id', slot='root/guest/amd64/g1', kernel='test', pin=entry,
+    pair = dict(rootId=257, slotUuid='slot-id', slot='image/guest/amd64/20261128-0615', kernel='test', pin=entry,
                 entry=f'loader/entries/{entry}')
     expected = dict(diskGpt='disk-gpt', rootId=257, rootUuid='slot-id', slot=pair['slot'], kernel='test',
                     entry=entry, selection='first')

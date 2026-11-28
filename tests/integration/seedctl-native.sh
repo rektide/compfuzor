@@ -448,7 +448,6 @@ done < <(jq -r '.staged.files[] | [.path, .bytes, .sha256] | @tsv' "$work/ready.
 grep -qx 'version 20261119-prepared' "$esp/$(jq -r .staged.temporaryEntry "$work/ready.json")"
 test -z "$(find "$esp/loader/entries" -iname '*.conf' -print)"
 refuse stage-twice 'phase already claimed' "${stage[@]}"
-test ! -e "$top/.seedctl-first-install"
 seed status --disk "$disk" --top "$top" --esp "$esp" --json >"$work/status-prepared.json"
 jq -e '.truth.defaultRoot.id == 5 and .truth.espState.pinKind == "absent" and (.evidence.prepared | any(.checked)) and .checked.boot == "unknown"' "$work/status-prepared.json" >/dev/null
 # Copy the C-ready image while detached. Only one clone of an epoch is ever attached.
@@ -493,6 +492,10 @@ chmod 0644 "$work/"{intent,failure}.json
 seed_disk P
 opts=(--disk "$disk" --top "$top" --esp "$esp" --source "$os_ro" --generation 20261119 --tag native --arch "$arch" "${seed_arg[@]}")
 seed plan "${opts[@]}" --json >"$work/install-plan.json"
+ln -s -- "$os_ro" "$work/floating-ro"
+floating=("${opts[@]}"); floating[7]="$work/floating-ro"
+seed plan "${floating[@]}" --json >"$work/install-plan-floating.json"
+cmp "$work/install-plan.json" "$work/install-plan-floating.json"
 # The plan store refuses user-owned ancestors even when the leaf is root
 # owned. Keep its bytes in scratch and give them a private trusted mount name.
 store_data=$(mktemp -d "$work/store.XXXXXX")

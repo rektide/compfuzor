@@ -14,7 +14,7 @@ import { bridgeBinding, bridgePolicy, bridgeReceipt, bridgeVerdict, currentEndpo
 import { uuid } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
 import { executeReplication, inspectReplication, type ReplicationReceipt } from './replicate.ts'
-import { configureSlot, existingPolicy, verifyConfig } from './seed-profile.ts'
+import { configureSlot, existingPolicy, validateImage, verifyConfig } from './seed-profile.ts'
 import { preflightMachine, preserveMachine, sameMachine, verifySameMachine } from './same-machine.ts'
 import { canonical, defaultRoot, flush, imagePath, installMountedSlot, ordinaryParents, readRecord, seedVolume, slotName, writeRecord } from './slots.ts'
 import { planUpdateEsp, stageUpdateEsp, switchBudget, type EspBudget } from './update-esp.ts'
@@ -84,6 +84,7 @@ export async function prepareUpdate(o: Mutation & { name: string }): Promise<Upd
     const newest = await newestGeneration(top, selected.slotPath)
     if ([selected, ...retained].some(p => p.parent.uuid === newest.parent.uuid)) throw new Error('receive a new immutable generation before preparing an update')
     const source = join(top.path, newest.path), oldRoot = join(top.path, selected.slotPath)
+    await validateImage(source)
     const id = randomUUID(), name = slotName(o.name)
     if (imagePath(newest.path, true).version !== name) throw new Error('--slot must name the newest received generation')
     const bundle = await inspectGeneration(source, name, s.arch), inert = stagingNames(bundle.id, id).entry

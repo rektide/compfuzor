@@ -6,6 +6,7 @@ resource: /doc/mkosi/toolkit.md
 status: draft
 modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-26}
 sources:
+  - {resource: 'opencode://ses_ddf46bd13ffelZbxCXd2am5kU0', title: 'Typed volumes, installed machine packages and generated ESP entries'}
   - resource: 'opencode://ses_ddfa27412ffekXEt1J15sZdAkX'
     title: Mount units for the persistent stores, replacing fstab; the /efi automount; the homed storage default; verified by a green boot
   - resource: 'opencode://ses_de9002d93ffefmdhxT82C27yBj'
@@ -174,17 +175,17 @@ afresh. This was confirmed read-only on the observed stick on 2026-11-26, with
 exercised.
 
 With the explicit mounts and `args` from the next section. This is also the
-route from a builder host, which is not a booted seed: mount the destination
-yourself, and pass the same five handles to `provision --plan`. A `--source`
-or `--boot` handle may be a floating name such as `var/builds/<flavor>/g1-ro`:
-the tool resolves it, and the plan pins the subvolume's identity.
+route from a builder host: mount the destination yourself, and pass the same
+handles to `provision --plan`. The `--source` may be a published link from
+`var/builds/<flavor>/<arch>/`; the saved plan binds the real subvolume and the
+supplied machine archive's digest.
 
 ```sh
 sudo seedctl plan "${args[@]}" --save
 sudo seedctl plan show "$INSTALL_ID"
 sudo seedctl provision --plan "$INSTALL_ID" --confirm "$DEST_GPT_UUID" \
   --disk "$DEST_DEVICE" --top "$DEST_TOP" --esp "$DEST_ESP" \
-  --source "$SOURCE_SNAPSHOT" --boot "$BOOT_BUNDLE"
+  --source "$SOURCE_SNAPSHOT" --machine-seed "$MACHINE_SEED_TAR"
 ```
 
 The path arguments above are current handles, not the reviewed identity. You
@@ -237,28 +238,26 @@ separately to expose the retained RO snapshot. Keep these mounts quiescent.
 
 ```bash
 args=(--disk "$DEST_DEVICE" --top "$DEST_TOP" --esp "$DEST_ESP"
-      --source "$SOURCE_TOP/replication/20261118" --boot /efi
-      --entry debian-7.3.4+deb14-amd64.conf --generation 20261119
-      --flavor superbfowle --tag workshop)
+      --source "$SOURCE_TOP/image/desktop/amd64/20261128-0615-ro"
+      --machine-seed "$MACHINE_SEED_TAR" --generation 20261128
+      --flavor desktop --arch amd64 --tag 0615)
 seedctl plan "${args[@]}"
 sudo seedctl provision "${args[@]}" --confirm "$DEST_GPT_UUID"  # from plan
 ```
 
-The example selects `root/superbfowle/amd64/20261119-workshop`. Omit `--tag`
-for the bare `20261119` slot. A tag names the writable slot independently of
-the image flavor and `/etc/hostname`; the portable RO parent remains
-`replication/<source-snapshot-name>` on every machine.
+The example selects `image/desktop/amd64/20261128-0615` alongside its adjacent
+`-ro` generation. The version must match the source basename and does not set
+the hostname. To relocate the same generation, keep its version unchanged.
 
-Use the actual source snapshot and matching type-1 entry. The command
+The command reads the sole native Type-1 entry from the actual source. It
 verifies the full receive, prepares a writable dated slot with the same library
 as `repart btrfs-install`, resets
 identity on that slot, stages and checks the UEFI payload, then selects the
-root and pins its loader entry. The destination keeps the received snapshot
-and can in turn provide its ESP as `--boot`. The working/checkpoint record
+root and pins `debian-<version>.conf`. A running seed can relay its retained
+generation and original machine seed archive; no ESP bundle is needed. The working/checkpoint record
 lives under `DEST_TOP/.seedctl/install/`; `DEST_TOP/.seedctl/pair/current.json`
-owns the committed selector pair. Historical `.seedctl-first-install/` records
-remain readable, not writable or automatically adopted. This path requires a blank
-destination. For updates and the scope of future rollback work see the
+owns the committed selector pair. This path requires a blank destination.
+For updates see the [update guide](/doc/mkosi/seedctl-update.md) and the
 [pipeline review](/design/mkosi-kernel-sync/pipeline0.gpt62sol.md).
 The [E qualification handoff](/design/seedctl/pair0.gpt62sol.md#rehearsal-evidence)
 records the short-road guest and disposable recovery checks.
@@ -398,9 +397,9 @@ read-write (`subvolid=5`); the RO source must be below that same mount. An
 ordinary RO subvolume is enough, not necessarily a receive or a snapshot.
 
 ```sh
-sudo seedctl slot install --top "$DEST_TOP" --from "$DEST_TOP/archive/nov19" \
+sudo seedctl slot install --top "$DEST_TOP" --from "$DEST_TOP/image/superbfowle/amd64/20261119-workshop-ro" \
   --generation 20261119 --flavor superbfowle --arch amd64 --tag workshop --json
-SLOT="$DEST_TOP/root/superbfowle/amd64/20261119-workshop"
+SLOT="$DEST_TOP/image/superbfowle/amd64/20261119-workshop"
 ```
 
 Check the observed default IDs, the local RO parent UUID, the distinct RW slot
@@ -413,8 +412,8 @@ disk (BIOS reservation, vfat ESP, swap and architecture root), currently
 unselected (Btrfs default ID 5, no published entry or pin). Mount the ESP
 read-write at a separate path, even though configure only inspects it. Pass
 the reviewed whole disk, preferably by its stable `/dev/disk/by-id/` alias.
-No other mounts, active swap or holders on that disk; no legacy v1 install
-state. The slot must be unchanged since the standalone install, with the
+No other mounts, active swap or holders on that disk. The slot must be
+unchanged since the standalone install, with the
 recorded local RO parent at the recorded relative path. The freshness check
 uses the Btrfs generation, so even access-time updates can look like edits.
 Use a `noatime` top-level mount if you need to browse the fresh slot before
@@ -422,13 +421,15 @@ configuring it.
 
 ```sh
 sudo seedctl slot configure --disk "$DEST_DEVICE" --top "$DEST_TOP" \
-  --esp "$DEST_ESP" --slot "$SLOT" --profile seed-first-install --json
+  --esp "$DEST_ESP" --slot "$SLOT" --profile seed-first-install \
+  --machine-seed "$MACHINE_SEED_TAR" --json
 ```
 
-This creates `/efi`, lays out the persistent `machine`, `home` and `homed`
-state sub-volumes beside the slots when absent (seeding the machine store
-from the slot's shadowed `/opt`, `/srv`, `/var/local`, `/etc/opt` and
-`/home` trees, so what the image shipped stays visible), masks the Btrfs
+This creates `/efi` and the persistent machine, home and homed stores when
+absent. Each uses `<type>/<flavor>/<arch>/<version>`; home and homed keep their
+creation version across image changes. Machine packages are installed into
+their own subvolumes from the separately rendered archive, not copied from
+the slot. The machine mount uses the family-local `current` link. Configure masks the Btrfs
 healer, replaces `/etc/fstab` with the root and swap lines, writes the mount
 units for the persistent stores into the slot's `/etc/systemd/system/` with
 their enablement symlinks, and arms first boot **in the child only**. Review
@@ -459,8 +460,8 @@ fails the boot loudly rather than shadowing it with an empty directory:
 
 | Unit | What it mounts | Hard or lazy, and why |
 | --- | --- | --- |
-| `run-machine.mount` | the `machine` sub-volume at `/run/machine`, with `compress=zstd:3,ssd,noatime` | Hard; the staging mount the four binds require |
-| `opt.mount`, `srv.mount`, `var-local.mount`, `etc-opt.mount` | bind mounts of `/run/machine/{opt,srv,var/local,etc/opt}` at `/opt`, `/srv`, `/var/local`, `/etc/opt` | Hard: the machine's own toolchain, data and configuration, always wanted on the same disk. Lazy would let a failed automount present an empty `/etc/opt` and start every service unconfigured — a silent misconfiguration — or land service writes in the slot's shadowed directories, which a slot change replaces |
+| `run-machine.mount` | the dated machine subvolume at `/run/machine`, with `compress=zstd:3,ssd,noatime` | Hard; the staging mount the five binds require |
+| `opt.mount`, `srv.mount`, `var-local.mount`, `etc-opt.mount`, `usr-local.mount` | binds of the corresponding trees in `/run/machine` | Hard: machine-local tools, data and configuration; a failure must not leave services writing into the slot's empty mountpoints |
 | `home.mount` | the `home` sub-volume at `/home`, `nodev,nosuid` | Hard: `systemd-homed`'s own units are `After=home.mount`, homed is activated at unpredictable times and PAM needs the store present; a failed mount must block login, not look like missing homes |
 | `var-lib-systemd-home.mount` | the `homed` sub-volume at `/var/lib/systemd/home`, `nodev,nosuid,noexec` | Hard: homed's records and signing keys must exist before the daemon, or first boot synthesizes them in the slot's `/var/lib` and the next slot change loses them |
 | `efi.mount` + `efi.automount` | the ESP at `/efi`, `umask=0077` | Lazy: the ESP is touched only by boot-loader updates; this keeps the automount semantics the previous fstab line's `x-systemd.automount` had, and vfat I/O stays out of the boot path |
@@ -470,15 +471,14 @@ The bind mounts inherit the staging mount's Btrfs options, so writes through
 creates are nested inside `/home` and activated by homed itself; only the
 backing mounts are seedctl's.
 
-**3. Stage the exact boot closure onto an empty ESP.** Supply a trusted
-external Type-1 bundle and exact `.conf` filename. The entry must have no
-kernel cmdline. Supply the matching generic initrd(s) in mount-independent
-boot order. The kernel, its modules directory and architecture-specific
-systemd-boot loader must match in the slot and its RO parent.
+**3. Stage the exact boot closure onto an empty ESP.** The generation's own
+Type-1 entry supplies the kernel and ordered initrds. Seedctl writes a new
+version-named entry without a cmdline. The kernel, modules and loader must
+match in the slot and its RO parent.
 
 ```sh
 sudo seedctl boot stage --disk "$DEST_DEVICE" --top "$DEST_TOP" \
-  --esp "$DEST_ESP" --slot "$SLOT" --boot "$BUNDLE" --entry "$ENTRY" --json
+  --esp "$DEST_ESP" --slot "$SLOT" --json
 ```
 
 Keep the returned `ready-v1-…` ID and record path. Readiness records the
@@ -490,8 +490,7 @@ firmware, so leave this disk out of the boot order until selection.
 
 **4. Select the ready pair.** Keep the disk offline and confirm its GPT disk
 UUID. This accepts a checked standalone C-ready record and uses the same pair
-writer as `provision`. It does not need the external bundle again, and it
-does not arm identity a second time.
+writer as `provision`. It does not arm identity a second time.
 
 ```sh
 sudo seedctl activate --candidate "$READY_ID" --disk "$DEST_DEVICE" \

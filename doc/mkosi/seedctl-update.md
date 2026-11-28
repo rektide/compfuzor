@@ -6,6 +6,7 @@ resource: /doc/mkosi/seedctl-update.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-20}
 sources:
+  - {resource: 'opencode://ses_ddf46bd13ffelZbxCXd2am5kU0', title: 'Named generation retention, generated boot payload and retirement'}
   - resource: 'opencode://ses_df91d0651ffeU73r0ALcwkT9HG'
     title: Pinned qcow2 scratch and offline whole-disk rehearsal qualification
   - resource: 'opencode://ses_df9473b47ffeBpmjQRK58D1fUk'
@@ -29,7 +30,11 @@ Update an existing seedctl-owned disk offline. The writer keeps the old boot ent
 ## Before starting
 
 - Shut down the target. Use a maintenance system with current `seedctl` and Btrfs tools. Mount the exact target ID-5 Btrfs top read-write with `subvolid=5,compress=zstd:3,noatime` and its vfat ESP read-write (e.g. `umask=0077`). Use a private mount namespace if possible. Do not leave any other views, swap, automounts or VMs using the disk. Seedctl does not acquire or release these mounts. Use a stable whole-disk device path and verify the GPT UUID from `status` before setting `gpt` below. Never attach a raw clone with the same disk/filesystem IDs to the same kernel while the target is attached.
-- Start from a committed first pair with a common received RO parent, or an existing same-machine update journal. Historical `.seedctl-first-install` v1 is read-only and is not adopted by this lane. Prepare a distinct RO snapshot and staged, cmdline-less type-1 bundle with a generic initrd. Keep the exact old kernel image **and usable modules** in the incoming image. Both canonical systemd-boot loaders must remain byte-identical; a loader upgrade is outside this lane. The build is separate from deployment.
+- Start from a committed pair. Use a complete immutable generation with its
+  native Type-1 entry and generic initrds already under `/boot`. Keep the exact
+  old kernel image **and usable modules** in the incoming image. Both canonical
+  systemd-boot loaders must remain byte-identical; a loader upgrade is outside
+  this lane.
 - Plan to rehearse from the offline prepared disk or a private cold whole-disk raw image of it. Both contain machine identity and secrets. Keep the scratch and evidence private, ideally on encrypted local storage. Do not boot duplicates of this identity on a network or publish them. Arm/reset identity only for **new** machines, not here.
 
 ```bash
@@ -38,11 +43,17 @@ h=(--disk "$disk" --top "$top" --esp "$esp")
 seedctl status "${h[@]}" --json
 w=("${h[@]}" --confirm "$gpt")
 seedctl update receive "${w[@]}" --source "$new_sender_ro" --parent "$common_sender_ro" > received.json
-seedctl update prepare "${w[@]}" --boot "$bundle" --entry "$entry" --slot 20261120-update > ready.json
+seedctl update prepare "${w[@]}" --slot "$version" > ready.json
 seedctl status "${h[@]}" --json
 ```
 
-`receive` uses a native incremental stream, verifies identity/transaction and RO, and durably advances an independent tip. On the first update it uses the first pair's parent; thereafter it uses only the recorded tip. Keep the sender-side counterpart as well. `prepare` snapshots the tip as a new writable slot, sets device policy and seeds inert boot files. Neither operation changes the selectors. Successful `prepare` produces `.binding.candidate` and `.binding.next.slot.id`; an incomplete attempt has no ready record and cannot be selected. On interruption keep the receive/attempt data and inspect status; there is no automatic receive adoption, cleanup, or retry over an occupied destination. For a fresh receive use a new source basename and a verified common parent; for failed preparation, correct the cause and use a fresh slot name only if the ESP paths can be validated or are unused. Do not manually make a ready record.
+`receive` verifies the immutable receive and parent transaction. With `--parent`
+it uses the newest named target generation as the delta base. Without a parent
+it does a full receive. The new source must be named `<version>-ro` and newer
+than the generations under `image/<flavor>/<arch>/`. `prepare` makes its
+adjacent writable slot, carries approved device state, and stages the derived
+version-named entry inertly. Neither operation changes the selectors or deletes
+anything. An incomplete attempt has no ready record and cannot be selected.
 
 ## Rehearse the bridge, then select
 
@@ -96,13 +107,17 @@ Qcow2 starts small and grows with guest writes (including filesystem and boot bo
 
 Success prints absolute `receipt` and `selectors` paths. Keep `bridge.json` private: its v2 `cold` section binds the checked preparation and run, and its separate `guest` section records what actually booted. The ready fingerprint binds metadata, not secret contents. `selectors.json` records the original pre/post readbacks, the scratch disk's preboot selectors, and scratch allocation/creation observations. `rehearse` deletes its overlay or clone, firmware variables and raw channel; it publishes no usable receipt on refusal or a catchable interruption. After SIGKILL or power loss, stop any orphaned workers, discard the abandoned private run directory and start fresh. Never attempt to reuse its overlay or trust any partial receipt.
 
-This is **trusted operator evidence, not cryptographic attestation**, workload testing, physical firmware or Secure Boot qualification. Use only the proof emitted by the one-command rehearsal, never a hand-edited receipt, a direct `bridge-probe` verdict or a v1 receipt. There is no bypass for guests without the supported probe. Legacy v1 ready records require a fresh preparation and rehearsal. Existing committed v1 journals remain readable and eligible for rollback with the current kit; a pending v1 forward switch that did not commit can only be restored, not finished as a new selection. Use current maintenance tooling to read v2 journals; a rolled-back OS may retain an older reader.
+Use only the receipt emitted by the one-command rehearsal, never a hand-edited
+receipt or a direct `bridge-probe` verdict. This is operator evidence, not
+cryptographic attestation, physical firmware or Secure Boot qualification. The
+probe and status reader come from the same installed machine store in both
+slots.
 
 Reacquire the untouched original with the same reviewed IDs. For a block source, revoke the temporary read grant and return the device to normal maintenance access before setting up the read-write views. When satisfied:
 
 ```bash
 seedctl update select "${w[@]}" --candidate "$candidate" \
-  --proof "$bridge_receipt_absolute_path" --policy ovmf-rehearsed-v2
+  --proof "$bridge_receipt_absolute_path" --policy ovmf-rehearsed
 seedctl status "${h[@]}" --json
 ```
 
@@ -110,9 +125,16 @@ seedctl status "${h[@]}" --json
 
 ## Rollback and interruption
 
-With the target again offline and rebound, run `seedctl update rollback "${w[@]}"`. The writer revalidates the target, endpoints, device continuity and actual old-entry/new-root dependencies, then switches the **old pin first**, old root second. It keeps both entries/closures and the newer RO tip. Normal postboot writes in G2 do not invalidate rollback; loss of a required closure, an unexpected selector/target or incompatible declared device configuration still refuses. Do not force the selectors. After rollback boot and verify the old pair normally. The independent tip is still the parent for `update receive`; do not point the sender back at the rolled-back boot parent. No general redo command is provided; a new forward deployment starts from a new receive and rehearsal.
+With the target offline, run `seedctl update rollback "${w[@]}"`. Rollback
+moves one step: old pin first, old root second. Both entries and immutable
+generations stay. Normal postboot writes do not invalidate rollback, but a
+missing closure or incompatible approved device configuration still refuses.
+The next delta uses the newest named generation, not the rolled-back slot's
+parent. There is no general redo command.
 
-`status --disk … --top … --esp … --json` reports actual selector values separately from the one on-media pair journal and retained transport tip. It verifies the current/previous closures separately, lists keep reasons and an allocation-granularity ESP estimate, and never repairs. It is a sample, not a lock: use a quiescent disk.
+`status --disk … --top … --esp … --json` reports selectors, journal, and newest
+named generation separately, with current/previous closure checks and ESP
+budget. It never repairs. Use a quiescent disk.
 
 | Pending state | Explicit action after checking status |
 | --- | --- |
@@ -133,7 +155,16 @@ The pair owner lives in `TOP/.seedctl/pair/`; transport lives separately in `TOP
 | Network | Preserve ordinary `/etc/network/interfaces`, simple `interfaces.d` leaves, top-level systemd-networkd `.network`/`.netdev`/`.link` and NetworkManager `.nmconnection` profiles (owner-only). No includes outside the declared files, custom keys, separate Wi-Fi state stores, drop-ins, netplan or arbitrary config trees. `/var/lib/iwd/hotspot` may be an empty, local, root-owned `0700` placeholder within a `root:root` `0700` iwd directory; profiles in either are refused. The exact Debian supplicant helpers described below are image-owned. Neither the helpers nor the empty iwd scaffolding are copied. |
 | Other | Optional missing leaves remain missing; they do not inherit image defaults on the new slot. Paths must be local `root:root` regular single-link files with safe modes, or the two specified aliases. No arbitrary symlink following, ACL/xattr transfer for device files, or inherited runtime entropy/journal migration. Incoming images with a random seed or populated persistent journals are refused. Regenerate the seed `fstab` from the reviewed disk and ensure the Btrfs healer mask. Arbitrary account state, secrets in other paths and application data need their own management. |
 
-The keep set covers paired RW slots, their RO origins, entry and payload closures, dependent candidates, known fallbacks, control files and the independent RO tip. The sender's common snapshot path/UUID is reported in the tip. Unknown objects are **not** a delete list. New ESP files are disjoint or exact hash matches; no entry collision or canonical loader replacement is accepted. Budget counts already occupied bytes (including old/new/fallback files as present), missing files rounded to FAT clusters, temporary pin/entry needs and directory slack; actual staging still checks space and readback. There is no automatic reclamation. If the candidate does not fit, leave the rollback in place and provision more headroom or review retention separately; do not remove the only rollback. Retention history is bounded to six named fallback endpoints in addition to current and previous.
+Keep three generations at rest and at most four during an update. After
+normally booting the newest selection to `multi-user.target`, mount its
+Btrfs top-level view RW and run `seedctl retire mark-boot --top "$top"` on
+that running seed. Bring the destination offline again and use the reviewed
+handles with `seedctl retire "${w[@]}" --version "$oldest_version"`.
+Retirement removes the oldest named generation, its slot and any unshared
+ESP payload through one durable intent. It protects current and previous,
+and refuses unclassified prepared state. Rerun the same retire command after
+interruption. Failure to fit four generations or the ESP budget is not
+authority to delete parts of a rollback pair by hand.
 
 ### Debian supplicant helpers and toolkit revisions
 
