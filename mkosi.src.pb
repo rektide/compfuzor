@@ -1059,7 +1059,11 @@
           status-fstab-options --compfuzor /path/to/target-policy.json --system /mnt/target/etc/fstab
 
       These edit/report existing fstab entries, not filesystem or machine
-      identity. The caller chooses mounts and policy. Boot rootflags must be
+      identity — and on a seedctl-installed target the fstab carries only the
+      root and swap lines, so `/` is the line they can reach: the persistent
+      machine, home and homed mounts are unit files under
+      `/etc/systemd/system/` there, outside these tools' scope. The caller
+      chooses mounts and policy. Boot rootflags must be
       arranged separately for the target; nothing remounts or activates a slot.
       `desktop` remains flat btrfs with its existing ESP and first-boot growth
       policy: installing a toolkit does not install a dated-slot layout or
@@ -1196,6 +1200,31 @@
 
       Nothing was built, provisioned or booted for this section. It rests on
       the two trees, the rendered configs and the playbooks named above.
+
+      ### subsystems under /opt keep their var in place
+
+      Compfuzor's default var family materializes `/var/lib/<NAME>` and
+      exposes it as the symlink `DIR/var` → `/var/lib/<NAME>`. On a host
+      whose `/var/lib` is persistent the ordinary way that is the right
+      default. Under this image it is not: `/opt` is the persistent machine
+      store seedctl lays out, while the slot's `/var/lib` is replaced by
+      every slot change, so a subsystem that symlinks its var out from
+      under `/opt` loses exactly its state across an OS update. The
+      recommended mode for a subsystem under `/opt` is var in place —
+      `/opt/<name>/var/<data>` inside the deployment — which makes the
+      subsystem self-contained and lets its state ride the machine
+      sub-volume with everything else of its own. The mode's selector is the
+      `VAR` variable; `kube-ca.etc.pb` and `systemd-boot-old.etc.pb` already
+      use exactly this spelling:
+
+          VAR: "{{DIR}}/var"
+
+      With `VAR` unset the machinery links out (verified by rendering both
+      spellings against `tasks/compfuzor/fs_hierarchy.tasks`: the file lands
+      at `DIR/var/data.txt` with `VAR` set, and `DIR/var` is the
+      `/var/lib/<NAME>` symlink without it). `/etc/opt` and `/srv`
+      deployments on ordinary hosts keep the default. Nothing flips the
+      default for opt-type subsystems yet; each playbook states its mode.
 
       ## pre-solving package dependencies (`bin/depsolve.ts`)
 
