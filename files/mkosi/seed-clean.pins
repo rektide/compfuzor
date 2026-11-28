@@ -16,7 +16,7 @@
 # render_commit: the revision whose git archive is extracted and rendered from.
 # Required: where the render comes from is not derived. The question of the
 # render source is being settled with the operator; until it is, this stays.
-render_commit=2a7b60ec8d9a0da9e7b7cce5e56416f6ddeb13f8
+render_commit=c8b5e9d1
 # node: the toolkit's Node, also extracted for the host-side steps. Absent: the
 # newest release Node marks LTS.
 #node=26.13.1
