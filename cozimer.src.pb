@@ -11,18 +11,14 @@
 # processor -- for runtime/registry, and for every playbook that declares
 # ZIM_MODULES or an offer.
 #
-# It is not part of this repository. cozimer is its own first-party project
-# (github rektide/cozimer) that reads Compfuzor's output as plain text and
-# links nothing from this toolkit. The playbook is the stock rust deployment
-# and nothing else: no subsystem of its own, no Zim fragment, no MCP record.
-#
-# Origin is first-party and the archive lane tracks main. That branch was not
-# published on 2026-11-24, so the repository phase cannot succeed on any host
-# until it is.
+# The source lives in packages/cozimer. This playbook builds it with the
+# standard Rust lane; it declares no Zim fragment or MCP record of its own.
 - hosts: all
   vars:
-    REPO: https://github.com/rektide/cozimer
-    GIT_VERSION: main
+    INSTANCE: local
+    REPO_DIR: "{{ playbook_dir }}/packages/cozimer"
+    # Request the standard repo/ symlink without fetching any repositories.
+    REPOS: {}
     RUST: True
     RUST_BIN: cozimer
     RUST_LOCKED: True
@@ -40,10 +36,8 @@
       offers. `cozimer registry` reads the rendezvous registry. None of the
       three changes anything.
 
-      It is a debug tool for Compfuzor and lives in its own repository,
-      [`rektide/cozimer`][cozimer], because it only reads the result: it
-      imports nothing from Compfuzor, runs no Zsh and changes nothing. This
-      playbook deploys the binary alone; cozimer offers no Zim fragment of
+      The source and usage guide live under `packages/cozimer` in Compfuzor.
+      This playbook deploys the binary alone; it offers no Zim fragment of
       its own.
 
       ## Deploy
@@ -52,12 +46,12 @@
 
       ```sh
       ansible-playbook -i 'localhost,' -c local cozimer.src.pb
-      sudo /usr/local/src/cozimer-git/bin/install.sh
+      sudo /usr/local/src/cozimer-local/bin/install.sh
       cozimer --version
       ```
 
-      The render refreshes `~/archive/rektide/cozimer`, keeps the deployment
-      workspace at `repo/` and runs the locked release build there. Add
+      The render links `repo/` to `packages/cozimer` in the current checkout
+      and runs the locked release build there. Add
       `-e BINS_RUN_BYPASS=True` to render without building. `bin/install.sh`
       installs the build dependencies with apt, then copies the binary to
       `/usr/local/bin/cozimer` as a real file.
@@ -68,7 +62,7 @@
       ```sh
       mkdir -p ~/.local/opt
       ansible-playbook -i 'localhost,' -c local cozimer.src.pb -e USERMODE=True
-      ~/src/cozimer-git/bin/install-user.sh
+      ~/src/cozimer-local/bin/install-user.sh
       ```
 
       The render links the deployment into `~/.local/opt` and does not
@@ -154,6 +148,5 @@
       or running shells, and it follows source markers against the current
       filesystem, which may have changed since assembly.
 
-      [cozimer]: https://github.com/rektide/cozimer
   tasks:
     - import_tasks: tasks/compfuzor.includes
