@@ -4,12 +4,12 @@
     TYPE: river
     INSTANCE: git
     REPO: https://codeberg.org/river/river
-    GIT_TAG: v0.5.2
+    # Follow upstream HEAD; Zig tracks the compiler required by River's README.
     RIVER_ZIG_VERSION: '0.17.1'
     MISE_VERSIONS:
       zig: "{{ RIVER_ZIG_VERSION }}"
     TOOL_VERSIONS_LINK_BYPASS: true
-    # Keep install outputs out of the tag-pinned source workspace.
+    # Keep install outputs out of the source workspace.
     RIVER_PREFIX: "{{ DIR }}/install"
     PKGS:
       - libwlroots-0.20-dev
