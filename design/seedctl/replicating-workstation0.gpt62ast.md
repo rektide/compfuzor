@@ -25,6 +25,8 @@ sources:
 
 # A workstation that can spawn a workstation
 
+For the current priorities, implementation status, and first assignment, start with the [session handoff](/design/seedctl/workstation-handoff0.gpt62ast.md).
+
 Start with an empty disk B and a booted workstation A. Disconnect the network and remove the build host. A should be able to put the house system on B. Unplug A. B should boot as a different machine, be useful to its operator, and have everything it needs to do the same for C. After someone works on B, C normally gets B's **current machine setup** and a fork of each home chosen for C. B can offer its original machine setup instead. **That second hop is the product requirement.**
 
 I recommend two core independently released **read-only Btrfs snapshots**: the workstation OS with its boot files, and the seed toolkit with its runtime. A workstation profile that puts shipped software in `/usr/local` also supplies its prepared machine baseline; a personal-machine profile names the homes to carry. Use native send/receive for each selected subvolume. Give authors a writable workbench configured from their **live** Compfuzor checkout. Give installed machines a way to use and relay the selected material without that checkout. The designs below are proposals; the source findings describe the existing code.
