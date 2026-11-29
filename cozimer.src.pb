@@ -19,6 +19,11 @@
     REPO_DIR: "{{ playbook_dir }}/packages/cozimer"
     # Request the standard repo/ symlink without fetching any repositories.
     REPOS: {}
+    # The build directory is this checkout's own package, not a clone. Write
+    # the deployment's version pin, but do not link .tool-versions into the
+    # source tree or touch the repository's exclude file; the build uses the
+    # checkout's ambient toolchain.
+    TOOL_VERSIONS_LINK_BYPASS: True
     RUST: True
     RUST_BIN: cozimer
     RUST_LOCKED: True
@@ -51,7 +56,8 @@
       ```
 
       The render links `repo/` to `packages/cozimer` in the current checkout
-      and runs the locked release build there. Add
+      and runs the locked release build there with the checkout's own
+      toolchain. `target/` is its only output in the tree. Add
       `-e BINS_RUN_BYPASS=True` to render without building. `bin/install.sh`
       installs the build dependencies with apt, then copies the binary to
       `/usr/local/bin/cozimer` as a real file.
