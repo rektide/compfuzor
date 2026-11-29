@@ -8,6 +8,12 @@ Symlink that file into the checkout's gitignored `private/` directory and pass
 `-e @private/<profile>.yml`. Commit reusable playbooks and templates; keep the
 private YAML as the source of truth for each installation.
 
+## Previously deployed configuration
+
+Playbooks create or update the configuration they currently declare. If a
+config file moves or drops out of the playbook, leave the old deployed file
+in place. Keep migration and cleanup of previous deployments out of playbooks.
+
 ## Invoking locally
 
 Playbooks are `- hosts: all` and SSH to `localhost` without an inventory. Always
