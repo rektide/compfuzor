@@ -64,6 +64,8 @@
         content: |
           export PATH="$(dirname "$NODE_BIN"):$PATH"
           export npm_config_python=/usr/bin/python3
+          # Use Sharp's lockfile-pinned platform dependencies, not host libvips.
+          export SHARP_IGNORE_GLOBAL_LIBVIPS=1
           stamp="$(git rev-parse HEAD):$("$NODE_BIN" --version)"
           if [ ! -r .compfuzor/server-build ] || [ "$(cat .compfuzor/server-build)" != "$stamp" ] || [ ! -f packages/cli/dist/index.js ]; then
             npm ci --no-audit --no-fund
