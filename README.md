@@ -4,8 +4,10 @@ title: Compfuzor Toolkit
 description: Toolkit entry point and reading map for host-configuration playbooks and subsystems.
 resource: /README.md
 status: active
-modified: {by: 'model:zai-coding-plan/glm-5.4', at: 2026-11-26}
+modified: {by: 'model:openai/gpt-6.2-sol', at: 2026-11-29}
 sources:
+  - resource: "opencode://ses_ddaa23e0bffeQwuFPCOZ1mdeGp"
+    title: Move Cozimer into Compfuzor and link its package documentation
   - resource: "opencode://ses_de8f7bb4effeGJ4b7RHTB4FsNK"
     title: Add the lance-tools source playbook to the storage reading map
   - resource: "opencode://ses_defd949f0ffeIQkDOYYxfngZ76"
@@ -89,11 +91,10 @@ filesystems, services, packages, and kernel state.
   compiler-less native build via a Zig target linker.
 - [Optional Rust binary delivery](/design/rust-delivery/seed0.gpt61s.md): a
   proposed artifact-transfer alternative, distinct from local `RUST_COPY` installs.
-- [Assembly, offer and registry reader](/cozimer.src.pb): `cozimer` lists the
+- [Assembly, offer and registry reader](packages/cozimer/doc/README.md): `cozimer` lists the
   marked blocks of an assembled `zimenv`/`zimrc`, what each deployment offers
   and whether an account took it, and what the rendezvous registry holds. A
-  debug tool that lives in its own repository; the playbook's embedded README
-  covers reading its output.
+  debug tool built from `packages/cozimer` by [its source playbook](cozimer.src.pb).
 
 ## Browser automation
 
