@@ -16,6 +16,8 @@ sources:
 
 # Replicating workstation: start here next session
 
+The [implementation roadmap](/design/seedctl/workstation-roadmap0.gpt62ast.md) orders the work below by dependency and gives an operator-visible result for each milestone.
+
 **The unit of replication is the whole configured workstation.** When B spawns C, C should boot the chosen OS with B's current machine setup by default, its selected named mounts and home forks, and the tools to spawn D offline. That is one operator job implemented with several Btrfs sends. The destination gets its own disk bindings, boot selection and machine identity.
 
 **Start implementation with the system Ansible sees.** The installer already knows how to make a child that boots independently. The authoring tools do not yet give a play the same writable OS **and machine files** that child will see. The next cut is capturing that configured workstation for another disk without changing the donor.
