@@ -16,7 +16,9 @@ sources:
 
 # Replicating workstation: start here next session
 
-**Start with the system Ansible sees.** The installer already knows how to make a child that boots independently. The authoring tools do not yet give a play the same writable OS **and machine files** that child will see. Fixing that connection lets an operator build or change a real workstation, keep using it, and choose what the next workstation inherits. The highest-risk design work is one step later: capturing a used workstation as a new first-boot-ready seed without changing the donor.
+**The unit of replication is the whole configured workstation.** When B spawns C, C should boot the chosen OS with B's current machine setup by default, its selected named mounts and home forks, and the tools to spawn D offline. That is one operator job implemented with several Btrfs sends. The destination gets its own disk bindings, boot selection and machine identity.
+
+**Start implementation with the system Ansible sees.** The installer already knows how to make a child that boots independently. The authoring tools do not yet give a play the same writable OS **and machine files** that child will see. The next cut is capturing that configured workstation for another disk without changing the donor.
 
 ## What this session actually delivered
 
@@ -51,7 +53,7 @@ Expose one operator action with three internal steps: **writable snapshot → ge
 
 **The open cut:** capturing a used, installed OS has more to unwind than capturing a fresh mkosi tree. [`configureSlot`](/files/seedctl/seed-profile.ts) writes target fstab, mount units and enablement links and arms identity. The identity helper handles identity alone. Define the inverse for *recognizable installer-owned disk bindings* on a private copy; state how an operator-edited fstab or unit is treated. Keep this out of general playbook reruns. Name each separately mounted volume captured alongside the OS: a Btrfs snapshot of a parent does not contain its mounted children. No cross-volume atomicity claim is needed to offer useful quiescent captures.
 
-### 3. Make toolkit transfer symmetric — widest implementation cut
+### 3. Deliver the whole workstation — bring toolkit transfer onto the shared path
 
 [Toolkit assembly](/seed-machine.opt.pb) already writes the complete tree beneath a supplied root. Give it a work subvolume and return a named RO snapshot. Use the [existing receiver](/files/seedctl/replicate.ts) for it. The work is at the joins: [`install-plan.ts`](/files/seedctl/install-plan.ts) binds an archive size/hash today; [`provision.ts`](/files/seedctl/provision.ts) and [standalone preparation](/files/seedctl/prepared.ts) expect extracted package subvolumes; [`managed.ts`](/files/seedctl/managed.ts) finds the tar on a booted donor. Give all three installation paths the same selected toolkit snapshot. Move [repart's writable state](/files/repart/repart.ts) outside the RO tools, and select a new toolkit without [snapshotting the writable site store](/files/seedctl/machine-rotate.ts).
 
