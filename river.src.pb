@@ -5,9 +5,9 @@
     INSTANCE: git
     REPO: https://codeberg.org/river/river
     # Follow upstream HEAD; Zig tracks the compiler required by River's README.
-    RIVER_ZIG_VERSION: '0.17.1'
+    RIVER_ZIG_VERSION: &river_zig_version '0.17.1'
     MISE_VERSIONS:
-      zig: "{{ RIVER_ZIG_VERSION }}"
+      zig: *river_zig_version
     TOOL_VERSIONS_LINK_BYPASS: true
     # Keep install outputs out of the source workspace.
     RIVER_PREFIX: "{{ DIR }}/install"
