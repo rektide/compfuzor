@@ -1,0 +1,36 @@
+{
+  "keybinding-providers": {
+    "low/override.json": {"version":1,"producer":"override","order":5,"resources":[],"targets":[],"enabled":false},
+    "high/override.json": {"version":1,"producer":"override","order":5,"resources":[],"targets":[]},
+    "low/retained.json": {"version":1,"producer":"retained","order":5,"resources":[],"targets":[]},
+    "high/retained.JSON.DISABLED": {"version":1,"producer":"retained","order":5,"resources":[],"targets":[]},
+    "low/covered.json": {"version":1,"producer":"covered","order":5,"resources":[],"targets":[]},
+    "masks/covered.json": "/dev/null",
+    "low/tie.json": {"version":1,"producer":"tie","order":5,"resources":[],"targets":[]},
+    "low/tie.JSON.disabled": {"version":1,"producer":"tie","order":5,"resources":[],"targets":[]},
+    "high/dangling.json": "../nonexistent.json"
+  },
+  "keybinding-consumers": {
+    "high/niri.json": {"version":1,"id":"niri","adapter":"niri","audience":"user","profile":{"relative":"profile.json"},"contexts":["user"],"defaultContext":"user","enabled":false},
+    "low/scope.json": {"version":1,"id":"scope","adapter":"niri","audience":"system","profile":{"relative":"profile.json"},"contexts":["user"],"defaultContext":"user"}
+  },
+  "zim-providers": {
+    "low/owner.json": {"version":1,"id":"owner","fragments":[{"channel":"zimrc","path":"/owned/35-owner.conf","name":"35-owner.conf"}]},
+    "high/other.json": "../low/owner.json"
+  },
+  "config-mcp-providers": {
+    "low/offer.json": {"version":1,"id":"offer","contract":"compfuzor.mcp.server/v1","records":[{"id":"example","source":{"relative":"mcp.json"}}],"receivers":null},
+    "masks/offer.json": "/dev/zero"
+  },
+  "config-mcp-consumers": {
+    "high/client.json": {"version":1,"id":"client","audience":"user","accepts":{"contract":"compfuzor.mcp.server/v1","transports":["remote"],"optionalFields":["headers"],"references":"none"},"config":{"spec":{"relative":"spec.json"},"runner":{"path":"/owned/runner"},"definition":"default","recipe":"server","input":"mcp-portable","context":"user"},"registration":"link"}
+  },
+  "config-file-providers": {
+    "high/example.json": {"version":1,"id":"example","audience":"user","contract":"tmux/v1","files":[{"name":"demo.conf","source":{"relative":"demo.conf"}}]},
+    "masks": "../not-there"
+  },
+  "config-file-consumers": {
+    "low/example.json": {"version":1,"id":"example","audience":"user","accepts":{"contract":"tmux/v1"},"config":{"spec":{"relative":"spec.json"},"runner":{"path":"/owned/runner"},"definition":"default","recipe":"tmux","input":"fragments","context":"user"},"registration":"link"},
+    "high": {"not":"a directory"}
+  }
+}
