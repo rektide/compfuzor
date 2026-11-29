@@ -6,6 +6,11 @@
     REPO: https://codeberg.org/river/river
     GIT_TAG: v0.5.2
     RIVER_ZIG_VERSION: '0.17.1'
+    MISE_VERSIONS:
+      zig: "{{ RIVER_ZIG_VERSION }}"
+    TOOL_VERSIONS_LINK_BYPASS: true
+    # Keep install outputs out of the tag-pinned source workspace.
+    RIVER_PREFIX: "{{ DIR }}/install"
     PKGS:
       - libwlroots-0.20-dev
       - libwayland-dev
@@ -16,18 +21,15 @@
       - libpixman-1-dev
       - pkgconf
       - scdoc
-    ENV:
-      BUILD_DIR: "{{BUILD_DIR}}"
     BINS:
-      - name: build.sh
+      - name: build-river.sh
         run: true
         basedir: repo
-        exec: |
-          mise install zig@{{ RIVER_ZIG_VERSION }}
+        content: |
           mise exec zig@{{ RIVER_ZIG_VERSION }} -- zig build \
-            -Doptimize=ReleaseSafe -Dman-pages=true --prefix "$BUILD_DIR" install
-          "$BUILD_DIR/bin/river" -version
-      - link: "{{ BUILD_DIR }}/bin/river"
+            -Doptimize=ReleaseSafe -Dman-pages=true --prefix {{ RIVER_PREFIX | quote }} install
+          {{ (RIVER_PREFIX ~ '/bin/river') | quote }} -version
+      - link: "{{ RIVER_PREFIX }}/bin/river"
         delay: postRun
         global: true
   tasks:
