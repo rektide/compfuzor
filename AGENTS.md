@@ -71,6 +71,17 @@ ansible-playbook -i 'localhost,' -c local <name>.pb \
 Under DIR: `bin/` (scripts), `etc/` (config, symlink to ETCS_DIR/NAME), `env`,
 `env.export`, `README.md`.
 
+## Parameters worth keeping for a rerun
+
+When a later run or rebuild would benefit from knowing a choice made by the
+play, record its effective value in the deployment's `ENV` (or name an existing
+variable in `ENV_LIST`). For example, a source build can keep its chosen prefix
+and build options beside its generated scripts. Use stable parameter names and
+document how to reuse them; `env` and `env.export` are generated outputs, not
+Ansible vars files. Explicit inputs on a later run take precedence. If the play
+needs no such parameters, add nothing. Keep credentials and private profile
+contents out of these files.
+
 ## Authoring: Jinja vs shell in generated content
 
 Generated shell bodies are Jinja-parsed. Bash `${#array[@]}` opens a Jinja
