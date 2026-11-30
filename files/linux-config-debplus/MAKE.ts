@@ -8,6 +8,8 @@
 //
 // Usage, from any cwd:  MAKE.ts [SOURCE-TREE]
 // (equivalently: node MAKE.ts [SOURCE-TREE])
+// Or build an export previously patched/configured by tools/kernel.ts:
+//   MAKE.ts --work PREPARED-DIR --localversion=-FLAVOR --package-version VERSION [--jobs N]
 //
 // SOURCE-TREE defaults to /usr/local/src/linux (user-managed). Two accepted
 // source forms:
@@ -74,6 +76,7 @@ import { basename } from "node:path";
 import { parseArgs } from "node:util";
 import { realpath } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { buildKernel } from "./tools/kernel.ts";
 
 const PIN_COMMIT = "551c722f40809618230001baccf219193e22fc5a";
 const PIN_TAG = "v7.3-rc5";
@@ -179,18 +182,7 @@ function reportTime(
 }
 
 /** Parse the optional SOURCE-TREE positional and resolve it to a real path. */
-function parseCommandLine(argv: string[]): string {
-  const prog = basename(process.argv[1] ?? "MAKE.ts");
-  let positionals: string[];
-  try {
-    ({ positionals } = parseArgs({ args: argv, allowPositionals: true }));
-  } catch (error) {
-    die(`usage: ${prog} [SOURCE-TREE] (${error instanceof Error ? error.message : error})`);
-  }
-  if (positionals.length > 1) {
-    die(`usage: ${prog} [SOURCE-TREE] (got ${positionals.length} arguments)`);
-  }
-  const requested = positionals[0] ?? DEFAULT_SOURCE_TREE;
+function resolveSource(requested: string): string {
   try {
     return realpathSync(requested);
   } catch (error) {
@@ -334,15 +326,15 @@ function derivePackageVersion(src: string, source: VerifiedSource, treeKv: strin
 }
 
 /** Reproducibility and packaging variables for the build invocation. */
-function buildEnvironment(source: VerifiedSource): Record<string, string | undefined> {
+function buildEnvironment(source?: VerifiedSource): NodeJS.ProcessEnv {
   const buildEnv = { ...process.env } as Record<string, string | undefined>;
-  if (source.sourceDateEpoch !== "") buildEnv.SOURCE_DATE_EPOCH = source.sourceDateEpoch;
-  if (source.kbuildBuildTimestamp !== "") buildEnv.KBUILD_BUILD_TIMESTAMP = source.kbuildBuildTimestamp;
+  if (source?.sourceDateEpoch) buildEnv.SOURCE_DATE_EPOCH = source.sourceDateEpoch;
+  if (source?.kbuildBuildTimestamp) buildEnv.KBUILD_BUILD_TIMESTAMP = source.kbuildBuildTimestamp;
   buildEnv.KBUILD_BUILD_USER = "rektide";
   buildEnv.KBUILD_BUILD_HOST = "workhorse";
-  buildEnv.DPKG_DEB_COMPRESSOR_TYPE = "xz";
-  buildEnv.DPKG_DEB_COMPRESSOR_LEVEL = "9";
-  buildEnv.DPKG_DEB_THREADS_MAX = "12";
+  buildEnv.DPKG_DEB_COMPRESSOR_TYPE ??= "xz";
+  buildEnv.DPKG_DEB_COMPRESSOR_LEVEL ??= "9";
+  buildEnv.DPKG_DEB_THREADS_MAX ??= source ? "12" : "1";
   buildEnv.KDEB_CHANGELOG_DIST = "unstable";
   return buildEnv;
 }
@@ -368,8 +360,37 @@ function runBuild(src: string, pkgversion: string, buildEnv: Record<string, stri
   return build.status ?? 1;
 }
 
-function main(argv: string[]): number {
-  const src = parseCommandLine(argv);
+async function main(argv: string[]): Promise<number> {
+  const prog = basename(process.argv[1] ?? "MAKE.ts");
+  const usage = `usage: ${prog} [SOURCE-TREE]
+       ${prog} --work PREPARED-DIR --localversion=-FLAVOR --package-version VERSION [--jobs N]`;
+  const parse = () => parseArgs({ args: argv, allowPositionals: true, options: {
+    help: { type: "boolean", short: "h" },
+    work: { type: "string" },
+    localversion: { type: "string" },
+    "package-version": { type: "string" },
+    jobs: { type: "string" },
+  } });
+  let parsed: ReturnType<typeof parse>;
+  try {
+    parsed = parse();
+  } catch (error) {
+    die(`${usage}\n${error instanceof Error ? error.message : error}`);
+  }
+  const { values, positionals } = parsed;
+  if (values.help) {
+    console.log(usage);
+    return 0;
+  }
+  const { work, jobs, localversion, "package-version": packageVersion } = values;
+  if (work !== undefined) {
+    if (positionals.length || !work || !localversion || !packageVersion) die(usage);
+    await buildKernel(work, jobs ?? "1", localversion, packageVersion, buildEnvironment());
+    return 0;
+  }
+  if (positionals.length > 1 || jobs !== undefined || localversion !== undefined || packageVersion !== undefined)
+    die(usage);
+  const src = resolveSource(positionals[0] ?? DEFAULT_SOURCE_TREE);
   const debplusPin = process.env.DEBPLUS_PIN ?? "";
   const debplusPkgversion = process.env.DEBPLUS_PKGVERSION ?? "";
   const hotfixAllow = new RegExp(process.env.HOTFIX_ALLOW || DEFAULT_HOTFIX_ALLOW);
@@ -388,5 +409,7 @@ function main(argv: string[]): number {
 // Run only when executed directly. The realpath comparison resolves symlinks
 // so the tool also runs correctly through a symlinked invocation path.
 realpath(process.argv[1] ?? "").then((self) => {
-  if (self === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
+  if (self === fileURLToPath(import.meta.url)) return main(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  });
 }, () => {});

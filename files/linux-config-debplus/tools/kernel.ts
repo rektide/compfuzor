@@ -10,6 +10,7 @@ import { promisify, parseArgs } from "node:util";
 import { configBytes, delta, parseConfig } from "./diff-configs.ts";
 
 const exec = promisify(execFile);
+const amdgpuHotfix = fileURLToPath(new URL("../hotfixes/amdgpu-power.sh", import.meta.url));
 export const sha256 = (data: Uint8Array | string): string =>
   createHash("sha256").update(data).digest("hex");
 
@@ -89,17 +90,24 @@ export async function exportGit(repo: string, revision: string, output: string):
   await command("tar", ["-xf", archive, "-C", join(output, "src")]);
 }
 
-export interface PrepareOptions {
+export interface PatchOptions {
   source: string;
   revision: string;
   output: string;
-  config: string;
-  fragments: string[];
   patches: string[]; // ordered by caller, not globbed here
-  llvm: boolean;
+  amdgpuPower?: boolean; // prepend the bundle's power-cap hotfix
   provenance?: Record<string, unknown>;
   patchsets?: string[];
 }
+
+export interface ConfigOptions {
+  config: string;
+  fragments: string[];
+  requiredConfigs?: string[]; // checked after normalization, never merged
+  llvm: boolean;
+}
+
+export type PrepareOptions = PatchOptions & ConfigOptions;
 
 export interface Patchset {
   schema: "debplus.kernel.patchset/v1";
@@ -185,23 +193,26 @@ interface InputReceipt {
   name: string;
   sha256: string;
 }
-interface Receipt {
+interface SourceReceipt {
   schema: 1;
   revision: string;
   kernelVersion: string;
   epoch: string;
-  llvm: boolean;
-  configSha256: string;
   inputs: InputReceipt[];
-  unfulfilled: string[];
   provenance: Record<string, unknown>;
 }
 
-export async function prepareKernel(options: PrepareOptions): Promise<void> {
+interface Receipt extends SourceReceipt {
+  llvm: boolean;
+  configSha256: string;
+  unfulfilled: string[];
+}
+
+export async function patchKernel(options: PatchOptions): Promise<string> {
   const { source, revision } = options;
   await gitCommit(source, revision);
   const version = kernelVersion(await gitText(source, revision, "Makefile"));
-  // Read all external inputs before creating the output; .xz configs supported.
+  // Resolve all patch inputs before creating the output.
   const sets = await Promise.all((options.patchsets ?? []).map(readPatchset));
   for (const set of sets) {
     if (set.declaration.kernelVersion !== version)
@@ -209,11 +220,8 @@ export async function prepareKernel(options: PrepareOptions): Promise<void> {
         `patchset ${set.declaration.id} requires kernel ${set.declaration.kernelVersion}, not ${version}`,
       );
   }
-  const configs = [
-    ...[options.config, ...options.fragments].map((path) => configBytes(resolve(path))),
-    ...sets.flatMap((set) => set.fragments),
-  ];
   const patches = [
+    ...(options.amdgpuPower ? [Buffer.from((await exec(amdgpuHotfix, ["--print-patch"])).stdout)] : []),
     ...(await Promise.all(options.patches.map((path) => readFile(path)))),
     ...sets.flatMap((set) => set.patches),
   ];
@@ -223,8 +231,6 @@ export async function prepareKernel(options: PrepareOptions): Promise<void> {
   const output = await outsideRepo(source, options.output);
   await exportGit(source, revision, output);
   const src = join(output, "src");
-  const build = join(output, "build");
-  await mkdir(build);
   await mkdir(join(output, "inputs"));
   const inputs: InputReceipt[] = [];
   for (const [index, patch] of patches.entries()) {
@@ -244,12 +250,72 @@ export async function prepareKernel(options: PrepareOptions): Promise<void> {
       join(output, name),
     ]);
   }
+  for (const [index, fragment] of sets.flatMap((set) => set.fragments).entries()) {
+    const name = `inputs/patchset-fragment-${index}.config`;
+    await writeFile(join(output, name), fragment);
+    inputs.push({ name, sha256: sha256(fragment) });
+  }
+  const receipt: SourceReceipt = {
+    schema: 1, revision, kernelVersion: version, epoch, inputs,
+    provenance: {
+      ...options.provenance,
+      ...(options.amdgpuPower ? { amdgpuPower: "inputs/patch-0000.patch" } : {}),
+      patchsets: sets.map((set) => set.declaration),
+    },
+  };
+  await writeFile(join(output, "source.json"), JSON.stringify(receipt, null, 2) + "\n");
+  console.log(`Patched source export at ${output}; no Kconfig or build run.`);
+  return output;
+}
+
+async function checkInputs(root: string, receipt: SourceReceipt): Promise<void> {
+  for (const item of receipt.inputs) {
+    if (!/^inputs\/(patch-[0-9]+\.patch|(config|require|patchset-fragment)-[0-9]+\.config)$/.test(item.name))
+      throw new Error("invalid receipt input path");
+    if (sha256(await readFile(join(root, item.name))) !== item.sha256)
+      throw new Error(`input changed: ${item.name}`);
+  }
+  if (kernelVersion(await readFile(join(root, "src/Makefile"), "utf8")) !== receipt.kernelVersion)
+    throw new Error("source kernel version changed");
+  if (!/^[0-9]+$/.test(receipt.epoch)) throw new Error("invalid source timestamp");
+}
+
+export async function configureKernel(work: string, options: ConfigOptions): Promise<void> {
+  const output = await realpath(work);
+  const source: SourceReceipt = JSON.parse(await readFile(join(output, "source.json"), "utf8"));
+  if (source.schema !== 1) throw new Error("unsupported source receipt");
+  await checkInputs(output, source);
+  const configs = [options.config, ...options.fragments].map((path) => configBytes(resolve(path)));
+  const requirements = (options.requiredConfigs ?? []).map((path) => configBytes(resolve(path)));
+  const patchsetFragments = source.inputs.filter(({ name }) => name.startsWith("inputs/patchset-fragment-"));
+  const patchsetConfigs = await Promise.all(patchsetFragments.map(({ name }) => readFile(join(output, name))));
+  const requested = new Map<string, string>();
+  for (const fragment of [...configs.slice(1), ...patchsetConfigs]) {
+    for (const [key, value] of parseConfig(fragment.toString())) requested.set(key, value);
+  }
+  for (const config of requirements) {
+    for (const [key, value] of parseConfig(config.toString())) {
+      if (requested.has(key) && requested.get(key) !== value)
+        throw new Error(`conflicting configuration requirement for CONFIG_${key}`);
+      requested.set(key, value);
+    }
+  }
+  const src = join(output, "src");
+  const build = join(output, "build");
+  await mkdir(build);
+  const inputs = [...source.inputs];
   const configPaths: string[] = [];
   for (const [index, config] of configs.entries()) {
     const name = `inputs/config-${index}.config`;
     await writeFile(join(output, name), config);
     inputs.push({ name, sha256: sha256(config) });
     configPaths.push(join(output, name));
+  }
+  configPaths.push(...patchsetFragments.map(({ name }) => join(output, name)));
+  for (const [index, config] of requirements.entries()) {
+    const name = `inputs/require-${index}.config`;
+    await writeFile(join(output, name), config);
+    inputs.push({ name, sha256: sha256(config) });
   }
   const env = { ...process.env, KCONFIG_CONFIG: join(build, ".config") };
   await command(
@@ -261,10 +327,6 @@ export async function prepareKernel(options: PrepareOptions): Promise<void> {
   await command("make", [...makeArgs, "olddefconfig"], env);
   const normalized = await readFile(join(build, ".config"));
   const actual = parseConfig(normalized.toString());
-  const requested = new Map<string, string>();
-  for (const fragment of configs.slice(1)) {
-    for (const [key, value] of parseConfig(fragment.toString())) requested.set(key, value);
-  }
   // Kconfig omits some disabled/invisible symbols entirely. As upstream's
   // merge checker does, consider absence satisfied for an explicit =n only.
   const effective = new Map(actual);
@@ -281,24 +343,27 @@ export async function prepareKernel(options: PrepareOptions): Promise<void> {
     unfulfilled.join("\n") + (unfulfilled.length ? "\n" : ""),
   );
   const receipt: Receipt = {
-    schema: 1,
-    revision,
-    kernelVersion: version,
-    epoch,
+    ...source,
     llvm: options.llvm,
     configSha256: sha256(normalized),
     inputs,
     unfulfilled,
-    provenance: { ...options.provenance, patchsets: sets.map((set) => set.declaration) },
   };
   await writeFile(join(output, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n");
   if (unfulfilled.length)
     throw new Error(
-      `${unfulfilled.length} fragment requests unfulfilled; inspect ${output}/unfulfilled.diff; build blocked`,
+      `${unfulfilled.length} configuration settings unfulfilled; inspect ${output}/unfulfilled.diff; build blocked`,
     );
   console.log(
     `Prepared ${output}; review config.diff and receipt.json. No kernel compiled or installed.`,
   );
+}
+
+export async function prepareKernel(options: PrepareOptions): Promise<void> {
+  // Preserve the combined command for existing callers.
+  for (const path of [options.config, ...options.fragments, ...(options.requiredConfigs ?? [])])
+    configBytes(resolve(path));
+  await configureKernel(await patchKernel(options), options);
 }
 
 export async function buildKernel(
@@ -306,6 +371,7 @@ export async function buildKernel(
   jobs: string,
   localversion: string,
   packageVersion: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   if (!/^[1-9][0-9]*$/.test(jobs)) throw new Error("jobs must be a positive integer");
   if (!/^-[a-z0-9][a-z0-9.+-]*$/.test(localversion))
@@ -318,15 +384,7 @@ export async function buildKernel(
     throw new Error("unsupported or blocked preparation receipt");
   if (sha256(await readFile(join(root, "build/.config"))) !== receipt.configSha256)
     throw new Error("config changed since preparation; prepare a new output");
-  for (const item of receipt.inputs) {
-    if (!/^inputs\/(patch-[0-9]+\.patch|config-[0-9]+\.config)$/.test(item.name))
-      throw new Error("invalid receipt input path");
-    if (sha256(await readFile(join(root, item.name))) !== item.sha256)
-      throw new Error(`input changed: ${item.name}`);
-  }
-  if (kernelVersion(await readFile(join(root, "src/Makefile"), "utf8")) !== receipt.kernelVersion)
-    throw new Error("source kernel version changed");
-  if (!/^[0-9]+$/.test(receipt.epoch)) throw new Error("invalid source timestamp");
+  await checkInputs(root, receipt);
   console.error(
     "Building the prepared export. Receipt records provenance, NOT proof against subsequent source edits. No installation follows.",
   );
@@ -344,7 +402,7 @@ export async function buildKernel(
       "bindeb-pkg",
     ],
     {
-      ...process.env,
+      ...env,
       KCONFIG_CONFIG: join(root, "build/.config"),
       SOURCE_DATE_EPOCH: receipt.epoch,
       KBUILD_BUILD_TIMESTAMP: new Date(Number(receipt.epoch) * 1000).toUTCString(),
@@ -363,10 +421,12 @@ export async function main(argv: string[]): Promise<void> {
       output: { type: "string" },
       config: { type: "string" },
       fragment: { type: "string", multiple: true },
+      "require-config": { type: "string", multiple: true },
       patch: { type: "string", multiple: true },
+      "amdgpu-power": { type: "boolean" },
       llvm: { type: "boolean" },
       work: { type: "string" },
-      jobs: { type: "string", default: "1" },
+      jobs: { type: "string" },
       localversion: { type: "string" },
       "package-version": { type: "string" },
       patchset: { type: "string", multiple: true },
@@ -375,45 +435,72 @@ export async function main(argv: string[]): Promise<void> {
   });
   if (values.help) {
     console.log(`debplus kernel tooling (Node >=22.18, git, tar, patch, bash, make; xz for .xz inputs)
-prepare --source GIT-ROOT --revision FULL-SHA --output NEW-DIR --config CONFIG
-        [--fragment FILE ...] [--patch FILE ...] [--patchset MANIFEST ...] [--llvm]
-  Exports committed source, applies ordered patches, merges and evaluates config.
-  Does not import machine-specific debplus policy. Unfulfilled fragments fail closed.
+patch --source GIT-ROOT --revision FULL-SHA --output NEW-DIR
+      [--amdgpu-power] [--patch FILE ...] [--patchset MANIFEST ...]
+   Exports committed source and applies ordered patches without running Kconfig.
+   --amdgpu-power prepends the bundle's AMDGPU hotfix to the patch list.
+configure --work PATCHED-DIR --config CONFIG [--fragment FILE ...] [--require-config FILE ...] [--llvm]
+   Merges configuration, runs olddefconfig, and writes a build receipt. Does not compile the kernel.
+   --require-config validates settings without merging them. Unfulfilled settings block builds.
+   Does not import machine-specific config policy unless supplied explicitly.
+prepare  Compatibility command combining patch and configure with their respective flags.
 patches --manifest PATCHSET-JSON --output NEW-DIR
   Export only the exact declared patches/fragments from their pinned Git source.
   No source modification, kernel configuration, or build. No registry auto-discovery.
 build --work PREPARED-DIR --localversion -FLAVOR --package-version VERSION [--jobs N]
   Explicitly compiles Debian packages; defaults to one job for laptop use.
-  Never installs packages, modifies the donor, signs, enrolls keys, or reboots.`);
+   Never installs packages, modifies the donor, enrolls keys, or reboots.`);
     return;
   }
-  if (positionals.length !== 1) throw new Error("expected patches, prepare or build; see --help");
+  if (positionals.length !== 1) throw new Error("expected patch, configure, patches, prepare or build; see --help");
+  const patchFlags = ["source", "revision", "output", "patch", "amdgpu-power", "patchset"];
+  const configFlags = ["config", "fragment", "require-config", "llvm"];
+  const flags: Record<string, string[]> = {
+    patch: patchFlags,
+    configure: ["work", ...configFlags],
+    prepare: [...patchFlags, ...configFlags],
+    build: ["work", "jobs", "localversion", "package-version"],
+    patches: ["manifest", "output"],
+  };
+  for (const key of Object.keys(values)) {
+    if (!flags[positionals[0]]?.includes(key))
+      throw new Error(`--${key} is not valid for ${positionals[0]}; see --help`);
+  }
   const required = (key: keyof typeof values): string => {
     const value = values[key];
     if (typeof value !== "string" || !value) throw new Error(`--${key} is required`);
     return value;
   };
-  if (positionals[0] === "prepare") {
-    await prepareKernel({
-      source: resolve(required("source")),
-      revision: required("revision"),
-      output: required("output"),
-      config: required("config"),
-      fragments: values.fragment ?? [],
-      patches: values.patch ?? [],
-      llvm: values.llvm ?? false,
-      patchsets: values.patchset ?? [],
-    });
+  const patchOptions = (): PatchOptions => ({
+    source: resolve(required("source")),
+    revision: required("revision"),
+    output: required("output"),
+    patches: values.patch ?? [],
+    amdgpuPower: values["amdgpu-power"] ?? false,
+    patchsets: values.patchset ?? [],
+  });
+  const configOptions = (): ConfigOptions => ({
+    config: required("config"),
+    fragments: values.fragment ?? [],
+    requiredConfigs: values["require-config"] ?? [],
+    llvm: values.llvm ?? false,
+  });
+  if (positionals[0] === "patch") {
+    await patchKernel(patchOptions());
+  } else if (positionals[0] === "configure") {
+    await configureKernel(required("work"), configOptions());
+  } else if (positionals[0] === "prepare") {
+    await prepareKernel({ ...patchOptions(), ...configOptions() });
   } else if (positionals[0] === "build") {
     await buildKernel(
       required("work"),
-      values.jobs!,
+      values.jobs ?? "1",
       required("localversion"),
       required("package-version"),
     );
   } else if (positionals[0] === "patches") {
     await exportPatchset(required("manifest"), required("output"));
-  } else throw new Error("expected patches, prepare or build; see --help");
+  } else throw new Error("expected patch, configure, patches, prepare or build; see --help");
 }
 
 realpath(process.argv[1] ?? "").then(

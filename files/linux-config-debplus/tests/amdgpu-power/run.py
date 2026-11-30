@@ -64,9 +64,8 @@ def test_tree(repo, revision, work):
     assert "already applied" in invoke(tree)
     assert "already applied" in invoke(tree, check=True)
     assert snapshot(tree) == patched, "second application modified source"
-    patch = SCRIPT.read_text().split("<<'PATCH'\n", 1)[1].split("\nPATCH\n", 1)[0] + "\n"
     patch_path = work / "hotfix.patch"
-    patch_path.write_text(patch)
+    patch_path.write_bytes(run(str(SCRIPT), "--print-patch", cwd=work, capture_output=True).stdout)
     env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(tree.parent))
     run("git", "-C", str(tree), "apply", "--reverse", "--check", str(patch_path), env=env)
 

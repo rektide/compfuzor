@@ -10,6 +10,26 @@ sources:
     title: Add generic pinned patchset export/consumption and shared userspace export support; retain workstation recipe and Surface integration history
 ---
 
+---
+type: Guide
+title: Linux Debian-plus configuration
+description: Deploy the debplus bundle and explicitly patch, configure, and build Debian kernel packages.
+resource: /files/linux-config-debplus/README.md
+status: maintained
+updated:
+  by: model:openai/gpt-6.2-sol
+  at: 2026-12-01
+sources:
+  - resource: /linux-config-debplus.src.pb
+    title: Deployment-only bundle manifest
+  - resource: /files/linux-config-debplus/tools/kernel.ts
+    title: Source and configuration tools
+  - resource: /files/linux-config-debplus/MAKE.ts
+    title: Debian package recipe
+  - resource: "opencode://ses_dcc6264b5ffete2WcjHDNS9H6h"
+    title: Separate patch, configure, and build steps exercised against final v7.3
+---
+
 # Linux Debian-plus configuration
 
 This bundle restores this machine's custom kernel configuration, AMDGPU
@@ -148,14 +168,13 @@ in the 7.1 audit.
 
 ## Maintenance tools
 
-[tools/kernel.ts](tools/kernel.ts) is the reusable debplus kernel preparation
-and explicit Debian-package builder. It exports immutable Git source to a new
-directory, applies declared ordered patches, merges/evaluates config fragments,
-and blocks building when requested fragment values are unfulfilled. It reuses
-the existing config diff/parser tool, supports `.xz` seeds, requires explicit
-package identities, and defaults to one build job. Run `node tools/kernel.ts
---help`; [tests/tools/kernel.test.ts](tests/tools/kernel.test.ts) exercises its
-guards with tiny Git/patch/Make fixtures, not a Linux build.
+[tools/kernel.ts](tools/kernel.ts) exports and patches pinned Git source in a
+new directory, then configures it in a separate step. It supports `.xz` seeds
+and reports any requested settings Kconfig drops. [MAKE.ts](MAKE.ts) consumes
+the resulting receipt and builds Debian packages with an explicit package
+identity and job count (one job by default). See the
+[build walkthrough](#build-and-installation) and the
+[Git/patch/Make fixtures](tests/tools/kernel.test.ts).
 
 The [optional Surface layer](https://github.com/rektide/compfuzor/blob/main/doc/linux-surface/README.md)
 uses these same helpers in a self-contained deployment. Debplus remains the
@@ -401,6 +420,46 @@ remain explicit operator decisions. Review the versioned `MAKE.ts` recipe and
 [DEBIAN.md](DEBIAN.md) before building; do not reuse a package identity for a
 different source or patch. Keep matching debug symbols and a bootable previous
 kernel. No 7.3 kernel is built or installed by deploying this bundle.
+
+### Build final v7.3 in three steps
+
+The playbook deploys these tools but does not run them. This example exports
+the exact local `v7.3` tag and does not alter the original checkout, its
+`.config`, or older package outputs. Choose a new work directory and package
+identity for each new build. Use the same Clang, linker, Rust with `rust-src`,
+bindgen and pahole on `PATH` for configuration and the build.
+
+```sh
+bundle=/usr/local/src/linux-config-debplus
+source=/usr/local/src/linux
+work=/usr/local/src/linux-debplus-builds/7.3.0-debplus.2
+mkdir -p "$(dirname "$work")"
+revision=$(git -C "$source" rev-parse --verify 'refs/tags/v7.3^{commit}')
+
+# 1. Export the tagged source and apply the optional AMDGPU hotfix to the copy.
+"$bundle/tools/kernel.ts" patch --source "$source" --revision "$revision" \
+  --output "$work" --amdgpu-power
+
+# 2. Merge debplus policy and verify required settings after olddefconfig.
+"$bundle/tools/kernel.ts" configure --work "$work" --llvm \
+  --config "$bundle/config-debian-plus.xz" \
+  --fragment "$bundle/overrides.config" --fragment "$bundle/overrides.llvm" \
+  --require-config "$bundle/debian/required-intent.config"
+
+# 3. Build .deb files into $work. No installation or boot changes follow.
+"$bundle/MAKE.ts" --work "$work" --localversion=-debplus.2 \
+  --package-version 7.3.0-2 --jobs 4
+```
+
+Review `source.json` after patching and `config.diff`, `unfulfilled.diff` and
+`receipt.json` after configuring. An unfulfilled explicit setting blocks the
+build. `--require-config` checks, but does not insert, those settings. A receipt
+records the base, inputs and normalized config; it does not prove the exported
+kernel sources were not modified afterward. This build retains the default
+`lazy` preemption with `CONFIG_PREEMPT_DYNAMIC=y`; `preempt=full` can select a
+more eager mode at boot without rebuilding.
+
+### Build an already prepared in-place checkout
 
 `MAKE.ts [SOURCE-TREE]` works from any directory and checks the pinned base
 revision. Its default `/usr/local/src/linux` is still user-managed; the recipe

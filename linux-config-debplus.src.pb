@@ -8,9 +8,8 @@
 # install, patch, or boot anything. The Linux checkout at
 # /usr/local/src/linux, its build output, and its jj/git metadata are NOT
 # owned here: no REPO, no KERNEL_PARAMS, no bins, no packages, and no
-# readme synthesis. hotfixes/amdgpu-power.sh stays an explicit
-# --check/apply script run by a human; MAKE.ts remains an explicit package
-# build recipe, not an automatically executed deployment step.
+# readme synthesis. For a kernel build, see README.md: tools/kernel.ts patch,
+# tools/kernel.ts configure, then MAKE.ts --work. None is run by deployment.
 #
 # FILES rows use copyDir:true — an odd name, but it routes the copy
 # module's src branch (which works for individual files as well as

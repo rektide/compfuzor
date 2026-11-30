@@ -12,21 +12,27 @@ usage()
 {
 	cat <<EOF
 Usage: $0 [--check] [KERNEL_TREE]
+       $0 --print-patch
 
 Apply the AMDGPU minimum power-cap override. If KERNEL_TREE is omitted, the
 current directory is used when it is a kernel tree; otherwise, the script
 looks for the linux checkout beside linux-config-debplus.
 
 Options:
-  --check  Verify that the hotfix applies without changing any files.
-  -h       Show this help.
+  --check        Verify that the hotfix applies without changing any files.
+  --print-patch  Write the unified diff to stdout without inspecting a tree.
+  -h             Show this help.
 EOF
 }
 
-check_only=0
+mode=apply
 case "${1:-}" in
 	--check)
-		check_only=1
+		mode=check
+		shift
+		;;
+	--print-patch)
+		mode=print
 		shift
 		;;
 	-h|--help)
@@ -35,36 +41,9 @@ case "${1:-}" in
 		;;
 esac
 
-if [ "$#" -gt 1 ]; then
-	usage >&2
-	exit 2
-fi
-
-script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-
-if [ "$#" -eq 1 ]; then
-	kernel_tree=$1
-elif [ -f Makefile ] && [ -d drivers/gpu/drm/amd ]; then
-	kernel_tree=.
-elif [ -f "$script_dir/../../linux/Makefile" ] &&
-     [ -d "$script_dir/../../linux/drivers/gpu/drm/amd" ]; then
-	kernel_tree=$script_dir/../../linux
-else
-	echo "AMD-HOTFIX: cannot locate a Linux kernel source tree." >&2
-	echo "Usage: $0 [--check] [KERNEL_TREE]" >&2
-	exit 1
-fi
-
-if [ ! -f "$kernel_tree/Makefile" ] ||
-   [ ! -f "$kernel_tree/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c" ]; then
-	echo "AMD-HOTFIX: '$kernel_tree' is not a Linux kernel source tree." >&2
-	exit 1
-fi
-
-patch_file=$(mktemp "${TMPDIR:-/tmp}/amdgpu-ignore-min-pcap.XXXXXX.patch")
-trap 'rm -f "$patch_file"' EXIT HUP INT TERM
-
-cat >"$patch_file" <<'PATCH'
+emit_patch()
+{
+	cat <<'PATCH'
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu.h b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
@@ -146,6 +125,41 @@ diff --git a/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c b/drivers/gpu/drm/amd/pm/
  
  	if (!(smu->ppt_limits.supported_mask & BIT(limit_type)))
 PATCH
+}
+
+if [ "$#" -gt 1 ] || { [ "$mode" = print ] && [ "$#" -ne 0 ]; }; then
+	usage >&2
+	exit 2
+fi
+if [ "$mode" = print ]; then
+	emit_patch
+	exit
+fi
+
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+
+if [ "$#" -eq 1 ]; then
+	kernel_tree=$1
+elif [ -f Makefile ] && [ -d drivers/gpu/drm/amd ]; then
+	kernel_tree=.
+elif [ -f "$script_dir/../../linux/Makefile" ] &&
+     [ -d "$script_dir/../../linux/drivers/gpu/drm/amd" ]; then
+	kernel_tree=$script_dir/../../linux
+else
+	echo "AMD-HOTFIX: cannot locate a Linux kernel source tree." >&2
+	echo "Usage: $0 [--check] [KERNEL_TREE]" >&2
+	exit 1
+fi
+
+if [ ! -f "$kernel_tree/Makefile" ] ||
+   [ ! -f "$kernel_tree/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c" ]; then
+	echo "AMD-HOTFIX: '$kernel_tree' is not a Linux kernel source tree." >&2
+	exit 1
+fi
+
+patch_file=$(mktemp "${TMPDIR:-/tmp}/amdgpu-ignore-min-pcap.XXXXXX.patch")
+trap 'rm -f "$patch_file"' EXIT HUP INT TERM
+emit_patch >"$patch_file"
 
 kernel_tree=$(CDPATH='' cd -- "$kernel_tree" && pwd)
 echo "AMD-HOTFIX: kernel tree: $kernel_tree"
@@ -165,7 +179,7 @@ if ! git -C "$kernel_tree" apply --check "$patch_file"; then
 	exit 1
 fi
 
-if [ "$check_only" -eq 1 ]; then
+if [ "$mode" = check ]; then
 	echo "AMD-HOTFIX: hotfix applies cleanly; no files changed."
 	exit 0
 fi

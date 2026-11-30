@@ -9,8 +9,10 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import {
   buildKernel,
+  configureKernel,
   exportPatchset,
   gitCommit,
+  patchKernel,
   prepareKernel,
   readPatchset,
 } from "../../tools/kernel.ts";
@@ -128,7 +130,36 @@ void test("patch failures leave donor untouched and no completed receipt", async
     /patch failed/,
   );
   assert.equal(await readFile(join(f.source, "driver"), "utf8"), "old\n");
+  await assert.rejects(readFile(join(f.options.output, "source.json")));
   await assert.rejects(readFile(join(f.options.output, "receipt.json")));
+});
+
+void test("patch, configure, and MAKE.ts are independently gated", async () => {
+  const f = await fixture();
+  const output = await patchKernel(f.options);
+  const recipe = new URL("../../MAKE.ts", import.meta.url);
+  const runBuild = () => exec(process.execPath, [
+    recipe.pathname, "--work", output, "--jobs", "3",
+    "--localversion=-debplus.test", "--package-version", "7.3.4-2",
+  ]);
+  await assert.rejects(readFile(join(output, "build/.config")));
+  await assert.rejects(runBuild(), /receipt\.json/);
+  const required = join(f.root, "required.config");
+  await writeFile(required, "CONFIG_BASE=y\n");
+  await configureKernel(output, { ...f.options, requiredConfigs: [required] });
+  await assert.rejects(readFile(join(output, "build/built.txt")));
+  await runBuild();
+  assert.match(await readFile(join(output, "build/built.txt"), "utf8"), /^-debplus\.test\n7\.3\.4-2/);
+});
+
+void test("configure checks required settings without merging them", async () => {
+  const f = await fixture();
+  const output = await patchKernel(f.options);
+  const required = join(f.root, "required.config");
+  await writeFile(required, "CONFIG_REQUIRED=y\n");
+  await assert.rejects(configureKernel(output, { ...f.options, requiredConfigs: [required] }), /unfulfilled/);
+  assert.match(await readFile(join(output, "unfulfilled.diff"), "utf8"), /REQUIRED: y -> <absent>/);
+  assert.doesNotMatch(await readFile(join(output, "build/.config"), "utf8"), /CONFIG_REQUIRED/);
 });
 
 void test("Kconfig dropping a required fragment blocks package building", async () => {
