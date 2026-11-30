@@ -17,6 +17,7 @@ sources:
 # Replicating workstation: start here next session
 
 The [implementation roadmap](/design/seedctl/workstation-roadmap0.gpt62ast.md) orders the work below by dependency and gives an operator-visible result for each milestone.
+For reform of the command surface and boundaries between tools, start with the [seedctl reimplementation reading guide](/design/seedctl/reimpl-reading-guide0.gpt62sol.md).
 
 **The unit of replication is the whole configured workstation.** When B spawns C, C should boot the chosen OS with B's current machine setup by default, its selected named mounts and home forks, and the tools to spawn D offline. That is one operator job implemented with several Btrfs sends. The destination gets its own disk bindings, boot selection and machine identity.
 
