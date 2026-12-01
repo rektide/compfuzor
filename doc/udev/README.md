@@ -5,6 +5,7 @@ description: Standard udev rule staging, managed system publication, and explici
 resource: /doc/udev/README.md
 status: active
 generated: {by: 'model:openai/gpt-6.1-sol#high', at: 2026-11-12}
+updated: {by: 'model:openai/gpt-6.2-sol', at: 2026-12-01}
 sources:
   - resource: opencode://ses_e2eb0b352ffeh5g3ypwt7l0PC1
     title: swift-wizard — extract and validate the shared udev subsystem from three hardware playbooks
@@ -14,6 +15,8 @@ sources:
     title: hidraw and uinput access with pre-seat-late uaccess tagging
   - resource: /surface-dial.src.pb
     title: Multiple native rule files and a separate user service
+  - resource: "opencode://ses_dcc6264b5ffete2WcjHDNS9H6h"
+    title: Adopt UDEV_RULES for disk schedulers without retriggering existing devices
   - resource: /tasks/compfuzor/gen_udev.tasks
     title: Task-scoped declaration compilation and standard contribution merging
   - resource: /library/filter_plugins/udev.py
@@ -114,6 +117,10 @@ system-scoped, including when the consuming daemon uses user-systemd units.
 [kfreestyle2d](/kfreestyle2d.src.pb), and
 [Surface Dial](/surface-dial.src.pb) use the subsystem, preserving rule bytes,
 staged paths, destination filenames, and trigger selections.
+[Block I/O scheduler policy](/doc/kernel-io-scheduler/README.md) uses
+`UDEV_RULES` for boot and hotplug without declaring `UDEV_TRIGGERS`. Its
+device-selectable helper writes current sysfs queues directly, so unrelated
+disk-add rules aren't replayed.
 
 Other existing flows remain unchanged: [Kanata](/kanata.srv.pb) has specialized
 uinput setup, [Thingino DFU](/thingino-dfu-rs.opt.pb) has deliberately manual
