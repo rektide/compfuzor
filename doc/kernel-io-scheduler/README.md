@@ -6,12 +6,14 @@ resource: /doc/kernel-io-scheduler/README.md
 status: maintained
 updated:
   by: model:openai/gpt-6.2-sol
-  at: 2026-12-01
+  at: 2026-12-02
 sources:
   - resource: /kernel-io-scheduler.etc.pb
     title: Compfuzor policy and udev deployment
   - resource: /files/kernel-io-scheduler/apply.sh
     title: Live scheduler command
+  - resource: /files/kernel-io-scheduler/status-io-scheduler.sh
+    title: Live scheduler and drift report
   - resource: /tasks/compfuzor/gen_kernel.tasks
     title: Generic kernel subsystem
   - resource: /doc/udev/README.md
@@ -19,7 +21,7 @@ sources:
   - resource: "https://github.com/torvalds/linux/blob/v7.3/block/elevator.c"
     title: Linux v7.3 elevator selection and sysfs interface
   - resource: "opencode://ses_dcc6264b5ffete2WcjHDNS9H6h"
-    title: Scheduler policy requested and exercised on workhorse
+    title: Scheduler policy and status reporter requested and exercised on workhorse
 ---
 
 # Block I/O scheduler policy
@@ -54,6 +56,11 @@ sudo /etc/opt/kernel-io-scheduler-main/apply.sh
 sudo /etc/opt/kernel-io-scheduler-main/apply.sh --scheduler none nvme0n1 /dev/nvme1n1
 lsblk -d -o NAME,SCHED
 ```
+
+Run `/etc/opt/kernel-io-scheduler-main/bin/status-io-scheduler.sh` or the
+deployment's `bin/status.sh` to compare live settings with the deployed
+policy. The read-only reporter returns 1 for drift and 2 for a read or
+configuration error.
 
 Linux ignores `elevator=` on these kernels. `KERNEL_PARAMS` therefore cannot
 set this policy. Compfuzor's `KERNEL_SYSFS` uses tmpfiles for fixed sysfs

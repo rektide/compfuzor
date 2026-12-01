@@ -5,6 +5,12 @@
     TYPE: kernel-io-scheduler
     IO_SCHEDULER: mq-deadline
     ENV_LIST: [IO_SCHEDULER]
+    STATUSES:
+      - name: status-io-scheduler.sh
+        exit2: error
+    BINS:
+      - name: status-io-scheduler.sh
+        raw: true
     FILES:
       - name: scheduler.conf
         mode: "0644"
