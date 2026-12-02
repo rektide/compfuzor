@@ -14,6 +14,7 @@ sources:
   - { id: greeter, resource: "https://github.com/noctalia-dev/noctalia-greeter/blob/main/PACKAGING.md", title: Greeter packaging and system setup }
   - { id: waybar-policy, resource: "opencode://ses_ecc5f40bbffe1SETAJFRHF5jzL", title: "Waybar default-off site policy (waybar.etc.pb), live gate verification on workhorse, guide revision" }
   - { id: fork-pin, resource: "opencode://ses_e3db62046ffefES9kHd7mvESDa", title: "tidy-rocket — pin umbriel source playbooks to the rektide fork's working-20261109 datestamp; alias upgraded to a dedicated workspace; compile verified" }
+  - { id: luciole, resource: "opencode://ses_dcab90b8affeFWilb0lsP7Zqkc", title: Add the optional Luciole file manager source playbook }
 ---
 
 # Noctalia desktop: architecture and operations
@@ -41,6 +42,7 @@ silently switches a **running** desktop.
 | **Noctalia v5** | Shell UI: bar, dock, launcher, notifications, wallpaper, lock UI, settings, widgets; its own IPC | [`noctalia.src.pb`](/noctalia.src.pb) |
 | **Umbriel portal backend** | ScreenCast and Screenshot portal implementations, share picker | [`xdg-desktop-portal-umbriel.src.pb`](/xdg-desktop-portal-umbriel.src.pb) |
 | **xdg-desktop-portal frontend** | Stable application-facing D-Bus API; selects and activates backends | Distro package, declared in the portal entry |
+| **Luciole** | Optional Wayland file manager and Open/Save (`FileChooser`) backend, distinct from the capture portal | [`luciole.src.pb`](/luciole.src.pb) |
 | **PipeWire + WirePlumber** | Media graph and session policy; shell audio integration and portal capture transport | Distro packages declared in the entries |
 | **greetd + Noctalia Greeter** | Optional system login route, authentication UI, desktop-session selection | [`noctalia-greeter.src.pb`](/noctalia-greeter.src.pb) |
 | **Umbriel user config** | Root include chain, local keybind/animation overrides, and the Umbriel keybinding consumer profile | [`umbriel.etc.pb`](/umbriel.etc.pb), [`files/umbriel/config.toml`](/files/umbriel/config.toml) |
