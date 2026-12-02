@@ -5,7 +5,9 @@ description: Offline receive, prepare, bridge rehearsal, selection, rollback and
 resource: /doc/mkosi/seedctl-update.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-20}
+modified: {by: 'model:openai/gpt-6.2-sol', at: 2026-12-01}
 sources:
+  - {resource: 'opencode://ses_dcc6264b5ffete2WcjHDNS9H6h', title: 'Recommend level 5 receiver mounts while preserving older seed slot policy'}
   - {resource: 'opencode://ses_ddf08c533ffeBT6OrxMSo2mLVD', title: 'Use authenticated package indices after retiring builder dependency locks'}
   - {resource: 'opencode://ses_ddf46bd13ffelZbxCXd2am5kU0', title: 'Named generation retention, generated boot payload and retirement'}
   - resource: 'opencode://ses_df91d0651ffeU73r0ALcwkT9HG'
@@ -30,7 +32,7 @@ Update an existing seedctl-owned disk offline. The writer keeps the old boot ent
 
 ## Before starting
 
-- Shut down the target. Use a maintenance system with current `seedctl` and Btrfs tools. Mount the exact target ID-5 Btrfs top read-write with `subvolid=5,compress=zstd:3,noatime` and its vfat ESP read-write (e.g. `umask=0077`). Use a private mount namespace if possible. Do not leave any other views, swap, automounts or VMs using the disk. Seedctl does not acquire or release these mounts. Use a stable whole-disk device path and verify the GPT UUID from `status` before setting `gpt` below. Never attach a raw clone with the same disk/filesystem IDs to the same kernel while the target is attached.
+- Shut down the target. Use a maintenance system with current `seedctl` and Btrfs tools. Mount the exact target ID-5 Btrfs top read-write with `subvolid=5,compress=zstd:5,noatime` and its vfat ESP read-write (e.g. `umask=0077`). Older level-3 receiver mounts are still accepted; a same-machine update carries forward the selected slot's verified mount policy. Use a private mount namespace if possible. Do not leave any other views, swap, automounts or VMs using the disk. Seedctl does not acquire or release these mounts. Use a stable whole-disk device path and verify the GPT UUID from `status` before setting `gpt` below. Never attach a raw clone with the same disk/filesystem IDs to the same kernel while the target is attached.
 - Start from a committed pair. Use a complete immutable generation with its
   native Type-1 entry and generic initrds already under `/boot`. Keep the exact
   old kernel image **and usable modules** in the incoming image. Both canonical

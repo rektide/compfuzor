@@ -2,6 +2,7 @@
 import { basename, join } from 'node:path'
 import { manifest, type Manifest } from './boot.ts'
 import type { Snapshot } from './btrfs.ts'
+import { legacySeedCompression, seedCompression, type SeedCompression } from './compression.ts'
 import { mountAt, mounts, rejectDescendants, type Arch, type Mount } from './devices.ts'
 import { diskForDevice, idleDisk, observeDisk, sameAttachment, type Disk, type DiskIdentity } from './disk.ts'
 import { bootManifest, diskIdentity, generationPath, integer, literal, nullable, array, record, sha256, slotPath, segment, text, u64, uuid, type Schema } from './plan-schema.ts'
@@ -18,7 +19,7 @@ export type InstallIntent = Intent & { kind: 'first-install'; method: 'mounted' 
     { disk: DiskIdentity; fs: string; generation: string; creationTransid: string; readOnly: true };
   live: LiveBinding | null; boot: Manifest; generation: string; flavor: string; tag: string | null; slot: string; retained: string;
   machineSeed: SeedArtifact;
-  transport: { mode: 'full'; protocol: 2; encoding: 'plain'; compression: 'zstd:3' };
+  transport: { mode: 'full'; protocol: 2; encoding: 'plain'; compression: SeedCompression };
   config: { profile: typeof profile; fstab: string; units: PolicyUnit[]; identity: 'systemd first boot'; mask: string };
   selectors: { from: { defaultRootId: 5; pin: null }; to: { slot: string; pin: string } };
 }
@@ -31,7 +32,7 @@ const decode: Schema<InstallIntent> = record({ version: literal(1), kind: litera
   boot: bootManifest,
   machineSeed: record({ bytes: integer(1, 1024 ** 3), sha256 }),
   generation: text(/^\d{8}$/), flavor: segment, tag: nullable(segment), slot: slotPath, retained: generationPath,
-  transport: record({ mode: literal('full'), protocol: literal(2), encoding: literal('plain'), compression: literal('zstd:3') }),
+  transport: record({ mode: literal('full'), protocol: literal(2), encoding: literal('plain'), compression: literal(seedCompression, legacySeedCompression) }),
   config: record({ profile: literal(profile), fstab: text(/^[\x20-\x7e\n]+$/, 4096),
     units: array(record({ name: text(/^[a-z0-9][a-z0-9.-]*\.(mount|automount)$/, 96), content: text(/^[\x20-\x7e\n]+$/, 2048),
       enable: nullable(text(/^[a-z0-9][a-z0-9.-]*\.target\.(requires|wants)$/, 96)) }), 7, 12),
@@ -64,7 +65,7 @@ export async function installIntent(opts: InstallOptions, checked: CheckedInstal
       receivedUuid: s.receivedUuid, sendUuid: s.sendUuid, readOnly: s.readOnly, generation: s.generation, creationTransid: s.creationTransid,
       sendTransid: s.sendTransid, receiveTransid: s.receiveTransid }, live, boot: manifest(bundle), generation: p.generation,
     flavor: opts.flavor, tag: p.tag ?? null, slot: p.slot, retained: p.retained, machineSeed: p.machineSeed,
-    transport: { mode: 'full', protocol: 2, encoding: 'plain', compression: 'zstd:3' },
+    transport: { mode: 'full', protocol: 2, encoding: 'plain', compression: seedCompression },
     config: { profile, fstab: p.config.fstab, units: p.config.units, identity: p.config.identity, mask: p.config.mask.slice(1) },
     selectors: { from: p.selectors.before, to: p.selectors.desired } })
   return { intent, target, sourceDisk, sourcePath: s.path, sourceMount: s.mount, sourceDevice: s.fs.dev, targetMounts: [p.target.rootMount, p.target.espMount] }

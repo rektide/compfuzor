@@ -4,6 +4,7 @@ import { constants } from 'node:fs'
 import { open, readdir, realpath } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { sourceSnapshot } from './btrfs.ts'
+import { legacySeedCompression, seedCompression } from './compression.ts'
 import { checkArtifact, exists, inspectBundle, inspectGeneration, inspectPreparedBoot, manifest, stagingNames } from './boot.ts'
 import { command, type Mount } from './devices.ts'
 import { observeDisk, seedParts } from './disk.ts'
@@ -13,7 +14,7 @@ import { bridgeBinding, bridgePolicy, bridgeReceipt, bridgeVerdict, currentEndpo
   type PairVolume, type Session, type SwitchReadback, type SwitchResult, type UpdateReady } from './pair.ts'
 import { uuid } from './plan-schema.ts'
 import { sameData } from './plan-store.ts'
-import { executeReplication, inspectReplication, type ReplicationReceipt } from './replicate.ts'
+import { executeReplication, inspectReplication, requireCompression, type ReplicationReceipt } from './replicate.ts'
 import { configureSlot, existingPolicy, validateImage, verifyConfig } from './seed-profile.ts'
 import { preflightMachine, preserveMachine, sameMachine, verifySameMachine } from './same-machine.ts'
 import { canonical, defaultRoot, flush, imagePath, installMountedSlot, ordinaryParents, readRecord, seedVolume, slotName, writeRecord } from './slots.ts'
@@ -58,7 +59,10 @@ export async function receiveUpdate(o: Mutation & { source: string; parent?: str
     const parent = (await newestGeneration(top, selected.slotPath)).path, into = dirname(selected.slotPath)
     const path = `${into}/${basename(await realpath(o.source))}`
     if (imagePath(path, true).version <= imagePath(parent, true).version) throw new Error('receive requires a newer generation name')
-    const common = { source: o.source, top: top.path, into, compress: 'zstd:3' as const }
+    const compress = requireCompression(top, 'any')
+    if (compress !== seedCompression && compress !== legacySeedCompression)
+      throw new Error(`seed update receiver compression must be ${seedCompression} or ${legacySeedCompression}`)
+    const common = { source: o.source, top: top.path, into, compress }
     const opts = o.parent ? { ...common, mode: 'incremental' as const, parent: o.parent, receivedParent: join(top.path, parent) } : { ...common, mode: 'full' as const }
     const plan = await inspectReplication(opts)
     const dir = await statePath(top.path, transport, true), attempt = randomUUID()

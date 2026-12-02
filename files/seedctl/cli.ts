@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util'
 import { realpath } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { seedCompression } from './compression.ts'
 import type { Arch } from './devices.ts'
 
 const usage = `Usage: seedctl COMMAND [options]
@@ -34,7 +35,7 @@ const firstHelp = (cmd: string) => `Usage: seedctl ${cmd} --disk DEVICE --top PA
   --source SNAPSHOT --machine-seed ARCHIVE --generation YYYYMMDD${cmd === 'provision' ? ' \\\n  --confirm GPT-DISK-UUID' : ''} [--arch amd64|arm64] [--flavor NAME] [--json]
 
   --disk         Whole GPT disk (prefer /dev/disk/by-id); BIOS/ESP/swap/arch-root types.
-  --top          Already-mounted Btrfs subvolid=5; default ID 5. Apply requires RW,zstd:3.
+  --top          Already-mounted Btrfs subvolid=5; default ID 5. Apply requires RW,${seedCompression}.
   --esp          Already-mounted blank vfat ESP on that same disk; RW for apply.
   --source       Trusted immutable Btrfs RO snapshot or retained RO receive (not /).
   --machine-seed Trusted local compfuzor package archive for the machine store.

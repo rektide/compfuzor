@@ -55,7 +55,7 @@ seed() { "$node" "$repo/files/seedctl/cli.ts" "$@"; }
 target() {
   attach "$w/$1.raw"
   t=$d top="$w/t-top" esp="$w/t-esp"
-  mnt subvolid=5,compress=zstd:3,noatime "${t}p4" "$top"
+  mnt subvolid=5,compress=zstd:5,noatime "${t}p4" "$top"
   mnt umask=0077 "${t}p2" "$esp"
   common=(--disk "$t" --top "$top" --esp "$esp")
   handles=("${common[@]}" --confirm "$(lsblk -dn -o PTUUID "$t")")
@@ -63,7 +63,7 @@ target() {
 sender() {
   attach "$w/sender.raw"
   s="$w/s-top" sp="$w/s-esp"
-  mnt subvolid=5,compress=zstd:3,noatime "${d}p4" "$s"
+  mnt subvolid=5,compress=zstd:5,noatime "${d}p4" "$s"
   mnt ro,umask=0077 "${d}p2" "$sp"
   parent="$s/$(jq -er .intent.parentPath "$s/.seedctl/pair/current.json")"
 }

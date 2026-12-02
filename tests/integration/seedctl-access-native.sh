@@ -81,7 +81,7 @@ const test = async () => withAccess(process.env.NS_ORIGIN, async a => {
   assert.equal((await readdir(ro.top.path)).length, 0)
   await ro.esp.release(); await ro.top.release()
   const rw = await acquireTarget(a, disk, arch, true)
-  assert.ok(rw.top.mount.superOptions.includes('compress=zstd:3') && rw.esp.mount.options.includes('rw'))
+  assert.ok(rw.top.mount.superOptions.includes('compress=zstd:5') && rw.esp.mount.options.includes('rw'))
   console.log(JSON.stringify({ ro, rw }))
 })
 const before = JSON.stringify(await mounts()), dirs = (await readdir('/run')).filter(n => n.startsWith('seedctl-mount-')).sort()

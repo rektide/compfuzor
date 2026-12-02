@@ -217,7 +217,7 @@
           # subvol stays empty (image mounts, boots to nothing). Copying
           # through the top-level dir that IS the subvol lands inside it.
           CopyFiles=/:/image/superbfowle/@ARCH@/@DATE@
-          MountPoint=/:"subvol=root/superbfowle/@ARCH@/@DATE@,compress=zstd:3,noatime,lazytime"
+          MountPoint=/:"subvol=root/superbfowle/@ARCH@/@DATE@,compress=zstd:5,noatime,lazytime"
       # Copy useful scripts INTO the disk image via mkosi.extra/ (overlaid on
       # the rootfs). networkd-static.sh (networkd
       # config: render/gather/from-interfaces), and initrd-rewrite.sh (crack open
@@ -563,9 +563,8 @@
           # ~7G -- du lies here) PLUS provisioning headroom (in-machine
           # builds add ~2G; root==content means zero free at provision).
           # First boot still grows root further (Weight=10 vs swap).
-          # MountPoint= splits PATH:OPTIONS on COLONS -- compress=zstd:3
-          # parses as extra args and the whole option is dropped; plain
-          # compress=zstd (level 3 is the default anyway).
+          # Quote the entire options field so the level's colon isn't
+          # parsed as a third MountPoint= field by systemd-repart.
           [Partition]
           Type=root
           Format=btrfs
@@ -573,7 +572,7 @@
           SizeMinBytes=20G
           GrowFileSystem=yes
           CopyFiles=/:/
-          MountPoint=/:compress=zstd,noatime,lazytime
+          MountPoint=/:"compress=zstd:5,noatime,lazytime"
       # Tree-model output: the same desktop (pkgsets, postinst) as a
       # directory-shaped BTRFS SUBVOLUME -- seedbuild.ts selects the native
       # btrfs profile (UseSubvolumes=yes). No deployment slot is required.

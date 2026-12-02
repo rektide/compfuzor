@@ -138,7 +138,7 @@ cleanup() {
 }
 trap 'cleanup || exit 1' EXIT
 udevadm settle
-mount -t btrfs -o subvolid=5,compress=zstd:3,noatime -- "$loop" "$receive"
+mount -t btrfs -o subvolid=5,compress=zstd:5,noatime -- "$loop" "$receive"
 family=image/desktop/amd64
 mkdir -p -- "$receive/$family"
 seed() { "$node" "$repo/files/seedctl/cli.ts" "$@"; }

@@ -67,7 +67,7 @@ for name in A B; do
   mkfs.btrfs -q "$file"
   attach "$file"
   mkdir "$work/$name"
-  mount_owned subvolid=5,compress=zstd:3 "$device" "$work/$name"
+  mount_owned subvolid=5,compress=zstd:5 "$device" "$work/$name"
 done
 A="$work/A" B="$work/B"
 mkdir "$B/archive" "$A/same-fs"
@@ -276,7 +276,7 @@ seed_disk() {
   mkfs.btrfs -q "${disk}p4"
   top="$work/$name" esp="$work/$name-esp"
   mkdir "$top" "$esp"
-  mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
+  mount_owned subvolid=5,compress=zstd:5 "${disk}p4" "$top"
   mount_owned umask=0077 "${disk}p2" "$esp"
 }
 
@@ -435,7 +435,7 @@ top="$work/Q-remounted" esp="$work/Q-esp-remounted"
 mkdir "$top" "$esp"
 slot="$top/${slot#"$old_top"/}" phase="$top/${phase#"$old_top"/}"
 stage=(seed boot stage --disk "$disk" --top "$top" --esp "$esp" --slot "$slot" --json)
-mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
+mount_owned subvolid=5,compress=zstd:5 "${disk}p4" "$top"
 mount_owned umask=0077 "${disk}p2" "$esp"
 new_mount_ids=$(findmnt -n -M "$top" -o ID),$(findmnt -n -M "$esp" -o ID)
 printf '%s -> %s\n' "$old_mount_ids" "$new_mount_ids" >"$work/prepared-mount-ids.txt"
@@ -458,7 +458,7 @@ owns "$disk" "$work/Q.img"; losetup -d "$disk"; unset 'devices[-1]' 'images[-1]'
 udevadm settle
 cp --reflink=auto "$work/Q.img" "$work/pair-ready.img"
 attach "$work/Q.img"; disk=$device; udevadm settle
-mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
+mount_owned subvolid=5,compress=zstd:5 "${disk}p4" "$top"
 mount_owned umask=0077 "${disk}p2" "$esp"
 confirm=$(lsblk -dnro PTUUID "$disk")
 activate=(seed activate --candidate "$candidate" --disk "$disk" --top "$top" --esp "$esp" --confirm "$confirm" --json)
@@ -525,7 +525,7 @@ attach "$image"; disk=$device; test "$disk" != "$attachblock"
 udevadm settle
 top="$work/P-returned" esp="$work/P-returned-esp"
 mkdir "$top" "$esp"
-mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
+mount_owned subvolid=5,compress=zstd:5 "${disk}p4" "$top"
 mount_owned umask=0077 "${disk}p2" "$esp"
 printf '%s %s -> %s %s\n' "$attachblock" "$old_mount_ids" "$disk" "$(findmnt -n -M "$top" -o ID),$(findmnt -n -M "$esp" -o ID)" >"$work/reattachment.txt"
 alias=/dev/block/$(lsblk -dnro MAJ:MIN "$disk")
@@ -559,7 +559,7 @@ umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
 owns "$disk" "$image"; losetup -d "$disk"; unset 'devices[-1]' 'images[-1]'; udevadm settle
 cp --reflink=auto "$image" "$work/copy.img"
 attach "$work/copy.img"; copydisk=$device; udevadm settle
-mount_owned subvolid=5,compress=zstd:3 "${copydisk}p4" "$top"
+mount_owned subvolid=5,compress=zstd:5 "${copydisk}p4" "$top"
 mount_owned umask=0077 "${copydisk}p2" "$esp"
 refuse whole-disk-replacement 'target binding changed' seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$copydisk" --top "$top" --esp "$esp" --source "$os_ro" "${seed_arg[@]}"
 test -z "$(ls -A "$top")" && test -z "$(ls -A "$esp")"
@@ -570,7 +570,7 @@ jq -e '.disk.identity == null and (.notes | any(contains("duplicate GPT")))' "$w
 owns "$copydisk" "$work/copy.img"; losetup -d "$copydisk"; udevadm settle
 # Remove the already released device from the cleanup registry.
 idx=$((${#devices[@]}-2)); devices[$idx]=$disk; images[$idx]=$image; unset 'devices[-1]' 'images[-1]'; rm -- "$work/copy.img"
-mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
+mount_owned subvolid=5,compress=zstd:5 "${disk}p4" "$top"
 mount_owned umask=0077 "${disk}p2" "$esp"
 alias=/dev/block/$(lsblk -dnro MAJ:MIN "$disk")
 opts=(--disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" --generation 20261119 --tag native --arch "$arch" "${seed_arg[@]}")
@@ -579,7 +579,7 @@ relocate() {
   umount "$esp"; unset 'mounts[-1]'; umount "$top"; unset 'mounts[-1]'
   top="$work/P-$phase-top" esp="$work/P-$phase-esp"
   mkdir "$top" "$esp"
-  mount_owned subvolid=5,compress=zstd:3 "${disk}p4" "$top"
+  mount_owned subvolid=5,compress=zstd:5 "${disk}p4" "$top"
   mount_owned umask=0077 "${disk}p2" "$esp"
   apply=(seed provision --plan "$id" --store "$store" --confirm "$gpt" --disk "$alias" --top "$top" --esp "$esp" --source "$os_ro" "${seed_arg[@]}")
 }

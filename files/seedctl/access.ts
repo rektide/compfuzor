@@ -4,6 +4,7 @@ import { constants } from 'node:fs'
 import { mkdtemp, mkdir, open, rmdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { seedCompression } from './compression.ts'
 import { command, mounts, type Arch, type Mount } from './devices.ts'
 import { idleDisk, observeDisk, sameAttachment, seedParts, type Block, type Disk } from './disk.ts'
 import { heldCommand } from './offline.ts'
@@ -140,7 +141,7 @@ export async function acquireTarget(a: Access, disk: Disk, arch: Arch, writable:
   await managedIdle(disk)
   if (writable) await requirePristineLog(parts.root)
   await rebindDisk(disk)
-  const top = await a.acquire(parts.root, 'btrfs', `${writable ? 'rw,compress=zstd:3' : 'ro,rescue=nologreplay'},subvolid=5,noatime,nodev,nosuid,noexec`)
+  const top = await a.acquire(parts.root, 'btrfs', `${writable ? `rw,compress=${seedCompression}` : 'ro,rescue=nologreplay'},subvolid=5,noatime,nodev,nosuid,noexec`)
   await rebindDisk(disk)
   const esp = await a.acquire(parts.esp, 'vfat', `${writable ? 'rw' : 'ro'},umask=0077,noatime,nodev,nosuid,noexec`)
   await rebindDisk(disk)

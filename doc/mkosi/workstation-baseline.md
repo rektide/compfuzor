@@ -5,9 +5,10 @@ description: Standard post-provisioning storage policy and optional resource con
 resource: /doc/mkosi/workstation-baseline.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol', at: 2026-12-01}
+modified: {by: 'model:openai/gpt-6.2-sol', at: 2026-12-01}
 sources:
   - resource: 'opencode://ses_dcc6264b5ffete2WcjHDNS9H6h'
-    title: Record the workstation storage baseline and verify Workhorse cgroup delegation after boot
+    title: Record the storage baseline, apply zstd:5, and document Workhorse's user-manager I/O delegation
   - resource: /doc/mkosi/toolkit.md
     title: Generic toolkit and build boundary
   - resource: /files/seedctl/seed-profile.ts
@@ -32,7 +33,7 @@ must not inherit the builder's devices, UID, or resource policy.
 | Policy | Owner and verification |
 | --- | --- |
 | Block I/O scheduler | Run [`kernel-io-scheduler.etc.pb`](/kernel-io-scheduler.etc.pb) on the booted workstation. It defaults to `mq-deadline` on whole NVMe and `sd*` devices, with a udev rule for boot and hotplug. Verify the live queues and rule link with `/etc/opt/kernel-io-scheduler-main/bin/status.sh`. |
-| Btrfs compression | Seedctl's first-install profile uses `compress=zstd:3`. On the target, use the [Btrfs compression playbook](/doc/compress/README.md) for the host's mount and boot policy: Workhorse uses `zstd:7`; Nanomachine uses `zstd:5`. Keep root selection intact and verify with `findmnt -no SOURCE,FS-OPTIONS /`. No bulk recompression is implied. |
+| Btrfs compression | New seeds, Workhorse, and Nanomachine default to `compress=zstd:5`. The [Btrfs compression playbook](/doc/compress/README.md) owns each workstation's mount and boot policy. Keep root selection intact and verify with `findmnt -no SOURCE,FS-OPTIONS /`. No bulk recompression is implied. |
 | User workloads | Keep the stock delegation and weights unless the workstation needs an explicit change. Prefer to isolate a busy build rather than lower the priority of the whole desktop or its agent server. |
 
 ## Workhorse: ownership and delegation
@@ -56,11 +57,32 @@ inherit that cgroup unless explicitly moved to another scope.
 
 The `io` controller is available to `user.slice` but is not enabled for its
 children on Workhorse. The running user service has no `io.weight` or `io.max`
-file. For per-user-service I/O accounting or caps, an administrator would add
-`io` to the system-side `user@1000.service` delegation, preserving `cpu`,
-`memory`, and `pids`. Plan reactivation of the user manager for a maintenance
-window; restarting it can interrupt all user services. Verify controller
-availability in the user manager and the target unit before relying on it.
+file. For per-user-service I/O accounting or caps, add a drop-in to the
+**system** instance (not `systemctl --user edit`):
+
+```sh
+sudo systemctl edit "user@$(id -u).service"
+```
+
+```ini
+[Service]
+Delegate=cpu memory pids io
+```
+
+This applies only to the chosen UID. Check PID 1's configuration and the
+kernel's actual controller list separately:
+
+```sh
+unit="user@$(id -u).service"
+systemctl show "$unit" -p DelegateControllers
+cg=$(systemctl show "$unit" -p ControlGroup --value)
+cat "/sys/fs/cgroup$cg/cgroup.controllers"
+```
+
+If `io` is not yet live after the reload, plan a reboot or a full user-manager
+restart for a maintenance window. Restarting it can stop every user service,
+including OpenCode; logout alone may not stop a lingering manager. Verify
+the target scope's `io.max` or `io.weight` before relying on it.
 Delegation alone does not enforce a policy: `io.max` can cap a device with
 `mq-deadline`, but proportional `io.weight` with that scheduler needs IOCost
 enabled for the device. Workhorse has no active IOCost device configuration.

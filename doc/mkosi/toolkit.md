@@ -6,7 +6,7 @@ resource: /doc/mkosi/toolkit.md
 status: draft
 modified: {by: 'model:openai/gpt-6.2-sol', at: 2026-12-01}
 sources:
-  - {resource: 'opencode://ses_dcc6264b5ffete2WcjHDNS9H6h', title: 'Separate the workstation storage and resource policy from the generic image toolkit'}
+  - {resource: 'opencode://ses_dcc6264b5ffete2WcjHDNS9H6h', title: 'Document the workstation baseline and use level 5 for new seeds while retaining existing seed policy during updates'}
   - {resource: 'opencode://ses_ddea3ac5cffeN381JlPS7Zb1qE', title: 'Replace both mkosi build callers; verify summary, native-root admission, and raw kit rendering'}
   - {resource: 'opencode://ses_ddeb2e429ffe9bW9f2CgmrbyEi', title: 'Share the static toolkit render and verify both staging layouts and ETC bypasses'}
   - {resource: 'opencode://ses_ddf46bd13ffelZbxCXd2am5kU0', title: 'Typed volumes, installed machine packages and generated ESP entries'}
@@ -221,7 +221,9 @@ sudo seedctl provision --plan "$INSTALL_ID" --confirm "$DEST_GPT_UUID" \
 
 The path arguments above are current handles, not the reviewed identity. You
 may supply new exact mountpoints for the same objects. Apply needs destination
-Btrfs mounted with `subvolid=5,compress=zstd:3` and the matching VFAT ESP RW.
+Btrfs mounted with `subvolid=5,compress=zstd:5` and the matching VFAT ESP RW.
+Old level-3 first-install plans remain inspectable; review a new plan before
+applying with this policy.
 Preview also accepts existing RO views (it does not remount them). The store is
 `/var/lib/seedctl/plans/` on the initiating system, or use `--store ROOT` on each
 saved-plan command. Root must own every ancestor and none may be group/other
@@ -263,7 +265,7 @@ review afresh; neither a layout draft nor a failed attempt is a deployment plan.
 
 `repart format DEVICE --profile seed` previews a fresh layout with an empty
 Btrfs root. Review the draft before `repart write DRAFT --confirm DEVICE`.
-Mount the destination's root at its top level (`subvolid=5,compress=zstd:3`)
+Mount the destination's root at its top level (`subvolid=5,compress=zstd:5`)
 and its ESP at a separate mountpoint. Mount the **source's** Btrfs top level
 separately to expose the retained RO snapshot. Keep these mounts quiescent.
 
@@ -500,7 +502,7 @@ fails the boot loudly rather than shadowing it with an empty directory:
 
 | Unit | What it mounts | Hard or lazy, and why |
 | --- | --- | --- |
-| `run-machine.mount` | the dated machine subvolume at `/run/machine`, with `compress=zstd:3,ssd,noatime` | Hard; the staging mount the five binds require |
+| `run-machine.mount` | the dated machine subvolume at `/run/machine`, with `compress=zstd:5,ssd,noatime` on new installs | Hard; the staging mount the five binds require |
 | `opt.mount`, `srv.mount`, `var-local.mount`, `etc-opt.mount`, `usr-local.mount` | binds of the corresponding trees in `/run/machine` | Hard: machine-local tools, data and configuration; a failure must not leave services writing into the slot's empty mountpoints |
 | `home.mount` | the `home` sub-volume at `/home`, `nodev,nosuid` | Hard: `systemd-homed`'s own units are `After=home.mount`, homed is activated at unpredictable times and PAM needs the store present; a failed mount must block login, not look like missing homes |
 | `var-lib-systemd-home.mount` | the `homed` sub-volume at `/var/lib/systemd/home`, `nodev,nosuid,noexec` | Hard: homed's records and signing keys must exist before the daemon, or first boot synthesizes them in the slot's `/var/lib` and the next slot change loses them |

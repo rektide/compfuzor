@@ -4,8 +4,10 @@ title: Btrfs compression and boot policy
 description: Staged fstab, systemd-boot and optional CONFIG-owned GRUB delivery with target-pinned Node execution across sudo.
 resource: /doc/compress/README.md
 status: active
-modified: {at: '2026-11-28', by: 'model:openai/gpt-6.2-sol#high'}
+modified: {at: '2026-12-01', by: 'model:openai/gpt-6.2-sol'}
 sources:
+  - resource: opencode://ses_dcc6264b5ffete2WcjHDNS9H6h
+    title: Apply zstd:5 to Workhorse live mounts, fstab, and its default boot entry
   - resource: opencode://ses_ddef448f4ffeBTh1mlmN2tUH8a
     title: Migrate the staged and live compression actions to generic mount-options
   - resource: opencode://ses_e61f4a277ffedFDNqffaqdzpDe
@@ -28,7 +30,7 @@ boot entries.** Installation and live application are separate actions.
 
 | Machine | Compression | Btrfs mounts | Root subvolume | Active loader |
 | --- | --- | --- | --- | --- |
-| workhorse | zstd:7 | `/`, `/mnt/darkstar`, `/mnt/alchemical` | `/root` | systemd-boot |
+| workhorse | zstd:5 | `/`, `/mnt/darkstar`, `/mnt/alchemical` | `/root` | systemd-boot |
 | nanomachine | zstd:5 | `/`, `/mnt/bitblaster`, `/mnt/keepstar` | `/root/default/voodoowarez/amd64` | systemd-boot |
 
 Nano's loader was confirmed with `bootctl status` on 2026-11-05: product

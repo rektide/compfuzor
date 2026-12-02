@@ -121,7 +121,7 @@ make_image() {
         > "$out/A.layout.json"
     attach "$image" --partscan
     local disk=$loop top=$work/A-top esp=$work/A-esp
-    mnt subvolid=5,compress=zstd:3,noatime "${disk}p4" "$top"
+    mnt subvolid=5,compress=zstd:5,noatime "${disk}p4" "$top"
     mnt umask=0077 "${disk}p2" "$esp"
     local common=(--disk "$disk" --top "$top" --esp "$esp")
     local args=("${common[@]}" --source "$g1" --machine-seed "$w/inputs/machine-seed.tar" \

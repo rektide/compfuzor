@@ -4,6 +4,7 @@ import { constants } from 'node:fs'
 import { access, lstat, mkdir, readdir, readlink, realpath, rename, stat, statfs } from 'node:fs/promises'
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { sourceSnapshot, type Snapshot, type Subvolume } from './btrfs.ts'
+import { seedCompression } from './compression.ts'
 import { espCapacity, exists, inspectGeneration, manifest, stageEsp, verifyStaged, type BootArtifact, type BootFile, type Bundle } from './boot.ts'
 import { below, command, guid, observeTarget, type Arch, type Target } from './devices.ts'
 import { noAutomount } from './disk.ts'
@@ -38,7 +39,7 @@ export async function installSource(path: string): Promise<string> {
   throw new Error('too many floating source links')
 }
 
-const replicateOptions = (top: string, source: string, slot: string): ReplicateOptions => ({ mode: 'full', top, source, into: dirname(slot), compress: 'zstd:3' })
+const replicateOptions = (top: string, source: string, slot: string): ReplicateOptions => ({ mode: 'full', top, source, into: dirname(slot), compress: seedCompression })
 /** The plan's config view: the whole slot policy plus the arm-first-boot framing. */
 const policy = (t: Target, slot: string) => ({ ...policyFor(t, initialState(slot)), identity: 'systemd first boot' as const, mask: `/${healer}` })
 const volumeFacts = ({ name, id, uuid, parentUuid, receivedUuid, sendUuid, readOnly }: Snapshot): Subvolume =>

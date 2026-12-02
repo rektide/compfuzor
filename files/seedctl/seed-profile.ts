@@ -6,6 +6,7 @@ import { localVolume } from './btrfs.ts'
 import { command, type Target } from './devices.ts'
 import { confined, exists, writeNew } from './boot.ts'
 import { identity, verifyIdentity } from './identity.ts'
+import { legacySeedCompression, seedCompression, type SeedCompression } from './compression.ts'
 import { installMachineSeed, machinePackageIds, type SeedArtifact } from './machine-seed.ts'
 import { dirFlags, directoryIdentity, fdPath, leafStat, sameLeaf, withOfflineRoot } from './offline.ts'
 import { familyPath, flush, heldCommand, imagePath, ordinaryParents, slotName, trusted } from './slots.ts'
@@ -79,13 +80,12 @@ export async function validateImage(root: string): Promise<void> {
  * a `.swap` unit would embed the device identity in its file name and gain
  * nothing while the fstab must exist for the root line anyway.
  */
-export function fstabFor(t: Target): string {
-  return `# seedctl first install: use the disk's selected Btrfs default\nPARTUUID=${t.root.partuuid} / btrfs compress=zstd:3,ssd,noatime,lazytime 0 1\n` +
+export function fstabFor(t: Target, compression: SeedCompression = seedCompression): string {
+  return `# seedctl first install: use the disk's selected Btrfs default\nPARTUUID=${t.root.partuuid} / btrfs compress=${compression},ssd,noatime,lazytime 0 1\n` +
     `PARTUUID=${t.swap.partuuid} none swap defaults 0 0\n`
 }
 
 const requires = 'local-fs.target.requires'
-const subvolumeOptions = 'compress=zstd:3,ssd,noatime'
 
 /**
  * The mount units that replace the fstab entries seedctl used to write. What=
@@ -99,7 +99,8 @@ const subvolumeOptions = 'compress=zstd:3,ssd,noatime'
  * /efi alone is lazy — the ESP is touched only by boot-loader updates — and
  * keeps the automount semantics the fstab line had.
  */
-export function mountUnits(t: Target, state: StatePaths): PolicyUnit[] {
+export function mountUnits(t: Target, state: StatePaths, compression: SeedCompression = seedCompression): PolicyUnit[] {
+  const subvolumeOptions = `compress=${compression},ssd,noatime`
   const root = `/dev/disk/by-partuuid/${t.root.partuuid}`, esp = `/dev/disk/by-partuuid/${t.boot.partuuid}`
   const subvolume = (name: string, where: string, description: string, options: string, comment: string): PolicyUnit => ({
     name, enable: requires,
@@ -138,14 +139,25 @@ export const mountUnitNames = ['opt.mount', 'srv.mount', 'var-local.mount', 'etc
 
 /** The whole slot policy: the shrunken fstab plus its mount units. */
 export type SlotPolicy = { fstab: string; units: PolicyUnit[] }
-export function policyFor(t: Target, state: StatePaths): SlotPolicy {
-  return { fstab: fstabFor(t), units: mountUnits(t, state) }
+export function policyFor(t: Target, state: StatePaths, compression: SeedCompression = seedCompression): SlotPolicy {
+  return { fstab: fstabFor(t, compression), units: mountUnits(t, state, compression) }
 }
 export async function existingPolicy(t: Target, slot: string): Promise<SlotPolicy> {
   const state = await statePaths(t.rootMount.path, slot)
   const facts = await stateVolumeFacts(t.rootMount.path, state)
   if (stateSubvolumes.some(name => !facts[name])) throw new Error('missing persistent state volume')
-  return policyFor(t, state)
+  // A same-machine update preserves the exact selected slot policy, including
+  // the former level 3 default. Do not take arbitrary edited fstab as policy.
+  return configTree(join(t.rootMount.path, slot), async tree => {
+    const fstab = fstabFor(t)
+    if (!tree.fstab || tree.fstab.size !== BigInt(Buffer.byteLength(fstab)))
+      throw new Error('selected slot lacks a supported seed fstab')
+    const actual = await readConfigFile(`${fdPath(tree.etc)}/fstab`)
+    await tree.check()
+    if (actual === fstab) return policyFor(t, state)
+    if (actual === fstabFor(t, legacySeedCompression)) return policyFor(t, state, legacySeedCompression)
+    throw new Error('selected slot fstab does not match a supported seed policy')
+  }, false)
 }
 
 /** The identity of one state sub-volume, without its mutable generation. */
@@ -358,22 +370,23 @@ export async function configureSlot(slot: string, policy: SlotPolicy, attempt: s
   await rebind()
 }
 
+async function readConfigFile(path: string): Promise<string> {
+  const fd = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try { return await fd.readFile('utf8') } finally { await fd.close() }
+}
+
 export async function verifyConfig(slot: string, policy: SlotPolicy, mode: 'first-install' | 'same-machine' = 'first-install'): Promise<void> {
   await configTree(slot, async tree => {
     if (!tree.units || !tree.fstab || tree.fstab.size !== BigInt(Buffer.byteLength(policy.fstab)) || !(await leafStat(`${tree.root}/efi`))) {
       throw new Error('prepared slot configuration is missing /efi, fstab or policy mount units')
     }
-    const read = async (path: string) => {
-      const fd = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-      try { return await fd.readFile('utf8') } finally { await fd.close() }
-    }
-    if (await read(`${fdPath(tree.etc)}/fstab`) !== policy.fstab ||
+    if (await readConfigFile(`${fdPath(tree.etc)}/fstab`) !== policy.fstab ||
         await readlink(`${fdPath(tree.units)}/${healer.split('/').at(-1)}`) !== '/dev/null') {
       throw new Error('prepared slot configuration does not match the first-install policy')
     }
     for (const unit of policy.units) {
       const path = `${fdPath(tree.units)}/${unit.name}`, st = await leafStat(path)
-      if (!st?.isFile() || st.nlink !== 1n || st.dev !== tree.dev || !trusted(st) || await read(path) !== unit.content) {
+      if (!st?.isFile() || st.nlink !== 1n || st.dev !== tree.dev || !trusted(st) || await readConfigFile(path) !== unit.content) {
         throw new Error(`prepared slot configuration is missing or unsafe unit: /etc/systemd/system/${unit.name}`)
       }
       if (unit.enable) {

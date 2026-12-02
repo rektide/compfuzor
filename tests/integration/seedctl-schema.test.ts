@@ -195,8 +195,8 @@ const INSTALL = {
   transport: { mode: 'full', protocol: 2, encoding: 'plain', compression: 'zstd:3' },
   config: {
     profile: 'seed-first-install',
-    fstab: fstabFor(TARGET),
-    units: mountUnits(TARGET, { machine: 'machine/desktop/amd64/20261122-0900', home: 'home/desktop/amd64/20261122-0900', homed: 'homed/desktop/amd64/20261122-0900' }),
+    fstab: fstabFor(TARGET, 'zstd:3'),
+    units: mountUnits(TARGET, { machine: 'machine/desktop/amd64/20261122-0900', home: 'home/desktop/amd64/20261122-0900', homed: 'homed/desktop/amd64/20261122-0900' }, 'zstd:3'),
     identity: 'systemd first boot',
     mask: 'etc/systemd/system/xfs_healer@-.service'
   },
@@ -222,19 +222,21 @@ const LAYOUT = {
   ]
 }
 
-test('mount-options reads the current seedctl fstab and native Mount options without changing policy', () => {
-  const { fstab, units } = INSTALL.config
-  const root = planFstab(fstab, parseSpec({ '/': { assert: ['compress=zstd:3', 'ssd', 'noatime', 'lazytime'] } }))
+test('a fresh seed uses zstd:5 in its fstab and all native Btrfs mounts', () => {
+  const fstab = fstabFor(TARGET)
+  const units = mountUnits(TARGET, { machine: 'machine/desktop/amd64/20261122-0900', home: 'home/desktop/amd64/20261122-0900', homed: 'homed/desktop/amd64/20261122-0900' })
+  assert.equal(decodeInstall({ ...INSTALL, transport: { ...INSTALL.transport, compression: 'zstd:5' }, config: { ...INSTALL.config, fstab, units } }).transport.compression, 'zstd:5')
+  const root = planFstab(fstab, parseSpec({ '/': { assert: ['compress=zstd:5', 'ssd', 'noatime', 'lazytime'] } }))
   assert.equal(root.text, fstab)
   assert.equal(root.rows[0].changed, false)
   for (const unit of units.filter(unit => unit.name.endsWith('.mount'))) {
     const before = fragmentOptions(unit.content)
     const expected = unit.name === 'home.mount' || unit.name === 'run-machine.mount' || unit.name === 'var-lib-systemd-home.mount'
-      ? 'compress=zstd:3' : unit.name === 'efi.mount' ? 'umask=0077' : 'bind'
+      ? 'compress=zstd:5' : unit.name === 'efi.mount' ? 'umask=0077' : 'bind'
     assert.equal(optionPlan(before, parseChange({ assert: [expected] }), 'unit').changed, false, unit.name)
-    if (expected === 'compress=zstd:3') {
+    if (expected === 'compress=zstd:5') {
       const plan = optionPlan(before, parseChange({ assert: ['compress=zstd:7'] }), 'unit')
-      assert.equal(plan.after, before.replace('compress=zstd:3', 'compress=zstd:7'))
+      assert.equal(plan.after, before.replace('compress=zstd:5', 'compress=zstd:7'))
     }
   }
 })

@@ -38,7 +38,7 @@ attach() {
   disk=$(losetup --find --show --nooverlap --partscan "$image")
   [[ $disk =~ ^/dev/loop[0-9]+$ && $(losetup -l -n --raw -O BACK-FILE "$disk") == "$image" ]]
   udevadm settle
-  mount -o subvolid=5,compress=zstd:3 "${disk}p4" "$top"; root_mounted=yes
+  mount -o subvolid=5,compress=zstd:5 "${disk}p4" "$top"; root_mounted=yes
   mount -o umask=0077 "${disk}p2" "$esp"; esp_mounted=yes
   confirm=$(lsblk -dnro PTUUID "$disk")
   args=(--disk "$disk" --top "$top" --esp "$esp")

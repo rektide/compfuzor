@@ -8,7 +8,7 @@
     # its leftover /boot/grub/grub.cfg did NOT mean GRUB was booting it.
     COMPRESS_HOSTS:
       workhorse:
-        level: "7"
+        level: "5"
         bootloader: systemd-boot
         root_subvol: /root
         mounts: [/, /mnt/darkstar, /mnt/alchemical]
