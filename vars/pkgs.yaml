@@ -1294,6 +1294,9 @@ WORKSTATION_WAYLAND:
   #- xdg-desktop-portal-kde
   #- gnome-shell-extension-desktop-icons
   - xdg-dbus-proxy
+  # xdg spec terminal launcher: apps (luciole.src.pb terminal actions) open
+  # the user's configured terminal through it
+  - xdg-terminal-exec
   - flatpak
   - grimshot
   - slurp
@@ -1301,6 +1304,9 @@ WORKSTATION_WAYLAND:
   #- wob
   #- wofi
   - imv
+  # video thumbnail filmstrips for file managers (luciole.src.pb helper;
+  # WORKSTATION_MATE carries it for caja's sake)
+  - ffmpegthumbnailer
   - waypipe
   - wtype
   #- ydotool # gone from Debian
