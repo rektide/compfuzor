@@ -21,7 +21,15 @@ Start with a small headless base. The operator’s desktop builds run about 9 GB
 
 **Stop after both experiments for operator review.** Compare what was installed in the OS, what belongs to the editable machine, and what travels in the toolkit. Reconsider the layers and the later sequence from that evidence. The desktop, capture, installer and guest proofs below describe the longer direction; they are not acceptance requirements for this playground.
 
-## Longer direction
+## Checkpoint from the headless builds
+
+Both branches used [G’s same 2.2 GB console baseline](/design/seedctl/baseline-build0.glm53m.md). Start with the [workbench shell and edit loop](/design/seedctl/workbench-build0.gpt62sol.md#poke-the-existing-workbench) or [replay either received toolkit](/design/seedctl/toolkit-playground0.gpt62solxh.md#play-it). These are separate runnable experiments; the workbench used an authoring-time Node bind, while the received toolkit ran with its own Node in the read-only base.
+
+The two experiments exposed the same useful distinction: **bytes can be in the right place before the consumer is using them**. The scheduler play published a valid rule, then failed to reload it without udevd. Its OS link into the machine store also raises a real early-boot ordering question. The toolkit receiver proved the bytes and their Btrfs ancestry; it did not decide whether to trust a new executable, select it for the next mount, or replace the running tool. Keep these decisions with their respective consumers. A shared Btrfs receiver is useful precisely because it need not understand scheduler policy or toolkit activation.
+
+For review: keep the mount map small, preserve the refusal to hide baseline files under `/usr/local` (the base installs a 202 MB mise there), and consider build-time helpers separately from software intended to travel. The smallest proposed next toolkit experiment is a real source edit, rejection of an unsuitable candidate, then selection/remount and return to the known-good version. The next scheduler question needs a guest boot to observe when the rule becomes visible. Neither follow-up has been started.
+
+## Earlier landing proposal
 
 **Use [Gemini’s architecture](/design/seedctl/unified-seedctl0.gem4.md) as the destination. Deliver it in working slices, starting with `configure`.** A good first demo is an uncommitted edit to the Umbriel play showing up in the configured machine store. A good final demo is the same portal running on a grandchild workstation after OS rollback, with the builder disconnected. Use that one example all the way through: it will catch disagreements between the layers that a green test suite for each layer can miss.
 
