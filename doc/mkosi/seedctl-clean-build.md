@@ -5,8 +5,9 @@ description: Prepare verified Debian and machine-toolkit inputs, build a clean o
 resource: /doc/mkosi/seedctl-clean-build.md
 status: active
 generated: {by: 'model:openai/gpt-6.2-sol#high', at: 2026-11-22}
-modified: {by: 'model:openai/gpt-6.2-sol#xhigh', at: 2026-11-28}
+modified: {by: 'model:openai/gpt-6.2-sol', at: 2026-12-01}
 sources:
+  - {resource: 'opencode://ses_dcc6264b5ffete2WcjHDNS9H6h', title: 'Point workstation provisioning at the shared post-boot baseline without changing the clean seed'}
   - {resource: 'opencode://ses_ddea3ac5cffeN381JlPS7Zb1qE', title: 'Run the rendered seedbuild entry under the clean run’s existing private namespace and Node PATH'}
   - {resource: 'opencode://ses_ddeb2e429ffe9bW9f2CgmrbyEi', title: 'Remove the external APT cache replay lane and check command refusal before path access'}
   - {resource: 'opencode://ses_ddf08c533ffeBT6OrxMSo2mLVD', title: 'Bind runs to one source, split out the sibling-kernel test, and audit inherited packages against their verified parent'}
@@ -35,6 +36,10 @@ is separate and isn't required to seal, appraise, or publish a build.
 First install makes the writable slot alongside its immutable receive, installs
 the machine seed separately, and writes a version-named ESP entry from the
 generation's own `/boot`. There is no separate boot bundle.
+
+After the target boots, use the [workstation baseline](/doc/mkosi/workstation-baseline.md)
+for scheduler and compression policy. Those host choices are separate from the
+clean seed and its first-install Btrfs defaults.
 
 ## Inputs and scope
 

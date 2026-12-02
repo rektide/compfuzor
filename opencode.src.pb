@@ -222,11 +222,10 @@
         TasksAccounting: true
         IPAccounting: true
         LimitNOFILE: 1048576
-        # io scheduling: best-effort, bottom rung (7). Not idle class — that
-        # only issues io when the disk is otherwise quiet and would stall the
-        # server outright. Effective only under a scheduler that honors
-        # ioprio (bfq/cfq); inert under none/mq-deadline (workhorse's nvme
-        # runs [none] as of 2026-10-30, so this is dormant posture there).
+        # Keep the server in best-effort, not idle. BFQ can use the priority
+        # level; mq-deadline (Workhorse) distinguishes classes but not
+        # best-effort levels. Prefer deprioritizing individual build scopes.
+        # See doc/mkosi/workstation-baseline.md for the cgroup boundary.
         IOSchedulingClass: best-effort
         IOSchedulingPriority: 7
         StandardOutput: journal

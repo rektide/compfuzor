@@ -4,8 +4,9 @@ title: Shared mkosi image toolkit
 description: Repart and generic compression tools on desktop, desktop-tree, and disk without adopting builder host policy or changing boot layout.
 resource: /doc/mkosi/toolkit.md
 status: draft
-modified: {by: 'model:openai/gpt-6.2-sol#xhigh', at: 2026-11-28}
+modified: {by: 'model:openai/gpt-6.2-sol', at: 2026-12-01}
 sources:
+  - {resource: 'opencode://ses_dcc6264b5ffete2WcjHDNS9H6h', title: 'Separate the workstation storage and resource policy from the generic image toolkit'}
   - {resource: 'opencode://ses_ddea3ac5cffeN381JlPS7Zb1qE', title: 'Replace both mkosi build callers; verify summary, native-root admission, and raw kit rendering'}
   - {resource: 'opencode://ses_ddeb2e429ffe9bW9f2CgmrbyEi', title: 'Share the static toolkit render and verify both staging layouts and ETC bypasses'}
   - {resource: 'opencode://ses_ddf46bd13ffelZbxCXd2am5kU0', title: 'Typed volumes, installed machine packages and generated ESP entries'}
@@ -64,6 +65,10 @@ and public `repart` symlink. The [machine play](/seed-machine.opt.pb) uses the
 full definitions and a regular public `repart` wrapper, with the staged Node
 and mise archives supplied by the caller. Identity and live-transfer helpers
 remain specific to the generic image.
+
+For a booted workstation, the [mkosi workstation baseline](/doc/mkosi/workstation-baseline.md)
+lists the scheduler and host Btrfs compression policies to apply separately.
+The generic toolkit supplies tools, not the builder's runtime policy.
 
 ## Interfaces
 
