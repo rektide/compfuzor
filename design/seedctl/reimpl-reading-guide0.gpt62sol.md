@@ -14,6 +14,8 @@ sources:
   - {resource: /design/seedctl/primitives0.gpt62ast.md, title: 'Independent disk and storage operations'}
   - {resource: /design/seedctl/io0.glm54.md, title: 'Observed script-facing problems and a proposed request/result contract'}
   - {resource: /design/runtime-direction/operation-survey0.gpt61sol.md, title: 'Compfuzor-wide comparison of native operation and composition boundaries'}
+  - {resource: /design/seedctl/unified-seedctl0.gem4.md, title: 'First complete response: monolithic Btrfs-native unified seedctl'}
+  - {resource: 'opencode://ses_dc7bcc0d9ffeoDmWVJo2uHqVoL', title: 'Point the reading guide at the unified-seedctl response'}
 ---
 
 # Seedctl reimplementation reading guide
@@ -22,6 +24,7 @@ The job to design for is **“put this workstation on that disk so the child can
 
 ## Orient first
 
+- The first complete response to this guide is the [unified `seedctl` proposal](/design/seedctl/unified-seedctl0.gem4.md): one monolithic `seedctl` with an offline `core/` and an authoring `host/` tier, one typed Btrfs volume set, and replication as pure `btrfs send | receive` — closing this guide's two standing gaps (the toolkit tar and the unreceived machine store). It keeps the [primitives](/design/seedctl/primitives0.gpt62ast.md#primitives-and-the-boundaries-they-enforce)' boundaries and adopts the [I/O envelope](/design/seedctl/io0.glm54.md#one-envelope), but rejects the peer-tool split the [seedbuild assessment](/design/seedctl/seedbuild-assessment0.gpt62ast.md#three-viable-ways-to-organize-the-host) had compared and the [tasks](/design/seedctl/tasks0.glm54.md) DSL, using `--until` stops instead. It answers the four jobs below end to end, proposes a six-cut deletion roadmap, and leaves four operator decisions open (CLI name, `/usr/bin` toolkit symlinks, `--capture` for a live-machine spawn, first-user enrollment).
 - [Session handoff](/design/seedctl/workstation-handoff0.gpt62ast.md) separates operator decisions from open questions. [Whole-workstation roadmap](/design/seedctl/workstation-roadmap0.gpt62ast.md) traces a real play through nspawn and names the installer changes. Read the [full proposal](/design/seedctl/replicating-workstation0.gpt62ast.md#state-we-really-need) when a question turns on who owns state.
 - [What was built](/doc/mkosi/seedctl-built.md#evidence-and-deployment-status) records independent child boot, same-machine rollback and a delta after rollback. [The USB deployment](/doc/btrfs/usb-deployment.md) gives the operator's earlier build/edit/send/boot loop. Use these to understand working responsibilities, not as a requirement to keep old names or migrate old runs. Today the OS uses native send/receive; the toolkit still travels as a tar, and first install does not receive the donor's populated machine store.
 
