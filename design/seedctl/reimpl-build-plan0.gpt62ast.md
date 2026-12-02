@@ -15,6 +15,14 @@ sources:
 
 # Building the unified seedctl
 
+## Current commission: headless playground and check-in
+
+Start with a small headless base. The operator’s desktop builds run about 9 GB; the early experiment needs a short edit/run loop and something tangible to explore. G builds and measures the baseline first. From its handoff, Sol high tries a composed workbench with a small real play (first candidate: deadline scheduling), while Sol xhigh tries a portable Btrfs toolkit with `seedctl` as its initial payload. Each builder should return the invocation and artifact, what actually worked, where responsibilities crossed, and a proposed finer breakdown or replacement. `core/` and `host/` are dependency directions, not an obligation to keep today’s internal shapes.
+
+**Stop after both experiments for operator review.** Compare what was installed in the OS, what belongs to the editable machine, and what travels in the toolkit. Reconsider the layers and the later sequence from that evidence. The desktop, capture, installer and guest proofs below describe the longer direction; they are not acceptance requirements for this playground.
+
+## Longer direction
+
 **Use [Gemini’s architecture](/design/seedctl/unified-seedctl0.gem4.md) as the destination. Deliver it in working slices, starting with `configure`.** A good first demo is an uncommitted edit to the Umbriel play showing up in the configured machine store. A good final demo is the same portal running on a grandchild workstation after OS rollback, with the builder disconnected. Use that one example all the way through: it will catch disagreements between the layers that a green test suite for each layer can miss.
 
 The [existing evidence](/doc/mkosi/seedctl-built.md#evidence-and-deployment-status) already establishes independent child boot, interrupted-switch recovery, rollback and a delta after rollback on earlier revisions. Today [`install-plan.ts`](/files/seedctl/install-plan.ts) still binds an OS plus an archive, and [`ensureStateVolumes`](/files/seedctl/seed-profile.ts) initializes the machine store rather than receiving the donor’s populated one. A child boot alone would therefore be too weak a success criterion for this refactor.
