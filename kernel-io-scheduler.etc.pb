@@ -4,6 +4,8 @@
   vars:
     TYPE: kernel-io-scheduler
     IO_SCHEDULER: mq-deadline
+    # Set false when installing persistent policy into an offline OS tree.
+    IO_SCHEDULER_ACTIVATE: true
     ENV_LIST: [IO_SCHEDULER]
     STATUSES:
       - name: status-io-scheduler.sh
@@ -38,7 +40,7 @@
 
     # KERNEL_PARAMS cannot do this: Linux ignores elevator=. KERNEL_SYSFS
     # applies fixed paths through tmpfiles; udev covers boot and hotplug.
-    - name: Publish and reload the scheduler rule through the udev subsystem
+    - name: Publish the scheduler rule through the udev subsystem
       when:
         - _io_scheduler_system | bool
         - not ansible_check_mode
@@ -58,6 +60,7 @@
           ansible.builtin.command:
             argv: [bash, "{{ BINS_DIR }}/apply-udev.sh"]
           changed_when: false
+          when: IO_SCHEDULER_ACTIVATE | bool
 
     - name: Apply the scheduler to currently attached NVMe and sd disks
       ansible.builtin.script:
@@ -67,6 +70,7 @@
       changed_when: "' -> ' in _io_scheduler_apply.stdout"
       when:
         - _io_scheduler_system | bool
+        - IO_SCHEDULER_ACTIVATE | bool
         - not ansible_check_mode
         - not (FS_BYPASS | default(false) | bool)
         - not (DIR_BYPASS | default(false) | bool)
