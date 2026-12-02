@@ -10,7 +10,10 @@
     MESON: true
     # Keep build state outside the archive-backed source checkout.
     BUILD_DIR: "{{ DIR }}/build-release"
-    MESON_ARGS: '-Dtests=disabled -Dnative_optimizations=false'
+    # Release shape: upstream packaging guidance (tests off, portable
+    # codegen) plus GNU LTO. Meson picks gcc-ar/gcc-ranlib for the LTO
+    # archives itself (gcc, via build-essential); the final link is slow.
+    MESON_ARGS: '-Dtests=disabled -Dnative_optimizations=false -Db_lto=true'
     MESON_INSTALL: true
     MESON_INSTALL_PREFIX: /usr/local
     ENV:
@@ -47,6 +50,26 @@
       - nlohmann-json3-dev
       - pkgconf
       - wayland-protocols
+      # Runtime, not just -dev: upstream PACKAGING says to declare GVfs as a
+      # runtime dependency (Trash, network places), and recommends the helper
+      # set below. APT_INSTALL: present installs only what is missing.
+      - dbus
+      - udisks2
+      - gvfs
+      - gvfs-daemons
+      - gvfs-backends
+      - glib-networking
+      - shared-mime-info
+      - adwaita-icon-theme
+      - gsettings-desktop-schemas
+      - dconf-service
+      - glycin-loaders
+      - ffmpeg
+      - ffmpegthumbnailer
+      - poppler-utils
+      - 7zip
+      - bubblewrap
+      - xdg-terminal-exec
 
     ARCH_PKGS:
       - acl
@@ -75,6 +98,25 @@
       - wayland
       - wayland-protocols
       - xz
+      # Runtime mirror of the apt lane's helpers (upstream's own Arch list,
+      # minus gvfs-dnssd: DNS-SD browsing stays optional and fleet mDNS is
+      # systemd-resolved, while Windows-share discovery is Luciole's
+      # built-in WS-Discovery client).
+      - adwaita-icon-theme
+      - bubblewrap
+      - dconf
+      - ffmpeg
+      - ffmpegthumbnailer
+      - glycin
+      - glib-networking
+      - gsettings-desktop-schemas
+      - gvfs
+      - gvfs-smb
+      - 7zip
+      - poppler
+      - shared-mime-info
+      - udisks2
+      - xdg-terminal-exec
 
     README: |
       ---
@@ -108,8 +150,12 @@
           {{ BUILD_DIR }}/luciole --version
 
       This builds upstream `{{ GIT_VERSION }}` in
-      `{{ BUILD_DIR }}`. The package lanes cover build dependencies only.
-      Use `-e PKGS_BYPASS=true` if they are already installed, or
+      `{{ BUILD_DIR }}`, with GNU LTO enabled — the final link is slow, and
+      `gcc-ar`/`gcc-ranlib` (from build-essential's gcc) handle the LTO
+      archives. The package lanes install missing build dependencies and
+      runtime helpers (the GVfs/UDisks2 stack, MIME/icon/schema data, and
+      the thumbnail, PDF, 7z and terminal helpers); `APT_INSTALL: present`
+      never upgrades. Use `-e PKGS_BYPASS=true` to skip package churn, or
       `-e BINS_RUN_BYPASS=true` to generate the scripts without building.
 
       Installation is separate. To install without rebuilding as root:
